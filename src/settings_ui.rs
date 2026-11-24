@@ -739,100 +739,121 @@ impl ShelfApp {
     }
 
     fn exclude(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut st.exclude_all_except, false, crate::i18n::t("Ignore the apps listed"));
-            ui.radio_value(&mut st.exclude_all_except, true, crate::i18n::t("Ignore all apps except the ones listed"));
-        });
-        note(ui, if st.exclude_all_except {
-            "Only what you copy in the listed apps is saved."
-        } else {
-            "Nothing you copy while one of these apps is in front is saved."
-        });
-        if cfg!(target_os = "linux") {
-            note(ui, "This system doesn't say which app is in front, so this list has no effect here yet.");
-        }
-        // What ClipCraft saw on the last copy, to check the list works for an app.
-        let last = self.store.lock().unwrap().last_copy.clone();
-        if last.app.is_some() || !last.reason.is_empty() {
+        // Linux on Wayland (or an X11 desktop that doesn't publish the active window) can't say
+        // which app is in front: say so and switch the list off rather than ignore it silently.
+        let unsupported = match crate::platform::front_app_support() {
+            crate::platform::FrontAppSupport::Available => None,
+            crate::platform::FrontAppSupport::Wayland => Some(
+                "On Wayland, apps can't see which app is in front, so ClipCraft can't exclude apps or tell where a copy came from. To use this list, sign in with an X11 (Xorg) session.",
+            ),
+            crate::platform::FrontAppSupport::Unavailable => {
+                Some("This desktop doesn't say which app is in front, so ClipCraft can't exclude apps or tell where a copy came from.")
+            }
+        };
+        if let Some(msg) = unsupported {
             let pal = crate::theme::pal(ui.ctx());
-            let app = last.app.clone().unwrap_or_else(|| crate::i18n::t("an unknown app").to_string());
-            let (icon, color, text) = if last.saved {
-                (crate::icons::Icon::Check, pal.success, crate::i18n::tf("Last copy: from {} — saved", &[&app]))
-            } else {
-                let why = crate::i18n::t(last.reason);
-                (crate::icons::Icon::Ban, pal.temp, crate::i18n::tf("Last copy: from {} — not saved ({})", &[&app, &why]))
-            };
             ui.horizontal(|ui| {
-                crate::icons::show(ui, icon, 14.0, color);
-                ui.label(RichText::new(text).size(12.0).color(color));
+                crate::icons::show(ui, crate::icons::Icon::Ban, 14.0, pal.temp);
+                ui.add(egui::Label::new(RichText::new(crate::i18n::t(msg)).size(12.0).color(pal.temp)).wrap());
             });
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.add_space(4.0);
         }
-        ui.add_space(6.0);
-        egui::Frame::new()
-            .fill(ui.visuals().extreme_bg_color)
-            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::same(8))
-            .show(ui, |ui| {
-                ui.set_min_height(220.0);
-                ui.set_width(ui.available_width());
-                if st.excluded_apps.is_empty() {
-                    ui.label(RichText::new(crate::i18n::t("No apps excluded.")).color(ui.visuals().weak_text_color()));
-                }
-                for (i, a) in st.excluded_apps.iter().enumerate() {
-                    // Icon and name only (the id shows on hover).
-                    let on = self.exclude_sel == Some(i);
-                    let icon = self.app_icon(ui.ctx(), &a.path);
-                    if Self::picker_row(ui, a, icon, on, false).clicked() {
-                        self.exclude_sel = Some(i);
-                    }
-                }
+        ui.scope(|ui| {
+            if unsupported.is_some() {
+                ui.disable();
+            }
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut st.exclude_all_except, false, crate::i18n::t("Ignore the apps listed"));
+                ui.radio_value(&mut st.exclude_all_except, true, crate::i18n::t("Ignore all apps except the ones listed"));
             });
-        ui.horizontal(|ui| {
-            let recent: Vec<AppRef> = self.store.lock().unwrap().recent_apps.clone();
-            // "+" opens a picker to choose the app itself (like Finder's Open dialog).
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "", false).on_hover_text(crate::i18n::t("Choose apps to exclude")).clicked() {
-                self.open_app_picker();
-            }
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove the selected app")).clicked() {
-                if let Some(i) = self.exclude_sel.take() {
-                    if i < st.excluded_apps.len() {
-                        st.excluded_apps.remove(i);
-                    }
-                }
-            }
-            ui.add_space(8.0);
-            // Stays open while you type a name in it.
-            let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-            egui::containers::menu::MenuButton::new(crate::i18n::t("Recent apps ▾")).config(cfg).ui(ui, |ui| {
-                ui.label(RichText::new(crate::i18n::t("Apps you used recently")).strong());
-                let mut any = false;
-                let candidates: Vec<AppRef> =
-                    recent.into_iter().filter(|a| !st.excluded_apps.iter().any(|e| e.matches(a))).collect();
-                for a in &candidates {
-                    any = true;
-                    if ui.button(&a.name).on_hover_text(&a.id).clicked() {
-                        st.excluded_apps.push(a.clone());
-                        ui.close();
-                    }
-                }
-                if !any {
-                    ui.label(RichText::new(crate::i18n::t("Switch to the app once, then come back here.")).color(ui.visuals().weak_text_color()));
-                }
-                ui.separator();
-                ui.label(crate::i18n::t("Or type its name:"));
+            note(ui, if st.exclude_all_except {
+                "Only what you copy in the listed apps is saved."
+            } else {
+                "Nothing you copy while one of these apps is in front is saved."
+            });
+            // What ClipCraft saw on the last copy, to check the list works for an app.
+            let last = self.store.lock().unwrap().last_copy.clone();
+            if last.app.is_some() || !last.reason.is_empty() {
+                let pal = crate::theme::pal(ui.ctx());
+                let app = last.app.clone().unwrap_or_else(|| crate::i18n::t("an unknown app").to_string());
+                let (icon, color, text) = if last.saved {
+                    (crate::icons::Icon::Check, pal.success, crate::i18n::tf("Last copy: from {} — saved", &[&app]))
+                } else {
+                    let why = crate::i18n::t(last.reason);
+                    (crate::icons::Icon::Ban, pal.temp, crate::i18n::tf("Last copy: from {} — not saved ({})", &[&app, &why]))
+                };
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.exclude_new).desired_width(160.0));
-                    if ui.button(crate::i18n::t("Add")).clicked() && !self.exclude_new.trim().is_empty() {
-                        st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
-                        self.exclude_new.clear();
-                        ui.close();
+                    crate::icons::show(ui, icon, 14.0, color);
+                    ui.label(RichText::new(text).size(12.0).color(color));
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            }
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(ui.visuals().extreme_bg_color)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(Margin::same(8))
+                .show(ui, |ui| {
+                    ui.set_min_height(220.0);
+                    ui.set_width(ui.available_width());
+                    if st.excluded_apps.is_empty() {
+                        ui.label(RichText::new(crate::i18n::t("No apps excluded.")).color(ui.visuals().weak_text_color()));
+                    }
+                    for (i, a) in st.excluded_apps.iter().enumerate() {
+                        // Icon and name only (the id shows on hover).
+                        let on = self.exclude_sel == Some(i);
+                        let icon = self.app_icon(ui.ctx(), &a.path);
+                        if Self::picker_row(ui, a, icon, on, false).clicked() {
+                            self.exclude_sel = Some(i);
+                        }
                     }
                 });
+            ui.horizontal(|ui| {
+                let recent: Vec<AppRef> = self.store.lock().unwrap().recent_apps.clone();
+                // "+" opens a picker to choose the app itself (like Finder's Open dialog).
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "", false).on_hover_text(crate::i18n::t("Choose apps to exclude")).clicked() {
+                    self.open_app_picker();
+                }
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove the selected app")).clicked() {
+                    if let Some(i) = self.exclude_sel.take() {
+                        if i < st.excluded_apps.len() {
+                            st.excluded_apps.remove(i);
+                        }
+                    }
+                }
+                ui.add_space(8.0);
+                // Stays open while you type a name in it.
+                let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                egui::containers::menu::MenuButton::new(crate::i18n::t("Recent apps ▾")).config(cfg).ui(ui, |ui| {
+                    ui.label(RichText::new(crate::i18n::t("Apps you used recently")).strong());
+                    let mut any = false;
+                    let candidates: Vec<AppRef> =
+                        recent.into_iter().filter(|a| !st.excluded_apps.iter().any(|e| e.matches(a))).collect();
+                    for a in &candidates {
+                        any = true;
+                        if ui.button(&a.name).on_hover_text(&a.id).clicked() {
+                            st.excluded_apps.push(a.clone());
+                            ui.close();
+                        }
+                    }
+                    if !any {
+                        ui.label(RichText::new(crate::i18n::t("Switch to the app once, then come back here.")).color(ui.visuals().weak_text_color()));
+                    }
+                    ui.separator();
+                    ui.label(crate::i18n::t("Or type its name:"));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.exclude_new).desired_width(160.0));
+                        if ui.button(crate::i18n::t("Add")).clicked() && !self.exclude_new.trim().is_empty() {
+                            st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
+                            self.exclude_new.clear();
+                            ui.close();
+                        }
+                    });
+                });
             });
-        });
 
+        });
         // Ignore text matching patterns (regular expressions), e.g. one-time codes.
         group_end(ui);
         ui.label(RichText::new(crate::i18n::t("Ignore text matching")).strong());

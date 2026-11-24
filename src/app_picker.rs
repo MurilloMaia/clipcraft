@@ -70,15 +70,28 @@ fn scan() -> Vec<AppRef> {
     }
     #[cfg(target_os = "linux")]
     {
-        for d in ["/usr/share/applications", "/usr/local/share/applications"] {
-            let Ok(rd) = std::fs::read_dir(d) else { continue };
+        // The program path is the id, as reported for the window in front (crate::x11_front).
+        let program = |exec: &str| -> Option<String> {
+            let p = std::path::Path::new(exec);
+            let found = if p.is_absolute() {
+                Some(p.to_path_buf())
+            } else {
+                std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(exec)).find(|c| c.is_file()))
+            }?;
+            Some(std::fs::canonicalize(&found).unwrap_or(found).to_string_lossy().to_string())
+        };
+        let mut dirs: Vec<std::path::PathBuf> = vec!["/usr/share/applications".into(), "/usr/local/share/applications".into()];
+        if let Some(data) = dirs::data_dir() {
+            dirs.push(data.join("applications"));
+        }
+        for d in dirs {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
             for e in rd.flatten() {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x == "desktop") {
-                    if let Ok(text) = std::fs::read_to_string(&p) {
-                        if let Some(name) = text.lines().find_map(|l| l.strip_prefix("Name=")) {
-                            out.push(AppRef { name: name.trim().to_string(), ..Default::default() });
-                        }
+                    if let Some((name, exec)) = std::fs::read_to_string(&p).ok().as_deref().and_then(crate::platform::desktop_entry) {
+                        let id = exec.as_deref().and_then(program).unwrap_or_default();
+                        out.push(AppRef { name, id, path: String::new() });
                     }
                 }
             }

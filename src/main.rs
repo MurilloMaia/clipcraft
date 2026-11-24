@@ -24,6 +24,8 @@ mod store;
 mod theme;
 mod tray;
 mod views;
+#[cfg(target_os = "linux")]
+mod x11_front;
 
 use eframe::egui;
 use std::path::PathBuf;

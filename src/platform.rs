@@ -195,8 +195,94 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
             return Some(crate::store::AppRef { name, id: path.clone(), path });
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        if front_app_support() != FrontAppSupport::Available {
+            return None;
+        }
+        return crate::x11_front::frontmost();
+    }
     #[allow(unreachable_code)]
     None
+}
+
+/// Whether this computer can tell which app is in front (for Exclude apps and "copied from").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum FrontAppSupport {
+    Available,
+    /// A Wayland session: other apps' windows are private there.
+    Wayland,
+    /// X11 without a window manager that says which window is active.
+    Unavailable,
+}
+
+pub fn front_app_support() -> FrontAppSupport {
+    #[cfg(target_os = "linux")]
+    {
+        static SUPPORT: std::sync::OnceLock<FrontAppSupport> = std::sync::OnceLock::new();
+        return *SUPPORT.get_or_init(|| {
+            let session = std::env::var("XDG_SESSION_TYPE").ok();
+            let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+            if session_is_wayland(session.as_deref(), wayland.as_deref()) {
+                FrontAppSupport::Wayland
+            } else if crate::x11_front::available() {
+                FrontAppSupport::Available
+            } else {
+                FrontAppSupport::Unavailable
+            }
+        });
+    }
+    #[allow(unreachable_code)]
+    FrontAppSupport::Available
+}
+
+/// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
+/// answer would only cover the older apps that run through XWayland, so it is not used at all.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn session_is_wayland(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
+    match session_type.map(str::trim) {
+        Some(t) if t.eq_ignore_ascii_case("wayland") => true,
+        Some(t) if t.eq_ignore_ascii_case("x11") => false,
+        _ => wayland_display.is_some_and(|d| !d.trim().is_empty()),
+    }
+}
+
+/// The app behind an X11 window: named by its class (the second part of `WM_CLASS`,
+/// "instance\0Class\0"), identified by its program path, like on Windows.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn linux_app_ref(wm_class: &[u8], exe: Option<&std::path::Path>, comm: Option<&str>) -> Option<crate::store::AppRef> {
+    let mut parts = wm_class.split(|b| *b == 0).map(|p| String::from_utf8_lossy(p).trim().to_string());
+    let instance = parts.next().unwrap_or_default();
+    let class = parts.next().unwrap_or_default();
+    let path = exe.map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_default();
+    let stem = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let name = [class, instance, comm.unwrap_or("").trim().to_string(), stem].into_iter().find(|n| !n.is_empty())?;
+    Some(crate::store::AppRef { name, id: path.clone(), path })
+}
+
+/// Name and program of a Linux .desktop file, unless it is hidden from menus.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn desktop_entry(text: &str) -> Option<(String, Option<String>)> {
+    let (mut name, mut exec, mut in_entry) = (None, None, false);
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("Name=") {
+            name.get_or_insert_with(|| v.trim().to_string());
+        } else if let Some(v) = line.strip_prefix("Exec=") {
+            // The program is the first word; "env FOO=1 prog" and field codes like %U are skipped.
+            exec = v.split_whitespace().find(|w| *w != "env" && !w.contains('=') && !w.starts_with('%')).map(|w| w.trim_matches('"').to_string());
+        } else if line == "NoDisplay=true" || line == "Hidden=true" {
+            return None;
+        }
+    }
+    name.filter(|n| !n.is_empty()).map(|n| (n, exec))
 }
 
 /// Whether the app in front is ClipCraft itself.
@@ -325,6 +411,39 @@ mod place_tests {
         let left = Rect::from_min_size(pos2(-1920.0, -200.0), vec2(1920.0, 1080.0));
         let p = super::place_near(pos2(-1000.0, 0.0), vec2(400.0, 470.0), Some(left));
         assert!(p.x < 0.0 && p.x >= -1920.0);
+    }
+}
+
+#[cfg(test)]
+mod linux_front_tests {
+    use super::*;
+
+    #[test]
+    fn wayland_sessions_are_told_apart() {
+        assert!(session_is_wayland(Some("wayland"), None));
+        assert!(session_is_wayland(None, Some("wayland-0")));
+        assert!(!session_is_wayland(Some("x11"), Some("wayland-0")));
+        assert!(!session_is_wayland(Some("tty"), None));
+        assert!(!session_is_wayland(None, Some("")));
+    }
+
+    #[test]
+    fn x11_window_names_its_app() {
+        let a = linux_app_ref(b"Navigator\0firefox\0", Some(std::path::Path::new("/usr/lib/firefox/firefox")), Some("firefox\n")).unwrap();
+        assert_eq!((a.name.as_str(), a.id.as_str()), ("firefox", "/usr/lib/firefox/firefox"));
+        // No class: the process name, then the program file.
+        let a = linux_app_ref(b"", None, Some("keepassxc\n")).unwrap();
+        assert_eq!((a.name.as_str(), a.id.as_str()), ("keepassxc", ""));
+        let a = linux_app_ref(b"", Some(std::path::Path::new("/opt/app/bin/tool (deleted)")), None).unwrap();
+        assert_eq!((a.name.as_str(), a.id.as_str()), ("tool", "/opt/app/bin/tool"));
+        assert!(linux_app_ref(b"", None, None).is_none());
+    }
+
+    #[test]
+    fn desktop_files_give_name_and_program() {
+        let text = "[Desktop Entry]\nName=Text Editor\nName[pt]=Editor de texto\nExec=env GTK_THEME=x gnome-text-editor %U\n[Desktop Action new]\nName=New Window\nExec=other\n";
+        assert_eq!(desktop_entry(text), Some(("Text Editor".into(), Some("gnome-text-editor".into()))));
+        assert_eq!(desktop_entry("[Desktop Entry]\nName=Hidden\nNoDisplay=true\n"), None);
     }
 }
 

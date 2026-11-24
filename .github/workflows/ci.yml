@@ -33,6 +33,16 @@ jobs:
       - name: Test
         # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
         run: cargo test --locked
+      - name: Which app is in front, on a real X server (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb openbox xterm xdotool
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          export DISPLAY=:99
+          openbox & sleep 2
+          xterm & sleep 2
+          xdotool search --sync --class xterm windowactivate --sync
+          CLIPCRAFT_TEST_X11_FRONT=XTerm cargo test --locked reads_the_active_window -- --nocapture
 
   # Unsigned installers from main, kept as workflow artifacts (not published anywhere).
   package:
