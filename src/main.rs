@@ -1,0 +1,69 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod about_ui;
+mod app;
+mod app_picker;
+mod code;
+mod db;
+mod i18n;
+mod i18n_pt;
+mod icons;
+mod importer;
+mod monitor;
+mod onboarding;
+mod platform;
+mod popup;
+mod search;
+mod secrets;
+mod secrets_ui;
+mod settings_ui;
+mod shortcuts;
+mod snippets_ui;
+mod store;
+mod theme;
+mod tray;
+mod views;
+
+use eframe::egui;
+use std::path::PathBuf;
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().collect();
+    let screenshot: Option<PathBuf> = args
+        .iter()
+        .position(|a| a == "--screenshot")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
+    let start_hidden = args.iter().any(|a| a == "--hidden");
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("ClipCraft")
+        .with_inner_size([900.0, 600.0])
+        .with_min_inner_size([620.0, 420.0])
+        .with_icon(std::sync::Arc::new(views::window_icon()));
+
+    let mut options = eframe::NativeOptions::default();
+    // (The shortcut-capture self-test also opens without taking focus.)
+    if screenshot.is_some() || std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+        // Never steal focus from the person while a check takes a picture.
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            options.event_loop_builder = Some(Box::new(|builder| {
+                use winit::platform::macos::EventLoopBuilderExtMacOS;
+                builder.with_activate_ignoring_other_apps(false);
+            }));
+        }
+    }
+    options.viewport = viewport;
+
+    eframe::run_native(
+        "ClipCraft",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::ShelfApp::new(cc, screenshot, start_hidden)))),
+    )
+}

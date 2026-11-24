@@ -1,0 +1,145 @@
+//! Named secrets. The values live in the operating system's secure store
+//! (macOS Keychain, Windows Credential Manager, Linux Secret Service);
+//! ClipCraft's own files only keep the names.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+const SERVICE: &str = "ClipCraft";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SecretMeta {
+    pub id: u64,
+    pub name: String,
+    pub created: u64,
+    #[serde(default)]
+    pub last_used: u64,
+    #[serde(default)]
+    pub uses: u32,
+    /// Keyed fingerprint of the value, so a copy of it can be recognised in the history.
+    /// The key lives in the secure vault, so this alone reveals nothing.
+    #[serde(default)]
+    pub fp: Option<u64>,
+}
+
+pub type FpKey = [u64; 2];
+
+/// Fingerprint of a secret value (whitespace around it is ignored).
+pub fn fingerprint(key: &FpKey, text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    "clipcraft-secret-fp".hash(&mut h);
+    text.trim().hash(&mut h);
+    h.finish()
+}
+
+/// The key for value fingerprints, kept in ClipCraft's own folder (readable only by you), so
+/// starting the app never has to open the Keychain. Returns (key, newly made).
+pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
+    let parse = |v: &str| -> Option<FpKey> {
+        let (a, b) = v.trim().split_once('-')?;
+        Some([u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?])
+    };
+    let Some(dir) = dir else { return ([random_u64(), random_u64()], true) };
+    let path = dir.join("fingerprint.key");
+    if let Some(k) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse) {
+        return (k, false);
+    }
+    let key = [random_u64(), random_u64()];
+    let _ = std::fs::create_dir_all(dir);
+    if std::fs::write(&path, format!("{:016x}-{:016x}", key[0], key[1])).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    (key, true)
+}
+
+fn random_u64() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.finish()
+}
+
+pub enum Vault {
+    /// The operating system's secure store.
+    System,
+    /// Kept in memory only (sample data for pictures, and tests).
+    Memory(HashMap<u64, String>),
+}
+
+impl Vault {
+    fn entry(id: u64) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(SERVICE, &format!("secret-{id}")).map_err(|e| e.to_string())
+    }
+
+    pub fn set(&mut self, id: u64, value: &str) -> Result<(), String> {
+        match self {
+            Vault::System => Self::entry(id)?.set_password(value).map_err(|e| e.to_string()),
+            Vault::Memory(m) => {
+                m.insert(id, value.to_string());
+                Ok(())
+            }
+        }
+    }
+
+    pub fn get(&self, id: u64) -> Result<String, String> {
+        match self {
+            Vault::System => Self::entry(id)?.get_password().map_err(|e| e.to_string()),
+            Vault::Memory(m) => m.get(&id).cloned().ok_or_else(|| "not found".to_string()),
+        }
+    }
+
+    pub fn delete(&mut self, id: u64) -> Result<(), String> {
+        match self {
+            Vault::System => match Self::entry(id)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(e) => Err(e.to_string()),
+            },
+            Vault::Memory(m) => {
+                m.remove(&id);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn place(&self) -> &'static str {
+        match self {
+            Vault::Memory(_) => crate::i18n::t("memory only (sample data)"),
+            Vault::System => {
+                if cfg!(target_os = "macos") {
+                    "your macOS Keychain"
+                } else if cfg!(target_os = "windows") {
+                    "Windows Credential Manager"
+                } else {
+                    "your system keyring (Secret Service)"
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fingerprint_key_is_kept_locally_and_reused() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/fp-key"));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("fingerprint.key"), "not a key");
+        let (k1, new1) = super::local_fingerprint_key(Some(&dir));
+        let (k2, new2) = super::local_fingerprint_key(Some(&dir));
+        assert!(new1);
+        assert!(!new2);
+        assert_eq!(k1, k2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("fingerprint.key")).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+    }
+}

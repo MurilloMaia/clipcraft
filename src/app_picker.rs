@@ -1,0 +1,268 @@
+//! "Choose apps" window for the Exclude list: shows the installed applications
+//! (and the ones used recently) to tick, with search and a Browse… fallback.
+
+use crate::app::ShelfApp;
+use crate::store::AppRef;
+use crate::theme::{self as th, alpha, anim, lerp};
+use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, RichText, Sense, Stroke, pos2, vec2};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+pub struct AppPicker {
+    found: Arc<Mutex<Option<Vec<AppRef>>>>,
+    search: String,
+    chosen: HashSet<String>,
+    focus: bool,
+}
+
+fn key(a: &AppRef) -> String {
+    if a.id.is_empty() { a.name.to_lowercase() } else { a.id.to_lowercase() }
+}
+
+/// Find installed applications (runs on a background thread).
+fn scan() -> Vec<AppRef> {
+    let mut out: Vec<AppRef> = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        let mut dirs: Vec<std::path::PathBuf> = vec![
+            "/Applications".into(),
+            "/Applications/Utilities".into(),
+            "/System/Applications".into(),
+            "/System/Applications/Utilities".into(),
+        ];
+        if let Some(home) = dirs::home_dir() {
+            dirs.push(home.join("Applications"));
+        }
+        for d in dirs {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x == "app") {
+                    out.push(crate::platform::app_from_path(&p));
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Programs in Program Files, two folders deep (e.g. Program Files\Vendor\App\app.exe).
+        let roots: Vec<std::path::PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+            .iter()
+            .filter_map(|v| std::env::var_os(v).map(std::path::PathBuf::from))
+            .collect();
+        fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<AppRef>) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() && depth > 0 {
+                    walk(&p, depth - 1, out);
+                } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+                    let stem = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    if !(stem.contains("unins") || stem.contains("setup") || stem.contains("update") || stem.contains("crash")) {
+                        out.push(crate::platform::app_from_path(&p));
+                    }
+                }
+            }
+        }
+        for r in roots {
+            walk(&r, 2, &mut out);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for d in ["/usr/share/applications", "/usr/local/share/applications"] {
+            let Ok(rd) = std::fs::read_dir(d) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x == "desktop") {
+                    if let Ok(text) = std::fs::read_to_string(&p) {
+                        if let Some(name) = text.lines().find_map(|l| l.strip_prefix("Name=")) {
+                            out.push(AppRef { name: name.trim().to_string(), ..Default::default() });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out.dedup_by(|a, b| key(a) == key(b));
+    out
+}
+
+/// The app's own icon, or a letter tile when there is none.
+pub fn app_glyph(p: &egui::Painter, center: egui::Pos2, name: &str, icon: Option<egui::TextureHandle>, dim: bool) {
+    if let Some(tex) = icon {
+        let r = egui::Rect::from_center_size(center, vec2(28.0, 28.0));
+        let tint = if dim { Color32::from_white_alpha(110) } else { Color32::WHITE };
+        p.image(tex.id(), r, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+        return;
+    }
+    avatar(p, center, name);
+}
+
+/// A round letter avatar in a colour picked from the name.
+fn avatar(p: &egui::Painter, center: egui::Pos2, name: &str) {
+    let colors = [0x22E4FF, 0x9B7BFF, 0xFFC24A, 0xFF8A3D, 0x3DF5A0, 0x0AA3FF, 0xFF4D6A];
+    let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let c = colors[(h as usize) % colors.len()];
+    let col = Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+    let r = egui::Rect::from_center_size(center, vec2(28.0, 28.0));
+    p.rect_filled(r, CornerRadius::same(8), alpha(col, 40));
+    p.rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0, alpha(col, 120)), egui::StrokeKind::Inside);
+    let letter: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or("?".into());
+    p.text(center, Align2::CENTER_CENTER, letter, FontId::proportional(14.0), col);
+}
+
+impl ShelfApp {
+    pub(crate) fn open_app_picker(&mut self) {
+        let found = Arc::new(Mutex::new(None));
+        let f2 = found.clone();
+        std::thread::spawn(move || {
+            let apps = scan();
+            *f2.lock().unwrap() = Some(apps);
+        });
+        self.app_picker = Some(AppPicker { found, search: String::new(), chosen: HashSet::new(), focus: true });
+    }
+
+    /// One app line: its icon and name only; ticked when chosen, greyed when already excluded.
+    pub(crate) fn picker_row(ui: &mut egui::Ui, a: &AppRef, icon: Option<egui::TextureHandle>, chosen: bool, already: bool) -> egui::Response {
+        let pal = th::pal(ui.ctx());
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered() && !already, 0.10);
+        let p = ui.painter();
+        if chosen {
+            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 26));
+            p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.0, alpha(pal.primary, 110)), egui::StrokeKind::Inside);
+        } else if h > 0.0 {
+            p.rect_filled(rect, CornerRadius::same(9), lerp(Color32::TRANSPARENT, alpha(pal.bg2, 255), h));
+        }
+        app_glyph(p, pos2(rect.left() + 22.0, rect.center().y), &a.name, icon, already);
+        let tc = if already { pal.weak } else { pal.strong };
+        let clip = egui::Rect::from_min_max(pos2(rect.left() + 44.0, rect.top()), pos2(rect.right() - 70.0, rect.bottom()));
+        p.with_clip_rect(clip).text(pos2(rect.left() + 46.0, rect.center().y), Align2::LEFT_CENTER, &a.name, FontId::proportional(13.5), tc);
+        if chosen {
+            crate::icons::paint_at(p, crate::icons::Icon::Check, pos2(rect.right() - 18.0, rect.center().y), 15.0, pal.primary);
+        } else if already {
+            p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, "excluded", FontId::proportional(11.0), pal.weak);
+        }
+        resp.on_hover_text(if a.id.is_empty() { a.name.clone() } else { format!("{}\n{}", a.name, a.id) })
+    }
+
+    pub(crate) fn app_picker_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut pk) = self.app_picker.take() else { return };
+        let pal = th::pal(ctx);
+        let (recent, excluded) = {
+            let s = self.store.lock().unwrap();
+            (s.recent_apps.clone(), s.settings.excluded_apps.clone())
+        };
+        let found = pk.found.lock().unwrap().clone();
+        let is_excluded = |a: &AppRef| excluded.iter().any(|e| e.matches(a));
+        let mut keep = true;
+        let mut add: Vec<AppRef> = Vec::new();
+        let resp = egui::Modal::new(egui::Id::unique("app-picker")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new(crate::i18n::t("Choose apps to exclude")).size(17.0).strong().color(pal.strong));
+            ui.label(RichText::new(crate::i18n::t("Nothing copied while these apps are in front is saved.")).size(12.0).color(pal.weak));
+            ui.add_space(8.0);
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut pk.search)
+                    .hint_text(crate::i18n::t("Search applications"))
+                    .desired_width(f32::INFINITY)
+                    .margin(Margin::symmetric(10, 6)),
+            );
+            if pk.focus {
+                r.request_focus();
+                pk.focus = false;
+            }
+            ui.add_space(6.0);
+            let q = pk.search.trim().to_lowercase();
+            let matches = |a: &AppRef| q.is_empty() || a.name.to_lowercase().contains(&q) || a.id.to_lowercase().contains(&q);
+            egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, false]).show(ui, |ui| {
+                let recent: Vec<&AppRef> = recent.iter().filter(|a| matches(a)).collect();
+                if !recent.is_empty() {
+                    crate::views::section_header(ui, "R E C E N T L Y   U S E D", pal.primary, recent.len());
+                    for a in recent {
+                        let k = key(a);
+                        let already = is_excluded(a);
+                        let icon = self.app_icon(ui.ctx(), &a.path);
+                        if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already {
+                            if !pk.chosen.remove(&k) {
+                                pk.chosen.insert(k);
+                            }
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
+                match &found {
+                    None => {
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(RichText::new(crate::i18n::t("Looking for applications…")).color(pal.weak));
+                        });
+                    }
+                    Some(apps) => {
+                        let list: Vec<&AppRef> = apps.iter().filter(|a| matches(a)).collect();
+                        crate::views::section_header(ui, "A P P L I C A T I O N S", pal.weak, list.len());
+                        if list.is_empty() {
+                            ui.label(RichText::new(crate::i18n::t("No apps match. Use Browse… to pick one from anywhere.")).color(pal.weak));
+                        }
+                        for a in list {
+                            let k = key(a);
+                            let already = is_excluded(a);
+                            let icon = self.app_icon(ui.ctx(), &a.path);
+                        if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already {
+                                if !pk.chosen.remove(&k) {
+                                    pk.chosen.insert(k);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if th::ghost_button(ui, "Browse…", false).on_hover_text(crate::i18n::t("Pick an app from any folder")).clicked() {
+                    add.extend(crate::platform::pick_apps());
+                    keep = false;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let n = pk.chosen.len();
+                    let label = if n == 0 { crate::i18n::t("Add").to_string() } else { crate::i18n::tf("Add {}", &[&n]) };
+                    let clicked = crate::theme::Hint::hint(ui.add_enabled_ui(n > 0, |ui| th::primary_button(ui, &label)).inner, "", "⏎").clicked()
+                        || ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
+                    if clicked && n > 0 {
+                        let all: Vec<AppRef> = recent.iter().cloned().chain(found.clone().unwrap_or_default()).collect();
+                        for a in all {
+                            if pk.chosen.contains(&key(&a)) && !add.iter().any(|x| key(x) == key(&a)) {
+                                add.push(a);
+                            }
+                        }
+                        keep = false;
+                    }
+                    if crate::theme::Hint::hint(th::ghost_button(ui, "Cancel", false), "", "esc").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+        });
+        if resp.should_close() {
+            keep = false;
+        }
+        if !add.is_empty() {
+            let mut s = self.store.lock().unwrap();
+            for a in add {
+                if !s.settings.excluded_apps.iter().any(|e| e.matches(&a)) {
+                    s.settings.excluded_apps.push(a);
+                }
+            }
+            s.touch();
+        }
+        if keep {
+            if pk.found.lock().unwrap().is_none() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            self.app_picker = Some(pk);
+        }
+    }
+}

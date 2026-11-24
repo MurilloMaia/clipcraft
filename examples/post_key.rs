@@ -1,0 +1,34 @@
+//! Test helper: send one key press (with modifiers) to a single process, by pid.
+//! Usage: post_key <pid> <keycode> <c|a|s|m letters for ctrl/alt/shift/cmd>
+#[cfg(target_os = "macos")]
+fn main() {
+    use core_graphics::event::{CGEvent, CGEventFlags};
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    let args: Vec<String> = std::env::args().collect();
+    let pid: i32 = args[1].parse().unwrap();
+    let code: u16 = args[2].parse().unwrap();
+    let mods = args.get(3).cloned().unwrap_or_default();
+    let mut flags = CGEventFlags::empty();
+    if mods.contains('c') {
+        flags |= CGEventFlags::CGEventFlagControl;
+    }
+    if mods.contains('a') {
+        flags |= CGEventFlags::CGEventFlagAlternate;
+    }
+    if mods.contains('s') {
+        flags |= CGEventFlags::CGEventFlagShift;
+    }
+    if mods.contains('m') {
+        flags |= CGEventFlags::CGEventFlagCommand;
+    }
+    let src = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).unwrap();
+    for down in [true, false] {
+        let ev = CGEvent::new_keyboard_event(src.clone(), code, down).unwrap();
+        ev.set_flags(flags);
+        ev.post_to_pid(pid);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}

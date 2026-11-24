@@ -1,0 +1,412 @@
+//! The Secrets tab and the "Save to Secrets" dialog.
+
+use crate::app::{How, PRIVATE, Pick, SECRET, ShelfApp};
+use crate::store;
+use crate::theme::Hint;
+use crate::views::{section_label, short_dur};
+use eframe::egui::{self, Align, CornerRadius, Layout, Margin, Panel, RichText};
+
+pub struct SecretDraft {
+    pub name: String,
+    pub value: String,
+    /// History item the value came from (removed from the history once saved).
+    pub from_clip: Option<u64>,
+    pub show: bool,
+    pub error: Option<String>,
+    pub focus: bool,
+}
+
+impl ShelfApp {
+    pub(crate) fn open_secret_dialog(&mut self, from_clip: Option<u64>, name: &str, value: &str) {
+        self.secret_dialog = Some(SecretDraft {
+            name: name.to_string(),
+            value: value.to_string(),
+            from_clip,
+            show: false,
+            error: None,
+            focus: true,
+        });
+    }
+
+    pub(crate) fn secret_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.secret_dialog.take() else { return };
+        let mut keep_open = true;
+        let mut saved: Option<u64> = None;
+        let place = self.store.lock().unwrap().vault.place();
+        let resp = egui::Modal::new(egui::Id::unique("secret-dialog")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.horizontal(|ui| {
+                crate::icons::show(ui, crate::icons::Icon::Lock, 20.0, SECRET);
+                ui.heading(crate::i18n::t("Save to Secrets"));
+            });
+            ui.label(
+                RichText::new(crate::i18n::tf("Kept in {} under a name you choose. It stays until you delete it.", &[&place]))
+                    .size(12.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+            ui.add_space(8.0);
+            ui.label(crate::i18n::t("Name"));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut d.name)
+                    .hint_text(crate::i18n::t("e.g. Bank card, Wi-Fi at home, GitHub token"))
+                    .desired_width(f32::INFINITY),
+            );
+            if d.focus {
+                r.request_focus();
+                d.focus = false;
+            }
+            ui.add_space(4.0);
+            ui.label(crate::i18n::t("Secret"));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut d.value)
+                        .password(!d.show)
+                        .desired_width(ui.available_width() - 70.0),
+                );
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if d.show { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).clicked() {
+                    d.show = !d.show;
+                }
+            });
+            if let Some(e) = &d.error {
+                ui.colored_label(PRIVATE, e);
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let can = !d.value.is_empty() && !d.name.trim().is_empty();
+                if ui
+                    .add_enabled_ui(can, |ui| crate::theme::primary_button(ui, "Save"))
+                    .inner
+                    .hint("", "⏎")
+                    .clicked()
+                    && can
+                    || (can && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                {
+                    let res = self.store.lock().unwrap().add_secret(&d.name, &d.value);
+                    match res {
+                        Ok(id) => saved = Some(id),
+                        Err(e) => d.error = Some(crate::i18n::tf("Couldn't save it: {}", &[&e])),
+                    }
+                }
+                if ui.button(crate::i18n::t("Cancel")).hint("", "esc").clicked() {
+                    keep_open = false;
+                }
+            });
+        });
+        if resp.should_close() {
+            keep_open = false;
+        }
+        if let Some(id) = saved {
+            {
+                // The value now lives in the vault; the history keeps only the name, with a padlock.
+                let mut st = self.store.lock().unwrap();
+                // add_secret already replaced matching plain copies; if the value was edited,
+                // the item it came from still becomes the secret's entry.
+                if let Some(cid) = d.from_clip {
+                    if st.clips.iter().any(|c| c.id == cid && c.text().is_some()) {
+                        let others: Vec<u64> = st.clips.iter().filter(|c| c.secret_id() == Some(id)).map(|c| c.id).collect();
+                        for o in others {
+                            st.remove(o);
+                        }
+                        st.convert_to_secret_ref(cid, id);
+                    }
+                }
+            }
+            self.sel_secret = Some(id);
+            self.revealed_secret = None;
+            self.toast(ctx, crate::i18n::tf("Saved “{}” to Secrets", &[&d.name.trim()]));
+            keep_open = false;
+        }
+        if keep_open {
+            self.secret_dialog = Some(d);
+        }
+    }
+
+    pub(crate) fn secrets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let keys = self.list_keys(ctx);
+        let (secrets, place, ttl, wipe) = {
+            let s = self.store.lock().unwrap();
+            (s.secrets.clone(), s.vault.place(), s.settings.sensitive_ttl_secs as u64, s.settings.clear_clipboard_on_expire)
+        };
+        if self.sel_secret.is_none_or(|id| !secrets.iter().any(|x| x.id == id)) {
+            self.sel_secret = secrets.first().map(|x| x.id);
+        }
+        // Keyboard: ↑ ↓ move, Enter uses it (pastes if that's on), ⌘/Ctrl+Enter copies.
+        let q = self.secret_search.trim().to_lowercase();
+        let ids: Vec<u64> = secrets.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q)).map(|x| x.id).collect();
+        if keys.up || keys.down {
+            self.sel_secret = crate::app::step(&ids, self.sel_secret, if keys.up { -1 } else { 1 });
+            self.revealed_secret = None;
+            self.scroll_to_sel = true;
+        }
+        if let Some(n) = keys.quick {
+            if let Some(id) = ids.get(n) {
+                self.sel_secret = Some(*id);
+                self.pick(ctx, Pick::Secret(*id), How::Use);
+            }
+        }
+        if keys.enter || keys.copy_only {
+            if let Some(id) = self.sel_secret {
+                self.pick(ctx, Pick::Secret(id), if keys.enter { How::Use } else { How::CopyOnly });
+            }
+        }
+        // ⌘N new, ⌘I show / hide, ⌘P pin in history, ⌘⌫ delete (press twice to confirm).
+        if keys.new {
+            self.open_secret_dialog(None, "", "");
+        }
+        if let Some(id) = self.sel_secret {
+            if keys.show {
+                if self.revealed_secret.as_ref().is_some_and(|(x, _)| *x == id) {
+                    self.revealed_secret = None;
+                } else if let Ok(v) = self.store.lock().unwrap().read_secret(id) {
+                    self.revealed_secret = Some((id, v));
+                }
+            }
+            if keys.pin {
+                let mut s = self.store.lock().unwrap();
+                let pinned = s.secret_pinned(id);
+                s.set_secret_pinned(id, !pinned);
+            }
+            if keys.delete {
+                if self.confirm_delete_secret == Some(id) {
+                    let res = self.store.lock().unwrap().delete_secret(id);
+                    if res.is_ok() {
+                        self.toast(ctx, crate::i18n::t("Secret deleted"));
+                    }
+                    self.confirm_delete_secret = None;
+                    self.revealed_secret = None;
+                } else {
+                    self.confirm_delete_secret = Some(id);
+                }
+            }
+        }
+
+        Panel::left("secret-list")
+            .resizable(false)
+            .exact_size(260.0)
+            .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(12)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    section_label(ui, "SECRETS");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if crate::theme::Hint::hint(ui.small_button(crate::i18n::t("+ New")), "⌘", "N").clicked() {
+                            self.open_secret_dialog(None, "", "");
+                        }
+                    });
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.secret_search)
+                        .hint_text(crate::i18n::t("Find by name"))
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_space(4.0);
+                let q = self.secret_search.trim().to_lowercase();
+                egui::ScrollArea::vertical().id_salt("secrets").show(ui, |ui| {
+                    if secrets.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::t("No secrets yet. Press + New, or use “Save to Secrets” on a copied password or card."))
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    }
+                    for x in secrets.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q)) {
+                        let r = crate::theme::nav_item(ui, self.sel_secret == Some(x.id), crate::icons::Icon::Lock, &x.name, SECRET);
+                        if self.sel_secret == Some(x.id) && self.scroll_to_sel {
+                            r.scroll_to_me(None);
+                            self.scroll_to_sel = false;
+                        }
+                        if r.clicked() {
+                            self.sel_secret = Some(x.id);
+                            self.revealed_secret = None;
+                        }
+                        if r.double_clicked() {
+                            self.pick(ctx, Pick::Secret(x.id), How::Use);
+                        }
+                    }
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT).inner_margin(Margin::same(18)))
+            .show(ui, |ui| {
+                let weak = ui.visuals().weak_text_color();
+                let Some(meta) = self.sel_secret.and_then(|id| secrets.iter().find(|x| x.id == id).cloned()) else {
+                    ui.add_space(30.0);
+                    ui.vertical_centered(|ui| {
+                        crate::icons::show(ui, crate::icons::Icon::Lock, 40.0, SECRET);
+                        ui.label(RichText::new(crate::i18n::t("Keep passwords, card numbers and keys safe with a name.")).strong());
+                        ui.label(RichText::new(crate::i18n::tf("They are stored in {}, not in ClipCraft's files.", &[&place])).color(weak));
+                    });
+                    return;
+                };
+
+                ui.label(RichText::new(crate::i18n::t("Name")).color(weak));
+                let mut name = meta.name.clone();
+                if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() {
+                    let mut s = self.store.lock().unwrap();
+                    if let Some(m) = s.secrets.iter_mut().find(|x| x.id == meta.id) {
+                        m.name = name;
+                    }
+                    s.touch();
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(crate::i18n::t("Secret")).color(weak));
+                let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == meta.id).map(|(_, v)| v.clone());
+                egui::Frame::new()
+                    .fill(ui.visuals().extreme_bg_color)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let text = shown.clone().unwrap_or_else(|| "••••••••••••".into());
+                        ui.add(egui::Label::new(RichText::new(text).monospace().size(14.0)).wrap().selectable(shown.is_some()));
+                    });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if crate::theme::Hint::hint(crate::theme::primary_button(ui, "Copy"), "⌘", "⏎").clicked() {
+                        self.pick(ctx, Pick::Secret(meta.id), How::CopyOnly);
+                    }
+                    if crate::theme::Hint::hint(ui.button(crate::i18n::t("Paste")), "", "⏎").on_hover_text(crate::i18n::t("Copy and paste into the app you were using")).clicked() {
+                        self.pick(ctx, Pick::Secret(meta.id), How::Paste);
+                    }
+                    if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
+                        if shown.is_some() {
+                            self.revealed_secret = None;
+                        } else {
+                            let v = self.store.lock().unwrap().read_secret(meta.id);
+                            match v {
+                                Ok(v) => self.revealed_secret = Some((meta.id, v)),
+                                Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
+                            }
+                        }
+                    }
+                    let pinned = self.store.lock().unwrap().secret_pinned(meta.id);
+                    if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pin), if pinned { crate::i18n::t("Unpin from history") } else { crate::i18n::t("Pin in history") }, false), "⌘", "P")
+                        .on_hover_text(crate::i18n::t("Pinned secrets stay at the top of the history and the menu, by name only"))
+                        .clicked()
+                    {
+                        self.store.lock().unwrap().set_secret_pinned(meta.id, !pinned);
+                    }
+                    if self.confirm_delete_secret == Some(meta.id) {
+                        if crate::theme::Hint::hint(crate::theme::ghost_button(ui, "Delete for good", true), "⌘", "⌫").clicked() {
+                            let res = self.store.lock().unwrap().delete_secret(meta.id);
+                            match res {
+                                Ok(()) => self.toast(ctx, crate::i18n::t("Secret deleted")),
+                                Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't delete it: {}", &[&e])),
+                            }
+                            self.confirm_delete_secret = None;
+                            self.revealed_secret = None;
+                        }
+                        if ui.button(crate::i18n::t("Cancel")).clicked() {
+                            self.confirm_delete_secret = None;
+                        }
+                    } else if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), "Delete", true), "⌘", "⌫").clicked() {
+                        self.confirm_delete_secret = Some(meta.id);
+                    }
+                });
+                ui.add_space(10.0);
+                ui.separator();
+                egui::Grid::new("secret-info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                    ui.label(RichText::new(crate::i18n::t("Saved")).color(weak));
+                    ui.label(store::local_time(meta.created));
+                    ui.end_row();
+                    ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
+                    ui.label(if meta.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&meta.uses]) });
+                    ui.end_row();
+                    ui.label(RichText::new(crate::i18n::t("Stored in")).color(weak));
+                    ui.label(place);
+                    ui.end_row();
+                });
+                ui.add_space(6.0);
+                let note = if wipe {
+                    crate::i18n::tf("When you copy a secret it never enters the history, and it is wiped from the clipboard after {} (set in Settings).", &[&short_dur(ttl)])
+                } else {
+                    crate::i18n::t("When you copy a secret it never enters the history.").to_string()
+                };
+                ui.label(RichText::new(note).size(12.0).color(weak));
+            });
+    }
+
+    /// Detail pane for a secret shown in the history: name only, value on request.
+    pub(crate) fn secret_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &crate::store::Clip, sid: u64) {
+        let weak = ui.visuals().weak_text_color();
+        let (name, place, meta) = {
+            let s = self.store.lock().unwrap();
+            (
+                s.secret_name(sid).unwrap_or("Secret").to_string(),
+                s.vault.place(),
+                s.secrets.iter().find(|x| x.id == sid).cloned(),
+            )
+        };
+        ui.horizontal(|ui| {
+            crate::icons::show(ui, crate::icons::Icon::Lock, 18.0, SECRET);
+            ui.label(RichText::new(&name).strong().size(15.0));
+            crate::views::badge(ui, "Secret", SECRET);
+            if c.pinned {
+                crate::views::badge(ui, "Pinned", crate::app::PIN);
+            }
+        });
+        ui.add_space(6.0);
+        let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == sid).map(|(_, v)| v.clone());
+        ui.horizontal_wrapped(|ui| {
+            if crate::theme::Hint::hint(crate::theme::primary_button(ui, "Copy"), "⌘", "⏎").clicked() {
+                self.pick(ctx, Pick::Secret(sid), How::CopyOnly);
+            }
+            if crate::theme::Hint::hint(ui.button(crate::i18n::t("Paste")), "", "⏎").on_hover_text(crate::i18n::t("Copy and paste into the app you were using")).clicked() {
+                self.pick(ctx, Pick::Secret(sid), How::Paste);
+            }
+            if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
+                if shown.is_some() {
+                    self.revealed_secret = None;
+                } else {
+                    let v = self.store.lock().unwrap().read_secret(sid);
+                    match v {
+                        Ok(v) => self.revealed_secret = Some((sid, v)),
+                        Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
+                    }
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pin), if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") }, false), "⌘", "P").clicked() {
+                self.toggle_pin(c.id);
+            }
+            if crate::theme::Hint::hint(ui.button(crate::i18n::t("Open in Secrets")), "⌘", "O").clicked() {
+                self.tab = crate::app::Tab::Secrets;
+                self.sel_secret = Some(sid);
+            }
+            if ui
+                .button(crate::i18n::t("Remove from history"))
+                .hint("⌘", "⌫")
+                .on_hover_text(crate::i18n::t("The secret itself stays saved in Secrets"))
+                .clicked()
+            {
+                self.store.lock().unwrap().remove(c.id);
+                self.selected = None;
+            }
+        });
+        ui.add_space(8.0);
+        ui.separator();
+        egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+            if let Some(m) = &meta {
+                ui.label(RichText::new(crate::i18n::t("Saved")).color(weak));
+                ui.label(store::local_time(m.created));
+                ui.end_row();
+                ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
+                ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
+                ui.end_row();
+            }
+            ui.label(RichText::new(crate::i18n::t("Stored in")).color(weak));
+            ui.label(place);
+            ui.end_row();
+        });
+        ui.separator();
+        egui::Frame::new()
+            .fill(ui.visuals().extreme_bg_color)
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let text = shown.clone().unwrap_or_else(|| "••••••••••••".into());
+                ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0)).wrap().selectable(shown.is_some()));
+            });
+    }
+}

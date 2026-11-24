@@ -1,0 +1,1866 @@
+//! Data model: clipboard history, snippet folders and settings, plus saving to disk
+//! and the sensitive-content detector (card numbers, passwords, secret keys).
+
+use serde::{Deserialize, Serialize};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn hash_text(t: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    0u8.hash(&mut h);
+    t.hash(&mut h);
+    h.finish()
+}
+
+pub fn default_picture_name(width: usize, height: usize) -> String {
+    format!("Picture {width} × {height}")
+}
+
+pub fn secret_hash(id: u64) -> u64 {
+    let mut h = DefaultHasher::new();
+    2u8.hash(&mut h);
+    id.hash(&mut h);
+    h.finish()
+}
+
+pub fn hash_image(w: usize, hgt: usize, bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    1u8.hash(&mut h);
+    w.hash(&mut h);
+    hgt.hash(&mut h);
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sensitive {
+    Card,
+    Password,
+    SecretKey,
+    Manual,
+}
+
+impl Sensitive {
+    pub fn label(self) -> &'static str {
+        match self {
+            Sensitive::Card => crate::i18n::t("Card number"),
+            Sensitive::Password => crate::i18n::t("Password"),
+            Sensitive::SecretKey => crate::i18n::t("Secret key"),
+            Sensitive::Manual => crate::i18n::t("Temporary"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum ClipData {
+    Text(String),
+    Image { width: usize, height: usize },
+    /// A saved secret, shown by its name only; the value stays in the secure vault.
+    Secret { secret_id: u64 },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: u64,
+    pub data: ClipData,
+    pub hash: u64,
+    pub created: u64,
+    #[serde(default)]
+    pub last_used: u64,
+    #[serde(default)]
+    pub uses: u32,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub sensitive: Option<Sensitive>,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
+    /// A name the person gave it (used for pictures).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When it was first copied (`created` is the latest copy).
+    #[serde(default)]
+    pub first_copied: u64,
+    /// How many times it has been copied.
+    #[serde(default)]
+    pub copies: u32,
+    /// The app it was copied from, when known.
+    #[serde(default)]
+    pub source: Option<AppRef>,
+    /// Shown as code in this language (None: plain text).
+    #[serde(default)]
+    pub lang: Option<crate::code::Lang>,
+}
+
+impl Clip {
+    pub fn text(&self) -> Option<&str> {
+        match &self.data {
+            ClipData::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+    /// What the item is called in lists: its own name, or the default for pictures.
+    pub fn display_name(&self) -> Option<String> {
+        match &self.data {
+            ClipData::Image { width, height } => Some(
+                self.name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| default_picture_name(*width, *height)),
+            ),
+            _ => None,
+        }
+    }
+
+    pub fn is_image(&self) -> bool {
+        matches!(self.data, ClipData::Image { .. })
+    }
+    pub fn secret_id(&self) -> Option<u64> {
+        match self.data {
+            ClipData::Secret { secret_id } => Some(secret_id),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Snippet {
+    pub id: u64,
+    pub title: String,
+    pub content: String,
+    /// A picture snippet: its size (the picture itself is saved next to the history's).
+    #[serde(default)]
+    pub image: Option<(usize, usize)>,
+    /// A global shortcut that pastes this snippet straight away (may be empty).
+    #[serde(default)]
+    pub hotkey: String,
+    #[serde(default)]
+    pub created: u64,
+    #[serde(default)]
+    pub uses: u32,
+    /// Shown as code in this language (None: plain text).
+    #[serde(default)]
+    pub lang: Option<crate::code::Lang>,
+    /// What this snippet is for (optional). The quick pop-up shows it in a side panel after
+    /// the selection rests on the snippet for a moment.
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: u64,
+    pub name: String,
+    pub enabled: bool,
+    pub snippets: Vec<Snippet>,
+    /// A global shortcut that opens the quick pop-up with just this folder (may be empty).
+    #[serde(default)]
+    pub hotkey: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SensitiveAction {
+    /// Keep for a short time, then remove automatically.
+    Expire,
+    /// Never put it in the history at all.
+    Ignore,
+    /// Keep it like anything else (still masked, never written to disk).
+    Keep,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SortBy {
+    /// Most recently copied or used first.
+    LastUsed,
+    /// When it was first copied, newest first.
+    Copied,
+    /// Most used first.
+    MostUsed,
+}
+
+/// Where the quick pop-up appears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PopupPosition {
+    Cursor,
+    MenuIcon,
+    ScreenCenter,
+    LastPosition,
+}
+
+/// How typing in search finds items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchMode {
+    /// The words as typed (any case).
+    Exact,
+    /// The letters in order, with gaps ("mtng" finds "meeting").
+    Fuzzy,
+    /// A pattern (regular expression).
+    Regex,
+    /// Exact first, then pattern, then fuzzy.
+    Mixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Highlight {
+    Color,
+    Underline,
+    Off,
+}
+
+/// What the history / snippets shortcut opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpenMode {
+    /// A small list at the mouse pointer: search, pick, paste.
+    Popup,
+    /// The full ClipCraft window.
+    Window,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClearEvery {
+    Never,
+    Hour,
+    Day,
+    Week,
+}
+
+impl ClearEvery {
+    pub fn secs(self) -> Option<u64> {
+        match self {
+            ClearEvery::Never => None,
+            ClearEvery::Hour => Some(3600),
+            ClearEvery::Day => Some(86_400),
+            ClearEvery::Week => Some(7 * 86_400),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrayIconStyle {
+    Clipboard,
+    Stack,
+    Bookmark,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConfidentialAction {
+    /// Keep it for the temporary time, hidden.
+    Temporary,
+    /// Don't put it in the history.
+    Ignore,
+    /// Save it like anything else.
+    Record,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRef {
+    pub name: String,
+    /// Bundle id on macOS, program path on Windows (may be empty when typed by hand).
+    pub id: String,
+    /// Where the app lives, for showing its icon (may be empty).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+}
+
+impl AppRef {
+    pub fn matches(&self, other: &AppRef) -> bool {
+        let (a, b) = (self.id.to_lowercase(), other.id.to_lowercase());
+        // Same app, or one of its helpers (e.g. "com.vendor.app" and "com.vendor.app.helper").
+        let id_match = !a.is_empty()
+            && !b.is_empty()
+            && (a == b || (a.matches('.').count() >= 2 && b.starts_with(&format!("{a}.")))
+                || (b.matches('.').count() >= 2 && a.starts_with(&format!("{b}."))));
+        id_match || (!self.name.is_empty() && self.name.eq_ignore_ascii_case(&other.name))
+    }
+
+    /// Does a clipboard data type say the copy came from this app? Apps often add a type
+    /// named after themselves (1Password: "com.agilebits.onepassword").
+    pub fn owns_type(&self, ty: &str) -> bool {
+        let ty = ty.to_lowercase();
+        if ty.starts_with("public.") || ty.starts_with("com.apple.") || ty.starts_with("org.nspasteboard.") || ty.starts_with("ns") {
+            return false;
+        }
+        let id = self.id.to_lowercase();
+        // The vendor part of the bundle id ("com.vendor"), when it is specific enough.
+        let vendor: String = id.split('.').take(2).collect::<Vec<_>>().join(".");
+        let squashed: String = self.name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+        let mut keys: Vec<String> = Vec::new();
+        if !id.is_empty() {
+            keys.push(id.clone());
+        }
+        if vendor.matches('.').count() == 1 && vendor.len() > 6 && !["com.google", "com.microsoft"].contains(&vendor.as_str()) {
+            keys.push(vendor);
+        }
+        if squashed.len() >= 4 {
+            keys.push(squashed.clone());
+        }
+        // Well-known password managers whose clipboard type differs from their app id.
+        for (name, extra) in [
+            ("1password", &["agilebits", "onepassword"][..]),
+            ("bitwarden", &["bitwarden"][..]),
+            ("keepassxc", &["keepassxc"][..]),
+            ("keeweb", &["keeweb"][..]),
+            ("lastpass", &["lastpass"][..]),
+            ("dashlane", &["dashlane"][..]),
+            ("enpass", &["enpass", "sinew"][..]),
+            ("proton", &["proton"][..]),
+        ] {
+            if squashed.contains(name) || id.contains(name) {
+                keys.extend(extra.iter().map(|s| s.to_string()));
+            }
+        }
+        keys.iter().any(|k| ty.contains(k.as_str()))
+    }
+}
+
+/// What happened to the last copy (shown in Settings → Exclude apps).
+#[derive(Clone, Debug, Default)]
+pub struct LastCopy {
+    pub app: Option<String>,
+    pub saved: bool,
+    pub reason: &'static str,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub max_history: usize,
+    pub group_size: usize,
+    pub title_length: usize,
+    pub reorder_after_use: bool,
+    pub hide_after_use: bool,
+    pub auto_paste: bool,
+    pub save_text: bool,
+    pub save_images: bool,
+    pub max_age_days: u32,
+    pub detect_sensitive: bool,
+    pub sensitive_action: SensitiveAction,
+    pub sensitive_ttl_secs: u32,
+    pub clear_clipboard_on_expire: bool,
+    pub mask_sensitive: bool,
+    pub theme: ThemeChoice,
+    pub hotkey_history: String,
+    pub hotkey_snippets: String,
+    pub show_numbers: bool,
+    /// Bumped when defaults change so older settings files get upgraded.
+    #[serde(default)] // missing in old files -> 0, so they get upgraded
+    pub settings_rev: u32,
+    pub show_tray: bool,
+    pub close_to_tray: bool,
+    pub start_in_tray: bool,
+    pub hide_dock_in_tray: bool,
+    pub tray_inline: usize,
+    pub tray_show_snippets: bool,
+    // General
+    pub launch_at_login: bool,
+    pub sort_by: SortBy,
+    pub clear_on_quit: bool,
+    pub clear_every: ClearEvery,
+    pub last_auto_clear: u64,
+    pub tray_icon_style: TrayIconStyle,
+    // Menu
+    pub save_duplicates: bool,
+    pub replace_duplicate: bool,
+    pub tray_show_icons: bool,
+    pub numbers_from_zero: bool,
+    pub tray_number_shortcuts: bool,
+    pub snippets_above_history: bool,
+    pub tray_clear_item: bool,
+    pub confirm_clear: bool,
+    pub tray_show_images: bool,
+    pub tray_image_w: u32,
+    pub tray_image_h: u32,
+    pub tray_color_preview: bool,
+    // Types
+    pub confidential: ConfidentialAction,
+    pub ignore_remote: bool,
+    // Exclude
+    pub excluded_apps: Vec<AppRef>,
+    // Shortcuts
+    pub hotkey_secrets: String,
+    pub hotkey_clear: String,
+    pub hotkey_settings: String,
+    // Advanced
+    pub alt_deletes: bool,
+    pub shift_paste_deletes: bool,
+    /// Keep the interface still (no moving background, pulses or slides).
+    pub reduce_motion: bool,
+    /// What the history / snippets shortcut opens.
+    pub open_mode: OpenMode,
+    // Pop-up (ideas from Maccy)
+    pub popup_position: PopupPosition,
+    pub popup_last_pos: Option<(f32, f32)>,
+    pub search_mode: SearchMode,
+    pub highlight: Highlight,
+    pub popup_preview: bool,
+    pub popup_show_search: bool,
+    pub popup_show_footer: bool,
+    pub popup_app_icons: bool,
+    pub popup_color_swatch: bool,
+    pub popup_image_height: u32,
+    // Ignore
+    pub exclude_all_except: bool,
+    pub ignore_patterns: Vec<String>,
+    pub clear_system_clipboard: bool,
+    // Appearance
+    pub accent: crate::theme::Accent,
+    pub glow: f32,
+    pub glass: f32,
+    pub backdrop: crate::theme::Backdrop,
+    pub density: crate::theme::Density,
+    pub ui_scale: f32,
+    pub emoji_icons: bool,
+    pub tab_icons: bool,
+    pub mono_previews: bool,
+    pub language: crate::i18n::Language,
+    /// While ⌘ / Ctrl is held: show shortcut badges on buttons, and the shortcuts card.
+    pub shortcut_badges: bool,
+    pub shortcut_card: bool,
+    // Code
+    /// Mark copied text as code when it looks like code.
+    pub code_auto_detect: bool,
+    /// The language used by "Show as code" (None: guess it from the text).
+    pub code_default_lang: Option<crate::code::Lang>,
+    /// Spaces per level for the standard formatter.
+    pub code_indent: usize,
+    /// Run the formatter when a text is turned into code.
+    pub code_format_on_convert: bool,
+    /// Quick pop-up: seconds the selection rests on a snippet before its description opens
+    /// in a side panel (0: never on its own).
+    pub popup_desc_secs: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            max_history: 50,
+            group_size: 10,
+            title_length: 60,
+            reorder_after_use: true,
+            hide_after_use: true,
+            auto_paste: true,
+            save_text: true,
+            save_images: true,
+            max_age_days: 0,
+            detect_sensitive: true,
+            sensitive_action: SensitiveAction::Expire,
+            sensitive_ttl_secs: 60,
+            clear_clipboard_on_expire: true,
+            mask_sensitive: true,
+            theme: ThemeChoice::System,
+            hotkey_history: "CmdOrCtrl+Shift+V".into(),
+            hotkey_snippets: "CmdOrCtrl+Shift+B".into(),
+            show_numbers: true,
+            settings_rev: 2,
+            show_tray: true,
+            close_to_tray: true,
+            start_in_tray: false,
+            hide_dock_in_tray: true,
+            tray_inline: 10,
+            launch_at_login: false,
+            sort_by: SortBy::LastUsed,
+            clear_on_quit: false,
+            clear_every: ClearEvery::Never,
+            last_auto_clear: 0,
+            tray_icon_style: TrayIconStyle::Clipboard,
+            save_duplicates: true,
+            replace_duplicate: true,
+            tray_show_icons: true,
+            numbers_from_zero: false,
+            tray_number_shortcuts: true,
+            snippets_above_history: false,
+            tray_clear_item: true,
+            confirm_clear: true,
+            tray_show_images: true,
+            tray_image_w: 100,
+            tray_image_h: 32,
+            tray_color_preview: true,
+            confidential: ConfidentialAction::Temporary,
+            ignore_remote: false,
+            excluded_apps: Vec::new(),
+            hotkey_secrets: String::new(),
+            hotkey_clear: String::new(),
+            hotkey_settings: String::new(),
+            alt_deletes: true,
+            shift_paste_deletes: true,
+            reduce_motion: false,
+            open_mode: OpenMode::Popup,
+            popup_position: PopupPosition::Cursor,
+            popup_last_pos: None,
+            search_mode: SearchMode::Mixed,
+            highlight: Highlight::Color,
+            popup_preview: true,
+            popup_show_search: true,
+            popup_show_footer: true,
+            popup_app_icons: true,
+            popup_color_swatch: true,
+            popup_image_height: 40,
+            exclude_all_except: false,
+            ignore_patterns: Vec::new(),
+            clear_system_clipboard: false,
+            accent: crate::theme::Accent::Cyan,
+            glow: 1.0,
+            glass: 0.5,
+            backdrop: crate::theme::Backdrop::Animated,
+            density: crate::theme::Density::Comfortable,
+            ui_scale: 1.0,
+            emoji_icons: false,
+            tab_icons: true,
+            mono_previews: true,
+            language: crate::i18n::Language::System,
+            shortcut_badges: true,
+            shortcut_card: true,
+            tray_show_snippets: true,
+            code_auto_detect: false,
+            code_default_lang: None,
+            code_indent: 4,
+            code_format_on_convert: false,
+            popup_desc_secs: 2,
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct HistoryFile {
+    next_id: u64,
+    clips: Vec<Clip>,
+}
+
+pub struct Store {
+    pub clips: Vec<Clip>,
+    pub folders: Vec<Folder>,
+    pub settings: Settings,
+    pub next_id: u64,
+    /// Hash of whatever we last saw on (or put on) the system clipboard.
+    pub last_seen: u64,
+    pub paused: bool,
+    pub dirty: bool,
+    /// Decoded images, loaded on demand: id -> (width, height, rgba).
+    pub images: HashMap<u64, Arc<(usize, usize, Vec<u8>)>>,
+    pub data_dir: Option<PathBuf>,
+    /// Bumped whenever the history changes (so the UI can notice).
+    pub version: u64,
+    /// Ids that the monitor should clear from the system clipboard after expiring.
+    pub expired_hashes: Vec<u64>,
+    /// Names of the saved secrets (their values live in `vault`).
+    pub secrets: Vec<crate::secrets::SecretMeta>,
+    pub vault: crate::secrets::Vault,
+    /// (hash, when) — wipe the clipboard at `when` if it still holds that text.
+    pub clipboard_wipes: Vec<(u64, u64)>,
+    /// Key for recognising secret values (from the vault).
+    pub fp_key: Option<crate::secrets::FpKey>,
+    /// Apps seen in front lately (for the Exclude list), newest first; not saved.
+    pub recent_apps: Vec<AppRef>,
+    /// No settings were saved yet: show the welcome.
+    pub first_run: bool,
+    /// The app in front when the copy being added was made (set by the clipboard watcher).
+    pub copy_source: Option<AppRef>,
+    /// Skip the next copy ("Ignore next copy" in the menu).
+    pub ignore_next: bool,
+    /// What happened to the last copy (for the Exclude apps page).
+    pub last_copy: LastCopy,
+    /// The history database (None in memory-only stores, or if it couldn't be opened).
+    pub db: Option<crate::db::HistoryDb>,
+    /// Compiled "ignore text matching" patterns, and the settings text they were built from.
+    ignore_rx: Vec<regex::Regex>,
+    ignore_rx_src: String,
+}
+
+impl Store {
+    pub fn empty(data_dir: Option<PathBuf>) -> Self {
+        Self {
+            clips: Vec::new(),
+            folders: Vec::new(),
+            settings: Settings::default(),
+            next_id: 1,
+            last_seen: 0,
+            paused: false,
+            dirty: false,
+            images: HashMap::new(),
+            data_dir,
+            version: 0,
+            expired_hashes: Vec::new(),
+            secrets: Vec::new(),
+            vault: crate::secrets::Vault::Memory(HashMap::new()),
+            clipboard_wipes: Vec::new(),
+            fp_key: None,
+            recent_apps: Vec::new(),
+            first_run: false,
+            copy_source: None,
+            ignore_next: false,
+            last_copy: LastCopy::default(),
+            db: None,
+            ignore_rx: Vec::new(),
+            ignore_rx_src: String::new(),
+        }
+    }
+
+    pub fn default_dir() -> Option<PathBuf> {
+        if let Some(d) = std::env::var_os("CLIPCRAFT_DATA_DIR") {
+            return Some(PathBuf::from(d));
+        }
+        dirs::data_dir().map(|d| d.join("ClipCraft"))
+    }
+
+    pub fn load() -> Self {
+        let dir = Self::default_dir();
+        let mut s = Self::empty(dir.clone());
+        s.vault = crate::secrets::Vault::System;
+        if let Some(dir) = &dir {
+            if let Ok(b) = std::fs::read(dir.join("secrets.json")) {
+                if let Ok(v) = serde_json::from_slice(&b) {
+                    s.secrets = v;
+                }
+            }
+            let _ = std::fs::create_dir_all(dir.join("images"));
+            s.first_run = !dir.join("settings.json").exists();
+            if let Ok(b) = std::fs::read(dir.join("settings.json")) {
+                if let Ok(v) = serde_json::from_slice::<Settings>(&b) {
+                    s.settings = v;
+                    if s.settings.settings_rev < 2 {
+                        // Pasting after picking an item is now on by default, like the original.
+                        s.settings.auto_paste = true;
+                        s.settings.settings_rev = 2;
+                    }
+                }
+            }
+            // History lives in SQLite (history.db). An older history.json is moved over once
+            // and then kept aside as history.json.migrated.
+            let old_json = dir.join("history.json");
+            match crate::db::HistoryDb::open(&dir.join("history.db")) {
+                Ok(mut db) => {
+                    if db.is_empty() && old_json.exists() {
+                        if let Ok(v) = std::fs::read(&old_json).map_err(|_| ()).and_then(|b| serde_json::from_slice::<HistoryFile>(&b).map_err(|_| ())) {
+                            s.clips = v.clips;
+                            s.next_id = v.next_id.max(1);
+                            if db.sync(&s.clips, s.next_id).is_ok() {
+                                let _ = std::fs::rename(&old_json, dir.join("history.json.migrated"));
+                            }
+                        }
+                    } else if let Ok((clips, next_id)) = db.load() {
+                        s.clips = clips;
+                        s.next_id = next_id.max(1);
+                    }
+                    s.db = Some(db);
+                }
+                Err(e) => {
+                    // Couldn't open the database: keep using the plain file.
+                    eprintln!("history database unavailable ({e}); using history.json");
+                    if let Ok(b) = std::fs::read(&old_json) {
+                        if let Ok(v) = serde_json::from_slice::<HistoryFile>(&b) {
+                            s.clips = v.clips;
+                            s.next_id = v.next_id.max(1);
+                        }
+                    }
+                }
+            }
+            // Starter snippets come in the computer's language.
+            crate::i18n::set_language(s.settings.language);
+            match std::fs::read(dir.join("snippets.json")) {
+                Ok(b) => {
+                    if let Ok(v) = serde_json::from_slice(&b) {
+                        s.folders = v;
+                    }
+                }
+                Err(_) => s.folders = starter_folders(&mut s.next_id),
+            }
+        }
+        for c in &s.clips {
+            s.next_id = s.next_id.max(c.id + 1);
+        }
+        for x in &s.secrets {
+            s.next_id = s.next_id.max(x.id + 1);
+        }
+        s.init_fingerprints();
+        for f in &s.folders {
+            s.next_id = s.next_id.max(f.id + 1);
+            for sn in &f.snippets {
+                s.next_id = s.next_id.max(sn.id + 1);
+            }
+        }
+        s
+    }
+
+    pub fn new_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    pub fn touch(&mut self) {
+        self.dirty = true;
+        self.version += 1;
+    }
+
+    pub fn save(&mut self) {
+        self.dirty = false;
+        let Some(dir) = &self.data_dir else { return };
+        let _ = std::fs::create_dir_all(dir);
+        // Sensitive items live in memory only and are never written to disk.
+        let synced = match &mut self.db {
+            Some(db) => match db.sync(&self.clips, self.next_id) {
+                Ok(_) => true,
+                Err(e) => {
+                    eprintln!("could not save history: {e}");
+                    false
+                }
+            },
+            None => false,
+        };
+        if !synced {
+            let file = HistoryFile {
+                next_id: self.next_id,
+                clips: self.clips.iter().filter(|c| c.sensitive.is_none()).cloned().collect(),
+            };
+            write_json(&dir.join("history.json"), &file);
+        }
+        write_json(&dir.join("snippets.json"), &self.folders);
+        write_json(&dir.join("settings.json"), &self.settings);
+        // Only names and dates; the values are in the system's secure store.
+        write_json(&dir.join("secrets.json"), &self.secrets);
+    }
+
+    /// Save a named secret into the secure store. Plain copies of it in the history are
+    /// replaced by one entry that shows only the name (with a padlock).
+    pub fn add_secret(&mut self, name: &str, value: &str) -> Result<u64, String> {
+        let id = self.new_id();
+        self.vault.set(id, value)?;
+        if self.fp_key.is_none() {
+            self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
+        }
+        let fp = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        let name = if name.trim().is_empty() { "Untitled secret" } else { name.trim() };
+        self.secrets.push(crate::secrets::SecretMeta {
+            id,
+            name: name.to_string(),
+            created: now_secs(),
+            last_used: 0,
+            uses: 0,
+            fp,
+        });
+        if !self.absorb_plain_copies() {
+            self.add_secret_ref(id);
+        }
+        self.touch();
+        Ok(id)
+    }
+
+    /// Which saved secret this text is, if any.
+    pub fn secret_for_text(&self, text: &str) -> Option<u64> {
+        let key = self.fp_key?;
+        let fp = crate::secrets::fingerprint(&key, text);
+        self.secrets.iter().find(|x| x.fp == Some(fp)).map(|x| x.id)
+    }
+
+    /// Turn plain-text history items that equal a saved secret into its name-only entry
+    /// (the newest copy keeps its place; extra copies are dropped). Returns true if any changed.
+    pub fn absorb_plain_copies(&mut self) -> bool {
+        if self.fp_key.is_none() || self.secrets.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        let mut i = 0;
+        while i < self.clips.len() {
+            let sid = self.clips[i].text().and_then(|t| self.secret_for_text(t));
+            if let Some(sid) = sid {
+                changed = true;
+                if self.clips.iter().any(|c| c.secret_id() == Some(sid)) {
+                    self.clips.remove(i);
+                    continue;
+                }
+                let c = &mut self.clips[i];
+                c.data = ClipData::Secret { secret_id: sid };
+                c.hash = secret_hash(sid);
+                c.sensitive = None;
+                c.expires_at = None;
+            }
+            i += 1;
+        }
+        if changed {
+            self.touch();
+        }
+        changed
+    }
+
+    /// At start-up: load the fingerprint key from ClipCraft's folder and tidy the history.
+    /// This never opens the Keychain (so macOS never asks for a password when the app starts);
+    /// secrets without a fingerprint get one the first time they are used or shown.
+    pub fn init_fingerprints(&mut self) {
+        let (key, new) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
+        self.fp_key = Some(key);
+        if new && self.secrets.iter().any(|x| x.fp.is_some()) {
+            // Made with an older key: they are refreshed as each secret is used.
+            for x in self.secrets.iter_mut() {
+                x.fp = None;
+            }
+            self.touch();
+        }
+        self.absorb_plain_copies();
+    }
+
+    /// Read a secret's value from the vault (only when the person uses or shows it),
+    /// filling in its fingerprint if it had none.
+    pub fn read_secret(&mut self, id: u64) -> Result<String, String> {
+        let v = self.vault.get(id)?;
+        if let (Some(key), Some(m)) = (self.fp_key, self.secrets.iter_mut().find(|x| x.id == id)) {
+            if m.fp.is_none() {
+                m.fp = Some(crate::secrets::fingerprint(&key, &v));
+                self.absorb_plain_copies();
+                self.touch();
+            }
+        }
+        Ok(v)
+    }
+
+    pub fn delete_secret(&mut self, id: u64) -> Result<(), String> {
+        self.vault.delete(id)?;
+        self.secrets.retain(|x| x.id != id);
+        self.clips.retain(|c| c.secret_id() != Some(id));
+        self.touch();
+        Ok(())
+    }
+
+    /// Read a secret's value and count it as used.
+    pub fn use_secret(&mut self, id: u64) -> Result<String, String> {
+        let v = self.read_secret(id)?;
+        if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
+            m.uses += 1;
+            m.last_used = now_secs();
+        }
+        if self.settings.sort_by == SortBy::LastUsed {
+            self.add_secret_ref(id);
+        }
+        self.touch();
+        Ok(v)
+    }
+
+    /// A snippet by id, with the folder it is in.
+    pub fn snippet(&self, id: u64) -> Option<(&Folder, &Snippet)> {
+        self.folders.iter().find_map(|f| f.snippets.iter().find(|s| s.id == id).map(|s| (f, s)))
+    }
+
+    pub fn snippet_mut(&mut self, id: u64) -> Option<&mut Snippet> {
+        self.folders.iter_mut().find_map(|f| f.snippets.iter_mut().find(|s| s.id == id))
+    }
+
+    /// The language a text would be shown in when turned into code: the default from the
+    /// settings, or a guess from the text itself.
+    pub fn code_lang_for(&self, text: &str) -> Option<crate::code::Lang> {
+        self.settings.code_default_lang.or_else(|| crate::code::detect(text))
+    }
+
+    /// Show a text item as code in `lang` (None: back to plain text). With "format when
+    /// turning into code" on, the text is tidied too (silently skipped if it can't be).
+    pub fn set_clip_lang(&mut self, id: u64, lang: Option<crate::code::Lang>) {
+        let auto = self.settings.code_format_on_convert;
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else { return };
+        if !matches!(c.data, ClipData::Text(_)) || c.sensitive.is_some() {
+            return;
+        }
+        let was = c.lang;
+        c.lang = lang;
+        self.touch();
+        if auto && was.is_none() && lang.is_some() {
+            let _ = self.format_clip(id);
+        }
+    }
+
+    /// Run the standard formatter on a text item marked as code. Ok(true): the text changed;
+    /// Ok(false): it was already tidy; Err: why it couldn't be formatted (the text is kept).
+    pub fn format_clip(&mut self, id: u64) -> Result<bool, String> {
+        let indent = self.settings.code_indent;
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else { return Ok(false) };
+        let (Some(lang), ClipData::Text(text)) = (c.lang, &c.data) else { return Ok(false) };
+        let new = crate::code::format(text, lang, indent)?;
+        if new == *text || new.trim().is_empty() {
+            return Ok(false);
+        }
+        c.hash = hash_text(&new);
+        c.data = ClipData::Text(new);
+        self.touch();
+        Ok(true)
+    }
+
+    /// Show a text snippet as code in `lang` (None: plain text again).
+    pub fn set_snippet_lang(&mut self, id: u64, lang: Option<crate::code::Lang>) {
+        let auto = self.settings.code_format_on_convert;
+        let Some(sn) = self.snippet_mut(id) else { return };
+        if sn.image.is_some() {
+            return;
+        }
+        let was = sn.lang;
+        sn.lang = lang;
+        self.touch();
+        if auto && was.is_none() && lang.is_some() {
+            let _ = self.format_snippet(id);
+        }
+    }
+
+    /// Run the standard formatter on a code snippet (see `format_clip`).
+    pub fn format_snippet(&mut self, id: u64) -> Result<bool, String> {
+        let indent = self.settings.code_indent;
+        let Some(sn) = self.snippet_mut(id) else { return Ok(false) };
+        let Some(lang) = sn.lang else { return Ok(false) };
+        let new = crate::code::format(&sn.content, lang, indent)?;
+        if new == sn.content || new.trim().is_empty() {
+            return Ok(false);
+        }
+        sn.content = new;
+        self.touch();
+        Ok(true)
+    }
+
+    /// Make sure there is at least one folder, and return the index of `folder` (or the first).
+    fn folder_index(&mut self, folder: Option<u64>) -> usize {
+        if self.folders.is_empty() {
+            let id = self.new_id();
+            self.folders.push(Folder { id, name: crate::i18n::t("Saved").into(), enabled: true, ..Default::default() });
+        }
+        folder.and_then(|f| self.folders.iter().position(|x| x.id == f)).unwrap_or(0)
+    }
+
+    /// Add a new text snippet to a folder. Returns its id.
+    pub fn add_text_snippet(&mut self, folder: Option<u64>, title: &str, content: &str) -> u64 {
+        let id = self.new_id();
+        let idx = self.folder_index(folder);
+        self.folders[idx].snippets.push(Snippet {
+            id,
+            title: title.to_string(),
+            content: content.to_string(),
+            created: now_secs(),
+            ..Default::default()
+        });
+        self.touch();
+        id
+    }
+
+    /// Copy a history item (text or picture) into a snippet folder. Temporary items and
+    /// secrets can't become snippets. Returns the new snippet's id.
+    pub fn add_snippet_from_clip(&mut self, clip_id: u64, folder: Option<u64>) -> Option<u64> {
+        let clip = self.clips.iter().find(|c| c.id == clip_id)?.clone();
+        if clip.sensitive.is_some() {
+            return None;
+        }
+        match &clip.data {
+            ClipData::Text(t) => {
+                let title: String = t.trim().lines().next().unwrap_or("").chars().take(40).collect();
+                let id = self.add_text_snippet(folder, &title, t);
+                if let Some(sn) = self.snippet_mut(id) {
+                    sn.lang = clip.lang;
+                }
+                Some(id)
+            }
+            ClipData::Image { width, height } => {
+                let img = self.image(clip_id)?;
+                let id = self.new_id();
+                if let Some(path) = self.image_path(id) {
+                    if let Some(buf) = image::RgbaImage::from_raw(*width as u32, *height as u32, img.2.clone()) {
+                        let _ = buf.save(path);
+                    }
+                }
+                self.images.insert(id, img);
+                let idx = self.folder_index(folder);
+                self.folders[idx].snippets.push(Snippet {
+                    id,
+                    title: clip.display_name().unwrap_or_default(),
+                    image: Some((*width, *height)),
+                    created: now_secs(),
+                    ..Default::default()
+                });
+                self.touch();
+                Some(id)
+            }
+            ClipData::Secret { .. } => None,
+        }
+    }
+
+    /// Delete a snippet (and its picture file, if it had one).
+    pub fn remove_snippet(&mut self, id: u64) {
+        let mut had_image = false;
+        for f in self.folders.iter_mut() {
+            if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
+                had_image = f.snippets[pos].image.is_some();
+                f.snippets.remove(pos);
+            }
+        }
+        if had_image {
+            self.forget_image(id);
+        }
+        self.touch();
+    }
+
+    pub fn secret_name(&self, id: u64) -> Option<&str> {
+        self.secrets.iter().find(|x| x.id == id).map(|x| x.name.as_str())
+    }
+
+    /// Put a secret at the top of the history (by name only), or move it there.
+    pub fn add_secret_ref(&mut self, secret_id: u64) {
+        let now = now_secs();
+        if let Some(pos) = self.clips.iter().position(|c| c.secret_id() == Some(secret_id)) {
+            let mut c = self.clips.remove(pos);
+            c.created = now;
+            self.clips.insert(0, c);
+        } else {
+            let id = self.new_id();
+            self.clips.insert(
+                0,
+                Clip {
+                    id,
+                    data: ClipData::Secret { secret_id },
+                    hash: secret_hash(secret_id),
+                    created: now,
+                    last_used: 0,
+                    uses: 0,
+                    pinned: false,
+                    sensitive: None,
+                    expires_at: None,
+                    name: None,
+                    first_copied: now,
+                    copies: 1,
+                    source: None,
+                    lang: None,
+                },
+            );
+            self.trim();
+        }
+        self.touch();
+    }
+
+    /// Pin or unpin a secret's entry in the history (adding the entry if needed).
+    pub fn set_secret_pinned(&mut self, secret_id: u64, pinned: bool) {
+        if !self.clips.iter().any(|c| c.secret_id() == Some(secret_id)) {
+            self.add_secret_ref(secret_id);
+        }
+        if let Some(c) = self.clips.iter_mut().find(|c| c.secret_id() == Some(secret_id)) {
+            c.pinned = pinned;
+        }
+        self.touch();
+    }
+
+    pub fn secret_pinned(&self, secret_id: u64) -> bool {
+        self.clips.iter().any(|c| c.secret_id() == Some(secret_id) && c.pinned)
+    }
+
+    pub fn rename_clip(&mut self, id: u64, name: &str) {
+        if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
+            let n = name.trim();
+            c.name = if n.is_empty() { None } else { Some(n.to_string()) };
+        }
+        self.touch();
+    }
+
+    /// Turn a history item into a secret entry in place (its text is dropped from the history).
+    pub fn convert_to_secret_ref(&mut self, clip_id: u64, secret_id: u64) {
+        if let Some(c) = self.clips.iter_mut().find(|c| c.id == clip_id) {
+            c.data = ClipData::Secret { secret_id };
+            c.hash = secret_hash(secret_id);
+            c.sensitive = None;
+            c.expires_at = None;
+        } else {
+            self.add_secret_ref(secret_id);
+        }
+        self.touch();
+    }
+
+    fn image_path(&self, id: u64) -> Option<PathBuf> {
+        self.data_dir
+            .as_ref()
+            .map(|d| d.join("images").join(format!("{id}.png")))
+    }
+
+    pub fn image(&mut self, id: u64) -> Option<Arc<(usize, usize, Vec<u8>)>> {
+        if let Some(i) = self.images.get(&id) {
+            return Some(i.clone());
+        }
+        let path = self.image_path(id)?;
+        let img = image::open(path).ok()?.to_rgba8();
+        let entry = Arc::new((img.width() as usize, img.height() as usize, img.into_raw()));
+        self.images.insert(id, entry.clone());
+        Some(entry)
+    }
+
+    /// Add copied text. Returns true if the history changed.
+    pub fn add_text(&mut self, text: String) -> bool {
+        self.add_text_marked(text, false)
+    }
+
+    /// Add copied text; `confidential` is set when the app it came from marked it so
+    /// (password managers do).
+    pub fn add_text_marked(&mut self, text: String, confidential: bool) -> bool {
+        if text.trim().is_empty() || !self.settings.save_text {
+            return false;
+        }
+        if confidential && self.settings.confidential == ConfidentialAction::Ignore {
+            return false;
+        }
+        if self.ignored_by_pattern(&text) {
+            return false;
+        }
+        // A copy of a saved secret shows up by its name with a padlock, never as plain text.
+        if let Some(sid) = self.secret_for_text(&text) {
+            self.add_secret_ref(sid);
+            return true;
+        }
+        let hash = hash_text(&text);
+        let sensitive = if self.settings.detect_sensitive {
+            detect_sensitive(&text)
+        } else {
+            None
+        };
+        if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
+            return false;
+        }
+        let sensitive = if confidential && self.settings.confidential == ConfidentialAction::Temporary {
+            Some(sensitive.unwrap_or(Sensitive::Manual))
+        } else {
+            sensitive
+        };
+        let now = now_secs();
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            if !self.settings.save_duplicates {
+                return false; // already in the history; leave it where it is
+            }
+            if self.settings.replace_duplicate {
+                // Same content copied again: move it to the top.
+                let mut c = self.clips.remove(pos);
+                c.created = now;
+                c.copies = c.copies.max(1) + 1;
+                if self.copy_source.is_some() {
+                    c.source = self.copy_source.clone();
+                }
+                self.clips.insert(0, c);
+                self.touch();
+                return true;
+            }
+        }
+        let ttl = self.settings.sensitive_ttl_secs as u64;
+        let expires_at = match (sensitive, self.settings.sensitive_action) {
+            _ if confidential && self.settings.confidential == ConfidentialAction::Temporary => Some(now + ttl),
+            (Some(_), SensitiveAction::Expire) => Some(now + ttl),
+            _ => None,
+        };
+        let id = self.new_id();
+        // Only ordinary text is looked at; temporary items stay as they are.
+        let lang = if self.settings.code_auto_detect && sensitive.is_none() { crate::code::detect(&text) } else { None };
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Text(text),
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive,
+                expires_at,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: self.copy_source.clone(),
+                lang,
+            },
+        );
+        self.trim();
+        self.touch();
+        true
+    }
+
+    pub fn add_image(&mut self, width: usize, height: usize, rgba: Vec<u8>, hash: u64) -> bool {
+        if !self.settings.save_images {
+            return false;
+        }
+        let now = now_secs();
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            let mut c = self.clips.remove(pos);
+            c.created = now;
+            c.copies = c.copies.max(1) + 1;
+            self.clips.insert(0, c);
+            self.touch();
+            return true;
+        }
+        let id = self.new_id();
+        if let Some(path) = self.image_path(id) {
+            if let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone()) {
+                let _ = buf.save(path);
+            }
+        }
+        self.images.insert(id, Arc::new((width, height, rgba)));
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Image { width, height },
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: None,
+                expires_at: None,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: self.copy_source.clone(),
+                lang: None,
+            },
+        );
+        self.trim();
+        self.touch();
+        true
+    }
+
+    /// Keep the history within its size limit (pinned items don't count).
+    pub fn trim(&mut self) {
+        let max = self.settings.max_history.max(1);
+        let mut unpinned = 0;
+        let mut removed = Vec::new();
+        self.clips.retain(|c| {
+            if c.pinned {
+                return true;
+            }
+            unpinned += 1;
+            if unpinned > max {
+                removed.push(c.id);
+                false
+            } else {
+                true
+            }
+        });
+        for id in removed {
+            self.forget_image(id);
+        }
+    }
+
+    fn forget_image(&mut self, id: u64) {
+        self.images.remove(&id);
+        if let Some(p) = self.image_path(id) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        if let Some(pos) = self.clips.iter().position(|c| c.id == id) {
+            let c = self.clips.remove(pos);
+            if c.is_image() {
+                self.forget_image(id);
+            }
+            self.touch();
+        }
+    }
+
+    pub fn clear(&mut self, keep_pinned: bool) {
+        let ids: Vec<u64> = self
+            .clips
+            .iter()
+            .filter(|c| !(keep_pinned && c.pinned))
+            .map(|c| c.id)
+            .collect();
+        for id in ids {
+            self.remove(id);
+        }
+    }
+
+    /// Remove sensitive items whose time is up, and old items if an age limit is set.
+    pub fn expire(&mut self, now: u64) -> bool {
+        let max_age = self.settings.max_age_days as u64 * 86_400;
+        let mut gone = Vec::new();
+        for c in &self.clips {
+            let timed_out = c.expires_at.is_some_and(|t| now >= t) && !c.pinned;
+            let too_old = max_age > 0 && !c.pinned && now.saturating_sub(c.created) > max_age;
+            if timed_out || too_old {
+                gone.push((c.id, c.hash, timed_out));
+            }
+        }
+        if gone.is_empty() {
+            return false;
+        }
+        for (id, hash, timed_out) in gone {
+            if timed_out && self.settings.clear_clipboard_on_expire {
+                self.expired_hashes.push(hash);
+            }
+            self.remove(id);
+        }
+        true
+    }
+
+    /// The history in the order chosen in Settings ("Sort history by").
+    pub fn ordered(&self) -> Vec<&Clip> {
+        let mut v: Vec<&Clip> = self.clips.iter().collect();
+        match self.settings.sort_by {
+            SortBy::LastUsed => {}
+            SortBy::Copied => v.sort_by(|a, b| b.created.cmp(&a.created)),
+            SortBy::MostUsed => v.sort_by(|a, b| b.uses.cmp(&a.uses)),
+        }
+        v
+    }
+
+    /// "Clear history periodically": returns true when it cleared now.
+    pub fn auto_clear_due(&mut self, now: u64) -> bool {
+        let Some(every) = self.settings.clear_every.secs() else { return false };
+        if self.settings.last_auto_clear == 0 {
+            self.settings.last_auto_clear = now;
+            self.touch();
+            return false;
+        }
+        if now.saturating_sub(self.settings.last_auto_clear) >= every {
+            self.settings.last_auto_clear = now;
+            self.clear(true);
+            return true;
+        }
+        false
+    }
+
+    /// Does the text match one of the "ignore text matching" patterns in Settings?
+    pub fn ignored_by_pattern(&mut self, text: &str) -> bool {
+        let src = self.settings.ignore_patterns.join("\n");
+        if src != self.ignore_rx_src {
+            self.ignore_rx = self
+                .settings
+                .ignore_patterns
+                .iter()
+                .filter(|p| !p.trim().is_empty())
+                .filter_map(|p| regex::Regex::new(p.trim()).ok())
+                .collect();
+            self.ignore_rx_src = src;
+        }
+        let t = text.trim();
+        self.ignore_rx.iter().any(|r| r.is_match(t))
+    }
+
+    pub fn note_recent_app(&mut self, app: &AppRef) {
+        if self.recent_apps.first().is_some_and(|a| a == app) {
+            return;
+        }
+        self.recent_apps.retain(|a| a != app);
+        self.recent_apps.insert(0, app.clone());
+        self.recent_apps.truncate(15);
+    }
+
+    /// Should a copy be ignored because of the Exclude list? Checks the app in front now, the
+    /// one in front just before (in case you switched right after copying), and the clipboard's
+    /// data types (some apps copy without coming to the front). Returns the matching app name.
+    pub fn excluded_copy(&self, front: Option<&AppRef>, before: Option<&AppRef>, types: &[String]) -> Option<String> {
+        let list = &self.settings.excluded_apps;
+        let by_app = |a: Option<&AppRef>| a.and_then(|a| list.iter().find(|e| e.matches(a)));
+        let by_type = list.iter().find(|e| types.iter().any(|t| e.owns_type(t)));
+        let listed = by_app(front).or(by_app(before)).or(by_type);
+        if self.settings.exclude_all_except {
+            // Allow-list: ignore unless the copy comes from a listed app.
+            match listed {
+                Some(_) => None,
+                None => Some(front.map(|a| a.name.clone()).unwrap_or_else(|| "another app".into())),
+            }
+        } else {
+            listed.map(|e| e.name.clone())
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_excluded(&self, app: &AppRef) -> bool {
+        let listed = self.settings.excluded_apps.iter().any(|a| a.matches(app));
+        // "Ignore all apps except the listed ones" turns the list into an allow-list.
+        if self.settings.exclude_all_except { !listed } else { listed }
+    }
+
+    pub fn mark_used(&mut self, id: u64) {
+        let reorder = self.settings.sort_by == SortBy::LastUsed;
+        if let Some(pos) = self.clips.iter().position(|c| c.id == id) {
+            let now = now_secs();
+            self.clips[pos].uses += 1;
+            self.clips[pos].last_used = now;
+            self.last_seen = self.clips[pos].hash;
+            if reorder && pos > 0 && !self.clips[pos].pinned {
+                let c = self.clips.remove(pos);
+                self.clips.insert(0, c);
+            }
+            self.touch();
+        }
+    }
+}
+
+fn write_json<T: Serialize>(path: &std::path::Path, value: &T) {
+    if let Ok(b) = serde_json::to_vec_pretty(value) {
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, b).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+}
+
+pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
+    let mut id = || {
+        let v = *next_id;
+        *next_id += 1;
+        v
+    };
+    vec![
+        Folder {
+            id: id(),
+            name: crate::i18n::t("Replies").into(),
+            enabled: true,
+            snippets: vec![
+                Snippet {
+                    id: id(),
+                    title: crate::i18n::t("Thanks").into(),
+                    content: crate::i18n::t("Thanks for getting in touch! I'll get back to you soon.").into(),
+                    ..Default::default()
+                },
+                Snippet {
+                    id: id(),
+                    title: crate::i18n::t("Signature").into(),
+                    content: crate::i18n::t("Best regards,\nYour Name").into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        Folder {
+            id: id(),
+            name: crate::i18n::t("Stamps").into(),
+            enabled: true,
+            snippets: vec![
+                Snippet {
+                    id: id(),
+                    title: crate::i18n::t("Today's date").into(),
+                    content: "{date}".into(),
+                    ..Default::default()
+                },
+                Snippet {
+                    id: id(),
+                    title: crate::i18n::t("Date and time").into(),
+                    content: "{date} {time}".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+    ]
+}
+
+/// Fill snippet placeholders: {date}, {time}, {clipboard}.
+pub fn expand_placeholders(content: &str, clipboard: Option<&str>) -> String {
+    let now = chrono::Local::now();
+    content
+        .replace("{date}", &now.format("%Y-%m-%d").to_string())
+        .replace("{time}", &now.format("%H:%M").to_string())
+        .replace("{clipboard}", clipboard.unwrap_or(""))
+}
+
+pub fn local_time(secs: u64) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_opt(secs as i64, 0)
+        .single()
+        .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- sensitive detection
+
+pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
+    let t = text.trim();
+    if t.is_empty() || t.len() > 4096 {
+        return None;
+    }
+    if is_card_number(t) {
+        return Some(Sensitive::Card);
+    }
+    if is_secret_key(t) {
+        return Some(Sensitive::SecretKey);
+    }
+    if is_password_like(t) {
+        return Some(Sensitive::Password);
+    }
+    None
+}
+
+fn is_card_number(t: &str) -> bool {
+    if !t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
+        return false;
+    }
+    let digits: Vec<u32> = t.chars().filter_map(|c| c.to_digit(10)).collect();
+    if !(13..=19).contains(&digits.len()) {
+        return false;
+    }
+    // Luhn checksum.
+    let mut sum = 0;
+    for (i, d) in digits.iter().rev().enumerate() {
+        let mut v = *d;
+        if i % 2 == 1 {
+            v *= 2;
+            if v > 9 {
+                v -= 9;
+            }
+        }
+        sum += v;
+    }
+    sum % 10 == 0
+}
+
+fn is_secret_key(t: &str) -> bool {
+    if t.contains("-----BEGIN") && t.contains("PRIVATE KEY") {
+        return true;
+    }
+    if t.contains(char::is_whitespace) || t.len() < 16 {
+        return false;
+    }
+    const PREFIXES: [&str; 12] = [
+        "sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-",
+        "xoxp-", "AIza", "AKIA",
+    ];
+    if PREFIXES.iter().any(|p| t.starts_with(p)) {
+        return true;
+    }
+    // JSON web token: three base64url parts.
+    let parts: Vec<&str> = t.split('.').collect();
+    parts.len() == 3
+        && t.starts_with("eyJ")
+        && parts.iter().all(|p| {
+            p.len() >= 8
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+}
+
+fn is_password_like(t: &str) -> bool {
+    let n = t.chars().count();
+    if !(8..=64).contains(&n) || t.contains(char::is_whitespace) {
+        return false;
+    }
+    if t.contains("://") || t.starts_with('/') || t.starts_with('~') || t.starts_with('.') {
+        return false;
+    }
+    if t.contains('@') && t.rsplit('@').next().is_some_and(|d| d.contains('.')) && !t.contains('!') {
+        return false; // looks like an e-mail address
+    }
+    let lower = t.chars().any(|c| c.is_lowercase());
+    let upper = t.chars().any(|c| c.is_uppercase());
+    let digit = t.chars().any(|c| c.is_ascii_digit());
+    let symbol = t.chars().any(|c| !c.is_alphanumeric());
+    let classes = [lower, upper, digit, symbol].iter().filter(|b| **b).count();
+    if classes < 3 || !(digit || symbol) {
+        return false;
+    }
+    // Code-like tokens (foo.bar(), a::b, x=y) are not passwords.
+    let codey = ["()", "::", "->", "=>", "</", "/>", "{", "}", ";"];
+    !codey.iter().any(|s| t.contains(s))
+}
+
+pub fn mask(text: &str, kind: Sensitive) -> String {
+    let t = text.trim();
+    match kind {
+        Sensitive::Card => {
+            let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+            let last = &digits[digits.len().saturating_sub(4)..];
+            format!("•••• •••• •••• {last}")
+        }
+        Sensitive::SecretKey => {
+            let head: String = t.chars().take(4).collect();
+            format!("{head}•••••••• ({} chars)", t.chars().count())
+        }
+        _ => format!("•••••••• ({} chars)", t.chars().count()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_becomes_code_and_is_formatted() {
+        let mut s = Store::empty(None);
+        s.add_text("select a from t where b = 1".into());
+        let id = s.clips[0].id;
+        assert_eq!(s.clips[0].lang, None);
+        // Turning it into code changes how it is shown, not the text.
+        s.set_clip_lang(id, Some(crate::code::Lang::Sql));
+        assert_eq!(s.clips[0].text(), Some("select a from t where b = 1"));
+        assert_eq!(s.format_clip(id), Ok(true));
+        assert_eq!(s.clips[0].text(), Some("SELECT a\nFROM t\nWHERE b = 1"));
+        assert_eq!(s.clips[0].hash, hash_text("SELECT a\nFROM t\nWHERE b = 1"));
+        assert_eq!(s.format_clip(id), Ok(false)); // already tidy
+        // Broken JSON is reported and the text is kept.
+        s.add_text("{broken".into());
+        let bad = s.clips[0].id;
+        s.set_clip_lang(bad, Some(crate::code::Lang::Json));
+        assert!(s.format_clip(bad).is_err());
+        assert_eq!(s.clips[0].text(), Some("{broken"));
+        // A snippet made from a code item keeps its language, and formats the same way.
+        let sid = s.add_snippet_from_clip(id, None).unwrap();
+        assert_eq!(s.snippet(sid).unwrap().1.lang, Some(crate::code::Lang::Sql));
+        s.set_snippet_lang(sid, None);
+        assert_eq!(s.format_snippet(sid), Ok(false)); // plain text is never formatted
+        // "Format when turning into code" and "mark copies as code".
+        s.settings.code_format_on_convert = true;
+        s.settings.code_auto_detect = true;
+        s.add_text("{\"a\":1}".into());
+        assert_eq!(s.clips[0].lang, Some(crate::code::Lang::Json));
+        s.add_text("update t set a = 1".into());
+        let u = s.clips[0].id;
+        s.clips[0].lang = None;
+        s.set_clip_lang(u, Some(crate::code::Lang::Sql));
+        assert_eq!(s.clips[0].text(), Some("UPDATE t\nSET a = 1"));
+        // Plain sentences and temporary items are left alone.
+        s.add_text("Remember to water the plants".into());
+        assert_eq!(s.clips[0].lang, None);
+        // Items saved before this feature existed still load.
+        let old: Clip = serde_json::from_str(r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1}"#).unwrap();
+        assert_eq!(old.lang, None);
+    }
+
+    #[test]
+    fn detects_cards() {
+        assert_eq!(detect_sensitive("4111 1111 1111 1111"), Some(Sensitive::Card));
+        assert_eq!(detect_sensitive("4111-1111-1111-1112"), None);
+        assert_eq!(detect_sensitive("1234"), None);
+    }
+
+    #[test]
+    fn detects_passwords_and_keys() {
+        assert_eq!(detect_sensitive("Tr0ub4dor&3x"), Some(Sensitive::Password));
+        assert_eq!(detect_sensitive("hello world"), None);
+        assert_eq!(detect_sensitive("https://example.com/a?b=C1"), None);
+        assert_eq!(detect_sensitive("ghp_abcdefghijklmnop1234"), Some(Sensitive::SecretKey));
+        assert_eq!(detect_sensitive("someone@example.com"), None);
+        assert_eq!(detect_sensitive("Vec::<u8>::new()"), None);
+    }
+
+    #[test]
+    fn expiry_removes_sensitive() {
+        let mut s = Store::empty(None);
+        s.settings.sensitive_ttl_secs = 0;
+        assert!(s.add_text("4111 1111 1111 1111".into()));
+        assert!(s.add_text("plain note".into()));
+        assert!(s.expire(now_secs() + 1));
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(s.expired_hashes.len(), 1);
+    }
+
+    #[test]
+    fn trim_keeps_pinned() {
+        let mut s = Store::empty(None);
+        s.settings.max_history = 2;
+        s.add_text("one".into());
+        s.clips[0].pinned = true;
+        s.add_text("two".into());
+        s.add_text("three".into());
+        s.add_text("four".into());
+        assert_eq!(s.clips.len(), 3);
+        assert!(s.clips.iter().any(|c| c.text() == Some("one")));
+    }
+
+    #[test]
+    fn secrets_round_trip_in_memory() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("  Wi-Fi  ", "hunter2!").unwrap();
+        assert_eq!(s.secrets[0].name, "Wi-Fi");
+        assert_eq!(s.use_secret(id).unwrap(), "hunter2!");
+        assert_eq!(s.secrets[0].uses, 1);
+        s.delete_secret(id).unwrap();
+        assert!(s.secrets.is_empty());
+        assert!(s.vault.get(id).is_err());
+    }
+
+    #[test]
+    fn secrets_show_in_history_by_reference() {
+        let mut s = Store::empty(None);
+        s.add_text("Tr0ub4dor&3x!".into());
+        let clip = s.clips[0].id;
+        let id = s.add_secret("Email", "Tr0ub4dor&3x!").unwrap();
+        s.convert_to_secret_ref(clip, id);
+        assert_eq!(s.clips[0].secret_id(), Some(id));
+        assert!(s.clips[0].text().is_none());
+        s.add_text("note".into());
+        s.use_secret(id).unwrap();
+        assert_eq!(s.clips[0].secret_id(), Some(id), "used secret moves to the top");
+        assert_eq!(s.clips.iter().filter(|c| c.secret_id().is_some()).count(), 1);
+        s.delete_secret(id).unwrap();
+        assert!(s.clips.iter().all(|c| c.secret_id().is_none()));
+    }
+
+    #[test]
+    fn copies_of_a_secret_show_as_its_name() {
+        let mut s = Store::empty(None);
+        s.add_text("26091137965285410555964300000003316560000037000".into());
+        s.add_text("note".into());
+        let id = s.add_secret("boleto", "26091137965285410555964300000003316560000037000").unwrap();
+        // The plain copy was replaced in place by the name-only entry.
+        assert!(s.clips.iter().all(|c| c.text() != Some("26091137965285410555964300000003316560000037000")));
+        assert_eq!(s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(), 1);
+        // Copying it again later moves the padlock entry to the top instead of adding plain text.
+        s.add_text(" 26091137965285410555964300000003316560000037000\n".into());
+        assert_eq!(s.clips[0].secret_id(), Some(id));
+        assert!(s.clips.iter().all(|c| c.text().is_none_or(|t| !t.contains("2609113796"))));
+    }
+
+    #[test]
+    fn older_secrets_get_fingerprints_and_tidy_history() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("boleto", "12345 67890").unwrap();
+        // Simulate a secret saved by an older version (no fingerprint) and a plain copy.
+        s.secrets[0].fp = None;
+        s.clips.clear();
+        s.add_text("12345 67890".into());
+        // Starting up doesn't read the vault, so the plain copy stays until the secret is used…
+        s.init_fingerprints();
+        assert!(s.clips[0].text().is_some());
+        // …and the first use fills the fingerprint and tidies the history.
+        s.read_secret(id).unwrap();
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(s.clips[0].secret_id(), Some(id));
+    }
+
+    #[test]
+    fn pin_secret_and_name_picture() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("boleto", "123").unwrap();
+        for i in 0..5 {
+            s.add_text(format!("note {i}"));
+        }
+        s.settings.max_history = 2;
+        s.set_secret_pinned(id, true);
+        s.add_text("more".into());
+        s.trim();
+        assert!(s.secret_pinned(id), "pinned secret survives trimming");
+        s.add_image(2, 1, vec![0; 8], 99);
+        let pic = s.clips[0].id;
+        assert_eq!(s.clips[0].display_name().unwrap(), "Picture 2 × 1");
+        s.rename_clip(pic, "  Logo  ");
+        assert_eq!(s.clips[0].display_name().unwrap(), "Logo");
+        s.rename_clip(pic, "");
+        assert_eq!(s.clips[0].display_name().unwrap(), "Picture 2 × 1");
+    }
+
+    #[test]
+    fn duplicates_sorting_and_confidential() {
+        let mut s = Store::empty(None);
+        s.add_text("a".into());
+        s.add_text("b".into());
+        s.settings.save_duplicates = false;
+        assert!(!s.add_text("a".into()));
+        assert_eq!(s.clips[0].text(), Some("b"));
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = true;
+        s.add_text("a".into());
+        assert_eq!(s.clips[0].text(), Some("a"));
+        s.clips[1].uses = 5;
+        s.settings.sort_by = SortBy::MostUsed;
+        assert_eq!(s.ordered()[0].text(), Some("b"));
+        // Text marked confidential by its app becomes temporary.
+        assert!(s.add_text_marked("plain words".into(), true));
+        assert!(s.clips[0].expires_at.is_some());
+        s.settings.confidential = ConfidentialAction::Ignore;
+        assert!(!s.add_text_marked("other words".into(), true));
+    }
+
+    #[test]
+    fn periodic_clear_keeps_pinned() {
+        let mut s = Store::empty(None);
+        s.settings.clear_every = ClearEvery::Hour;
+        s.add_text("keep".into());
+        s.clips[0].pinned = true;
+        s.add_text("drop".into());
+        assert!(!s.auto_clear_due(1000));
+        assert!(s.auto_clear_due(1000 + 3600));
+        assert_eq!(s.clips.len(), 1);
+        assert!(s.clips[0].pinned);
+    }
+
+    #[test]
+    fn excluded_apps_match_by_id_or_name() {
+        let mut s = Store::empty(None);
+        s.settings.excluded_apps.push(AppRef { name: "Tor Browser".into(), ..Default::default() });
+        assert!(s.is_excluded(&AppRef { name: "tor browser".into(), id: "org.x".into(), ..Default::default() }));
+        assert!(!s.is_excluded(&AppRef { name: "Safari".into(), id: "com.apple.Safari".into(), ..Default::default() }));
+    }
+
+    #[test]
+    fn ignore_rules_and_copy_counts() {
+        let mut s = Store::empty(None);
+        s.settings.ignore_patterns = vec![r"^\d{6}$".into()];
+        assert!(!s.add_text("123456".into()), "six-digit code is ignored");
+        assert!(s.add_text("1234567".into()));
+        s.add_text("hello".into());
+        s.add_text("hello".into());
+        let c = s.clips.iter().find(|c| c.text() == Some("hello")).unwrap();
+        assert_eq!(c.copies, 2);
+        // Allow-list mode: only listed apps count as "not excluded".
+        let notes = AppRef { name: "Notes".into(), ..Default::default() };
+        let other = AppRef { name: "Other".into(), ..Default::default() };
+        s.settings.excluded_apps.push(notes.clone());
+        assert!(s.is_excluded(&notes) && !s.is_excluded(&other));
+        s.settings.exclude_all_except = true;
+        assert!(!s.is_excluded(&notes) && s.is_excluded(&other));
+    }
+
+    #[test]
+    fn excluded_apps_caught_even_when_not_in_front() {
+        let mut s = Store::empty(None);
+        let onepw = AppRef { name: "1Password".into(), id: "com.1password.1password".into(), ..Default::default() };
+        s.settings.excluded_apps.push(onepw.clone());
+        let safari = AppRef { name: "Safari".into(), id: "com.apple.Safari".into(), ..Default::default() };
+        let types = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // In front: ignored.
+        assert!(s.excluded_copy(Some(&onepw), None, &[]).is_some());
+        // Copied from its quick-access panel while Safari stayed in front: caught by its clipboard type.
+        assert!(s.excluded_copy(Some(&safari), None, &types(&["public.utf8-plain-text", "com.agilebits.onepassword"])).is_some());
+        // Switched to Safari right after copying: caught by the app in front just before.
+        assert!(s.excluded_copy(Some(&safari), Some(&onepw), &[]).is_some());
+        // A helper process of the app.
+        let helper = AppRef { name: "1Password Helper".into(), id: "com.1password.1password.helper".into(), ..Default::default() };
+        assert!(s.excluded_copy(Some(&helper), None, &[]).is_some());
+        // Ordinary copy in Safari: saved.
+        assert!(s.excluded_copy(Some(&safari), Some(&safari), &types(&["public.utf8-plain-text", "public.html"])).is_none());
+        // Allow-list mode flips it.
+        s.settings.exclude_all_except = true;
+        assert!(s.excluded_copy(Some(&safari), Some(&safari), &[]).is_some());
+        assert!(s.excluded_copy(Some(&onepw), None, &[]).is_none());
+    }
+
+    #[test]
+    fn history_items_become_snippets() {
+        let mut s = Store::empty(None);
+        s.add_text("Hello there\nsecond line".into());
+        let text_clip = s.clips[0].id;
+        s.add_image(2, 1, vec![9; 8], 77);
+        let img_clip = s.clips[0].id;
+        s.add_text("4111 1111 1111 1111".into());
+        let card = s.clips[0].id;
+        // No folder yet: one is made.
+        let a = s.add_snippet_from_clip(text_clip, None).unwrap();
+        assert_eq!(s.folders.len(), 1);
+        let folder = s.folders[0].id;
+        let b = s.add_snippet_from_clip(img_clip, Some(folder)).unwrap();
+        assert!(s.add_snippet_from_clip(card, Some(folder)).is_none(), "temporary items can't be snippets");
+        let (_, sa) = s.snippet(a).unwrap();
+        assert_eq!(sa.title, "Hello there");
+        assert_eq!(sa.content, "Hello there\nsecond line");
+        let (_, sb) = s.snippet(b).unwrap();
+        assert_eq!(sb.image, Some((2, 1)));
+        // The picture belongs to the snippet now, even if the history item goes away.
+        s.remove(img_clip);
+        assert!(s.image(b).is_some());
+        s.remove_snippet(b);
+        assert!(s.snippet(b).is_none());
+        assert_eq!(s.folders[0].snippets.len(), 1);
+    }
+}

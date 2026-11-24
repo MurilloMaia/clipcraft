@@ -1,0 +1,345 @@
+//! Settings → About: what the app is, what's in your library right now, whether everything is
+//! working, the privacy promise, what's new compared with a classic clipboard manager, credits,
+//! and a few handy actions.
+
+use crate::app::ShelfApp;
+use crate::i18n::{t, tf};
+use crate::icons::Icon;
+use crate::theme::{self as th, alpha};
+use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, pos2, vec2};
+
+/// Numbers shown on the About page, gathered in one go.
+struct Stats {
+    items: usize,
+    texts: usize,
+    pictures: usize,
+    pinned: usize,
+    temporary: usize,
+    folders: usize,
+    snippets: usize,
+    secrets: usize,
+    copies: u64,
+    since: Option<u64>,
+    most_used: Option<(String, u32)>,
+}
+
+fn human_size(bytes: u64) -> String {
+    if bytes >= 1_048_576 {
+        format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+    } else if bytes >= 1024 {
+        format!("{} KB", bytes / 1024)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// How much disk the saved data takes (history database, pictures, snippets, settings).
+fn disk_usage(dir: &std::path::Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            match e.metadata() {
+                Ok(m) if m.is_dir() => stack.push(e.path()),
+                Ok(m) => total += m.len(),
+                Err(_) => {}
+            }
+        }
+    }
+    total
+}
+
+/// A tile with a big number.
+fn tile(ui: &mut egui::Ui, icon: Icon, color: Color32, number: String, label: &str) {
+    let pal = th::pal(ui.ctx());
+    let (r, _) = ui.allocate_exact_size(vec2(148.0, 58.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, CornerRadius::same(10), alpha(color, 20));
+    p.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0, alpha(color, 70)), egui::StrokeKind::Inside);
+    crate::icons::paint_at(p, icon, pos2(r.left() + 20.0, r.center().y), 18.0, color);
+    p.text(pos2(r.left() + 40.0, r.center().y - 9.0), Align2::LEFT_CENTER, number, FontId::proportional(19.0), pal.strong);
+    p.with_clip_rect(r).text(pos2(r.left() + 40.0, r.center().y + 12.0), Align2::LEFT_CENTER, t(label), FontId::proportional(11.5), pal.weak);
+}
+
+/// One "is it working?" line. Returns true if its action button was clicked.
+fn status(ui: &mut egui::Ui, ok: Option<bool>, text: &str, action: Option<&str>) -> bool {
+    let pal = th::pal(ui.ctx());
+    let (icon, color) = match ok {
+        Some(true) => (Icon::Check, pal.success),
+        Some(false) => (Icon::Ban, pal.temp),
+        None => (Icon::Info, pal.weak),
+    };
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        crate::icons::show(ui, icon, 14.0, color);
+        ui.add(egui::Label::new(RichText::new(text).color(pal.text)).wrap());
+        if let Some(a) = action {
+            if ui.small_button(t(a)).clicked() {
+                clicked = true;
+            }
+        }
+    });
+    clicked
+}
+
+fn heading(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add_space(10.0);
+    ui.label(RichText::new(t(text)).size(11.0).strong().color(pal.weak));
+    ui.add_space(4.0);
+}
+
+impl ShelfApp {
+    pub(crate) fn about(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let pal = th::pal(ctx);
+        let (stats, st, paused, place, data_dir, in_db) = {
+            let s = self.store.lock().unwrap();
+            let most_used = s
+                .clips
+                .iter()
+                .filter(|c| c.uses > 0 && c.sensitive.is_none())
+                .max_by_key(|c| c.uses)
+                .map(|c| (crate::views::clip_title(c, &s.settings, false, &self.secret_names), c.uses));
+            let stats = Stats {
+                items: s.clips.len(),
+                texts: s.clips.iter().filter(|c| c.text().is_some()).count(),
+                pictures: s.clips.iter().filter(|c| c.is_image()).count(),
+                pinned: s.clips.iter().filter(|c| c.pinned).count(),
+                temporary: s.clips.iter().filter(|c| c.expires_at.is_some()).count(),
+                folders: s.folders.len(),
+                snippets: s.folders.iter().map(|f| f.snippets.len()).sum(),
+                secrets: s.secrets.len(),
+                copies: s.clips.iter().map(|c| c.copies.max(1) as u64).sum(),
+                since: s.clips.iter().map(|c| if c.first_copied > 0 { c.first_copied } else { c.created }).min(),
+                most_used,
+            };
+            (stats, s.settings.clone(), s.paused, s.vault.place(), s.data_dir.clone(), s.db.is_some())
+        };
+        // Disk use is measured every few seconds, not every frame.
+        let now = ctx.input(|i| i.time);
+        if self.about_disk.is_none_or(|(at, _)| now - at > 3.0) {
+            let bytes = data_dir.as_deref().map(disk_usage).unwrap_or(0);
+            self.about_disk = Some((now, bytes));
+        }
+        let disk = self.about_disk.map(|(_, b)| b).unwrap_or(0);
+
+        // ---------------------------------------------------------------- who
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
+            th::gradient_rrect(ui.painter(), r, 12.0, pal.primary, pal.secret);
+            crate::icons::paint_at(ui.painter(), Icon::Clipboard, r.center(), 24.0, pal.on_primary);
+            ui.vertical(|ui| {
+                ui.label(RichText::new("ClipCraft").size(22.0).strong().color(pal.strong));
+                let os = match std::env::consts::OS {
+                    "macos" => "macOS",
+                    "windows" => "Windows",
+                    "linux" => "Linux",
+                    other => other,
+                };
+                ui.label(
+                    RichText::new(tf("Version {} · {} ({})", &[&env!("CARGO_PKG_VERSION"), &os, &std::env::consts::ARCH]))
+                        .size(12.0)
+                        .color(pal.weak),
+                );
+            });
+        });
+        ui.add_space(4.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("Everything you copy, ready to paste again: a searchable history, snippets with their own shortcuts, and a safe place for passwords, cards and keys."))
+                    .color(pal.text),
+            )
+            .wrap(),
+        );
+
+        // ---------------------------------------------------------------- library
+        heading(ui, "YOUR LIBRARY RIGHT NOW");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            tile(ui, Icon::History, pal.primary, stats.items.to_string(), "items in the history");
+            tile(ui, Icon::Text, pal.primary, stats.texts.to_string(), "texts");
+            tile(ui, Icon::Image, pal.primary, stats.pictures.to_string(), "pictures");
+            tile(ui, Icon::Pin, pal.pinned, stats.pinned.to_string(), "pinned");
+            tile(ui, Icon::Timer, pal.temp, stats.temporary.to_string(), "temporary");
+            tile(ui, Icon::Snippet, pal.primary, stats.snippets.to_string(), "snippets");
+            tile(ui, Icon::Folder, pal.primary, stats.folders.to_string(), "snippet folders");
+            tile(ui, Icon::Lock, pal.secret, stats.secrets.to_string(), "secrets");
+        });
+        ui.add_space(4.0);
+        let limit = st.max_history.max(1);
+        let unpinned = stats.items.saturating_sub(stats.pinned);
+        ui.label(
+            RichText::new(tf("History is {}% full ({} of {} items; pinned ones don't count).", &[&((unpinned * 100) / limit).min(100), &unpinned, &limit]))
+                .size(12.0)
+                .color(pal.weak),
+        );
+        if let Some(since) = stats.since {
+            ui.label(
+                RichText::new(tf("{} copies kept since {}.", &[&stats.copies, &crate::store::local_time(since)]))
+                    .size(12.0)
+                    .color(pal.weak),
+            );
+        }
+        if let Some((title, uses)) = &stats.most_used {
+            let short: String = title.chars().take(48).collect();
+            ui.label(RichText::new(tf("Most used: “{}” ({} times).", &[&short, uses])).size(12.0).color(pal.weak));
+        }
+
+        // ---------------------------------------------------------------- status
+        heading(ui, "IS EVERYTHING WORKING?");
+        if status(ui, Some(!paused), if paused { t("Recording is paused: new copies are not saved.") } else { t("Watching the clipboard: new copies are saved.") }, paused.then_some("Resume")) {
+            self.store.lock().unwrap().paused = false;
+        }
+        if cfg!(target_os = "macos") {
+            let ok = crate::platform::can_paste();
+            let who = crate::platform::permission_app_name();
+            let text = if ok {
+                t("Allowed to paste into other apps.").to_string()
+            } else {
+                tf("Not allowed to paste yet: switch on “{}” under Privacy & Security → Accessibility.", &[&who])
+            };
+            if status(ui, Some(ok), &text, (!ok).then_some("Open Accessibility settings")) {
+                crate::platform::open_paste_permission_settings();
+            }
+        }
+        match (&self.tray_error, st.show_tray, self.tray.is_some()) {
+            (Some(e), _, _) => {
+                status(ui, Some(false), e, None);
+            }
+            (None, true, true) => {
+                status(ui, Some(true), t("The menu-bar / tray icon is showing."), None);
+            }
+            (None, false, _) => {
+                status(ui, None, t("The menu-bar / tray icon is switched off."), None);
+            }
+            _ => {
+                status(ui, None, t("The menu-bar / tray icon isn't available here."), None);
+            }
+        }
+        let active = self.hotkey_count();
+        match &self.hotkey_error {
+            Some(e) => {
+                status(ui, Some(false), &format!("{}\n{e}", tf("{} global shortcuts are active; some couldn't be set:", &[&active])), None);
+            }
+            None => {
+                status(ui, Some(active > 0), &tf("{} global shortcuts are active.", &[&active]), None);
+            }
+        }
+        status(ui, Some(true), &tf("Secrets are kept in {}.", &[&t(place)]), None);
+        match &data_dir {
+            Some(dir) => {
+                let how = if in_db { t("a database (it can't be corrupted by a sudden shutdown)") } else { t("a plain file") };
+                status(ui, Some(true), &tf("History is saved in {} — {} on disk.", &[&how, &human_size(disk)]), None);
+                ui.label(RichText::new(dir.display().to_string()).monospace().size(11.0).color(pal.weak));
+            }
+            None => {
+                status(ui, None, t("Sample data only: nothing is saved."), None);
+            }
+        }
+        status(
+            ui,
+            None,
+            if st.launch_at_login { t("ClipCraft starts when you log in.") } else { t("ClipCraft doesn't start by itself when you log in.") },
+            None,
+        );
+
+        // ---------------------------------------------------------------- privacy
+        heading(ui, "YOUR PRIVACY");
+        for line in [
+            "Everything stays on this computer: no account, no sync, and ClipCraft never connects to the internet.",
+            "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.",
+            "Secret values live only in your system's vault. ClipCraft's files hold just their names.",
+            "Apps on your Exclude list are never recorded.",
+        ] {
+            ui.horizontal(|ui| {
+                crate::icons::show(ui, Icon::Shield, 14.0, pal.secret);
+                ui.add(egui::Label::new(RichText::new(t(line)).size(12.5).color(pal.text)).wrap());
+            });
+        }
+
+        // ---------------------------------------------------------------- new
+        heading(ui, "BEYOND A CLASSIC CLIPBOARD MANAGER");
+        for (icon, line) in [
+            (Icon::Popup, "A quick pop-up at the pointer, with a preview panel and three ways to search"),
+            (Icon::Timer, "Temporary items that delete themselves after the time you choose"),
+            (Icon::Lock, "Secrets kept in your system's vault, shown only by name"),
+            (Icon::Snippet, "Snippets that hold text or pictures, with a shortcut per folder and per snippet"),
+            (Icon::Keyboard, "Shortcuts for everything: hold ⌘ / Ctrl to see them"),
+            (Icon::Palette, "Themes, accent colours, density and interface size"),
+            (Icon::Auto, "The same app on macOS, Windows and Linux, in English and Portuguese"),
+        ] {
+            ui.horizontal(|ui| {
+                crate::icons::show(ui, icon, 14.0, pal.primary);
+                ui.label(RichText::new(t(line)).size(12.5).color(pal.text));
+            });
+        }
+
+        // ---------------------------------------------------------------- actions
+        heading(ui, "HANDY");
+        ui.horizontal_wrapped(|ui| {
+            if let Some(dir) = &data_dir {
+                if th::ghost_icon(ui, Some(Icon::Folder), "Open the data folder", false).clicked() {
+                    crate::platform::open_folder(dir);
+                }
+            }
+            if th::ghost_icon(ui, Some(Icon::Copy), "Copy support details", false)
+                .on_hover_text(t("Version, system and settings summary — never what you copied"))
+                .clicked()
+            {
+                let details = format!(
+                    "ClipCraft {} · {} {} · language {:?}\nhistory: {} items ({} pinned, {} temporary), limit {} · snippets: {} in {} folders · secrets: {}\nopens: {:?} · paste automatically: {} · can paste: {} · tray: {} · global shortcuts: {}{}\nstorage: {} · {} on disk",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    st.language,
+                    stats.items,
+                    stats.pinned,
+                    stats.temporary,
+                    st.max_history,
+                    stats.snippets,
+                    stats.folders,
+                    stats.secrets,
+                    st.open_mode,
+                    st.auto_paste,
+                    crate::platform::can_paste(),
+                    if self.tray.is_some() { "on" } else { "off" },
+                    active,
+                    self.hotkey_error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
+                    if in_db { "database" } else { "file" },
+                    human_size(disk),
+                );
+                if self.set_clipboard_text(&details) {
+                    self.toast(ctx, t("Support details copied"));
+                }
+            }
+            if th::ghost_icon(ui, Some(Icon::Keyboard), "Keyboard shortcuts", false).clicked() {
+                self.settings_section = crate::settings_ui::Section::Shortcuts;
+            }
+            if th::ghost_icon(ui, Some(Icon::Info), "Show the welcome again", false).clicked() {
+                self.open_welcome();
+            }
+        });
+
+        // ---------------------------------------------------------------- credits
+        heading(ui, "CREDITS");
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Cryo Console” design."))
+                    .size(12.0)
+                    .color(pal.weak),
+            )
+            .wrap(),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes_read_well() {
+        assert_eq!(super::human_size(512), "512 B");
+        assert_eq!(super::human_size(80 * 1024), "80 KB");
+        assert_eq!(super::human_size(3 * 1_048_576 + 524_288), "3.5 MB");
+    }
+}

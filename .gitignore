@@ -1,0 +1,11 @@
+/target/
+/shots/
+/dist/
+
+# Local editor / tool state
+/.idea/
+/.claude/settings.local.json
+.DS_Store
+
+# Scratch logs
+/design/fable-err.txt

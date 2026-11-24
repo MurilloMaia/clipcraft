@@ -1,0 +1,674 @@
+//! "Cryo Console" look (design spec in design/fable-design.md): deep indigo layers, thin
+//! hairlines, one cyan signal colour, glass panels, glows that mean state, and small animations.
+
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
+    StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
+};
+
+/// Colour tokens for the current theme.
+#[derive(Clone, Copy)]
+pub struct Pal {
+    pub dark: bool,
+    pub bg0: Color32,
+    pub bg1: Color32,
+    pub bg2: Color32,
+    pub hair: Color32,
+    pub hair_strong: Color32,
+    pub strong: Color32,
+    pub text: Color32,
+    pub weak: Color32,
+    pub primary: Color32,
+    pub primary_deep: Color32,
+    pub on_primary: Color32,
+    pub secret: Color32,
+    pub secret_text: Color32,
+    pub pinned: Color32,
+    pub temp: Color32,
+    pub danger: Color32,
+    pub success: Color32,
+    /// Glows are softer in the light theme.
+    pub glow: f32,
+}
+
+const fn hex(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+pub const DARK: Pal = Pal {
+    dark: true,
+    bg0: hex(0x070A12),
+    bg1: hex(0x0B1020),
+    bg2: hex(0x121A30),
+    hair: hex(0x223052),
+    hair_strong: hex(0x33477A),
+    strong: hex(0xEAF2FF),
+    text: hex(0xA9B6D3),
+    weak: hex(0x7483A6),
+    primary: hex(0x22E4FF),
+    primary_deep: hex(0x0AA3FF),
+    on_primary: hex(0x04121C),
+    secret: hex(0x9B7BFF),
+    secret_text: hex(0xC9BBFF),
+    pinned: hex(0xFFC24A),
+    temp: hex(0xFF8A3D),
+    danger: hex(0xFF4D6A),
+    success: hex(0x3DF5A0),
+    glow: 1.0,
+};
+
+pub const LIGHT: Pal = Pal {
+    dark: false,
+    bg0: hex(0xEEF2F9),
+    bg1: hex(0xF7F9FD),
+    bg2: hex(0xFFFFFF),
+    hair: hex(0xD5DCEA),
+    hair_strong: hex(0xB4C0D8),
+    strong: hex(0x0D1426),
+    text: hex(0x3A4660),
+    weak: hex(0x6B7892),
+    primary: hex(0x0086C9),
+    primary_deep: hex(0x0061D6),
+    on_primary: hex(0xFFFFFF),
+    secret: hex(0x6A4DFF),
+    secret_text: hex(0x5236E0),
+    pinned: hex(0xB97A00),
+    temp: hex(0xD9610F),
+    danger: hex(0xD92D4F),
+    success: hex(0x0F9D63),
+    glow: 0.4,
+};
+
+// ------------------------------------------------------------------ appearance preferences
+
+/// Accent colours offered in Settings → Appearance.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Accent {
+    Cyan,
+    Blue,
+    Violet,
+    Emerald,
+    Amber,
+    Rose,
+}
+
+impl Accent {
+    pub const ALL: [Accent; 6] = [Accent::Cyan, Accent::Blue, Accent::Violet, Accent::Emerald, Accent::Amber, Accent::Rose];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Accent::Cyan => crate::i18n::t("Cyan"),
+            Accent::Blue => crate::i18n::t("Blue"),
+            Accent::Violet => crate::i18n::t("Violet"),
+            Accent::Emerald => crate::i18n::t("Emerald"),
+            Accent::Amber => crate::i18n::t("Amber"),
+            Accent::Rose => crate::i18n::t("Rose"),
+        }
+    }
+
+    /// (bright, deep) for the dark theme, then for the light theme.
+    pub fn colors(self, dark: bool) -> (Color32, Color32) {
+        match (self, dark) {
+            (Accent::Cyan, true) => (hex(0x22E4FF), hex(0x0AA3FF)),
+            (Accent::Cyan, false) => (hex(0x0086C9), hex(0x0061D6)),
+            (Accent::Blue, true) => (hex(0x6E9BFF), hex(0x3D63FF)),
+            (Accent::Blue, false) => (hex(0x2F5BEA), hex(0x1E3FC0)),
+            (Accent::Violet, true) => (hex(0xB59CFF), hex(0x7B5CFF)),
+            (Accent::Violet, false) => (hex(0x6A4DFF), hex(0x4F35D9)),
+            (Accent::Emerald, true) => (hex(0x3DF5A0), hex(0x10C77E)),
+            (Accent::Emerald, false) => (hex(0x0F9D63), hex(0x0B7A4C)),
+            (Accent::Amber, true) => (hex(0xFFC24A), hex(0xFF9A1F)),
+            (Accent::Amber, false) => (hex(0xB97A00), hex(0x9A5F00)),
+            (Accent::Rose, true) => (hex(0xFF7AA8), hex(0xFF3D6E)),
+            (Accent::Rose, false) => (hex(0xD92D6A), hex(0xB21E52)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Backdrop {
+    /// Gradient, drifting glows and a slowly moving grid.
+    Animated,
+    /// The same, standing still.
+    Still,
+    /// Just the gradient.
+    Plain,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Density {
+    Compact,
+    Comfortable,
+    Spacious,
+}
+
+/// Appearance choices, handed to the drawing code once per frame.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Prefs {
+    pub accent: Accent,
+    /// 0 = no glow, 1 = as designed, up to 1.5.
+    pub glow: f32,
+    /// 0 = solid panels, 1 = most see-through.
+    pub glass: f32,
+    pub backdrop: Backdrop,
+    pub density: Density,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { accent: Accent::Cyan, glow: 1.0, glass: 0.5, backdrop: Backdrop::Animated, density: Density::Comfortable }
+    }
+}
+
+pub fn prefs(ctx: &egui::Context) -> Prefs {
+    ctx.data(|d| d.get_temp::<Prefs>(Id::unique("appearance-prefs"))).unwrap_or_default()
+}
+
+pub fn set_prefs(ctx: &egui::Context, p: Prefs) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("appearance-prefs"), p));
+}
+
+/// Row-height factor for the chosen density.
+pub fn density(ctx: &egui::Context) -> f32 {
+    match prefs(ctx).density {
+        Density::Compact => 0.8,
+        Density::Comfortable => 1.0,
+        Density::Spacious => 1.2,
+    }
+}
+
+/// The palette for a theme with the chosen accent and glow.
+pub fn palette_for(dark: bool, p: &Prefs) -> Pal {
+    let mut pal = if dark { DARK } else { LIGHT };
+    let (a, b) = p.accent.colors(dark);
+    pal.primary = a;
+    pal.primary_deep = b;
+    pal.glow *= p.glow;
+    pal
+}
+
+pub fn pal(ctx: &egui::Context) -> Pal {
+    palette_for(ctx.theme() == egui::Theme::Dark, &prefs(ctx))
+}
+
+pub fn alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_premultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
+}
+
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+// ------------------------------------------------------------------ motion
+
+/// "Reduce motion" (Settings → General) turns every animation into an instant change.
+pub fn reduce_motion(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("reduce-motion"))).unwrap_or(false)
+}
+
+pub fn set_reduce_motion(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("reduce-motion"), on));
+}
+
+/// 0..1 eased animation towards `on`, keyed by a stable id.
+pub fn anim(ctx: &egui::Context, id: Id, on: bool, secs: f32) -> f32 {
+    let secs = if reduce_motion(ctx) { 0.0 } else { secs };
+    ease_out(ctx.animate_bool_with_time(id, on, secs))
+}
+
+/// Smoothly follow a value (for sliding indicators).
+pub fn follow(ctx: &egui::Context, id: Id, value: f32, secs: f32) -> f32 {
+    let secs = if reduce_motion(ctx) { 0.0 } else { secs };
+    ctx.animate_value_with_time(id, value, secs)
+}
+
+/// Seconds since start, frozen at 0 when motion is reduced.
+pub fn time(ctx: &egui::Context) -> f64 {
+    if reduce_motion(ctx) { 0.0 } else { ctx.input(|i| i.time) }
+}
+
+// ------------------------------------------------------------------ drawing helpers
+
+pub fn glow(p: &egui::Painter, rect: Rect, radius: u8, color: Color32, blur: u8, spread: u8, offset: [i8; 2]) {
+    if color.a() == 0 {
+        return;
+    }
+    let s = Shadow { offset, blur, spread, color };
+    p.add(s.as_shape(rect, CornerRadius::same(radius)));
+}
+
+/// Rounded rectangle filled with a left-to-right gradient (triangle fan).
+pub fn gradient_rrect(p: &egui::Painter, rect: Rect, radius: f32, c0: Color32, c1: Color32) {
+    let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
+    let mut outline: Vec<Pos2> = Vec::new();
+    let corners = [
+        (pos2(rect.right() - r, rect.top() + r), -90.0f32),
+        (pos2(rect.right() - r, rect.bottom() - r), 0.0),
+        (pos2(rect.left() + r, rect.bottom() - r), 90.0),
+        (pos2(rect.left() + r, rect.top() + r), 180.0),
+    ];
+    for (c, start) in corners {
+        for k in 0..=8 {
+            let a = (start + 90.0 * k as f32 / 8.0).to_radians();
+            outline.push(c + vec2(a.cos(), a.sin()) * r);
+        }
+    }
+    let color_at = |x: f32| lerp(c0, c1, (x - rect.left()) / rect.width().max(1.0));
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.center(), color_at(rect.center().x));
+    for pt in &outline {
+        mesh.colored_vertex(*pt, color_at(pt.x));
+    }
+    let n = outline.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+/// A horizontal hairline that fades out to the right.
+pub fn fade_line(p: &egui::Painter, a: Pos2, b: Pos2, color: Color32) {
+    let mut mesh = Mesh::default();
+    let h = 0.5;
+    mesh.colored_vertex(pos2(a.x, a.y - h), color);
+    mesh.colored_vertex(pos2(b.x, b.y - h), Color32::TRANSPARENT);
+    mesh.colored_vertex(pos2(b.x, b.y + h), Color32::TRANSPARENT);
+    mesh.colored_vertex(pos2(a.x, a.y + h), color);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(Shape::mesh(mesh));
+}
+
+/// Circular progress ring, clockwise from 12 o'clock.
+pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Color32, color: Color32, width: f32) {
+    p.circle_stroke(center, radius, Stroke::new(width, track));
+    let frac = frac.clamp(0.0, 1.0);
+    if frac <= 0.0 {
+        return;
+    }
+    let steps = ((radius * std::f32::consts::TAU * frac) / 1.5).ceil().max(4.0) as usize;
+    let pts: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * frac * i as f32 / steps as f32;
+            center + vec2(a.cos(), a.sin()) * radius
+        })
+        .collect();
+    p.add(Shape::line(pts, Stroke::new(width, color)));
+}
+
+/// Window background: indigo gradient, two slowly drifting aurora glows and a faint moving grid.
+pub fn background(ui: &egui::Ui, rect: Rect) {
+    let ctx = ui.ctx();
+    let pal = pal(ctx);
+    let p = ui.painter().clone();
+    let (top, bottom) = if pal.dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) };
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(Shape::mesh(mesh));
+
+    let backdrop = prefs(ctx).backdrop;
+    if backdrop == Backdrop::Plain {
+        return;
+    }
+    let t = if backdrop == Backdrop::Still { 0.0 } else { time(ctx) as f32 };
+    let tau = std::f32::consts::TAU;
+    let (w, h) = (rect.width(), rect.height());
+    let drift = |px: f32, py: f32| vec2((t * tau / px).sin(), (t * tau / py).cos()) * 40.0;
+    let a1 = rect.min + vec2(0.2 * w, 0.15 * h) + drift(60.0, 47.0);
+    let a2 = rect.min + vec2(0.85 * w, 0.9 * h) + drift(71.0, 53.0);
+    let k = pal.glow;
+    glow(&p, Rect::from_center_size(a1, Vec2::splat(2.0)), 0, alpha(pal.primary, (14.0 * k * 1.6) as u8), 220, 60, [0, 0]);
+    glow(&p, Rect::from_center_size(a2, Vec2::splat(2.0)), 0, alpha(pal.secret, (12.0 * k * 1.6) as u8), 220, 60, [0, 0]);
+
+    // Grid: 1px lines every 32px, every 4th a little brighter, drifting 4px/s.
+    let step = 32.0;
+    let off = (t * 4.0) % step;
+    let line_col = |i: i32| if pal.dark {
+        Color32::from_white_alpha(if i % 4 == 0 { 9 } else { 5 })
+    } else {
+        Color32::from_black_alpha(if i % 4 == 0 { 10 } else { 6 })
+    };
+    let ppp = ctx.pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp + 0.5 / ppp;
+    let mut i = 0;
+    let mut x = rect.left() - step + off;
+    while x < rect.right() {
+        let xs = snap(x);
+        p.line_segment([pos2(xs, rect.top()), pos2(xs, rect.bottom())], Stroke::new(1.0 / ppp, line_col(i)));
+        x += step;
+        i += 1;
+    }
+    let mut j = 0;
+    let mut y = rect.top() - step + off;
+    while y < rect.bottom() {
+        let ys = snap(y);
+        p.line_segment([pos2(rect.left(), ys), pos2(rect.right(), ys)], Stroke::new(1.0 / ppp, line_col(j)));
+        y += step;
+        j += 1;
+    }
+    // Pixel-snapped motion at 4px/s only needs a few frames a second, and none when unfocused.
+    if backdrop == Backdrop::Animated && !reduce_motion(ctx) && ctx.input(|i| i.focused) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Panel fill with the chosen glass amount (Settings → Appearance).
+pub fn panel_fill_ctx(ctx: &egui::Context) -> Color32 {
+    let p = pal(ctx);
+    let glass = prefs(ctx).glass.clamp(0.0, 1.0);
+    let a = (255.0 - glass * if p.dark { 60.0 } else { 40.0 }) as u8;
+    alpha(p.bg1, a)
+}
+
+/// A glass card: translucent fill, hairline border, top highlight, soft elevation.
+pub fn glass_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let pal = pal(ui.ctx());
+    let shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if pal.dark { 110 } else { 26 }) };
+    let fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_white_alpha(200) };
+    let r = egui::Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, if pal.dark { Color32::from_white_alpha(20) } else { pal.hair }))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(egui::Margin::same(16))
+        .shadow(shadow)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        });
+    let top = r.response.rect;
+    ui.painter().line_segment(
+        [pos2(top.left() + 14.0, top.top() + 0.5), pos2(top.right() - 14.0, top.top() + 0.5)],
+        Stroke::new(1.0, if pal.dark { Color32::from_white_alpha(28) } else { Color32::WHITE }),
+    );
+}
+
+// ------------------------------------------------------------------ widgets
+
+/// Primary call-to-action: cyan gradient, glow, a sheen sweep on hover and a press dip.
+pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
+    let pal = pal(ui.ctx());
+    tinted_button(ui, text, pal.primary, pal.primary_deep, pal.on_primary)
+}
+
+/// Gradient button in any colour pair (violet for "Save to Secrets").
+pub fn tinted_button(ui: &mut egui::Ui, text: &str, c0: Color32, c1: Color32, on: Color32) -> Response {
+    tinted_icon(ui, None, text, c0, c1, on)
+}
+
+/// Gradient button with an optional line icon.
+pub fn tinted_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, c0: Color32, c1: Color32, on: Color32) -> Response {
+    let text = crate::i18n::t(text);
+    let pal = pal(ui.ctx());
+    let font = FontId::proportional(13.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), on);
+    let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
+    let size = vec2(galley.size().x + 28.0 + icon_w, 32.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let id = resp.id;
+    let ctx = ui.ctx().clone();
+    let hover = anim(&ctx, id.with("h"), resp.hovered(), 0.12);
+    let press = resp.is_pointer_button_down_on();
+    let dy = if press { 1.0 } else { -hover };
+    let r = rect.translate(vec2(0.0, dy));
+    let p = ui.painter();
+    let glow_a = if press { 50.0 } else { 90.0 + 50.0 * hover };
+    glow(p, r, 9, alpha(c0, (glow_a * pal.glow) as u8), 20, 0, [0, 4]);
+    gradient_rrect(p, r, 9.0, c0, c1);
+    // One sheen sweep each time the pointer arrives.
+    let sweep = anim(&ctx, id.with("sheen"), resp.hovered(), 0.45);
+    if sweep > 0.0 && sweep < 1.0 && resp.hovered() {
+        let x = r.left() - 20.0 + (r.width() + 40.0) * sweep;
+        let band = Rect::from_min_max(pos2(x - 10.0, r.top()), pos2(x + 10.0, r.bottom())).intersect(r);
+        p.rect_filled(band, CornerRadius::same(4), Color32::from_white_alpha(40));
+    }
+    let left = r.center().x - (galley.size().x + icon_w) / 2.0;
+    if let Some(ic) = icon {
+        crate::icons::paint_at(p, ic, pos2(left + 7.0, r.center().y), 14.0, on);
+    }
+    p.galley(pos2(left + icon_w, r.center().y - galley.size().y / 2.0), galley, on);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Transparent button with a hairline; `danger` paints it red.
+pub fn ghost_button(ui: &mut egui::Ui, text: &str, danger: bool) -> Response {
+    ghost_icon(ui, None, text, danger)
+}
+
+/// Transparent button with an optional line icon before the text (icon only when text is empty).
+pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, danger: bool) -> Response {
+    let text = crate::i18n::t(text);
+    let pal = pal(ui.ctx());
+    let color = if danger { pal.danger } else { pal.text };
+    let font = FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
+    let icon_w = if icon.is_some() { if text.is_empty() { 14.0 } else { 20.0 } } else { 0.0 };
+    let size = vec2((galley.size().x + icon_w + 24.0).max(32.0), 32.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
+    let p = ui.painter();
+    let fill = if danger { alpha(pal.danger, (28.0 * h) as u8) } else { lerp(Color32::TRANSPARENT, Color32::from_white_alpha(if pal.dark { 10 } else { 0 }), h) };
+    let fill = if !pal.dark && !danger { lerp(Color32::TRANSPARENT, alpha(pal.primary, 18), h) } else { fill };
+    p.rect_filled(rect, CornerRadius::same(9), fill);
+    let border = if danger { lerp(pal.hair, alpha(pal.danger, 140), h) } else { lerp(pal.hair, pal.hair_strong, h) };
+    p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.0, border), StrokeKind::Inside);
+    let tc = if danger { pal.danger } else { lerp(pal.text, pal.strong, h) };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), tc);
+    let total = icon_w + galley.size().x;
+    let left = rect.center().x - total / 2.0;
+    if let Some(ic) = icon {
+        crate::icons::paint_at(ui.painter(), ic, pos2(left + 7.0, rect.center().y), 14.0, tc);
+    }
+    ui.painter().galley(pos2(left + icon_w, rect.center().y - galley.size().y / 2.0), galley, tc);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Filter chip in its own colour.
+pub fn chip(ui: &mut egui::Ui, on: bool, text: &str, count: Option<usize>, color: Color32) -> Response {
+    chip_icon(ui, on, None, text, count, color)
+}
+
+/// Filter chip with an optional line icon.
+pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, text: &str, count: Option<usize>, color: Color32) -> Response {
+    let text = crate::i18n::t(text);
+    let pal = pal(ui.ctx());
+    let label = match count {
+        Some(n) => format!("{text}  {n}"),
+        None => text.to_string(),
+    };
+    let galley = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.5), pal.text);
+    let icon_w = if icon.is_some() { 17.0 } else { 0.0 };
+    let size = vec2(galley.size().x + 18.0 + icon_w, 26.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
+    let s = anim(ui.ctx(), resp.id.with("s"), on, 0.14);
+    let press = resp.is_pointer_button_down_on();
+    let r = if press { rect.shrink2(rect.size() * 0.02) } else { rect };
+    let p = ui.painter();
+    let hover_fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(8) };
+    p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, 36), s));
+    p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(pal.hair, alpha(color, 160), s)), StrokeKind::Inside);
+    let tc = lerp(lerp(pal.text, pal.strong, h), color, s);
+    // Text, with the count a little weaker.
+    let mut job = egui::text::LayoutJob::default();
+    job.append(text, 0.0, egui::TextFormat { font_id: FontId::proportional(12.5), color: tc, ..Default::default() });
+    if let Some(n) = count {
+        job.append(&format!("  {n}"), 0.0, egui::TextFormat { font_id: FontId::proportional(12.0), color: lerp(pal.weak, tc, 0.4), ..Default::default() });
+    }
+    let g = ui.painter().layout_job(job);
+    let left = r.center().x - (g.size().x + icon_w) / 2.0;
+    if let Some(ic) = icon {
+        crate::icons::paint_at(ui.painter(), ic, pos2(left + 6.5, r.center().y), 13.0, tc);
+    }
+    ui.painter().galley(pos2(left + icon_w, r.center().y - g.size().y / 2.0), g, tc);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A small keyboard key, like ⌘ or V.
+pub fn keycap(ui: &mut egui::Ui, text: &str) {
+    let pal = pal(ui.ctx());
+    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::monospace(10.5), pal.text);
+    let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 10.0, 18.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(5), if pal.dark { Color32::from_white_alpha(6) } else { Color32::WHITE });
+    ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, pal.hair), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - g.size() / 2.0, g, pal.text);
+}
+
+/// Small coloured dot followed by text (status bar counts).
+pub fn dot_label(ui: &mut egui::Ui, color: Color32, number: usize, text: &str) {
+    let pal = pal(ui.ctx());
+    let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
+    ui.painter().circle_filled(r.center(), 3.0, color);
+    ui.label(RichText::new(number.to_string()).size(11.5).color(pal.text));
+    ui.label(RichText::new(crate::i18n::t(text)).size(11.5).color(pal.weak));
+}
+
+/// Kind badge: 24×24 rounded square tinted in the kind colour with its glyph.
+pub fn kind_badge(p: &egui::Painter, center: Pos2, icon: crate::icons::Icon, color: Color32) {
+    let r = Rect::from_center_size(center, vec2(24.0, 24.0));
+    p.rect_filled(r, CornerRadius::same(7), alpha(color, 28 + 10));
+    crate::icons::paint_at(p, icon, center, 14.0, color);
+}
+
+/// A list item like the settings navigation: icon, text, tinted when active.
+pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &str, icon_color: Color32) -> Response {
+    let pal = pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0 * density(ui.ctx())), Sense::click());
+    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
+    let p = ui.painter();
+    if on {
+        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
+        let bar = Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
+        glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
+        p.rect_filled(bar, CornerRadius::same(2), pal.primary);
+    } else if h > 0.0 {
+        p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+    }
+    crate::icons::paint_at(p, icon, pos2(rect.left() + 18.0, rect.center().y), 14.0, icon_color);
+    let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
+    let clip = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top()), pos2(rect.right() - 6.0, rect.bottom()));
+    p.with_clip_rect(clip).text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.5), col);
+    ui.add_space(2.0);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+// ------------------------------------------------------------------ shortcut hints
+
+/// A shortcut as shown on this computer: `sc("⌥⌘", "1")` → "⌥⌘1" on a Mac, "Ctrl+Alt+1" elsewhere.
+/// Modifiers are given with the Mac symbols ⌃ ⌥ ⇧ ⌘.
+pub fn sc(mods: &str, key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return format!("{mods}{key}");
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    if mods.contains('⌘') || mods.contains('⌃') {
+        parts.push("Ctrl");
+    }
+    if mods.contains('⌥') {
+        parts.push("Alt");
+    }
+    if mods.contains('⇧') {
+        parts.push("Shift");
+    }
+    let key = match key {
+        "⌫" => "Backspace",
+        "⏎" => "Enter",
+        other => other,
+    };
+    parts.push(key);
+    parts.join("+")
+}
+
+/// Shortcut helpers chosen in Settings → Shortcuts: (badges on buttons, the shortcuts card).
+pub fn hint_prefs(ctx: &egui::Context) -> (bool, bool) {
+    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique("hint-prefs"))).unwrap_or((true, true))
+}
+
+pub fn set_hint_prefs(ctx: &egui::Context, badges: bool, card: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("hint-prefs"), (badges, card)));
+}
+
+/// Is ⌘ (Ctrl elsewhere) held right now? Shortcut badges show while it is.
+pub fn command_held(ctx: &egui::Context) -> bool {
+    hints_forced() || ctx.input(|i| i.modifiers.command && !i.pointer.any_down())
+}
+
+/// CLIPCRAFT_SHOW_HINTS=1 shows the badges and strip without holding the key (for check pictures).
+pub fn hints_forced() -> bool {
+    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FORCE.get_or_init(|| std::env::var_os("CLIPCRAFT_SHOW_HINTS").is_some())
+}
+
+/// Is a dialog open over the window? Then the window's own badges stay hidden.
+pub fn set_dialog_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("dialog-open"), open));
+}
+
+fn dialog_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("dialog-open"))).unwrap_or(false)
+}
+
+/// Paint a small shortcut badge on the top-right corner of `rect` while ⌘ is held
+/// (for things drawn in the window itself, like rows and tabs).
+pub fn paint_hint(ctx: &egui::Context, rect: Rect, text: &str) {
+    paint_hint_on(ctx, egui::Order::Background, rect, text);
+}
+
+/// The same, for a widget on a given layer: badges of the window sit just above its panels
+/// (so a dialog covers them), badges inside a dialog or menu sit above that dialog.
+pub fn paint_hint_on(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str) {
+    if !hint_prefs(ctx).0 {
+        return;
+    }
+    // Badges of the window don't show through a dialog that is open over it.
+    if widget_order == egui::Order::Background && dialog_open(ctx) {
+        return;
+    }
+    let a = anim(ctx, Id::unique("shortcut-hints"), command_held(ctx), 0.12);
+    if a <= 0.02 || text.is_empty() {
+        return;
+    }
+    let pal = pal(ctx);
+    let layer = if widget_order == egui::Order::Background {
+        egui::LayerId::new(egui::Order::Middle, Id::unique("shortcut-hint-layer"))
+    } else {
+        egui::LayerId::new(egui::Order::Tooltip, Id::unique("shortcut-hint-layer-top"))
+    };
+    let painter = ctx.layer_painter(layer);
+    let galley = painter.layout_no_wrap(text.to_string(), FontId::monospace(10.0), pal.on_primary);
+    let size = galley.size() + vec2(8.0, 4.0);
+    let center = pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0);
+    let r = Rect::from_center_size(center, size);
+    painter.rect_filled(r.expand(1.0), CornerRadius::same(6), alpha(pal.bg0, (200.0 * a) as u8));
+    painter.rect_filled(r, CornerRadius::same(5), alpha(pal.primary, (255.0 * a) as u8));
+    painter.galley(r.center() - galley.size() / 2.0, galley, alpha(pal.on_primary, (255.0 * a) as u8));
+}
+
+/// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
+pub trait Hint {
+    fn hint(self, mods: &str, key: &str) -> Self;
+}
+
+impl Hint for Response {
+    fn hint(self, mods: &str, key: &str) -> Self {
+        paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &sc(mods, key));
+        self
+    }
+}
+
+/// A badge for something inside a scrolling list: only while its corner is actually in view.
+pub fn paint_hint_in(ui: &egui::Ui, rect: Rect, text: &str) {
+    if ui.clip_rect().contains(rect.right_top()) {
+        paint_hint(ui.ctx(), rect, text);
+    }
+}

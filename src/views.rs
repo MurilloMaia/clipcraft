@@ -1,0 +1,605 @@
+//! Top bar, status bar, snippets and settings screens, plus small drawing helpers.
+
+use crate::app::{PRIVATE, ShelfApp, Tab};
+use crate::platform;
+use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, Stroke,
+    ViewportCommand, pos2, vec2,
+};
+
+impl ShelfApp {
+    pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::theme::{self as th, alpha, anim, follow, lerp};
+        let pal = th::pal(ui.ctx());
+        Panel::top("top")
+            .exact_size(48.0)
+            .frame(egui::Frame::new().fill(alpha(pal.bg1, 235)).inner_margin(Margin::symmetric(14, 0)))
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    // Logo: cyan→violet gradient tile with a dark clipboard glyph.
+                    let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                    th::gradient_rrect(ui.painter(), r, 6.0, pal.primary, pal.secret);
+                    paint_glyph(ui.painter(), r.shrink(4.0), pal.on_primary);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(crate::i18n::t("ClipCraft")).size(15.0).strong().color(pal.strong));
+                    ui.add_space(20.0);
+
+                    // Tabs with a sliding pill + neon bar behind the active one.
+                    let mut rects = Vec::new();
+                    let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
+                    let bg_idx = ui.painter().add(egui::Shape::Noop);
+                    let bar_idx = ui.painter().add(egui::Shape::Noop);
+                    let tab_icons = self.store.lock().unwrap().settings.tab_icons;
+                    for (tab, label) in tabs {
+                        use crate::icons::Icon;
+                        let on = self.tab == tab;
+                        let icon = match tab {
+                            Tab::History => Icon::History,
+                            Tab::Snippets => Icon::Snippet,
+                            Tab::Secrets => Icon::Lock,
+                            Tab::Settings => Icon::Gear,
+                        };
+                        let label = crate::i18n::t(label);
+                        let g = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.5), pal.text);
+                        let iw = if tab_icons { 20.0 } else { 0.0 };
+                        let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 22.0 + iw, 30.0), Sense::click());
+                        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+                        let col = if on { pal.strong } else { lerp(pal.weak, pal.text, h) };
+                        let left = rect.center().x - (g.size().x + iw) / 2.0;
+                        if tab_icons {
+                            crate::icons::paint_at(ui.painter(), icon, pos2(left + 7.0, rect.center().y), 14.0, if on { pal.primary } else { col });
+                        }
+                        ui.painter().text(pos2(left + iw, rect.center().y), Align2::LEFT_CENTER, label, egui::FontId::proportional(13.5), col);
+                        let n = match tab {
+                            Tab::History => "1",
+                            Tab::Snippets => "2",
+                            Tab::Secrets => "3",
+                            Tab::Settings => "4",
+                        };
+                        crate::theme::paint_hint(ui.ctx(), rect, &crate::theme::sc("⌥⌘", n));
+                        if resp.clicked() {
+                            self.tab = tab;
+                            self.focus_search = true;
+                        }
+                        rects.push((on, rect));
+                    }
+                    if let Some((_, r)) = rects.iter().find(|(on, _)| *on) {
+                        let x = follow(ui.ctx(), egui::Id::unique("tab-x"), r.left(), 0.22);
+                        let w = follow(ui.ctx(), egui::Id::unique("tab-w"), r.width(), 0.22);
+                        let pill = egui::Rect::from_min_size(pos2(x, r.top()), vec2(w, r.height()));
+                        ui.painter().set(bg_idx, egui::Shape::rect_filled(pill, CornerRadius::same(8), alpha(pal.primary, 18)));
+                        let bar = egui::Rect::from_min_size(pos2(x + 8.0, r.bottom() + 6.0), vec2(w - 16.0, 2.0));
+                        ui.painter().set(bar_idx, egui::Shape::rect_filled(bar, CornerRadius::same(1), pal.primary));
+                        th::glow(ui.painter(), bar, 1, alpha(pal.primary, (40.0 * pal.glow) as u8), 12, 0, [0, 0]);
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.screenshot.is_none()
+                            && crate::theme::Hint::hint(th::ghost_button(ui, "Quit", false), "⌘", "Q").on_hover_text(crate::i18n::t("Stop watching the clipboard and close")).clicked()
+                        {
+                            self.quitting = true;
+                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                        }
+                        let (paused, theme) = {
+                            let s = self.store.lock().unwrap();
+                            (s.paused, s.settings.theme)
+                        };
+                        // Three-segment theme switch with a sliding thumb.
+                        if let Some(t) = theme_switch(ui, theme) {
+                            let mut s = self.store.lock().unwrap();
+                            s.settings.theme = t;
+                            s.touch();
+                        }
+                        ui.add_space(4.0);
+                        if crate::theme::Hint::hint(recording_pill(ui, !paused), "⌥⌘", "P").on_hover_text(crate::i18n::t("Pause or resume saving what you copy")).clicked() {
+                            let mut s = self.store.lock().unwrap();
+                            s.paused = !s.paused;
+                        }
+                    });
+                });
+            });
+    }
+
+    pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::theme as th;
+        let pal = th::pal(ui.ctx());
+        let (n, pinned, temporary, secrets, hotkey) = {
+            let s = self.store.lock().unwrap();
+            (
+                s.clips.len(),
+                s.clips.iter().filter(|c| c.pinned).count(),
+                s.clips.iter().filter(|c| c.expires_at.is_some()).count(),
+                s.secrets.len(),
+                s.settings.hotkey_history.clone(),
+            )
+        };
+        Panel::bottom("status")
+            .exact_size(26.0)
+            .frame(egui::Frame::new().fill(th::alpha(pal.bg0, 230)).inner_margin(Margin::symmetric(14, 0)))
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    th::dot_label(ui, pal.primary, n, "items");
+                    ui.add_space(8.0);
+                    th::dot_label(ui, pal.pinned, pinned, "pinned");
+                    ui.add_space(8.0);
+                    th::dot_label(ui, pal.temp, temporary, "temporary");
+                    ui.add_space(8.0);
+                    th::dot_label(ui, pal.secret, secrets, "secrets");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !hotkey.is_empty() {
+                            let pretty = platform::pretty_hotkey(&hotkey);
+                            let keys: Vec<String> = if cfg!(target_os = "macos") {
+                                pretty.chars().map(|c| c.to_string()).collect()
+                            } else {
+                                pretty.split('+').map(|s| s.to_string()).collect()
+                            };
+                            for k in keys.iter().rev() {
+                                th::keycap(ui, k);
+                            }
+                            ui.label(RichText::new(crate::i18n::t("Open from any app")).size(11.5).color(pal.weak));
+                        }
+                    });
+                });
+            });
+    }
+
+    pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
+        use crate::theme as th;
+        let Some((msg, until)) = self.toast.clone() else { return };
+        let now = ctx.input(|i| i.time);
+        if now > until {
+            self.toast = None;
+            return;
+        }
+        let pal = th::pal(ctx);
+        let age = (now - (until - 1.8)) as f32;
+        let left = (until - now) as f32;
+        let reduce = th::reduce_motion(ctx);
+        // In: 180ms rise + fade. Out: 220ms fade + small drop.
+        let (opacity, dy) = if reduce {
+            (1.0, 0.0)
+        } else if age < 0.18 {
+            let t = age / 0.18;
+            (t, 12.0 * (1.0 - t))
+        } else if left < 0.22 {
+            let t = left / 0.22;
+            (t, 6.0 * (1.0 - t))
+        } else {
+            (1.0, 0.0)
+        };
+        ctx.request_repaint();
+        egui::Area::new(egui::Id::unique("toast"))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -46.0 + dy))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                ui.set_opacity(opacity);
+                egui::Frame::new()
+                    .fill(th::alpha(pal.bg2, 245))
+                    .stroke(Stroke::new(1.0, th::alpha(pal.primary, 90)))
+                    .corner_radius(CornerRadius::same(18))
+                    .inner_margin(Margin::symmetric(16, 9))
+                    .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            crate::icons::show(ui, crate::icons::Icon::Check, 15.0, pal.success);
+                            ui.label(RichText::new(msg).color(pal.strong));
+                        });
+                    });
+            });
+    }
+
+    pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
+        if !self.confirm_clear {
+            return;
+        }
+        let resp = egui::Modal::new(egui::Id::unique("confirm-clear")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(crate::i18n::t("Clear history?"));
+            ui.label(crate::i18n::t("This removes what you copied. Pinned items can stay."));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::t("Keep pinned, clear the rest")).clicked() {
+                    self.clear_history(true);
+                    self.confirm_clear = false;
+                }
+                if ui.button(crate::i18n::t("Clear everything")).clicked() {
+                    self.clear_history(false);
+                    self.confirm_clear = false;
+                }
+                if crate::theme::Hint::hint(ui.button(crate::i18n::t("Cancel")), "", "esc").clicked() {
+                    self.confirm_clear = false;
+                }
+            });
+        });
+        if resp.should_close() {
+            self.confirm_clear = false;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ helpers
+
+/// Shows whether macOS lets us paste for the person, with buttons to fix it.
+pub fn paste_permission_row(ui: &mut egui::Ui) {
+    if platform::can_paste() {
+        ui.horizontal(|ui| {
+            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, Color32::from_rgb(70, 190, 110));
+            ui.colored_label(Color32::from_rgb(70, 190, 110), "Allowed to paste into other apps");
+        });
+    } else {
+        let who = platform::permission_app_name();
+        let msg = if who == "ClipCraft" {
+            "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.".to_string()
+        } else {
+            crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
+        };
+        ui.colored_label(PRIVATE, msg);
+        ui.horizontal(|ui| {
+            if ui.button(crate::i18n::t("Ask for permission")).clicked() {
+                platform::ask_paste_permission();
+            }
+            if ui.button(crate::i18n::t("Open Accessibility settings")).clicked() {
+                platform::open_paste_permission_settings();
+            }
+        });
+        ui.label(
+            RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again."))
+                .size(12.0)
+                .color(ui.visuals().weak_text_color()),
+        );
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+    }
+}
+
+pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+    match &c.data {
+        ClipData::Image { .. } => c.display_name().unwrap_or_default(),
+        ClipData::Secret { secret_id } => names.get(secret_id).cloned().unwrap_or_else(|| "Secret".into()),
+        ClipData::Text(t) => {
+            if let Some(k) = c.sensitive {
+                if st.mask_sensitive && !revealed {
+                    return format!("{} — {}", k.label(), store::mask(t, k));
+                }
+            }
+            let line = t.trim().lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+            let n = st.title_length.max(10);
+            let mut out: String = line.chars().take(n).collect();
+            if line.chars().count() > n || t.trim().lines().count() > 1 {
+                out.push('…');
+            }
+            out
+        }
+    }
+}
+
+pub fn ago(t: u64) -> String {
+    let d = now_secs().saturating_sub(t);
+    match d {
+        0..=9 => crate::i18n::t("just now").into(),
+        10..=59 => crate::i18n::tf("{}s ago", &[&d]),
+        60..=3599 => crate::i18n::tf("{} min ago", &[&(d / 60)]),
+        3600..=86_399 => crate::i18n::tf("{} h ago", &[&(d / 3600)]),
+        _ => crate::i18n::tf("{} d ago", &[&(d / 86_400)]),
+    }
+}
+
+pub fn short_dur(s: u64) -> String {
+    if s >= 3600 {
+        format!("{}h {}m", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{}m {:02}s", s / 60, s % 60)
+    } else {
+        format!("{s}s")
+    }
+}
+
+/// History section header: caps label in its colour and a hairline fading to the right.
+pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: usize) {
+    let text = crate::i18n::t(text);
+    let pal = crate::theme::pal(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let p = ui.painter();
+    let tr = p.text(pos2(rect.left() + 6.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(10.5), color);
+    let ct = p.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), egui::FontId::monospace(10.5), pal.weak);
+    crate::theme::fade_line(p, pos2(tr.right() + 10.0, rect.center().y), pos2(ct.left() - 10.0, rect.center().y), crate::theme::alpha(color, 90));
+}
+
+pub fn section_label(ui: &mut egui::Ui, text: &str) {
+    let text = crate::i18n::t(text);
+    ui.label(RichText::new(text).size(11.0).strong().color(ui.visuals().weak_text_color()));
+}
+
+pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
+    egui::Frame::new()
+        .fill(col.gamma_multiply(0.18))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(11.0).color(col));
+        });
+}
+
+
+
+
+
+/// The clipboard glyph inside the logo tile.
+fn paint_glyph(p: &egui::Painter, r: egui::Rect, col: Color32) {
+    p.rect_stroke(r.shrink2(vec2(1.0, 0.0)), CornerRadius::same(2), Stroke::new(1.5, col), egui::StrokeKind::Inside);
+    for i in 0..2 {
+        let y = r.top() + 5.0 + i as f32 * 4.0;
+        p.line_segment([pos2(r.left() + 3.5, y), pos2(r.right() - 3.5, y)], Stroke::new(1.3, col));
+    }
+}
+
+/// "● Recording" pill whose dot pulses; hollow and still when paused.
+fn recording_pill(ui: &mut egui::Ui, on: bool) -> egui::Response {
+    use crate::theme as th;
+    let pal = th::pal(ui.ctx());
+    let text = if on { crate::i18n::t("Recording") } else { crate::i18n::t("Paused") };
+    let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(12.5), pal.text);
+    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 34.0, 26.0), Sense::click());
+    let h = th::anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
+    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair, pal.hair_strong, h)), egui::StrokeKind::Inside);
+    let c = pos2(rect.left() + 14.0, rect.center().y);
+    if on {
+        // Pulse ring: 3.5 → 9px, fading out, every 1.6s.
+        let t = th::time(ui.ctx());
+        if !th::reduce_motion(ui.ctx()) {
+            let phase = ((t % 1.6) / 1.6) as f32;
+            let e = 1.0 - (1.0 - phase).powi(2);
+            p.circle_stroke(c, 3.5 + 5.5 * e, Stroke::new(1.5, th::alpha(pal.success, (120.0 * (1.0 - e)) as u8)));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        p.circle_filled(c, 3.5, pal.success);
+        th::glow(p, egui::Rect::from_center_size(c, vec2(7.0, 7.0)), 4, th::alpha(pal.success, (60.0 * pal.glow) as u8), 8, 0, [0, 0]);
+    } else {
+        p.circle_stroke(c, 3.5, Stroke::new(1.3, pal.weak));
+    }
+    p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.5), th::lerp(pal.text, pal.strong, h));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Auto / Light / Dark switch with a sliding thumb. Returns the new choice when clicked.
+fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> {
+    use crate::theme as th;
+    let pal = th::pal(ui.ctx());
+    let opts = [(ThemeChoice::System, crate::icons::Icon::Auto), (ThemeChoice::Light, crate::icons::Icon::Sun), (ThemeChoice::Dark, crate::icons::Icon::Moon)];
+    let seg = vec2(40.0, 22.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(seg.x * 3.0 + 4.0, 26.0), Sense::hover());
+    let p = ui.painter().clone();
+    p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
+    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, pal.hair), egui::StrokeKind::Inside);
+    let idx = opts.iter().position(|(t, _)| *t == current).unwrap_or(0) as f32;
+    let x = th::follow(ui.ctx(), egui::Id::unique("theme-thumb"), idx, 0.18);
+    let thumb = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + x * seg.x, rect.top() + 2.0), seg);
+    p.rect_filled(thumb, CornerRadius::same(11), pal.bg2);
+    p.rect_stroke(thumb, CornerRadius::same(11), Stroke::new(1.0, pal.hair_strong), egui::StrokeKind::Inside);
+    let mut picked = None;
+    for (i, (t, label)) in opts.iter().enumerate() {
+        let r = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * seg.x, rect.top() + 2.0), seg);
+        let resp = ui.interact(r, egui::Id::unique(("theme-seg", i)), Sense::click()).on_hover_text(match t {
+            ThemeChoice::System => crate::i18n::t("Match the system"),
+            ThemeChoice::Light => crate::i18n::t("Light"),
+            ThemeChoice::Dark => crate::i18n::t("Dark"),
+        });
+        let col = if *t == current { pal.strong } else if resp.hovered() { pal.text } else { pal.weak };
+        crate::icons::paint_at(&p, *label, r.center(), 14.0, col);
+        if resp.clicked() && *t != current {
+            picked = Some(*t);
+        }
+    }
+    picked
+}
+
+pub fn window_icon() -> egui::IconData {
+    let n = 64usize;
+    let mut rgba = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let i = (y * n + x) * 4;
+            let inside = (8..56).contains(&x) && (6..60).contains(&y);
+            let clip = (22..42).contains(&x) && (2..12).contains(&y);
+            let line = inside && (16..48).contains(&x) && [24, 34, 44].iter().any(|l| (*l..*l + 3).contains(&y));
+            let px: [u8; 4] = if line {
+                [255, 255, 255, 255]
+            } else if clip {
+                [200, 215, 255, 255]
+            } else if inside {
+                [64, 120, 255, 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            rgba[i..i + 4].copy_from_slice(&px);
+        }
+    }
+    egui::IconData { rgba, width: n as u32, height: n as u32 }
+}
+
+pub fn setup_style(ctx: &egui::Context) {
+    use crate::theme::{Pal, alpha};
+    ctx.all_styles_mut(|s| {
+        s.spacing.item_spacing = vec2(8.0, 6.0);
+        s.spacing.button_padding = vec2(12.0, 6.0);
+        s.spacing.interact_size.y = 26.0;
+        s.spacing.menu_margin = Margin::same(8);
+        s.visuals.window_corner_radius = CornerRadius::same(14);
+        s.visuals.menu_corner_radius = CornerRadius::same(10);
+        s.visuals.popup_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) };
+        s.visuals.window_shadow = s.visuals.popup_shadow;
+        for w in [
+            &mut s.visuals.widgets.inactive,
+            &mut s.visuals.widgets.hovered,
+            &mut s.visuals.widgets.active,
+            &mut s.visuals.widgets.noninteractive,
+            &mut s.visuals.widgets.open,
+        ] {
+            w.corner_radius = CornerRadius::same(9);
+            w.expansion = 0.0;
+        }
+    });
+    // Map the "Cryo Console" palette onto egui's own widgets (ghost-style buttons, glass inputs).
+    let apply = |s: &mut egui::Style, p: &Pal| {
+        let v = &mut s.visuals;
+        v.panel_fill = p.bg1;
+        v.window_fill = p.bg1;
+        v.faint_bg_color = p.bg2;
+        v.extreme_bg_color = p.bg0;
+        v.code_bg_color = p.bg0;
+        v.window_stroke = Stroke::new(1.0, p.hair);
+        v.hyperlink_color = p.primary;
+        v.text_cursor.stroke = Stroke::new(2.0, p.primary);
+        v.selection.bg_fill = alpha(p.primary, if p.dark { 70 } else { 60 });
+        v.selection.stroke = Stroke::new(1.0, p.primary);
+        v.warn_fg_color = p.temp;
+        v.error_fg_color = p.danger;
+        let hover_fill = if p.dark { Color32::from_white_alpha(10) } else { alpha(p.primary, 18) };
+        v.widgets.noninteractive.bg_fill = p.bg1;
+        v.widgets.noninteractive.weak_bg_fill = p.bg1;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.hair);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+        v.widgets.inactive.bg_fill = p.bg2;
+        v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.hair);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
+        v.widgets.hovered.bg_fill = p.bg2;
+        v.widgets.hovered.weak_bg_fill = hover_fill;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.hair_strong);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5, p.strong);
+        v.widgets.active.bg_fill = alpha(p.primary, 40);
+        v.widgets.active.weak_bg_fill = alpha(p.primary, 40);
+        v.widgets.active.bg_stroke = Stroke::new(1.5, p.primary);
+        v.widgets.active.fg_stroke = Stroke::new(1.5, p.strong);
+        v.widgets.open.bg_fill = p.bg2;
+        v.widgets.open.weak_bg_fill = p.bg2;
+        v.widgets.open.bg_stroke = Stroke::new(1.0, p.hair_strong);
+        v.widgets.open.fg_stroke = Stroke::new(1.0, p.strong);
+    };
+    let prefs = crate::theme::prefs(ctx);
+    let dark = crate::theme::palette_for(true, &prefs);
+    let light = crate::theme::palette_for(false, &prefs);
+    ctx.style_mut_of(egui::Theme::Dark, |s| apply(s, &dark));
+    ctx.style_mut_of(egui::Theme::Light, |s| apply(s, &light));
+}
+
+/// Sample history for pictures taken by checks (never the person's real clipboard).
+pub fn demo_store() -> Store {
+    let mut s = Store::empty(None);
+    s.settings.theme = ThemeChoice::Dark;
+    let now = now_secs();
+    let texts = [
+        ("Meeting notes: move the launch review to Thursday 3pm and invite the design team.", 30),
+        ("https://example.com/docs/getting-started", 95),
+        ("4111 1111 1111 1111", 12),
+        ("git commit -m \"Fix toolbar spacing on small screens\"", 400),
+        ("221B Example Street\nSpringfield 01234", 1800),
+        ("Tr0ub4dor&3x!", 8),
+        ("The quick brown fox jumps over the lazy dog.", 4000),
+        ("SELECT name, email FROM users WHERE active = 1;", 7200),
+        ("Order #48213 — tracking 1Z999AA10123456784", 86_400),
+        ("Thanks for the update! Let's sync tomorrow morning.", 90_000),
+        ("#4078FF", 100_000),
+        ("cargo build --release", 120_000),
+        ("Remember to water the plants", 200_000),
+    ];
+    for (t, age) in texts.iter().rev() {
+        s.add_text(t.to_string());
+        if let Some(c) = s.clips.first_mut() {
+            c.created = now - age;
+        }
+    }
+    let (w, h) = (320usize, 200usize);
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let fx = x as f32 / w as f32;
+            let fy = y as f32 / h as f32;
+            rgba.extend_from_slice(&[(60.0 + 180.0 * fx) as u8, (90.0 + 100.0 * fy) as u8, (220.0 - 120.0 * fx) as u8, 255]);
+        }
+    }
+    let hsh = hash_image(w, h, &rgba);
+    s.add_image(w, h, rgba, hsh);
+    if let Some(c) = s.clips.first_mut() {
+        c.created = now - 240;
+    }
+    let img = s.clips.remove(0);
+    s.clips.insert(2, img);
+    if let Some(c) = s.clips.iter_mut().find(|c| c.text().is_some_and(|t| t.starts_with("Order"))) {
+        c.pinned = true;
+    }
+    for c in s.clips.iter_mut() {
+        if let Some(e) = c.expires_at.as_mut() {
+            *e = now + 42;
+        }
+    }
+    // Where some sample items "came from", for the pop-up's details.
+    let apps = [
+        ("Notes", "com.apple.Notes", "/System/Applications/Notes.app"),
+        ("Safari", "com.apple.Safari", "/Applications/Safari.app"),
+        ("Terminal", "com.apple.Terminal", "/System/Applications/Utilities/Terminal.app"),
+    ];
+    for (i, c) in s.clips.iter_mut().enumerate() {
+        let (name, id, path) = apps[i % apps.len()];
+        if c.secret_id().is_none() {
+            c.source = Some(store::AppRef { name: name.into(), id: id.into(), path: path.into() });
+            c.copies = 1 + (i as u32 * 3) % 5;
+            c.first_copied = c.created.saturating_sub(3600 * (i as u64 + 1));
+        }
+    }
+    s.folders = store::starter_folders(&mut s.next_id);
+    // A folder with its own shortcut, a snippet with one, and a picture snippet.
+    if let Some(f) = s.folders.first_mut() {
+        f.hotkey = "CmdOrCtrl+Alt+R".into();
+        if let Some(sn) = f.snippets.get_mut(1) {
+            sn.hotkey = "CmdOrCtrl+Alt+S".into();
+        }
+    }
+    let folder = s.folders.first().map(|f| f.id);
+    if let Some(pic) = s.clips.iter().find(|c| c.is_image()).map(|c| c.id) {
+        s.add_snippet_from_clip(pic, folder);
+    }
+    for (name, value) in [("Wi-Fi at home", "sample-wifi-pass"), ("Bank card", "4000 0000 0000 0002"), ("GitHub token", "ghp_sampleSAMPLEsample0000")] {
+        let _ = s.add_secret(name, value);
+    }
+    // Show one secret in the history, by name with its padlock.
+    if let Some(id) = s.secrets.iter().find(|x| x.name == "GitHub token").map(|x| x.id) {
+        s.add_secret_ref(id);
+        let c = s.clips.remove(0);
+        let mut c = c;
+        c.created = now - 600;
+        c.pinned = true;
+        s.clips.insert(4, c);
+    }
+    // Some items shown as code, and a code snippet.
+    let py = "import json\n\ndef load_settings(path):\n    # Read the settings file\n    with open(path) as f:\n        data = json.load(f)\n    return data.get(\"theme\", \"dark\")\n\nprint(load_settings(\"settings.json\"))";
+    s.add_text(py.to_string());
+    if !s.clips.is_empty() {
+        let mut c = s.clips.remove(0);
+        c.created = now - 150;
+        c.lang = Some(crate::code::Lang::Python);
+        c.source = Some(store::AppRef { name: "Terminal".into(), id: "com.apple.Terminal".into(), path: "/System/Applications/Utilities/Terminal.app".into() });
+        let at = 3.min(s.clips.len());
+        s.clips.insert(at, c);
+    }
+    for c in s.clips.iter_mut() {
+        if let Some(t) = c.text() {
+            if t.starts_with("SELECT") {
+                c.lang = Some(crate::code::Lang::Sql);
+            } else if t.starts_with("git ") || t.starts_with("cargo ") {
+                c.lang = Some(crate::code::Lang::Shell);
+            }
+        }
+    }
+    let json = "{\n    \"name\": \"clipcraft\",\n    \"version\": 1,\n    \"tags\": [\"clipboard\", \"snippets\"],\n    \"enabled\": true\n}";
+    let sid = s.add_text_snippet(folder, "Sample config", json);
+    if let Some(sn) = s.snippet_mut(sid) {
+        sn.lang = Some(crate::code::Lang::Json);
+        sn.description = "Starting settings file for a new project. Change the name and the tags before using it.".into();
+    }
+    s
+}

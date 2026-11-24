@@ -1,0 +1,474 @@
+//! Showing and hiding the window so that keyboard focus returns to the app the
+//! person was using (needed for "paste after choosing").
+
+use eframe::egui::{self, ViewportCommand};
+
+/// Show a folder in the system's file manager (Finder, Explorer, …).
+pub fn open_folder(path: &std::path::Path) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+/// Step the window aside. With a tray icon it goes fully into the tray
+/// (and on macOS the Dock icon goes away too when `hide_dock` is set).
+pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = in_tray;
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            app.hide(None);
+            if hide_dock {
+                app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
+            }
+            return;
+        }
+    }
+    let _ = hide_dock;
+    if in_tray {
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+    } else {
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+    }
+}
+
+pub fn show(ctx: &egui::Context) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Regular);
+            app.unhide(None);
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+        }
+    }
+    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(ViewportCommand::Focus);
+}
+
+/// How a shortcut such as "CmdOrCtrl+Shift+V" reads on this computer.
+pub fn pretty_hotkey(s: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    s.split('+')
+        .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+            "cmdorctrl" | "commandorcontrol" | "cmdorcontrol" | "commandorctrl" => {
+                if mac { "⌘".into() } else { "Ctrl".into() }
+            }
+            "cmd" | "command" | "super" | "meta" => {
+                if mac { "⌘".into() } else { "Win".into() }
+            }
+            "ctrl" | "control" => if mac { "⌃".into() } else { "Ctrl".into() },
+            "shift" => if mac { "⇧".into() } else { "Shift".into() },
+            "alt" | "option" => if mac { "⌥".into() } else { "Alt".into() },
+            other => other.trim_start_matches("key").to_ascii_uppercase(),
+        })
+        .collect::<Vec<String>>()
+        .join(if mac { "" } else { "+" })
+}
+
+/// Whether this app may press keys in other apps (macOS: Accessibility permission).
+pub fn can_paste() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { AXIsProcessTrusted() }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+/// Ask macOS to show its "allow this app to control your computer" prompt.
+pub fn ask_paste_permission() {
+    #[cfg(target_os = "macos")]
+    {
+        use core_foundation::base::TCFType;
+        use core_foundation::boolean::CFBoolean;
+        use core_foundation::dictionary::CFDictionary;
+        use core_foundation::string::CFString;
+        let opts = CFDictionary::from_CFType_pairs(&[(
+            CFString::new("AXTrustedCheckOptionPrompt"),
+            CFBoolean::true_value(),
+        )]);
+        unsafe {
+            AXIsProcessTrustedWithOptions(opts.as_concrete_TypeRef() as _);
+        }
+    }
+}
+
+/// Open the system page where the permission is switched on.
+pub fn open_paste_permission_settings() {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            .spawn();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
+}
+
+/// The app macOS asks permission for. When another app (for example a launcher) started us,
+/// macOS holds that app responsible, so it is the one to switch on in Accessibility.
+pub fn permission_app_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            let ppid = std::os::unix::process::parent_id();
+            if ppid > 1 {
+                if let Ok(out) = std::process::Command::new("ps").args(["-o", "comm=", "-p", &ppid.to_string()]).output() {
+                    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if let Some(i) = path.find(".app/") {
+                        let app = &path[..i];
+                        if let Some(name) = app.rsplit('/').next() {
+                            if !name.is_empty() {
+                                return name.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "ClipCraft".to_string()
+    })
+    .clone()
+}
+
+/// The app in front right now (name and bundle id / program path), if it can be told.
+pub fn frontmost_app() -> Option<crate::store::AppRef> {
+    #[cfg(target_os = "macos")]
+    {
+        // Called from the watcher thread, so give the system objects a pool to be freed in.
+        return objc2::rc::autoreleasepool(|_| {
+            let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
+            let app = ws.frontmostApplication()?;
+            let name = app.localizedName().map(|s| s.to_string()).unwrap_or_default();
+            let id = app.bundleIdentifier().map(|s| s.to_string()).unwrap_or_default();
+            let path = app.bundleURL().and_then(|u| u.path()).map(|s| s.to_string()).unwrap_or_default();
+            Some(crate::store::AppRef { name, id, path })
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd as usize == 0 {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h as usize == 0 {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok == 0 {
+                return None;
+            }
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let name = std::path::Path::new(&path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            return Some(crate::store::AppRef { name, id: path.clone(), path });
+        }
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// Whether the app in front is ClipCraft itself.
+pub fn is_self(app: &crate::store::AppRef) -> bool {
+    app.name.eq_ignore_ascii_case("clipcraft")
+        || std::env::current_exe()
+            .ok()
+            .is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&app.id))
+}
+
+/// What other apps put on the copied content, besides the content itself.
+#[derive(Default, Clone, Debug)]
+pub struct Marks {
+    /// Password managers mark passwords as confidential.
+    pub confidential: bool,
+    /// Short-lived (one-time codes and the like): never saved.
+    pub transient: bool,
+    /// Copied on another Apple device.
+    pub remote: bool,
+    /// Every kind of data on the clipboard. Some apps add their own (1Password adds
+    /// "com.agilebits.onepassword"), which tells where the copy came from even when the app
+    /// wasn't in front.
+    pub types: Vec<String>,
+}
+
+/// Read the marks on the current clipboard (only macOS has them).
+pub fn clipboard_marks() -> Marks {
+    #[cfg(target_os = "macos")]
+    {
+        return objc2::rc::autoreleasepool(|_| {
+            let pb = objc2_app_kit::NSPasteboard::generalPasteboard();
+            let mut m = Marks::default();
+            if let Some(types) = pb.types() {
+                for i in 0..types.count() {
+                    let t = types.objectAtIndex(i).to_string();
+                    match t.as_str() {
+                        "org.nspasteboard.ConcealedType" => m.confidential = true,
+                        "org.nspasteboard.TransientType" | "org.nspasteboard.AutoGeneratedType" => m.transient = true,
+                        "com.apple.is-remote-clipboard" => m.remote = true,
+                        _ => {}
+                    }
+                    m.types.push(t);
+                }
+            }
+            m
+        });
+    }
+    #[allow(unreachable_code)]
+    Marks::default()
+}
+
+/// Turn "start when I log in" on or off.
+pub fn set_launch_at_login(on: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let launcher = auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("ClipCraft")
+        .set_app_path(&exe.to_string_lossy())
+        .set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent)
+        .set_args(&["--hidden"])
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = if on { launcher.enable() } else { launcher.disable() };
+    res.map_err(|e| e.to_string())
+}
+
+/// Ask the person to pick apps (macOS: from Applications; Windows: programs), for the Exclude list.
+pub fn pick_apps() -> Vec<crate::store::AppRef> {
+    let dialog = rfd::FileDialog::new().set_title("Choose apps to exclude");
+    #[cfg(target_os = "macos")]
+    let dialog = dialog.set_directory("/Applications").add_filter("Applications", &["app"]);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog.add_filter("Programs", &["exe"]);
+    dialog.pick_files().unwrap_or_default().iter().map(|p| app_from_path(p)).collect()
+}
+
+/// Name and id of an app file: bundle id on macOS, the program path on Windows.
+pub fn app_from_path(path: &std::path::Path) -> crate::store::AppRef {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSBundle, NSString};
+        return objc2::rc::autoreleasepool(|_| {
+            let ns_path = NSString::from_str(&path.to_string_lossy());
+            let Some(bundle) = NSBundle::bundleWithPath(&ns_path) else {
+                return crate::store::AppRef { name: stem.clone(), id: String::new(), path: path.to_string_lossy().to_string() };
+            };
+            let id = bundle.bundleIdentifier().map(|s| s.to_string()).unwrap_or_default();
+            let read = |key: &str| {
+                bundle
+                    .objectForInfoDictionaryKey(&NSString::from_str(key))
+                    .and_then(|o| o.downcast::<NSString>().ok())
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.trim().is_empty())
+            };
+            let name = read("CFBundleDisplayName").or_else(|| read("CFBundleName")).unwrap_or(stem.clone());
+            crate::store::AppRef { name, id, path: path.to_string_lossy().to_string() }
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return crate::store::AppRef { name: stem, id: path.to_string_lossy().to_string(), path: path.to_string_lossy().to_string() };
+    }
+    #[allow(unreachable_code)]
+    crate::store::AppRef { name: stem, id: String::new(), path: path.to_string_lossy().to_string() }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use eframe::egui::{Rect, pos2, vec2};
+
+    #[test]
+    fn stays_on_the_pointers_screen() {
+        // A second screen to the right of a 1440-wide main screen.
+        let second = Rect::from_min_size(pos2(1440.0, 0.0), vec2(1920.0, 1050.0));
+        let p = super::place_near(pos2(2000.0, 300.0), vec2(400.0, 470.0), Some(second));
+        assert!(p.x >= 1440.0, "opened on the main screen instead: {p:?}");
+        // Near the right edge it flips to the left of the pointer, still on that screen.
+        let p = super::place_near(pos2(3300.0, 900.0), vec2(400.0, 470.0), Some(second));
+        assert!(p.x + 400.0 <= second.right() && p.x >= second.left());
+        assert!(p.y + 470.0 <= second.bottom());
+        // A screen above / left of the main one has negative coordinates.
+        let left = Rect::from_min_size(pos2(-1920.0, -200.0), vec2(1920.0, 1080.0));
+        let p = super::place_near(pos2(-1000.0, 0.0), vec2(400.0, 470.0), Some(left));
+        assert!(p.x < 0.0 && p.x >= -1920.0);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn reads_app_bundle_name_and_id() {
+        let app = super::app_from_path(std::path::Path::new("/System/Applications/Calculator.app"));
+        assert_eq!(app.id, "com.apple.calculator");
+        assert!(!app.name.is_empty());
+    }
+}
+
+/// An app's icon as RGBA pixels (about 64×64), if this system can give one.
+pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
+    if path.is_empty() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::AnyThread;
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
+        use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+        let png = objc2::rc::autoreleasepool(|_| {
+            let icon = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
+            let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(64.0, 64.0));
+            let cg = unsafe { icon.CGImageForProposedRect_context_hints(&mut rect, None, None) }?;
+            let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg);
+            let props = NSDictionary::new();
+            let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }?;
+            Some(data.to_vec())
+        })?;
+        let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.to_rgba8();
+        let img = if img.width() > 64 { image::imageops::thumbnail(&img, 64, 64) } else { img };
+        return Some((img.width() as usize, img.height() as usize, img.into_raw()));
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// Where the mouse pointer is on screen, in points from the top-left of the main display.
+pub fn cursor_position(pixels_per_point: f32) -> Option<eframe::egui::Pos2> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = pixels_per_point;
+        let mtm = objc2_foundation::MainThreadMarker::new()?;
+        let p = objc2_app_kit::NSEvent::mouseLocation();
+        // macOS counts from the bottom-left of the main display.
+        let screens = objc2_app_kit::NSScreen::screens(mtm);
+        let main_h = if screens.count() > 0 { screens.objectAtIndex(0).frame().size.height } else { 0.0 };
+        return Some(eframe::egui::pos2(p.x as f32, (main_h - p.y) as f32));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT { x: 0, y: 0 };
+        if unsafe { GetCursorPos(&mut pt) } == 0 {
+            return None;
+        }
+        let k = pixels_per_point.max(0.5);
+        return Some(eframe::egui::pos2(pt.x as f32 / k, pt.y as f32 / k));
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = pixels_per_point;
+        None
+    }
+}
+
+/// The usable area (without menu bar / Dock / taskbar) of the screen the pointer is on,
+/// in the same top-left, points-based coordinates as `cursor_position`.
+pub fn screen_under_cursor(pixels_per_point: f32) -> Option<eframe::egui::Rect> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = pixels_per_point;
+        let mtm = objc2_foundation::MainThreadMarker::new()?;
+        let p = objc2_app_kit::NSEvent::mouseLocation();
+        let screens = objc2_app_kit::NSScreen::screens(mtm);
+        if screens.count() == 0 {
+            return None;
+        }
+        let main_h = screens.objectAtIndex(0).frame().size.height;
+        for i in 0..screens.count() {
+            let sc = screens.objectAtIndex(i);
+            let f = sc.frame();
+            let inside = p.x >= f.origin.x
+                && p.x <= f.origin.x + f.size.width
+                && p.y >= f.origin.y
+                && p.y <= f.origin.y + f.size.height;
+            if inside {
+                // Flip from macOS's bottom-left origin to top-left.
+                let v = sc.visibleFrame();
+                let top = main_h - (v.origin.y + v.size.height);
+                return Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::pos2(v.origin.x as f32, top as f32),
+                    eframe::egui::vec2(v.size.width as f32, v.size.height as f32),
+                ));
+            }
+        }
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        unsafe {
+            let mut pt = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut pt) == 0 {
+                return None;
+            }
+            let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut info) == 0 {
+                return None;
+            }
+            let k = pixels_per_point.max(0.5);
+            let r = info.rcWork;
+            return Some(eframe::egui::Rect::from_min_max(
+                eframe::egui::pos2(r.left as f32 / k, r.top as f32 / k),
+                eframe::egui::pos2(r.right as f32 / k, r.bottom as f32 / k),
+            ));
+        }
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = pixels_per_point;
+        None
+    }
+}
+
+/// Where to put a box of `size` next to the pointer, kept inside `screen`.
+pub fn place_near(cursor: eframe::egui::Pos2, size: eframe::egui::Vec2, screen: Option<eframe::egui::Rect>) -> eframe::egui::Pos2 {
+    let mut x = cursor.x + 6.0;
+    let mut y = cursor.y + 6.0;
+    if let Some(s) = screen {
+        let margin = 8.0;
+        // Not enough room to the right / below: open to the left / above the pointer instead.
+        if x + size.x > s.right() - margin {
+            x = cursor.x - size.x - 6.0;
+        }
+        if y + size.y > s.bottom() - margin {
+            y = cursor.y - size.y - 6.0;
+        }
+        x = x.clamp(s.left() + margin, (s.right() - size.x - margin).max(s.left() + margin));
+        y = y.clamp(s.top() + margin, (s.bottom() - size.y - margin).max(s.top() + margin));
+    }
+    eframe::egui::pos2(x, y)
+}
