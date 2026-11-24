@@ -9,3 +9,6 @@
 
 # Scratch logs
 /design/fable-err.txt
+
+# A global "Icon?" rule (for macOS Icon\r files) would hide this folder.
+!/assets/icons/
