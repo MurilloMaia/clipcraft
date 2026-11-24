@@ -2,6 +2,8 @@
 name = "clipcraft"
 version = "0.1.0"
 edition = "2024"
+description = "Clipboard manager with history, snippets and secrets"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 arboard = "3.7.0"

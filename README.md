@@ -32,3 +32,8 @@ screenshot checks).
 History, snippets and settings live in a `ClipCraft` folder in the user's data
 directory (`~/Library/Application Support/ClipCraft` on macOS). Secrets live in the
 system keychain under the service name `ClipCraft`.
+
+## License
+
+Licensed under either of the [MIT License](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE), at your option.
