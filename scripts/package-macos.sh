@@ -78,7 +78,7 @@ SIGNED=0
 if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
   SIGNED=1
   log "Signing with \"$APPLE_SIGNING_IDENTITY\" (hardened runtime)"
-  xattr -cr "$APP"
+  /usr/bin/xattr -cr "$APP"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/$BIN"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
