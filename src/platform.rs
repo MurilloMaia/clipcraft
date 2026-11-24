@@ -251,6 +251,10 @@ pub fn clipboard_marks() -> Marks {
 /// Turn "start when I log in" on or off.
 pub fn set_launch_at_login(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Inside an AppImage the program runs from a temporary mount that changes every start;
+    // the AppImage file itself is the thing to start at login.
+    #[cfg(target_os = "linux")]
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).unwrap_or(exe);
     let launcher = auto_launch::AutoLaunchBuilder::new()
         .set_app_name("ClipCraft")
         .set_app_path(&exe.to_string_lossy())

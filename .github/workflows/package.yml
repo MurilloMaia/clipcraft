@@ -1,0 +1,135 @@
+# Builds the installers for all three systems. Called by ci.yml (unsigned) and release.yml.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      sign:
+        description: Sign and notarize on macOS when the Apple secrets exist
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PACKAGER_VERSION: 0.11.8
+
+jobs:
+  macos:
+    name: macOS (.dmg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
+      - name: Build, sign and notarize
+        env:
+          UNIVERSAL: "1"
+          SIGN: ${{ inputs.sign }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [[ "$SIGN" != "true" || -z "$APPLE_SIGNING_IDENTITY" ]]; then
+            echo "::warning::Building an unsigned macOS app (sign=$SIGN; Apple secrets present: $([[ -n "$APPLE_SIGNING_IDENTITY" ]] && echo yes || echo no))"
+            unset APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER
+          elif [[ -n "$APPLE_API_KEY_P8" ]]; then
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
+          fi
+          unset APPLE_API_KEY_P8
+          scripts/package-macos.sh
+      - name: Start the app from the .dmg once
+        run: |
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/*.dmg
+          mkdir -p "$RUNNER_TEMP/data"
+          CLIPCRAFT_DATA_DIR="$RUNNER_TEMP/data" "$mnt/ClipCraft.app/Contents/MacOS/clipcraft" --screenshot "$RUNNER_TEMP/macos.png"
+          hdiutil detach "$mnt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcraft-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (installer .exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version "$env:CARGO_PACKAGER_VERSION"
+      - name: Build
+        run: cargo build --release --locked
+      - name: Make installer
+        run: cargo packager --release --formats nsis
+      - name: Install silently and check the files
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter clipcraft.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "clipcraft.exe was not installed" }
+          "installed: $($exe.FullName)"
+          "CLIPCRAFT_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append
+      - name: Start the installed app once
+        # Hosted runners have no GPU; if OpenGL is missing this fails without failing the job.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\data" | Out-Null
+          $env:CLIPCRAFT_DATA_DIR = "$env:RUNNER_TEMP\data"
+          $p = Start-Process $env:CLIPCRAFT_EXE -ArgumentList '--screenshot', "$env:RUNNER_TEMP\windows.png" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\windows.png")) { throw "exit code $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcraft-windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+  linux:
+    name: Linux (.deb, AppImage)
+    # The oldest supported Ubuntu runner, so the packages run on older distributions too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
+      - name: Build
+        run: cargo build --release --locked
+      - name: Make packages
+        run: cargo packager --release --formats deb,appimage
+      - name: Check the .deb
+        run: |
+          deb=$(ls dist/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+      - name: Start the AppImage and the installed .deb once
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          sudo apt-get install -y xvfb
+          mkdir -p "$RUNNER_TEMP/data"
+          export CLIPCRAFT_DATA_DIR="$RUNNER_TEMP/data"
+          xvfb-run -a dist/*.AppImage --screenshot "$RUNNER_TEMP/appimage.png"
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a clipcraft --screenshot "$RUNNER_TEMP/deb.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipcraft-linux
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error

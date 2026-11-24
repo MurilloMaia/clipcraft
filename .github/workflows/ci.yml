@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev
+      - name: Build
+        run: cargo build --locked --all-targets
+      - name: Test
+        # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
+        run: cargo test --locked
+
+  # Unsigned installers from main, kept as workflow artifacts (not published anywhere).
+  package:
+    needs: test
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/package.yml
+    with:
+      sign: false

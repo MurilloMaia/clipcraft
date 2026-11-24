@@ -57,5 +57,46 @@ minimum-system-version = "11.0"
 entitlements = "packaging/macos/entitlements.plist"
 info-plist-path = "packaging/macos/Info.plist"
 
+# Windows: a per-user installer (no administrator rights needed).
+[package.metadata.packager.nsis]
+installer-mode = "currentUser"
+languages = ["English", "PortugueseBR"]
+installer-icon = "assets/icons/clipcraft.ico"
+
+# Linux. Libraries eframe/winit open at run time are listed too, since the linker cannot see them.
+[package.metadata.packager.deb]
+package-name = "clipcraft"
+section = "utils"
+depends = [
+    "libdbus-1-3",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    "libx11-6",
+    "libxcursor1",
+    "libxrandr2",
+    "libxi6",
+    "libgl1",
+    "libegl1",
+    "libwayland-client0",
+]
+
+# winit opens these with dlopen, so linuxdeploy can't find them on its own. GL/EGL stay out:
+# they must come from the computer's own graphics driver.
+[package.metadata.packager.appimage]
+libs = [
+    "libXcursor.so.1",
+    "libXrandr.so.2",
+    "libXi.so.6",
+    "libXrender.so.1",
+    "libXfixes.so.3",
+    "libxkbcommon.so.0",
+    "libxkbcommon-x11.so.0",
+    "libwayland-client.so.0",
+    "libwayland-cursor.so.0",
+    "libwayland-egl.so.1",
+]
+
 [profile.release]
 opt-level = 3
+# Smaller downloads; panics still print their message.
+strip = true

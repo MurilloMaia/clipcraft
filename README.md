@@ -31,6 +31,12 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 - macOS: `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
   `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). Signing
   and notarization are described in [docs/macos-signing.md](docs/macos-signing.md).
+- Windows: `cargo build --release && cargo packager --release --formats nsis` makes a
+  per-user installer, `dist/ClipCraft_<version>_x64-setup.exe`.
+- Linux: `cargo build --release && cargo packager --release --formats deb,appimage`
+  (build libraries: see `.github/workflows/ci.yml`).
+- CI (`.github/workflows/ci.yml`) builds and tests on all three systems and keeps unsigned
+  installers from `main` as workflow artifacts.
 - The app icon is drawn in `src/app_icon.rs`; `scripts/make-icons.sh` regenerates
   `assets/icons/` from it.
 

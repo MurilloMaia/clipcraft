@@ -128,6 +128,8 @@ pub fn held_modifiers(m: Mods) -> String {
 
 /// macOS key codes (positions on the keyboard) → key names. Shortcuts are registered by key
 /// position, so this works the same on every keyboard layout.
+// Only the macOS key recorder calls these; the tests run them everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn mac_key_name(code: u16) -> Option<&'static str> {
     Some(match code {
         0 => "A", 1 => "S", 2 => "D", 3 => "F", 4 => "H", 5 => "G", 6 => "Z", 7 => "X", 8 => "C", 9 => "V",
@@ -157,6 +159,7 @@ pub fn manual_keys() -> Vec<String> {
 }
 
 /// Turn a raw macOS key press into a capture result.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
     let name = mac_key_name(code)?;
     if name == "Escape" && !m.any_real() {
