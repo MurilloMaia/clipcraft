@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.."
 APP_NAME="ClipCraft"
 BIN="clipcraft"
 ENTITLEMENTS="packaging/macos/entitlements.plist"
-VERSION="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+VERSION="$(scripts/version.sh)"
 OUT="dist"
 
 log() { printf '\n==> %s\n' "$*"; }
