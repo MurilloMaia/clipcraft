@@ -398,27 +398,8 @@ fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> 
 }
 
 pub fn window_icon() -> egui::IconData {
-    let n = 64usize;
-    let mut rgba = vec![0u8; n * n * 4];
-    for y in 0..n {
-        for x in 0..n {
-            let i = (y * n + x) * 4;
-            let inside = (8..56).contains(&x) && (6..60).contains(&y);
-            let clip = (22..42).contains(&x) && (2..12).contains(&y);
-            let line = inside && (16..48).contains(&x) && [24, 34, 44].iter().any(|l| (*l..*l + 3).contains(&y));
-            let px: [u8; 4] = if line {
-                [255, 255, 255, 255]
-            } else if clip {
-                [200, 215, 255, 255]
-            } else if inside {
-                [64, 120, 255, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            rgba[i..i + 4].copy_from_slice(&px);
-        }
-    }
-    egui::IconData { rgba, width: n as u32, height: n as u32 }
+    let n = 64;
+    egui::IconData { rgba: crate::app_icon::rgba(n), width: n, height: n }
 }
 
 pub fn setup_style(ctx: &egui::Context) {

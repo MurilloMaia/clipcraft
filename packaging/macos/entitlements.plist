@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the hardened runtime that notarization requires.
+  ClipCraft needs no exceptions: pasting uses the Accessibility permission (granted by the
+  person in System Settings, not by an entitlement), and secrets use the login keychain,
+  which a Developer ID app reaches without extra entitlements. The app is not sandboxed,
+  because a sandboxed app cannot post key presses to other apps.
+  Add a key here only with a reason next to it.
+-->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>

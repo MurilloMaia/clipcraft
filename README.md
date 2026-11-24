@@ -22,6 +22,18 @@ cargo build --release
 cargo test
 ```
 
+## Packaging
+
+Installers are made with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager)
+(`cargo install cargo-packager --locked`); its settings are in `Cargo.toml` under
+`[package.metadata.packager]`.
+
+- macOS: `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
+  `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). Signing
+  and notarization are described in [docs/macos-signing.md](docs/macos-signing.md).
+- The app icon is drawn in `src/app_icon.rs`; `scripts/make-icons.sh` regenerates
+  `assets/icons/` from it.
+
 `--screenshot <file.png>` renders the window with sample data, saves the PNG and exits
 without taking focus. For tests, `CLIPCRAFT_DATA_DIR` points the app at a throw-away data
 folder (other `CLIPCRAFT_*` variables, such as `CLIPCRAFT_START_TAB`, drive the

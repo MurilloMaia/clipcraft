@@ -2,6 +2,7 @@
 
 mod about_ui;
 mod app;
+mod app_icon;
 mod app_picker;
 mod code;
 mod db;

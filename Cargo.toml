@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Clipboard manager with history, snippets and secrets"
 license = "MIT OR Apache-2.0"
+authors = ["Murillo Maia"]
 
 [dependencies]
 arboard = "3.7.0"
@@ -37,6 +38,24 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "block2"] }
 block2 = "0.6"
+
+# Installers: `cargo packager` (https://github.com/crabnebula-dev/cargo-packager).
+# scripts/package-macos.sh wraps it on macOS to add signing, notarization and the .dmg.
+[package.metadata.packager]
+product-name = "ClipCraft"
+identifier = "io.github.murillomaia.clipcraft"
+publisher = "Murillo Maia"
+category = "Productivity"
+copyright = "Copyright © 2026 Murillo Maia and the ClipCraft contributors"
+description = "Clipboard manager with history, snippets and secrets"
+out-dir = "dist"
+binaries = [{ path = "clipcraft", main = true }]
+icons = ["assets/icons/clipcraft.icns", "assets/icons/clipcraft.ico", "assets/icons/png/*.png"]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+entitlements = "packaging/macos/entitlements.plist"
+info-plist-path = "packaging/macos/Info.plist"
 
 [profile.release]
 opt-level = 3
