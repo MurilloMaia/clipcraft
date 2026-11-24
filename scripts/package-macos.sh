@@ -33,7 +33,10 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
   log "Building $APP_NAME $VERSION for Apple Silicon and Intel"
   cargo build --release --target aarch64-apple-darwin
   cargo build --release --target x86_64-apple-darwin
-  BIN_DIR="target/universal-apple-darwin/release"
+  # cargo-packager finds the binary under target/<triple>/release, so the lipo output goes
+  # under a "universal-apple-darwin" triple (--binaries-dir is overridden by --release).
+  TRIPLE="universal-apple-darwin"
+  BIN_DIR="target/$TRIPLE/release"
   mkdir -p "$BIN_DIR"
   lipo -create -output "$BIN_DIR/$BIN" \
     "target/aarch64-apple-darwin/release/$BIN" "target/x86_64-apple-darwin/release/$BIN"
@@ -41,6 +44,7 @@ else
   ARCH="$(uname -m | sed 's/arm64/aarch64/')"
   log "Building $APP_NAME $VERSION for $ARCH"
   cargo build --release
+  TRIPLE=""
   BIN_DIR="target/release"
 fi
 lipo -info "$BIN_DIR/$BIN"
@@ -48,9 +52,11 @@ lipo -info "$BIN_DIR/$BIN"
 # ---- .app ------------------------------------------------------------------------------
 log "Making $APP_NAME.app"
 rm -rf "$OUT/$APP_NAME.app"
-cargo packager --release --formats app --binaries-dir "$BIN_DIR" --out-dir "$OUT"
+cargo packager --release ${TRIPLE:+--target "$TRIPLE"} --formats app --out-dir "$OUT"
 APP="$OUT/$APP_NAME.app"
 test -d "$APP"
+# The packaged binary must be the one just built (and universal when asked for).
+cmp -s "$BIN_DIR/$BIN" "$APP/Contents/MacOS/$BIN" || { echo "packaged binary is not $BIN_DIR/$BIN" >&2; exit 1; }
 
 # ---- signing ---------------------------------------------------------------------------
 KEYCHAIN=""
