@@ -692,9 +692,77 @@ pub fn set_hint_prefs(ctx: &egui::Context, badges: bool, card: bool) {
     ctx.data_mut(|d| d.insert_temp(Id::unique("hint-prefs"), (badges, card)));
 }
 
-/// Is ⌘ (Ctrl elsewhere) held right now? Shortcut badges show while it is.
+/// Is ⌘ (Ctrl elsewhere) held right now? Shortcut badges show while it is. Outside the Mac it
+/// has to be held on its own: Ctrl is also half of Ctrl+C, Ctrl+V and every other shortcut there,
+/// so pressing another key with it hides the badges until Ctrl is let go (#32).
 pub fn command_held(ctx: &egui::Context) -> bool {
-    hints_forced() || ctx.input(|i| i.modifiers.command && !i.pointer.any_down())
+    hints_forced() || (ctx.input(|i| i.modifiers.command && !i.pointer.any_down()) && hold(ctx).active())
+}
+
+/// How long ⌘ (Ctrl) is held before the shortcuts strip shows.
+pub const STRIP_DELAY: f64 = 0.6;
+
+/// Holding ⌘ (Ctrl) to see the shortcuts: since when it is held, and whether another key or a
+/// click came with it (then it was a shortcut such as Ctrl+C, not a request for help).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HoldToShow {
+    since: Option<f64>,
+    spoiled: bool,
+}
+
+impl HoldToShow {
+    /// One frame: is the key `held`, did `other` input come with it this frame, and does that
+    /// other input cancel the hold (`alone`, outside the Mac)?
+    pub fn update(&mut self, held: bool, other: bool, alone: bool, now: f64) {
+        if !held {
+            *self = HoldToShow::default();
+            return;
+        }
+        self.since.get_or_insert(now);
+        if other && alone {
+            self.spoiled = true;
+        }
+    }
+
+    /// Held, and not as part of another shortcut.
+    pub fn active(&self) -> bool {
+        self.since.is_some() && !self.spoiled
+    }
+
+    /// Seconds left before the strip shows (zero: show it now), or `None` when it shouldn't.
+    pub fn strip_in(&self, now: f64) -> Option<f64> {
+        let since = self.since.filter(|_| !self.spoiled)?;
+        Some((STRIP_DELAY - (now - since)).max(0.0))
+    }
+}
+
+/// Did this frame bring a key, typed text, a copy / cut / paste or a click (anything
+/// that makes a held ⌘ / Ctrl part of a shortcut)?
+pub fn other_input(i: &egui::InputState) -> bool {
+    i.pointer.any_pressed()
+        || i.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::Key { pressed: true, .. }
+                    | egui::Event::Text(_)
+                    | egui::Event::Copy
+                    | egui::Event::Cut
+                    | egui::Event::Paste(_)
+            )
+        })
+}
+
+/// Follow the ⌘ (Ctrl) key for this frame. Call once per frame, before anything takes the keys.
+pub fn track_hold(ctx: &egui::Context) {
+    let (held, other, now) = ctx.input(|i| (i.modifiers.command, other_input(i), i.time));
+    let mut h = hold(ctx);
+    h.update(held, other, !cfg!(target_os = "macos"), now);
+    ctx.data_mut(|d| d.insert_temp(Id::unique("cmd-hold"), h));
+}
+
+/// The ⌘ (Ctrl) hold as followed by `track_hold`.
+pub fn hold(ctx: &egui::Context) -> HoldToShow {
+    ctx.data(|d| d.get_temp::<HoldToShow>(Id::unique("cmd-hold"))).unwrap_or_default()
 }
 
 /// CLIPCRAFT_SHOW_HINTS=1 shows the badges and strip without holding the key (for check pictures).
@@ -721,6 +789,10 @@ pub fn paint_hint(ctx: &egui::Context, rect: Rect, text: &str) {
 /// The same, for a widget on a given layer: badges of the window sit just above its panels
 /// (so a dialog covers them), badges inside a dialog or menu sit above that dialog.
 pub fn paint_hint_on(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str) {
+    paint_badge(ctx, widget_order, rect, text, BadgeAt::TopRight);
+}
+
+fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str, place: BadgeAt) {
     if !hint_prefs(ctx).0 {
         return;
     }
@@ -739,13 +811,67 @@ pub fn paint_hint_on(ctx: &egui::Context, widget_order: egui::Order, rect: Rect,
         egui::LayerId::new(egui::Order::Tooltip, Id::unique("shortcut-hint-layer-top"))
     };
     let painter = ctx.layer_painter(layer);
-    let galley = painter.layout_no_wrap(text.to_string(), FontId::monospace(10.0), pal.on_primary);
+    // Proportional letters: in the mono font "⌘O" reads as "⌘0" (#32).
+    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(10.5), pal.on_primary);
     let size = galley.size() + vec2(8.0, 4.0);
-    let center = pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0);
-    let r = Rect::from_center_size(center, size);
+    let center = match place {
+        BadgeAt::TopRight => pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0),
+        BadgeAt::Left => pos2(rect.left() + size.x / 2.0, rect.center().y),
+    };
+    let r = place_badge(ctx, layer, Rect::from_center_size(center, size));
     painter.rect_filled(r.expand(1.0), CornerRadius::same(6), alpha(pal.bg0, (200.0 * a) as u8));
     painter.rect_filled(r, CornerRadius::same(5), alpha(pal.primary, (255.0 * a) as u8));
     painter.galley(r.center() - galley.size() / 2.0, galley, alpha(pal.on_primary, (255.0 * a) as u8));
+}
+
+/// Where a badge sits on the thing it labels.
+#[derive(Clone, Copy)]
+enum BadgeAt {
+    /// Hanging off the top-right corner (buttons, fields, tabs).
+    TopRight,
+    /// Over the left edge, on the row number (list rows, whose right side holds text).
+    Left,
+}
+
+/// Move a badge so it stays inside the window and clear of the badges already placed on its
+/// layer this frame (#32: two badges used to sit on top of each other).
+fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Rect {
+    let key = Id::unique("badges-placed").with(layer.order);
+    let frame = ctx.cumulative_pass_nr();
+    let mut placed = ctx
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(key))
+        .filter(|(f, _)| *f == frame)
+        .map(|(_, v)| v)
+        .unwrap_or_default();
+    let r = badge_spot(r, &placed, ctx.content_rect());
+    placed.push(r);
+    ctx.data_mut(|d| d.insert_temp(key, (frame, placed)));
+    r
+}
+
+/// The first spot for badge `r` that is inside `screen` and overlaps none of `placed`: it moves
+/// left past a badge in the way (or right, when there is no room on the left).
+pub fn badge_spot(r: Rect, placed: &[Rect], screen: Rect) -> Rect {
+    let keep_in = |r: Rect| {
+        let dx = (screen.left() + 1.0 - r.left()).max(0.0) + (screen.right() - 1.0 - r.right()).min(0.0);
+        let dy = (screen.top() + 1.0 - r.top()).max(0.0) + (screen.bottom() - 1.0 - r.bottom()).min(0.0);
+        r.translate(vec2(dx, dy))
+    };
+    let free = |r: Rect| !placed.iter().any(|p| p.expand(1.0).intersects(r));
+    let start = keep_in(r);
+    // Step left past each badge in the way; if that runs out of window, step right instead.
+    for dir in [-1.0_f32, 1.0] {
+        let mut c = start;
+        for _ in 0..=placed.len() {
+            let Some(hit) = placed.iter().find(|p| p.expand(1.0).intersects(c)) else { break };
+            let dx = if dir < 0.0 { hit.left() - 3.0 - c.right() } else { hit.right() + 3.0 - c.left() };
+            c = c.translate(vec2(dx, 0.0));
+        }
+        if free(c) && screen.contains_rect(c) {
+            return c;
+        }
+    }
+    start
 }
 
 /// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
@@ -755,21 +881,86 @@ pub trait Hint {
 
 impl Hint for Response {
     fn hint(self, mods: &str, key: &str) -> Self {
-        paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &sc(mods, key));
+        // Not for a widget scrolled or pushed out of view (its badge would float over other things).
+        if self.interact_rect.is_positive() {
+            paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &sc(mods, key));
+        }
         self
     }
 }
 
-/// A badge for something inside a scrolling list: only while its corner is actually in view.
+/// A badge for a row of a scrolling list: over the row's left edge (where its number is), so it
+/// never covers the title or the time on the right; only while the row is in view.
 pub fn paint_hint_in(ui: &egui::Ui, rect: Rect, text: &str) {
-    if ui.clip_rect().contains(rect.right_top()) {
-        paint_hint(ui.ctx(), rect, text);
+    if ui.clip_rect().contains(rect.left_center()) {
+        paint_badge(ui.ctx(), egui::Order::Background, rect, text, BadgeAt::Left);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ctrl+C typed slowly: Ctrl down at 0.0, C at 0.1, Ctrl still held at 0.7 and 1.0.
+    fn slow_copy(alone: bool) -> Vec<Option<f64>> {
+        let mut h = HoldToShow::default();
+        [(0.0, false), (0.1, true), (0.7, false), (1.0, false)]
+            .into_iter()
+            .map(|(now, other)| {
+                h.update(true, other, alone, now);
+                h.strip_in(now)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn holding_ctrl_through_a_copy_popped_the_strip_up() {
+        // #32 reproduced with the rule the Mac keeps: the strip shows at 0.7 s, mid-Ctrl+C.
+        assert_eq!(slow_copy(false).last(), Some(&Some(0.0)));
+    }
+
+    #[test]
+    fn ctrl_must_be_held_alone_outside_the_mac() {
+        assert!(slow_copy(true).iter().skip(1).all(|s| s.is_none()));
+        // Let go and hold it alone: the strip comes after the usual wait.
+        let mut h = HoldToShow::default();
+        h.update(true, true, true, 0.0);
+        assert!(!h.active());
+        h.update(false, false, true, 0.2);
+        h.update(true, false, true, 0.3);
+        assert!(h.active());
+        assert!(h.strip_in(0.5).is_some_and(|s| s > 0.0));
+        assert_eq!(h.strip_in(0.9), Some(0.0));
+    }
+
+    #[test]
+    fn copy_and_paste_count_as_other_keys() {
+        let ctx = egui::Context::default();
+        for e in [egui::Event::Copy, egui::Event::Paste("x".into()), egui::Event::Text("c".into())] {
+            let mut other = false;
+            let input = egui::RawInput { events: vec![e], ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| other = ui.input(other_input));
+            out.textures_delta.clear();
+            assert!(other);
+        }
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| assert!(!ui.input(other_input)));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn badges_never_overlap_and_stay_in_the_window() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+        let badge = |x: f32| Rect::from_min_size(pos2(x, 10.0), vec2(30.0, 16.0));
+        let mut placed = Vec::new();
+        for x in [100.0, 105.0, 110.0, 2.0, 380.0, -5.0] {
+            let r = badge_spot(badge(x), &placed, screen);
+            assert!(screen.contains_rect(r), "{r:?} leaves the window");
+            assert!(placed.iter().all(|p: &Rect| !p.intersects(r)), "{r:?} overlaps");
+            placed.push(r);
+        }
+        // A badge with nothing in the way stays where it was.
+        assert_eq!(badge_spot(badge(200.0), &[], screen), badge(200.0));
+    }
 
     /// WCAG relative luminance of an sRGB colour.
     fn luminance(c: Color32) -> f64 {
