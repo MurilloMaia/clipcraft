@@ -362,6 +362,10 @@ pub struct ShelfApp {
 impl ShelfApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool) -> Self {
         let ctx = cc.egui_ctx.clone();
+        // Symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
+        if !cfg!(target_os = "macos") {
+            ctx.set_fonts(crate::fonts::with_symbols());
+        }
         crate::views::setup_style(&ctx);
 
         let store = if screenshot.is_some() {
