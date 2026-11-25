@@ -40,10 +40,16 @@ fn main() -> eframe::Result {
         .map(PathBuf::from);
     let start_hidden = args.iter().any(|a| a == "--hidden");
 
+    // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH, screenshot only).
+    let size = screenshot
+        .as_ref()
+        .and_then(|_| std::env::var("CLIPCRAFT_SIZE").ok())
+        .and_then(|v| app::parse_size(&v))
+        .unwrap_or([900.0, 600.0]);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("ClipCraft")
-        .with_inner_size([900.0, 600.0])
-        .with_min_inner_size([620.0, 420.0])
+        .with_inner_size(size)
+        .with_min_inner_size(app::MIN_SIZE)
         .with_icon(std::sync::Arc::new(views::window_icon()));
 
     let mut options = eframe::NativeOptions::default();

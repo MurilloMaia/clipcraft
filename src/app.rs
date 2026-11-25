@@ -72,6 +72,16 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
 
+/// Smallest window, in points at "Normal" interface size.
+pub const MIN_SIZE: [f32; 2] = [620.0, 420.0];
+
+/// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
+pub fn parse_size(v: &str) -> Option<[f32; 2]> {
+    let (w, h) = v.trim().split_once(['x', 'X'])?;
+    let (w, h): (f32, f32) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    (w >= 200.0 && h >= 200.0 && w <= 8000.0 && h <= 8000.0).then_some([w, h])
+}
+
 /// Has a value shown at `shown_at` been on screen for long enough?
 pub fn reveal_over(shown_at: f64, now: f64) -> bool {
     now - shown_at >= REVEAL_SECS
@@ -297,7 +307,17 @@ impl ShelfApp {
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard.
-            crate::views::demo_store()
+            let mut s = crate::views::demo_store();
+            // Review-only hooks for check pictures: theme and interface size.
+            match std::env::var("CLIPCRAFT_THEME").as_deref() {
+                Ok("light") => s.settings.theme = store::ThemeChoice::Light,
+                Ok("dark") => s.settings.theme = store::ThemeChoice::Dark,
+                _ => {}
+            }
+            if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+                s.settings.ui_scale = v;
+            }
+            s
         } else {
             Store::load()
         };
@@ -2373,6 +2393,15 @@ mod tests {
         assert!(!list_may_take_edit_keys(true, true, "abc"));
         // Another field (a picture's name, say) is being edited.
         assert!(!list_may_take_edit_keys(true, false, ""));
+    }
+
+    #[test]
+    fn window_size_hook_reads_width_by_height() {
+        assert_eq!(parse_size("760x480"), Some([760.0, 480.0]));
+        assert_eq!(parse_size(" 900X600 "), Some([900.0, 600.0]));
+        assert_eq!(parse_size("760"), None);
+        assert_eq!(parse_size("ax480"), None);
+        assert_eq!(parse_size("10x10"), None);
     }
 
     #[test]

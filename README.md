@@ -46,7 +46,13 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 `--screenshot <file.png>` renders the window with sample data, saves the PNG and exits
 without taking focus. For tests, `CLIPCRAFT_DATA_DIR` points the app at a throw-away data
 folder (other `CLIPCRAFT_*` variables, such as `CLIPCRAFT_START_TAB`, drive the
-screenshot checks).
+screenshot checks). These are read only with `--screenshot`:
+
+- `CLIPCRAFT_SIZE=WxH` opens the window at that size in points (e.g. `760x480`; the
+  minimum window size still applies).
+- `CLIPCRAFT_THEME=light|dark` picks the theme (the sample data is dark otherwise).
+- `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
+  `1.15`, `1.3`).
 
 ## Data
 
