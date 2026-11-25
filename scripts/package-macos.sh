@@ -6,7 +6,8 @@
 #      credentials are there too. This is what releases use.
 #   2. Local identity: a code-signing identity named LOCAL_SIGNING_IDENTITY is in the keychain.
 #      Signs with it (hardened runtime, no timestamp) and skips notarization. For builds used
-#      on this Mac only: Accessibility and keychain permissions survive rebuilds.
+#      on this Mac only: Accessibility and keychain permissions survive rebuilds, but only
+#      once the certificate is trusted for code signing (the script warns when it is not).
 #   3. Ad-hoc: neither of the above. Fine for this Mac only, and macOS forgets the
 #      permissions on every build.
 #
@@ -87,17 +88,49 @@ if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
 fi
 
-# Whether the keychain has a code-signing identity with this exact name. A self-signed one is
-# listed under "Matching identities" but not as valid, which is fine for codesign.
+# Whether the keychain has a code-signing identity with this exact name. An untrusted
+# self-signed one is listed under "Matching identities" but not as valid; codesign still
+# signs with it.
 has_identity() {
   security find-identity -p codesigning 2>/dev/null | grep -F "\"$1\"" >/dev/null
+}
+
+# Whether that identity is also valid, i.e. its certificate is trusted for code signing.
+# macOS privacy permissions (TCC: Accessibility) only accept a "certificate root" code
+# requirement whose anchor is trusted, so without this they are refused or forgotten.
+identity_is_trusted() {
+  security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$1\"" >/dev/null
+}
+
+warn_untrusted() { # <identity name>
+  cat >&2 <<EOT
+
+WARNING: the signing certificate "$1" is in the keychain but is NOT trusted for
+code signing ("security find-identity -v -p codesigning" does not list it as valid).
+The app is still signed with it, but macOS privacy permissions (Accessibility, needed to
+paste) will not stick: macOS only accepts a trusted certificate, so it keeps refusing the
+permission. Trust it once (you will be asked for your login password):
+
+  security find-certificate -c "$1" -p > cert.pem
+  security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem
+
+Then rebuild. If pasting is still refused (an Accessibility entry saved from an earlier
+build keeps its old requirement), reset it and grant it again from the app:
+
+  tccutil reset Accessibility io.github.murillomaia.clipcraft
+
+See "Troubleshooting" in docs/macos-signing.md for the full sequence.
+
+EOT
 }
 
 LOCAL_IDENTITY="${LOCAL_SIGNING_IDENTITY:-ClipCraft Local Signing}"
 SIGNED=0 # 1: Developer ID (can be notarized)
 LOCAL=0  # 1: the local identity (never notarized)
+TRUSTED=0 # 1: the signing certificate is trusted for code signing (always so for Developer ID)
 if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
   SIGNED=1
+  TRUSTED=1
   log "Signing mode: Developer ID \"$APPLE_SIGNING_IDENTITY\" (hardened runtime)"
   /usr/bin/xattr -cr "$APP"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
@@ -107,6 +140,14 @@ if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
 elif has_identity "$LOCAL_IDENTITY"; then
   LOCAL=1
   log "Signing mode: local identity \"$LOCAL_IDENTITY\" (hardened runtime, this Mac only, not notarized)"
+  if identity_is_trusted "$LOCAL_IDENTITY"; then
+    TRUSTED=1
+  else
+    warn_untrusted "$LOCAL_IDENTITY"
+  fi
+  echo "Hint: switching from ad-hoc builds? If pasting is refused, run" \
+    "\"tccutil reset Accessibility io.github.murillomaia.clipcraft\" and grant it again from the app" \
+    "(see docs/macos-signing.md, Troubleshooting)."
   /usr/bin/xattr -cr "$APP"
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$LOCAL_IDENTITY" "$APP/Contents/MacOS/$BIN"
@@ -174,5 +215,9 @@ fi
 
 log "Done"
 ls -lh "$DMG"
+if [[ $LOCAL == 1 && $TRUSTED == 0 ]]; then
+  echo "WARNING: \"$LOCAL_IDENTITY\" is not trusted for code signing, so Accessibility will not stick (see above)." >&2
+fi
 # signed: Developer ID; local: the local identity; both 0 means ad-hoc.
-echo "signed=$SIGNED notarized=$NOTARIZED local=$LOCAL"
+# trusted: the signing certificate is trusted for code signing (macOS permissions need it).
+echo "signed=$SIGNED notarized=$NOTARIZED local=$LOCAL trusted=$TRUSTED"

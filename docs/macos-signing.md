@@ -14,7 +14,9 @@ environment and skips the steps whose credentials are missing.
 
 The script picks the first one that applies and says which in its log (`Signing mode: …`).
 Its last line sums it up: `signed=1` is Developer ID, `local=1` is the local identity, and
-both `0` is ad-hoc.
+both `0` is ad-hoc. `trusted=1` means the signing certificate is trusted for code signing;
+`local=1 trusted=0` means the local identity still needs the trust step below, and the
+script prints a WARNING with the commands.
 
 | Mode | When | Use it for |
 | --- | --- | --- |
@@ -32,9 +34,12 @@ stays blocked. With the local identity the requirement is
 `identifier "io.github.murillomaia.clipcraft" and certificate root = H"<certificate hash>"`,
 which stays the same from build to build, so both permissions survive rebuilds on that Mac.
 
-(If the switch already shows on but pasting is blocked, remove ClipCraft from the
-Accessibility list with −, then press "Ask for permission" in ClipCraft again. The app says
-this too.)
+That only works once the certificate is **trusted for code signing**. The privacy system
+(TCC) only accepts a `certificate root` requirement whose anchor is a trusted certificate;
+for an untrusted self-signed one it logs `Failed to match existing code requirement … certificate
+root = H"…"` and keeps refusing the permission, even though `codesign` signed fine.
+
+(If the switch already shows on but pasting is blocked, see [Troubleshooting](#troubleshooting).)
 
 The local identity is for local builds only: it is self-signed, so other Macs don't trust it
 and it can't be notarized. Builds handed to other people still need a Developer ID (#55).
@@ -59,13 +64,44 @@ cd - && rm -rf "$dir"
 security find-identity -p codesigning   # shows "ClipCraft Local Signing", "1 identities found"
 ```
 
-`-T /usr/bin/codesign` lets `codesign` use the key without asking each time. The certificate
-does not have to be trusted (it shows as `CSSMERR_TP_NOT_TRUSTED`, and not under "valid
-identities"); `codesign` signs with it anyway. Keep the private key on that Mac: don't
-export or share it. To use another name, set `LOCAL_SIGNING_IDENTITY`.
+`-T /usr/bin/codesign` lets `codesign` use the key without asking each time.
 
-After switching from ad-hoc to the local identity, macOS sees one last "new" app: remove the
-old ClipCraft entry from Accessibility once and allow the new one. From then on rebuilds keep it.
+Then **trust the certificate for code signing** (macOS asks for your login password). Without
+this `codesign` still signs, but the Accessibility permission never sticks (see above):
+
+```bash
+security find-certificate -c "ClipCraft Local Signing" -p > cert.pem
+security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem
+rm cert.pem
+security find-identity -v -p codesigning   # now "1 valid identities found"
+```
+
+The trust setting covers only code signing, and only for your login keychain. Keep the
+private key on that Mac: don't export or share it. To use another name, set
+`LOCAL_SIGNING_IDENTITY` (and use that name in the commands above).
+
+## Troubleshooting
+
+**Pasting is refused after the first switch from ad-hoc to the local identity.** The old
+Accessibility entry keeps the requirement saved from an earlier (ad-hoc or untrusted) build,
+and removing it with − in System Settings and adding it again does not always clear that.
+This sequence fixed it:
+
+1. Trust the certificate, as above (`security add-trusted-cert -r trustRoot -p codeSign …`),
+   and rebuild. On its own this may not be enough, because of the old entry.
+2. Reset ClipCraft's Accessibility entry:
+   `tccutil reset Accessibility io.github.murillomaia.clipcraft`
+3. Quit and reopen ClipCraft.
+4. Press "Ask for permission" in ClipCraft and switch it on in the prompt that follows (not
+   with the + button in System Settings).
+5. Quit and reopen ClipCraft again. Pasting now works, and later rebuilds keep the permission.
+
+**The switch shows on but pasting is blocked** (after the setup above is done). Quit and
+reopen ClipCraft. If it is still refused, remove ClipCraft from the Accessibility list with
+−, then press "Ask for permission" in ClipCraft again. The app says this too.
+
+To see why macOS refused, look at its log:
+`log show --last 10m --predicate 'subsystem == "com.apple.TCC"' | grep -i clipcraft`.
 
 ## What is needed (one time, from an Apple Developer account)
 

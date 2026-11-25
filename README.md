@@ -35,8 +35,16 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
   a code-signing identity named `ClipCraft Local Signing` (or `LOCAL_SIGNING_IDENTITY`), else
   **ad-hoc**. Use the local identity for builds you install on your own Mac: macOS then keeps
   the Accessibility and keychain permissions across rebuilds, which an ad-hoc build loses every
-  time. It is self-signed and for local builds only. How to make one, and the Developer ID
-  setup, are in [docs/macos-signing.md](docs/macos-signing.md).
+  time. It is self-signed and for local builds only, and must be **trusted for code signing**
+  once (`security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem`,
+  with `cert.pem` from `security find-certificate -c "ClipCraft Local Signing" -p > cert.pem`):
+  macOS privacy permissions (TCC) only accept a trusted certificate, so without it
+  Accessibility is still refused. The script warns and reports `local=1 trusted=0` when this is
+  missing. After trusting, quit and reopen ClipCraft; if pasting is still refused, remove
+  ClipCraft from Accessibility with − and grant it again (or, the first time after ad-hoc
+  builds, `tccutil reset Accessibility io.github.murillomaia.clipcraft`, then "Ask for
+  permission" in the app). How to make the identity, troubleshooting, and the Developer ID
+  setup are in [docs/macos-signing.md](docs/macos-signing.md).
 - Windows: `cargo build --release && cargo packager --release --formats nsis` makes a
   per-user installer in `dist/` (`*-setup.exe`).
 - Linux: `cargo build --release && cargo packager --release --formats deb,appimage`

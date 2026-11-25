@@ -5,23 +5,48 @@ use eframe::egui::{self, ViewportCommand};
 
 /// Show a folder in the system's file manager (Finder, Explorer, …).
 pub fn open_folder(path: &std::path::Path) {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(program).arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    objc2::rc::autoreleasepool(|_| {
+        if let Some(url) = objc2_foundation::NSURL::from_directory_path(path) {
+            objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        let program = if cfg!(target_os = "windows") { "explorer" } else { "xdg-open" };
+        let _ = std::process::Command::new(program).arg(path).spawn();
+    }
 }
+
+/// On macOS links and settings pages are opened in-process with NSWorkspace, never by
+/// spawning `/usr/bin/open`: under the hardened runtime that child process turns into an
+/// Apple Events request, which macOS refuses without the automation entitlement.
+#[cfg(target_os = "macos")]
+fn mac_open_url(url: &str) -> bool {
+    objc2::rc::autoreleasepool(|_| {
+        let Some(url) = objc2_foundation::NSURL::URLWithString(&objc2_foundation::NSString::from_str(url)) else {
+            return false;
+        };
+        objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url)
+    })
+}
+
+/// Only https links are ever opened from the app.
+fn is_web_link(url: &str) -> bool {
+    url.starts_with("https://")
+}
+
+/// The System Settings page where Accessibility (needed to paste) is switched on.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const ACCESSIBILITY_SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
 /// Open a web page in the default browser. Only https links: nothing else is ever opened.
 pub fn open_url(url: &str) {
-    if !url.starts_with("https://") {
+    if !is_web_link(url) {
         return;
     }
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
+    mac_open_url(url);
     // Not `cmd /C start`, which would read the & in a link as a second command.
     #[cfg(target_os = "windows")]
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
@@ -169,9 +194,7 @@ pub fn ask_paste_permission() {
 pub fn open_paste_permission_settings() {
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-            .spawn();
+        mac_open_url(ACCESSIBILITY_SETTINGS_URL);
     }
 }
 
@@ -351,6 +374,39 @@ fn kde_animations_reduce(kdeglobals: &str) -> Option<bool> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod open_tests {
+    #[test]
+    fn only_https_links_are_opened() {
+        assert!(super::is_web_link("https://github.com/MurilloMaia/clipcraft/releases/tag/v0.4.2"));
+        assert!(!super::is_web_link("http://example.com"));
+        assert!(!super::is_web_link("file:///etc/passwd"));
+        assert!(!super::is_web_link("x-apple.systempreferences:com.apple.preference.security"));
+        assert!(!super::is_web_link(" https://example.com"));
+    }
+
+    #[test]
+    fn accessibility_settings_link_points_at_the_privacy_pane() {
+        let url = super::ACCESSIBILITY_SETTINGS_URL;
+        assert!(url.starts_with("x-apple.systempreferences:com.apple.preference.security"));
+        assert!(url.ends_with("?Privacy_Accessibility"));
+    }
+
+    /// NSURL must accept both kinds of link, or NSWorkspace is never asked to open them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nsurl_parses_the_links_we_open() {
+        use objc2_foundation::{NSString, NSURL};
+        for url in [super::ACCESSIBILITY_SETTINGS_URL, "https://github.com/MurilloMaia/clipcraft/releases/latest"] {
+            let u = NSURL::URLWithString(&NSString::from_str(url)).expect(url);
+            assert_eq!(u.absoluteString().map(|s| s.to_string()).as_deref(), Some(url));
+        }
+        let dir = std::env::temp_dir();
+        let u = NSURL::from_directory_path(&dir).expect("folder url");
+        assert_eq!(u.scheme().map(|s| s.to_string()).as_deref(), Some("file"));
+    }
 }
 
 #[cfg(test)]
