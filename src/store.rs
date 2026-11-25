@@ -24,7 +24,7 @@ pub fn hash_text(t: &str) -> u64 {
 }
 
 pub fn default_picture_name(width: usize, height: usize) -> String {
-    format!("Picture {width} × {height}")
+    crate::i18n::tf("Picture {} × {}", &[&width, &height])
 }
 
 pub fn secret_hash(id: u64) -> u64 {
@@ -1599,9 +1599,9 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
         }
         Sensitive::SecretKey => {
             let head: String = t.chars().take(4).collect();
-            format!("{head}•••••••• ({} chars)", t.chars().count())
+            format!("{head}•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()]))
         }
-        _ => format!("•••••••• ({} chars)", t.chars().count()),
+        _ => format!("•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()])),
     }
 }
 

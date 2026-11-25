@@ -338,7 +338,7 @@ impl ShelfApp {
             ui.label(RichText::new(&name).strong().size(15.0));
             crate::views::badge(ui, "Secret", SECRET);
             if c.pinned {
-                crate::views::badge(ui, "Pinned", crate::app::PIN);
+                crate::views::badge(ui, crate::i18n::tc("item", "Pinned"), crate::app::PIN);
             }
         });
         ui.add_space(6.0);

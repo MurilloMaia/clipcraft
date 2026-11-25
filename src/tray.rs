@@ -285,7 +285,7 @@ fn build_menu(store: &mut Store) -> Menu {
     }
 
     if !store.secrets.is_empty() {
-        let sub = Submenu::new(crate::i18n::t("🔒 Secrets"), true);
+        let sub = Submenu::new("🔒 Secrets", true);
         for x in &store.secrets {
             let _ = sub.append(&MenuItem::with_id(format!("secret:{}", x.id), x.name.replace('&', "&&"), true, None));
         }
@@ -293,7 +293,7 @@ fn build_menu(store: &mut Store) -> Menu {
         let _ = menu.append(&sep());
     }
 
-    let _ = menu.append(&CheckMenuItem::with_id(PAUSE, crate::i18n::t("Pause recording"), true, store.paused, None));
+    let _ = menu.append(&CheckMenuItem::with_id(PAUSE, crate::i18n::t("Pause saving"), true, store.paused, None));
     let _ = menu.append(&CheckMenuItem::with_id(IGNORE_NEXT, crate::i18n::t("Ignore next copy"), true, store.ignore_next, None));
     if st.tray_clear_item {
         let text = if st.confirm_clear { crate::i18n::t("Clear history…") } else { crate::i18n::t("Clear history") };

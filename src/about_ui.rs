@@ -188,7 +188,7 @@ impl ShelfApp {
 
         // ---------------------------------------------------------------- status
         heading(ui, "IS EVERYTHING WORKING?");
-        if status(ui, Some(!paused), if paused { t("Recording is paused: new copies are not saved.") } else { t("Watching the clipboard: new copies are saved.") }, paused.then_some("Resume")) {
+        if status(ui, Some(!paused), if paused { t("Saving is paused: new copies are not saved.") } else { t("Watching the clipboard: new copies are saved.") }, paused.then_some("Resume")) {
             self.store.lock().unwrap().paused = false;
         }
         if cfg!(target_os = "macos") {
@@ -250,7 +250,7 @@ impl ShelfApp {
             "Everything stays on this computer: no account, no sync, and ClipCraft never connects to the internet.",
             "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.",
             "Secret values live only in your system's vault. ClipCraft's files hold just their names.",
-            "Apps on your Exclude list are never recorded.",
+            "What you copy in the apps on your Exclude list is never saved.",
         ] {
             ui.horizontal(|ui| {
                 crate::icons::show(ui, Icon::Shield, 14.0, pal.secret);

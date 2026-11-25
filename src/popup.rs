@@ -623,8 +623,8 @@ impl ShelfApp {
                     let mac = cfg!(target_os = "macos");
                     let clear = crate::app::clear_keys_label();
                     for (label, key, id) in [
-                        ("Clear history…", clear.as_str(), "clear"),
-                        ("Settings…", if mac { "⌘," } else { crate::i18n::t("Ctrl+,") }, "settings"),
+                        (crate::i18n::t("Clear history…"), clear.as_str(), "clear"),
+                        (crate::i18n::t("Settings…"), if mac { "⌘," } else { "Ctrl+," }, "settings"),
                     ] {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
                         let h = anim(ctx, resp.id.with("h"), resp.hovered(), 0.08);
@@ -639,9 +639,9 @@ impl ShelfApp {
                     }
                 } else {
                     let hint = if cfg!(target_os = "macos") {
-                        "⏎ paste · ⌘⏎ copy · ⌥P pin · ⌥⌫ delete · ⌃Space preview · esc"
+                        crate::i18n::t("⏎ paste · ⌘⏎ copy · ⌥P pin · ⌥⌫ delete · ⌃Space preview · esc")
                     } else {
-                        "Enter paste · Ctrl+Enter copy · Alt+P pin · Alt+⌫ delete · Ctrl+Space preview"
+                        crate::i18n::t("Enter paste · Ctrl+Enter copy · Alt+P pin · Alt+⌫ delete · Ctrl+Space preview")
                     };
                     ui.label(RichText::new(hint).size(10.5).color(pal.weak));
                 }
@@ -926,7 +926,7 @@ impl ShelfApp {
                 // Details, like Maccy: application, size, first / last copy, number of copies.
                 egui::Grid::new("popup-details").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                     let label = |ui: &mut egui::Ui, t: &str| {
-                        ui.label(RichText::new(t).size(11.5).color(pal.weak));
+                        ui.label(RichText::new(crate::i18n::t(t)).size(11.5).color(pal.weak));
                     };
                     let value = |ui: &mut egui::Ui, t: String| {
                         ui.label(RichText::new(t).size(11.5).color(pal.text));
@@ -949,7 +949,7 @@ impl ShelfApp {
                         }
                         ClipData::Text(t) if c.sensitive.is_none() => {
                             label(ui, "Size");
-                            value(ui, crate::i18n::tf("{} characters · {} words", &[&t.chars().count(), &t.split_whitespace().count()]));
+                            value(ui, crate::views::text_size(t, false));
                             ui.end_row();
                         }
                         _ => {}
