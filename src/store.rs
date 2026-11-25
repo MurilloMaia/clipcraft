@@ -1681,15 +1681,29 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
         }
         Sensitive::SecretKey => {
             let head: String = t.chars().take(4).collect();
-            format!("{head}•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()]))
+            format!("{head}•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)"))
         }
-        _ => format!("•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()])),
+        _ => format!("•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #47: the masked length is a whole, translated word.
+    #[test]
+    fn masked_length_is_spelled_out_and_translated() {
+        use crate::i18n::{Language, set_language};
+        set_language(Language::English);
+        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 characters)");
+        assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 character)");
+        assert_eq!(mask("sk-abcdefgh", Sensitive::SecretKey), "sk-a•••••••• (11 characters)");
+        set_language(Language::Portuguese);
+        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 caracteres)");
+        assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 caractere)");
+        set_language(Language::English);
+    }
 
     /// #38: dates in the reader's language, with a fixed "now".
     #[test]

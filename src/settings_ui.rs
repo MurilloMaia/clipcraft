@@ -157,7 +157,7 @@ fn appearance_preview(ui: &mut egui::Ui) {
             for (i, (icon, color, text, sel)) in [
                 (Icon::Text, pal.primary, "Meeting notes: launch review on Thursday", true),
                 (Icon::Lock, pal.secret, "Bank card  ••••••", false),
-                (Icon::Timer, pal.temp, "Password — •••••••• (13 chars)", false),
+                (Icon::Timer, pal.temp, "Password — •••••••• (13 characters)", false),
             ]
             .into_iter()
             .enumerate()

@@ -49,8 +49,9 @@ pub const PT: &[(&str, &str)] = &[
     ("{} × {} pixels", "{} × {} pixels"),
     // The name of a picture nobody renamed
     ("Picture {} × {}", "Imagem {} × {}"),
-    // After a masked password: "•••••••• (13 chars)"
-    ("({} chars)", "({} caracteres)"),
+    // After a masked password: "•••••••• (13 characters)"
+    ("({} character)", "({} caractere)"),
+    ("({} characters)", "({} caracteres)"),
     ("Copy", "Copiar"),
     ("Paste", "Colar"),
     ("Pin", "Fixar"),
@@ -283,7 +284,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Rose", "Rosa"),
     ("Meeting notes: launch review on Thursday", "Anotações: revisão do lançamento na quinta"),
     ("Bank card  ••••••", "Cartão do banco  ••••••"),
-    ("Password — •••••••• (13 chars)", "Senha — •••••••• (13 caracteres)"),
+    ("Password — •••••••• (13 characters)", "Senha — •••••••• (13 caracteres)"),
     // Settings: Pop-up
     ("The quick pop-up", "O pop-up rápido"),
     ("The full ClipCraft window", "A janela completa do ClipCraft"),
