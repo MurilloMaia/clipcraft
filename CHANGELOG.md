@@ -10,6 +10,19 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-25
+
+### Security
+- Updated the `url` library to 2.5.9, which fixes a crash on specially crafted web
+  addresses (RUSTSEC-2026-0592). (#86)
+
+### Changed
+- Updated the libraries ClipCraft is built on, including the database, tray menu and
+  keychain libraries. (#86, #87)
+- Your saved secrets stay where they were, because the keychain names are unchanged.
+  (#87)
+- On Linux, ClipCraft reaches the system keyring without libdbus. (#87)
+
 ## [0.4.0] - 2026-11-25
 
 Covers the 0.4 "Accessibility and polish" milestone. The rest of the 0.4 polish already
