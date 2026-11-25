@@ -117,6 +117,64 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
     rows
 }
 
+/// Height of one History line with the space under it, in points: what `section_header` and
+/// `ShelfApp::row` take (the row and the 2 points after it) plus the item spacing.
+pub fn list_row_height(row: ListRow, image: bool, density: f32, spacing: f32) -> f32 {
+    match row {
+        ListRow::Pinned(_) => 28.0 + spacing,
+        ListRow::Recent(_) => 6.0 + 28.0 + spacing,
+        ListRow::Item { .. } => (if image { 52.0 } else { 40.0 }) * density + 2.0 + spacing,
+    }
+}
+
+/// The rows of a list with these `tops` (each row's top, then the bottom of the last one) that
+/// touch the band from `top` to `bottom`.
+pub fn visible_rows(tops: &[f32], top: f32, bottom: f32) -> std::ops::Range<usize> {
+    let n = tops.len().saturating_sub(1);
+    // The first row whose bottom is below `top`, then the first whose top is at or past `bottom`.
+    let first = tops[1..].partition_point(|&b| b <= top).min(n);
+    let end = tops[..n].partition_point(|&t| t < bottom).max(first);
+    first..end
+}
+
+/// A vertical list that lays out only the rows in view (#65), so a 10,000-item History costs
+/// about one screen of rows per frame. `heights` are the rows' heights (with spacing),
+/// `reveal` a row to scroll into view; `draw` draws row `i` into a box of its height.
+/// Returns the rows drawn.
+pub fn virtual_list(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    heights: &[f32],
+    reveal: Option<usize>,
+    mut draw: impl FnMut(&mut egui::Ui, usize),
+) -> std::ops::Range<usize> {
+    let mut tops = Vec::with_capacity(heights.len() + 1);
+    let mut y = 0.0;
+    tops.push(0.0);
+    for h in heights {
+        y += h;
+        tops.push(y);
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .auto_shrink([false, false])
+        .show_viewport(ui, |ui, viewport| {
+            ui.set_height(y);
+            let origin = ui.max_rect().min;
+            let w = ui.available_width();
+            let rows = visible_rows(&tops, viewport.top(), viewport.bottom());
+            let rect_of = |i: usize| egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]));
+            for i in rows.clone() {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| draw(ui, i));
+            }
+            if let Some(i) = reveal.filter(|&i| i < heights.len()) {
+                ui.scroll_to_rect(rect_of(i), None);
+            }
+            rows
+        })
+        .inner
+}
+
 /// The window is being closed while "keep running" is on: is this the first time? Marks it as
 /// told, so "ClipCraft is still running" is shown once only.
 pub fn first_close(st: &mut store::Settings) -> bool {
@@ -396,6 +454,10 @@ impl ShelfApp {
             }
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
+            }
+            // A long history, to check that History stays quick (#65).
+            if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS").ok().and_then(|v| v.parse::<usize>().ok()) {
+                crate::views::add_demo_items(&mut s, n.min(100_000));
             }
             s
         } else {
@@ -1903,23 +1965,34 @@ impl ShelfApp {
                 // Same order as `visible` (pinned, then the rest), so row number n is
                 // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
                 let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    // One continuous list: every item the arrow keys can reach is drawn.
-                    // (Folders of "Items per folder" are for the menu-bar/tray menu only.)
-                    let pal = crate::theme::pal(ctx);
-                    for r in &rows {
-                        match *r {
-                            ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
-                            ListRow::Recent(n) => {
-                                ui.add_space(6.0);
-                                crate::views::section_header(ui, "R E C E N T", pal.weak, n);
-                            }
-                            ListRow::Item { id, num } => {
-                                let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { continue };
-                                if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                    clicked = Some(a);
-                                }
-                            }
+                // One continuous list: every item the arrow keys can reach is in it, but only
+                // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
+                // menu-bar/tray menu only.)
+                let density = crate::theme::density(ctx);
+                let spacing = ui.spacing().item_spacing.y;
+                let heights: Vec<f32> = rows
+                    .iter()
+                    .map(|r| {
+                        let image = matches!(r, ListRow::Item { num, .. } if ordered.get(num - 1).is_some_and(|c| c.is_image()));
+                        list_row_height(*r, image, density, spacing)
+                    })
+                    .collect();
+                let reveal = if std::mem::take(&mut self.scroll_to_sel) {
+                    self.selected.and_then(|sel| rows.iter().position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel)))
+                } else {
+                    None
+                };
+                let pal = crate::theme::pal(ctx);
+                virtual_list(ui, "history-list", &heights, reveal, |ui, i| match rows[i] {
+                    ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
+                    ListRow::Recent(n) => {
+                        ui.add_space(6.0);
+                        crate::views::section_header(ui, "R E C E N T", pal.weak, n);
+                    }
+                    ListRow::Item { id, num } => {
+                        let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { return };
+                        if let Some(a) = self.row(ui, ctx, c, num, &settings) {
+                            clicked = Some(a);
                         }
                     }
                 });
@@ -1994,11 +2067,8 @@ impl ShelfApp {
         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         ui.add_space(2.0);
         let id = egui::Id::unique(("row", c.id));
+        // (`virtual_list` scrolls the selected row into view, drawn or not.)
         let selected = self.selected == Some(c.id);
-        if selected && self.scroll_to_sel {
-            resp.scroll_to_me(None);
-            self.scroll_to_sel = false;
-        }
         if num <= 9 {
             crate::theme::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &crate::theme::sc("⌘", &num.to_string()));
         }
@@ -2514,6 +2584,87 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_rows_finds_the_rows_in_a_band() {
+        // Rows 10 high: 0..10, 10..20, 20..30, 30..40.
+        let tops = [0.0, 10.0, 20.0, 30.0, 40.0];
+        assert_eq!(visible_rows(&tops, 0.0, 15.0), 0..2);
+        assert_eq!(visible_rows(&tops, 10.0, 20.0), 1..2, "touching edges are not in view");
+        assert_eq!(visible_rows(&tops, 12.0, 35.0), 1..4);
+        assert_eq!(visible_rows(&tops, 50.0, 60.0), 4..4, "past the end: nothing");
+        assert_eq!(visible_rows(&tops, -5.0, 100.0), 0..4);
+        assert_eq!(visible_rows(&[0.0], 0.0, 100.0), 0..0, "an empty list");
+    }
+
+    /// The heights of a History list like the real one: a pinned section, then the rest, with
+    /// a picture every so often.
+    fn long_history(n: usize) -> (Vec<ListRow>, Vec<f32>) {
+        let order: Vec<u64> = (1..=n as u64).collect();
+        let rows = history_rows(&order, 3);
+        let heights = rows
+            .iter()
+            .map(|r| list_row_height(*r, matches!(r, ListRow::Item { num, .. } if num % 7 == 0), 1.0, 6.0))
+            .collect();
+        (rows, heights)
+    }
+
+    /// One frame of `virtual_list` in a 900x600 window; returns the rows drawn.
+    fn list_frame(ctx: &egui::Context, heights: &[f32], reveal: Option<usize>, drawn: &mut Vec<usize>) -> std::ops::Range<usize> {
+        // Time moves on a second a frame, so scrolling (animated) has settled by the next one.
+        let time = ctx.input(|i| i.time) + 1.0;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0))),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut range = 0..0;
+        let mut out = ctx.run_ui(input, |ui| {
+            range = virtual_list(ui, "test-list", heights, reveal, |ui, i| {
+                drawn.push(i);
+                ui.allocate_exact_size(vec2(ui.available_width(), heights[i] - 6.0), Sense::click());
+            });
+        });
+        out.textures_delta.clear(); // nothing is painted in a test
+        range
+    }
+
+    /// #65: with a 10,000-item history only about one screen of rows is laid out, wherever
+    /// the list is scrolled to, and a selected row far down is scrolled into view.
+    #[test]
+    fn history_lays_out_only_the_rows_in_view() {
+        let (rows, heights) = long_history(10_000);
+        assert_eq!(rows.len(), 10_002);
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        list_frame(&ctx, &heights, None, &mut drawn);
+        // 600 points of 48-point rows: about 13 rows; never hundreds.
+        assert!(!drawn.is_empty() && drawn.len() <= 16, "drew {} rows", drawn.len());
+        assert_eq!(drawn[0], 0, "starts at the PINNED header");
+
+        // Keyboard selection of item 9,000: the list scrolls there and draws only around it.
+        let target = rows.iter().position(|r| matches!(r, ListRow::Item { num: 9_000, .. })).unwrap();
+        list_frame(&ctx, &heights, Some(target), &mut Vec::new());
+        let mut drawn = Vec::new();
+        let mut range = 0..0;
+        for _ in 0..3 {
+            drawn.clear();
+            range = list_frame(&ctx, &heights, None, &mut drawn);
+        }
+        assert!(range.contains(&target), "row {target} not in view: {range:?}");
+        assert!(drawn.len() <= 16, "drew {} rows", drawn.len());
+        assert_eq!(drawn, range.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn list_row_heights_match_the_drawn_rows() {
+        // Comfortable: text 40, picture 52, then 2 points and the item spacing.
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0, 6.0), 48.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0, 6.0), 60.0);
+        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0, 6.0), 34.0);
+        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0, 6.0), 40.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8, 6.0), 40.0);
+    }
 
     /// Screen points (what the person's display shows) of a minimum given in egui points.
     fn on_screen(zoom: f32, pts: egui::Vec2) -> egui::Vec2 {
