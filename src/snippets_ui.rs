@@ -7,6 +7,7 @@ use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::store::{Folder, Snippet};
 use crate::theme::{self as th, Hint, alpha, anim, lerp};
+use crate::toast::ToastKind;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, Panel, RichText, Sense, Stroke, pos2, vec2,
 };
@@ -111,7 +112,8 @@ impl ShelfApp {
             }
         }
         let mut hotkeys_changed = false;
-        let mut toast: Option<String> = None;
+        // What to tell the person at the end of the frame: (kind, message, the system's words).
+        let mut toast: Option<(ToastKind, String, Option<String>)> = None;
         // Code actions on the selected snippet (from the keys, or the buttons further down).
         let mut set_lang: Option<(u64, Option<crate::code::Lang>)> = None;
         let mut detect_lang: Option<u64> = None;
@@ -155,19 +157,19 @@ impl ShelfApp {
                                 match crate::importer::read_snippets_file(&path) {
                                     Ok(found) => {
                                         let (f, n) = crate::importer::add_folders(&mut self.store.lock().unwrap(), found);
-                                        toast = Some(tf("Added {} folders with {} snippets.", &[&f, &n]));
+                                        toast = Some((ToastKind::Success, tf("Added {} folders with {} snippets.", &[&f, &n]), None));
                                     }
-                                    Err(e) => toast = Some(e),
+                                    Err(e) => toast = Some((ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e))),
                                 }
                             }
                         }
                         if ui.button(t("Export…")).clicked() {
                             if let Some(path) = rfd::FileDialog::new().set_file_name("snippets.json").save_file() {
-                                if let Ok(b) = serde_json::to_vec_pretty(&folders) {
-                                    if std::fs::write(path, b).is_ok() {
-                                        toast = Some(t("Snippets exported").to_string());
-                                    }
-                                }
+                                let written = serde_json::to_vec_pretty(&folders).map_err(|e| e.to_string()).and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()));
+                                toast = Some(match written {
+                                    Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
+                                    Err(e) => (ToastKind::Error, t("Couldn't export the snippets. Try another folder.").to_string(), Some(e)),
+                                });
                             }
                         }
                     });
@@ -208,9 +210,11 @@ impl ShelfApp {
             .max_size(details_max)
             .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(14)))
             .show(ui, |ui| match &selected {
+                // With no snippets in view, the list itself says what to do.
+                None if shown.is_empty() => {}
                 None => {
                     ui.centered_and_justified(|ui| {
-                        ui.label(RichText::new(t("Pick a snippet, or press + to make one.")).color(pal.weak));
+                        ui.label(RichText::new(t("Pick a snippet to see and edit it here.")).color(pal.weak));
                     });
                 }
                 Some((folder, sn)) => {
@@ -473,14 +477,34 @@ impl ShelfApp {
                 ui.add_space(6.0);
                 if shown.is_empty() {
                     ui.add_space(30.0);
-                    ui.vertical_centered(|ui| {
-                        let msg = if q.is_empty() {
-                            t("No snippets here yet. Press + New snippet, or use “Add to snippets” on a history item.")
-                        } else {
-                            t("No matches.")
+                    if q.is_empty() {
+                        crate::views::empty_state(
+                            ui,
+                            Icon::Snippet,
+                            pal.primary,
+                            t("No snippets here yet"),
+                            t("Make one, or use “Add to snippets” on a history item."),
+                            |ui| {
+                                if th::primary_button(ui, "New snippet").clicked() {
+                                    new_snippet = true;
+                                }
+                            },
+                        );
+                    } else {
+                        let title = match cur_folder {
+                            Some(f) => tf("Nothing matches “{}” in {}", &[&q, &f.name]),
+                            None => tf("Nothing matches “{}”", &[&q]),
                         };
-                        ui.add(egui::Label::new(RichText::new(msg).color(pal.weak)).wrap());
-                    });
+                        crate::views::empty_state(ui, Icon::Search, pal.weak, &title, "", |ui| {
+                            if th::primary_button(ui, "Clear search").clicked() {
+                                self.snip_search.clear();
+                            }
+                            if cur_folder.is_some() && th::ghost_button(ui, "Search all folders", false).clicked() {
+                                self.snip_all = true;
+                                self.sel_snippet = None;
+                            }
+                        });
+                    }
                 }
                 egui::ScrollArea::vertical().id_salt("snips").auto_shrink([false, false]).show(ui, |ui| {
                     ui.set_max_width(col_w);
@@ -536,14 +560,14 @@ impl ShelfApp {
             let guess = self.store.lock().unwrap().snippet(id).and_then(|(_, sn)| crate::code::detect(&sn.content));
             match guess {
                 Some(l) => set_lang = Some((id, Some(l))),
-                None => toast = Some(t("Couldn't tell the language — choose one in “Show as”").to_string()),
+                None => toast = Some((ToastKind::Info, t("Couldn't tell the language — choose one in “Show as”").to_string(), None)),
             }
         }
         if let Some((id, lang)) = set_lang {
             self.store.lock().unwrap().set_snippet_lang(id, lang);
             toast = Some(match lang {
-                Some(l) => tf("Shown as {} code", &[&l.name()]),
-                None => t("Shown as plain text").to_string(),
+                Some(l) => (ToastKind::Success, tf("Shown as {} code", &[&l.name()]), None),
+                None => (ToastKind::Info, t("Shown as plain text").to_string(), None),
             });
         }
         if let Some(id) = format_now {
@@ -553,14 +577,14 @@ impl ShelfApp {
                 (is_code, s.format_snippet(id))
             };
             toast = Some(match (is_code, result) {
-                (false, _) => t("Turn it into code first (Show as code)").to_string(),
-                (_, Ok(true)) => t("Formatted").to_string(),
-                (_, Ok(false)) => t("Already tidy").to_string(),
-                (_, Err(e)) => tf("Couldn't format: {}", &[&e]),
+                (false, _) => (ToastKind::Info, t("Turn it into code first (Show as code)").to_string(), None),
+                (_, Ok(true)) => (ToastKind::Success, t("Formatted").to_string(), None),
+                (_, Ok(false)) => (ToastKind::Info, t("Already tidy").to_string(), None),
+                (_, Err(e)) => (ToastKind::Error, t("Couldn't format it: the code may have a mistake.").to_string(), Some(e)),
             });
         }
-        if let Some(m) = toast {
-            self.toast(ctx, m);
+        if let Some((kind, msg, detail)) = toast {
+            self.toast_kind(ctx, kind, msg, detail);
         }
         if let Some((id, how)) = use_now {
             self.pick(ctx, Pick::Snippet(id), how);

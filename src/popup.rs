@@ -573,7 +573,33 @@ impl ShelfApp {
                 egui::ScrollArea::vertical().max_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
                     if entries.is_empty() {
                         ui.add_space(20.0);
-                        ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::t("Nothing here yet.")).color(pal.weak)));
+                        let tab = self.popup.as_ref().map(|p| p.tab).unwrap_or(PopupTab::History);
+                        let (icon, title, helper) = match (query.trim().is_empty(), tab) {
+                            (false, _) => (crate::icons::Icon::Search, crate::i18n::tf("Nothing matches “{}”", &[&query.trim()]), String::new()),
+                            (true, PopupTab::History) => (
+                                crate::icons::Icon::Clipboard,
+                                crate::i18n::t("Nothing copied yet").to_string(),
+                                crate::i18n::t("Copy anything in any app and it shows up here.").to_string(),
+                            ),
+                            (true, PopupTab::Snippets) => (
+                                crate::icons::Icon::Snippet,
+                                crate::i18n::t("No snippets here yet").to_string(),
+                                crate::i18n::t("Make them on the Snippets screen of the full window.").to_string(),
+                            ),
+                        };
+                        let mut clear = false;
+                        crate::views::empty_state(ui, icon, if query.trim().is_empty() { pal.primary } else { pal.weak }, &title, &helper, |ui| {
+                            if !query.trim().is_empty() && crate::theme::ghost_button(ui, "Clear search", false).clicked() {
+                                clear = true;
+                            }
+                        });
+                        if clear {
+                            if let Some(pp) = &mut self.popup {
+                                pp.search.clear();
+                                pp.sel = 0;
+                                pp.focus_search = true;
+                            }
+                        }
                     }
                     for (i, e) in entries.iter().enumerate() {
                         let resp = self.popup_row(ui, ctx, e, i, i == sel, &query, &st);

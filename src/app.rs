@@ -26,7 +26,7 @@ pub enum Tab {
     Settings,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
     All,
     Text,
@@ -34,6 +34,26 @@ pub enum Filter {
     Pinned,
     Temporary,
     Secrets,
+}
+
+/// Is this kind's chip shown above the History list? "All" always; the others only when they
+/// have items, or when they are the one chosen (so it can be seen, and left).
+pub fn chip_shown(f: Filter, count: usize, chosen: Filter) -> bool {
+    f == Filter::All || count > 0 || f == chosen
+}
+
+impl Filter {
+    /// The chip's name (in English; pass it through `t`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Text => "Text",
+            Filter::Images => "Images",
+            Filter::Pinned => "Pinned",
+            Filter::Temporary => "Temporary",
+            Filter::Secrets => "Secrets",
+        }
+    }
 }
 
 /// Keys pressed for list navigation this frame.
@@ -95,6 +115,12 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
         rows.push(ListRow::Item { id: *id, num: i + 1 });
     }
     rows
+}
+
+/// The window is being closed while "keep running" is on: is this the first time? Marks it as
+/// told, so "ClipCraft is still running" is shown once only.
+pub fn first_close(st: &mut store::Settings) -> bool {
+    !std::mem::replace(&mut st.close_hint_shown, true)
 }
 
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
@@ -267,7 +293,7 @@ pub struct ShelfApp {
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
-    pub(crate) toast: Option<(String, f64)>,
+    pub(crate) toast: Option<crate::toast::Toast>,
     pub(crate) focus_search: bool,
     pub(crate) applied_theme: Option<ThemeChoice>,
     pub(crate) confirm_clear: bool,
@@ -329,6 +355,8 @@ pub struct ShelfApp {
     pub(crate) manual: crate::shortcuts::Manual,
     /// The Interface size the window's minimum size was last set for.
     pub(crate) min_size_scale: Option<f32>,
+    /// "ClipCraft is still running", shown the first time the window is closed.
+    pub(crate) close_hint: bool,
 }
 
 impl ShelfApp {
@@ -422,6 +450,7 @@ impl ShelfApp {
             about_disk: None,
             manual: crate::shortcuts::Manual::default(),
             min_size_scale: None,
+            close_hint: false,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -595,8 +624,9 @@ impl ShelfApp {
         s.save();
     }
 
-    pub(crate) fn toast(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), ctx.input(|i| i.time) + 1.8));
+    /// The clipboard couldn't be read or written (another app may be holding it).
+    pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
+        self.toast_error(ctx, crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."), None);
     }
 
     /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
@@ -670,7 +700,11 @@ impl ShelfApp {
                 ok
             }
         };
-        self.toast(ctx, crate::i18n::t(if back { "Restored" } else { "Couldn't bring it back" }));
+        if back {
+            self.toast(ctx, crate::i18n::t("Restored"));
+        } else {
+            self.toast_error(ctx, crate::i18n::t("Couldn't bring it back."), None);
+        }
     }
 
     /// ⌘Z (Ctrl+Z) while "Undo" is offered, unless the person is editing text.
@@ -703,7 +737,7 @@ impl ShelfApp {
                 self.revealed_secret = Some((id, v));
                 self.secret_shown_at = ctx.input(|i| i.time);
             }
-            Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
+            Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't read this secret from the system vault."), Some(e)),
         }
     }
 
@@ -783,7 +817,7 @@ impl ShelfApp {
             ClipData::Secret { .. } => false,
         };
         if !ok {
-            self.toast(ctx, crate::i18n::t("Couldn't reach the clipboard"));
+            self.clipboard_error(ctx);
             return;
         }
         self.after_use(ctx, paste);
@@ -804,10 +838,10 @@ impl ShelfApp {
                     drop(s);
                     self.after_use(ctx, paste);
                 } else {
-                    self.toast(ctx, crate::i18n::t("Couldn't reach the clipboard"));
+                    self.clipboard_error(ctx);
                 }
             }
-            Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
+            Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't read this secret from the system vault."), Some(e)),
         }
     }
 
@@ -854,11 +888,11 @@ impl ShelfApp {
                 if ok {
                     self.after_use(ctx, paste);
                 } else {
-                    self.toast(ctx, crate::i18n::t("Couldn't reach the clipboard"));
+                    self.clipboard_error(ctx);
                 }
             }
             Some((false, _)) => self.use_snippet(ctx, &content, paste),
-            None => self.toast(ctx, crate::i18n::t("That picture is missing")),
+            None => self.toast_error(ctx, crate::i18n::t("That picture is missing from ClipCraft's files."), None),
         }
     }
 
@@ -868,7 +902,7 @@ impl ShelfApp {
         if self.set_clipboard_text(&text) {
             self.after_use(ctx, paste);
         } else {
-            self.toast(ctx, crate::i18n::t("Couldn't reach the clipboard"));
+            self.clipboard_error(ctx);
         }
     }
 
@@ -881,7 +915,7 @@ impl ShelfApp {
                 platform::ask_paste_permission();
             }
             self.paste_blocked = true;
-            self.toast(ctx, crate::i18n::tf("Copied. To paste for you, allow “{}” under Accessibility", &[&platform::permission_app_name()]));
+            self.toast_error(ctx, crate::i18n::tf("Copied. To paste for you, allow “{}” under Accessibility", &[&platform::permission_app_name()]), None);
             platform::show(ctx);
         } else if paste && self.screenshot.is_none() {
             self.paste_blocked = false;
@@ -1125,7 +1159,20 @@ impl eframe::App for ShelfApp {
             && self.screenshot.is_none()
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.hide_window(ctx);
+            let first = self.popup.is_none() && {
+                let mut s = self.store.lock().unwrap();
+                let first = first_close(&mut s.settings);
+                if first {
+                    s.touch();
+                }
+                first
+            };
+            if first {
+                // Say where ClipCraft went before it goes; "Got it" hides the window.
+                self.close_hint = true;
+            } else if !self.close_hint {
+                self.hide_window(ctx);
+            }
         }
 
         let now = ctx.input(|i| i.time);
@@ -1244,6 +1291,7 @@ impl eframe::App for ShelfApp {
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
+        self.close_hint_ui(&ctx);
     }
 
     fn on_exit(&mut self) {
@@ -1393,7 +1441,7 @@ impl ShelfApp {
             s.paused = !s.paused;
             drop(s);
             let msg = if self.store.lock().unwrap().paused { "Recording paused" } else { "Recording resumed" };
-            self.toast(ctx, crate::i18n::t(msg));
+            self.toast_info(ctx, crate::i18n::t(msg));
         }
         if clear {
             self.request_clear(ctx);
@@ -1402,7 +1450,12 @@ impl ShelfApp {
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)
     pub(crate) fn dialog_open(&self) -> bool {
-        self.confirm_clear || self.secret_dialog.is_some() || self.app_picker.is_some() || self.welcome.is_some() || self.reset_dialog.is_some()
+        self.confirm_clear
+            || self.secret_dialog.is_some()
+            || self.app_picker.is_some()
+            || self.welcome.is_some()
+            || self.reset_dialog.is_some()
+            || self.close_hint
     }
 
     /// The shortcuts for the screen in view.
@@ -1668,9 +1721,11 @@ impl ShelfApp {
                 let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
                 match sel {
                     Some(c) => self.preview(ui, ctx, &c, &settings),
+                    // With nothing copied yet, the list itself says what to do.
+                    None if clips.is_empty() => {}
                     None => {
                         ui.centered_and_justified(|ui| {
-                            ui.label(RichText::new(crate::i18n::t("Copy something and it shows up here.")).color(ui.visuals().weak_text_color()));
+                            ui.label(RichText::new(crate::i18n::t("Pick an item to see it here.")).color(ui.visuals().weak_text_color()));
                         });
                     }
                 }
@@ -1755,42 +1810,49 @@ impl ShelfApp {
                     Filter::Secrets => c.secret_id().is_some(),
                 }).count();
                 // Filter chips: always one row. Icons go first when it is tight, then the row
-                // scrolls sideways (#17).
+                // scrolls sideways (#17). Only kinds that have items are shown, plus "All" and
+                // the one chosen (#19); no chips at all while nothing is copied.
                 use crate::icons::Icon;
-                let chips = [
-                    (Filter::All, None, "All", pal.primary),
-                    (Filter::Text, Some(Icon::Text), "Text", pal.primary),
-                    (Filter::Images, Some(Icon::Image), "Images", pal.primary),
-                    (Filter::Pinned, Some(Icon::Pin), "Pinned", pal.pinned),
-                    (Filter::Temporary, Some(Icon::Timer), "Temporary", pal.temp),
-                    (Filter::Secrets, Some(Icon::Lock), "Secrets", pal.secret),
-                ];
-                let chip_gap = 6.0;
-                let chips_w = |icons: bool| -> f32 {
-                    chips
-                        .iter()
-                        .map(|(f, icon, label, _)| {
-                            let text = format!("{}  {}", crate::i18n::t(label), count(*f));
-                            let w = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), pal.text).size().x;
-                            w + 18.0 + if icons && icon.is_some() { 17.0 } else { 0.0 } + chip_gap
-                        })
-                        .sum()
-                };
-                let chip_icons = chips_w(true) <= ui.available_width();
-                egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
-                        for (f, icon, label, color) in chips {
-                            let icon = if chip_icons { icon } else { None };
-                            let r = crate::theme::chip_icon(ui, self.filter == f, icon, label, Some(count(f)), color);
-                            if r.clicked() {
-                                self.filter = f;
-                                self.selected = None;
-                                r.scroll_to_me(None);
+                let chips: Vec<_> = [
+                    (Filter::All, None, pal.primary),
+                    (Filter::Text, Some(Icon::Text), pal.primary),
+                    (Filter::Images, Some(Icon::Image), pal.primary),
+                    (Filter::Pinned, Some(Icon::Pin), pal.pinned),
+                    (Filter::Temporary, Some(Icon::Timer), pal.temp),
+                    (Filter::Secrets, Some(Icon::Lock), pal.secret),
+                ]
+                .into_iter()
+                .map(|(f, icon, color)| (f, icon, color, count(f)))
+                .filter(|(f, _, _, n)| chip_shown(*f, *n, self.filter))
+                .collect();
+                if !clips.is_empty() {
+                    let chip_gap = 6.0;
+                    let chips_w = |icons: bool| -> f32 {
+                        chips
+                            .iter()
+                            .map(|(f, icon, _, n)| {
+                                let text = format!("{}  {}", crate::i18n::t(f.label()), n);
+                                let w = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), pal.text).size().x;
+                                w + 18.0 + if icons && icon.is_some() { 17.0 } else { 0.0 } + chip_gap
+                            })
+                            .sum()
+                    };
+                    let chip_icons = chips_w(true) <= ui.available_width();
+                    egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
+                            for &(f, icon, color, n) in &chips {
+                                let icon = if chip_icons { icon } else { None };
+                                let r = crate::theme::chip_icon(ui, self.filter == f, icon, f.label(), Some(n), color);
+                                if r.clicked() {
+                                    self.filter = f;
+                                    self.selected = None;
+                                    r.scroll_to_me(None);
+                                }
                             }
-                        }
+                        });
                     });
-                });
+                }
                 ui.add_space(6.0);
 
                 let query = self.search.trim().to_string();
@@ -1806,14 +1868,7 @@ impl ShelfApp {
 
                 if shown.is_empty() {
                     ui.add_space(40.0);
-                    ui.vertical_centered(|ui| {
-                        let msg = if clips.is_empty() {
-                            "Nothing copied yet. Copy some text or a picture in any app."
-                        } else {
-                            "No matches."
-                        };
-                        ui.label(RichText::new(msg).color(ui.visuals().weak_text_color()));
-                    });
+                    self.history_empty(ui, clips.is_empty(), &query, &settings.hotkey_history);
                     return;
                 }
 
@@ -1855,6 +1910,53 @@ impl ShelfApp {
                     }
                 }
             });
+    }
+
+    /// The History list with nothing to show: what to do first, or what was searched and a
+    /// way out.
+    fn history_empty(&mut self, ui: &mut egui::Ui, nothing_copied: bool, query: &str, hotkey: &str) {
+        use crate::i18n::{t, tf};
+        use crate::icons::Icon;
+        let pal = crate::theme::pal(ui.ctx());
+        if nothing_copied {
+            let helper = if hotkey.is_empty() {
+                t("Copy anything. Then open ClipCraft to get it back.").to_string()
+            } else {
+                tf("Copy anything. Then press {} in any app to get it back.", &[&platform::pretty_hotkey(hotkey)])
+            };
+            crate::views::empty_state(ui, Icon::Clipboard, pal.primary, t("Nothing copied yet"), &helper, |ui| {
+                if !hotkey.is_empty() {
+                    crate::views::shortcut_keycaps(ui, hotkey);
+                }
+            });
+            return;
+        }
+        let kind = (self.filter != Filter::All).then(|| t(self.filter.label()));
+        let title = match (query.is_empty(), kind) {
+            (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
+            (false, None) => tf("Nothing matches “{}”", &[&query]),
+            (true, Some(k)) => tf("Nothing in {}", &[&k]),
+            (true, None) => t("Nothing here").to_string(),
+        };
+        let (mut clear, mut all) = (false, false);
+        crate::views::empty_state(ui, Icon::Search, pal.weak, &title, "", |ui| {
+            if !query.is_empty() && crate::theme::primary_button(ui, "Clear search").clicked() {
+                clear = true;
+            }
+            if self.filter != Filter::All && crate::theme::ghost_button(ui, "Show all", false).clicked() {
+                all = true;
+            }
+        });
+        if clear {
+            self.search.clear();
+            self.focus_search = true;
+        }
+        if all {
+            self.filter = Filter::All;
+        }
+        if clear || all {
+            self.selected = None;
+        }
     }
 
     /// One history row. Returns (id, use_now) when clicked.
@@ -2078,7 +2180,7 @@ impl ShelfApp {
                 self.sel_snippet = Some(sid);
                 self.toast(ctx, crate::i18n::tf("Added to “{}”", &[&name]));
             }
-            None => self.toast(ctx, crate::i18n::t("This item can't be a snippet")),
+            None => self.toast_error(ctx, crate::i18n::t("This item can't be a snippet: only text and pictures can."), None),
         }
     }
 
@@ -2091,7 +2193,7 @@ impl ShelfApp {
         match found {
             Some((Some(_), _)) => self.set_clip_lang(ctx, id, None),
             Some((None, Some(lang))) => self.set_clip_lang(ctx, id, Some(lang)),
-            Some((None, None)) => self.toast(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
+            Some((None, None)) => self.toast_info(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
             None => {}
         }
     }
@@ -2101,7 +2203,7 @@ impl ShelfApp {
         self.store.lock().unwrap().set_clip_lang(id, lang);
         match lang {
             Some(l) => self.toast(ctx, crate::i18n::tf("Shown as {} code", &[&l.name()])),
-            None => self.toast(ctx, crate::i18n::t("Shown as plain text")),
+            None => self.toast_info(ctx, crate::i18n::t("Shown as plain text")),
         }
     }
 
@@ -2110,7 +2212,7 @@ impl ShelfApp {
         let guess = self.store.lock().unwrap().clips.iter().find(|c| c.id == id).and_then(|c| c.text().and_then(crate::code::detect));
         match guess {
             Some(l) => self.set_clip_lang(ctx, id, Some(l)),
-            None => self.toast(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
+            None => self.toast_info(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
         }
     }
 
@@ -2121,13 +2223,12 @@ impl ShelfApp {
             let is_code = s.clips.iter().any(|c| c.id == id && c.lang.is_some());
             (is_code, s.format_clip(id))
         };
-        let msg = match (is_code, result) {
-            (false, _) => crate::i18n::t("Turn it into code first (Show as code)").to_string(),
-            (_, Ok(true)) => crate::i18n::t("Formatted").to_string(),
-            (_, Ok(false)) => crate::i18n::t("Already tidy").to_string(),
-            (_, Err(e)) => crate::i18n::tf("Couldn't format: {}", &[&e]),
-        };
-        self.toast(ctx, msg);
+        match (is_code, result) {
+            (false, _) => self.toast_info(ctx, crate::i18n::t("Turn it into code first (Show as code)")),
+            (_, Ok(true)) => self.toast(ctx, crate::i18n::t("Formatted")),
+            (_, Ok(false)) => self.toast_info(ctx, crate::i18n::t("Already tidy")),
+            (_, Err(e)) => self.toast_error(ctx, crate::i18n::t("Couldn't format it: the code may have a mistake."), Some(e.to_string())),
+        }
     }
 
     pub(crate) fn toggle_pin(&mut self, id: u64) {
@@ -2501,5 +2602,32 @@ mod tests {
         assert_eq!(step(&ids, Some(10), -1), Some(10));
         assert_eq!(step(&ids, Some(99), -1), Some(10));
         assert_eq!(step(&[], Some(1), 1), None);
+    }
+
+    /// #14: closing the window with "keep running" on said nothing. The first close now says
+    /// where ClipCraft went, once, and remembers that in the settings.
+    #[test]
+    fn closing_the_window_explains_once() {
+        let mut st = store::Settings::default();
+        assert!(st.close_to_tray, "keep running is the default");
+        assert!(!st.close_hint_shown);
+        assert!(first_close(&mut st), "the first close explains");
+        assert!(st.close_hint_shown);
+        assert!(!first_close(&mut st), "later closes just hide the window");
+        // Remembered across restarts: it is part of the saved settings.
+        let back: store::Settings = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        assert!(back.close_hint_shown);
+        // Settings files from before this change read as "not told yet".
+        let old: store::Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.close_hint_shown);
+    }
+
+    /// #19: chips with no items are hidden, except "All" and the one that is chosen.
+    #[test]
+    fn empty_filter_chips_are_hidden() {
+        assert!(chip_shown(Filter::All, 0, Filter::All));
+        assert!(!chip_shown(Filter::Images, 0, Filter::All));
+        assert!(chip_shown(Filter::Images, 2, Filter::All));
+        assert!(chip_shown(Filter::Pinned, 0, Filter::Pinned), "the chosen one stays, so it can be left");
     }
 }

@@ -170,8 +170,9 @@ impl ShelfApp {
             if keys.delete {
                 if self.confirm_delete_secret == Some(id) {
                     let res = self.store.lock().unwrap().delete_secret(id);
-                    if res.is_ok() {
-                        self.toast(ctx, crate::i18n::t("Secret deleted"));
+                    match res {
+                        Ok(()) => self.toast(ctx, crate::i18n::t("Secret deleted")),
+                        Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't delete the secret from the system vault."), Some(e)),
                     }
                     self.confirm_delete_secret = None;
                     self.revealed_secret = None;
@@ -286,7 +287,7 @@ impl ShelfApp {
                             let res = self.store.lock().unwrap().delete_secret(meta.id);
                             match res {
                                 Ok(()) => self.toast(ctx, crate::i18n::t("Secret deleted")),
-                                Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't delete it: {}", &[&e])),
+                                Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't delete the secret from the system vault."), Some(e)),
                             }
                             self.confirm_delete_secret = None;
                             self.revealed_secret = None;

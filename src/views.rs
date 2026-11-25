@@ -162,67 +162,13 @@ impl ShelfApp {
                     th::dot_label(ui, pal.secret, secrets, "secrets");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !hotkey.is_empty() {
-                            let pretty = platform::pretty_hotkey(&hotkey);
-                            let keys: Vec<String> = if cfg!(target_os = "macos") {
-                                pretty.chars().map(|c| c.to_string()).collect()
-                            } else {
-                                pretty.split('+').map(|s| s.to_string()).collect()
-                            };
-                            for k in keys.iter().rev() {
+                            for k in hotkey_keys(&hotkey).iter().rev() {
                                 th::keycap(ui, k);
                             }
                             ui.label(RichText::new(crate::i18n::t("Open from any app")).size(11.5).color(pal.weak));
                         }
                     });
                 });
-            });
-    }
-
-    pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
-        use crate::theme as th;
-        let Some((msg, until)) = self.toast.clone() else { return };
-        let now = ctx.input(|i| i.time);
-        if now > until {
-            self.toast = None;
-            return;
-        }
-        let pal = th::pal(ctx);
-        let age = (now - (until - 1.8)) as f32;
-        let left = (until - now) as f32;
-        let reduce = th::reduce_motion(ctx);
-        // In: 180ms rise + fade. Out: 220ms fade + small drop.
-        let (opacity, dy) = if reduce {
-            (1.0, 0.0)
-        } else if age < 0.18 {
-            let t = age / 0.18;
-            (t, 12.0 * (1.0 - t))
-        } else if left < 0.22 {
-            let t = left / 0.22;
-            (t, 6.0 * (1.0 - t))
-        } else {
-            (1.0, 0.0)
-        };
-        ctx.request_repaint();
-        // Above the "Deleted · Undo" toast when that one is showing.
-        let base = if self.undo.is_some() { -96.0 } else { -46.0 };
-        egui::Area::new(egui::Id::unique("toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, base + dy))
-            .order(egui::Order::Foreground)
-            .interactable(false)
-            .show(ctx, |ui| {
-                ui.set_opacity(opacity);
-                egui::Frame::new()
-                    .fill(th::alpha(pal.bg2, 245))
-                    .stroke(Stroke::new(1.0, th::alpha(pal.primary, 90)))
-                    .corner_radius(CornerRadius::same(18))
-                    .inner_margin(Margin::symmetric(16, 9))
-                    .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            crate::icons::show(ui, crate::icons::Icon::Check, 15.0, pal.success);
-                            ui.label(RichText::new(msg).color(pal.strong));
-                        });
-                    });
             });
     }
 
@@ -352,17 +298,73 @@ pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
 
 // ------------------------------------------------------------------ helpers
 
+/// A shortcut as the keys to press, as this computer names them: ["⌘", "⇧", "V"] on a Mac,
+/// ["Ctrl", "Shift", "V"] elsewhere. A key with a longer name ("F5", "SPACE") stays whole.
+pub fn hotkey_keys(hotkey: &str) -> Vec<String> {
+    let pretty = platform::pretty_hotkey(hotkey);
+    if cfg!(target_os = "macos") {
+        const MODS: [char; 4] = ['⌘', '⌃', '⌥', '⇧'];
+        let key: String = pretty.chars().skip_while(|c| MODS.contains(c)).collect();
+        let mut out: Vec<String> = pretty.chars().take_while(|c| MODS.contains(c)).map(|c| c.to_string()).collect();
+        if !key.is_empty() {
+            out.push(key);
+        }
+        out
+    } else {
+        pretty.split('+').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect()
+    }
+}
+
+/// A shortcut drawn as keycaps, in a row.
+pub fn shortcut_keycaps(ui: &mut egui::Ui, hotkey: &str) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for k in hotkey_keys(hotkey) {
+        crate::theme::keycap(ui, &k);
+    }
+}
+
+/// Lay out a row of widgets centred in the space available (measured on the frame before).
+pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui::Ui)) {
+    let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let pad = ((ui.available_width() - width) / 2.0).max(0.0);
+    let r = ui.horizontal(|ui| {
+        ui.add_space(pad);
+        add(ui);
+    });
+    let used = r.response.rect.width() - pad;
+    if (used - width).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, used));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// An empty screen that says what to do next: an icon, one bold line, one helper line, then
+/// any buttons (`actions`), all centred. Same look as the Secrets screen with nothing chosen.
+pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
+    let weak = ui.visuals().weak_text_color();
+    ui.vertical_centered(|ui| {
+        crate::icons::show(ui, icon, 40.0, color);
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(RichText::new(title).strong()).wrap());
+        if !helper.is_empty() {
+            ui.add(egui::Label::new(RichText::new(helper).color(weak)).wrap());
+        }
+        ui.add_space(8.0);
+        centered_row(ui, egui::Id::unique(("empty-actions", title)), actions);
+    });
+}
+
 /// Shows whether macOS lets us paste for the person, with buttons to fix it.
 pub fn paste_permission_row(ui: &mut egui::Ui) {
     if platform::can_paste() {
         ui.horizontal(|ui| {
             crate::icons::show(ui, crate::icons::Icon::Check, 14.0, Color32::from_rgb(70, 190, 110));
-            ui.colored_label(Color32::from_rgb(70, 190, 110), "Allowed to paste into other apps");
+            ui.colored_label(Color32::from_rgb(70, 190, 110), crate::i18n::t("Allowed to paste into other apps"));
         });
     } else {
         let who = platform::permission_app_name();
         let msg = if who == "ClipCraft" {
-            "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.".to_string()
+            crate::i18n::t("Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.").to_string()
         } else {
             crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
         };
@@ -801,6 +803,21 @@ pub fn demo_store() -> Store {
 #[cfg(test)]
 mod tests {
     use eframe::egui;
+
+    /// The shortcut as keys: modifiers one by one, a longer key name kept whole.
+    #[test]
+    fn shortcut_keys_split_like_this_computer_names_them() {
+        let keys = super::hotkey_keys("CmdOrCtrl+Shift+V");
+        let f5 = super::hotkey_keys("CmdOrCtrl+F5");
+        if cfg!(target_os = "macos") {
+            assert_eq!(keys, ["⌘", "⇧", "V"]);
+            assert_eq!(f5, ["⌘", "F5"]);
+        } else {
+            assert_eq!(keys, ["Ctrl", "Shift", "V"]);
+            assert_eq!(f5, ["Ctrl", "F5"]);
+        }
+        assert!(super::hotkey_keys("").is_empty());
+    }
 
     /// One frame of a dialog with a Cancel button that should be the safe default.
     fn frame(ctx: &egui::Context, input: egui::RawInput) -> bool {
