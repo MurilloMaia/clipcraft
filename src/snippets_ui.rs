@@ -11,6 +11,11 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, Panel, RichText, Sense, Stroke, pos2, vec2,
 };
 
+/// The Snippets search box.
+pub(crate) fn snippet_search_id() -> egui::Id {
+    egui::Id::unique("snippet-search")
+}
+
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colours on / off.
@@ -441,6 +446,7 @@ impl ShelfApp {
                     }
                     ui.add(
                         egui::TextEdit::singleline(&mut self.snip_search)
+                            .id(snippet_search_id())
                             .hint_text(t("Search snippets"))
                             .desired_width(f32::INFINITY)
                             .margin(Margin::symmetric(8, 6)),

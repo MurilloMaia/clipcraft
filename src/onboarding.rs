@@ -241,6 +241,8 @@ impl ShelfApp {
 
     /// Put things back as they were on first install, at the chosen level.
     pub(crate) fn factory_reset(&mut self, ctx: &egui::Context, level: ResetLevel) {
+        // Nothing deleted before the reset comes back after it.
+        self.undo = None;
         let was_login;
         {
             let mut s = self.store.lock().unwrap();

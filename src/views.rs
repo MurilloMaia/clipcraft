@@ -199,7 +199,8 @@ impl ShelfApp {
         use crate::theme::{self as th, Hint};
         let now = ctx.input(|i| i.time);
         let Some(until) = self.undo.as_ref().map(|u| u.until) else { return };
-        if now >= until {
+        // Over, or the history was cleared since (by hand, periodically or by a reset).
+        if !self.undo_open(ctx) {
             self.undo = None;
             return;
         }

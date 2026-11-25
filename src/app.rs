@@ -516,6 +516,8 @@ impl ShelfApp {
 
     /// Clear the history (and the system clipboard too, if Settings says so).
     pub(crate) fn clear_history(&mut self, keep_pinned: bool) {
+        // "This can't be undone": a deletion from just before can't come back either.
+        self.undo = None;
         let wipe = {
             let mut s = self.store.lock().unwrap();
             s.clear(keep_pinned);
@@ -569,15 +571,25 @@ impl ShelfApp {
 
     fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
-        self.undo = Some(crate::undo::Undo::new(deleted, ctx.input(|i| i.time)));
+        let undo = crate::undo::Undo::new(deleted, ctx.input(|i| i.time), &self.store.lock().unwrap());
+        self.undo = Some(undo);
         // The undo toast takes the place of whatever toast was showing.
         self.toast = None;
+    }
+
+    /// Is "Undo" still offered? Not after its 5 s, and never once the history was cleared.
+    pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
+        self.undo.as_ref().is_some_and(|u| self.undo_open_for(u, ctx))
+    }
+
+    fn undo_open_for(&self, u: &crate::undo::Undo, ctx: &egui::Context) -> bool {
+        u.open(ctx.input(|i| i.time), &self.store.lock().unwrap())
     }
 
     /// Bring the last deleted item or snippet back, as it was.
     pub(crate) fn undo_delete(&mut self, ctx: &egui::Context) {
         let Some(u) = self.undo.take() else { return };
-        if !u.open(ctx.input(|i| i.time)) {
+        if !self.undo_open_for(&u, ctx) {
             return;
         }
         let back = match u.deleted {
@@ -611,13 +623,13 @@ impl ShelfApp {
 
     /// ⌘Z (Ctrl+Z) while "Undo" is offered, unless the person is editing text.
     fn undo_keys(&mut self, ctx: &egui::Context) {
-        let now = ctx.input(|i| i.time);
-        if self.undo.as_ref().is_none_or(|u| !u.open(now)) || self.recording.is_some() || self.dialog_open() {
+        if !self.undo_open(ctx) || self.recording.is_some() || self.dialog_open() {
             return;
         }
-        let (search_focused, search) = match &self.popup {
-            Some(pp) => (ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())), pp.search.as_str()),
-            None => (ctx.memory(|m| m.has_focus(history_search_id())), self.search.as_str()),
+        let (search_focused, search) = match (&self.popup, self.tab) {
+            (Some(pp), _) => (ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())), pp.search.as_str()),
+            (None, Tab::Snippets) => (ctx.memory(|m| m.has_focus(crate::snippets_ui::snippet_search_id())), self.snip_search.as_str()),
+            (None, _) => (ctx.memory(|m| m.has_focus(history_search_id())), self.search.as_str()),
         };
         if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
             return;

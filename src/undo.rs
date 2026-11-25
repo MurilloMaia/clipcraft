@@ -58,16 +58,19 @@ pub struct Undo {
     pub deleted: Deleted,
     /// `ctx.input(|i| i.time)` when the offer ends.
     pub until: f64,
+    /// `Store::clears` at the time of the deletion.
+    clears: u64,
 }
 
 impl Undo {
-    pub fn new(deleted: Deleted, now: f64) -> Self {
-        Self { deleted, until: now + UNDO_SECS }
+    pub fn new(deleted: Deleted, now: f64, store: &Store) -> Self {
+        Self { deleted, until: now + UNDO_SECS, clears: store.clears }
     }
 
-    /// Can it still be undone at `now`?
-    pub fn open(&self, now: f64) -> bool {
-        now < self.until
+    /// Can it still be undone at `now`? Not after its time, and never once the history was
+    /// cleared since ("This can't be undone." must hold).
+    pub fn open(&self, now: f64, store: &Store) -> bool {
+        now < self.until && store.clears == self.clears
     }
 }
 
@@ -94,15 +97,31 @@ impl Store {
                 return false;
             }
         }
-        // Copied again in the meantime: the restored item takes the new copy's place.
-        self.clips.retain(|c| c.hash != clip.hash);
+        // Copied again in the meantime: when the history keeps one copy of each thing, the
+        // restored item takes the new copy's place. `remove` also deletes a picture's file.
+        if !self.keeps_duplicates(&clip) {
+            let again: Vec<u64> = self.clips.iter().filter(|c| c.hash == clip.hash).map(|c| c.id).collect();
+            for id in again {
+                self.remove(id);
+            }
+        }
         if let Some(p) = picture {
             self.put_picture(clip.id, p);
         }
+        // Back at the same position in the list. Copies made meanwhile sit above it, so it can
+        // end up one or two places lower than among the items it was next to; that's fine.
+        let id = clip.id;
         let at = index.min(self.clips.len());
         self.clips.insert(at, clip);
+        self.trim();
         self.touch();
-        true
+        self.clips.iter().any(|c| c.id == id)
+    }
+
+    /// Would the history hold this item twice? Only text, and only with "Save duplicates" on and
+    /// "Move a repeated copy to the top" off. Pictures and secret entries are never doubled.
+    fn keeps_duplicates(&self, clip: &Clip) -> bool {
+        clip.text().is_some() && self.settings.save_duplicates && !self.settings.replace_duplicate
     }
 
     /// Delete a snippet and hand it back, so it can be restored.
@@ -232,6 +251,58 @@ mod tests {
     }
 
     #[test]
+    fn duplicates_the_person_keeps_stay_when_one_copy_comes_back() {
+        let mut s = Store::empty(None);
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = false;
+        s.add_text("same".into());
+        s.add_text("same".into());
+        s.add_text("same".into());
+        assert_eq!(s.clips.len(), 3);
+        s.clips[2].pinned = true;
+        let pinned = s.clips[2].id;
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        assert!(s.restore_clip(d));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.clips[0].id, id);
+        assert!(s.clips.iter().any(|c| c.id == pinned && c.pinned));
+    }
+
+    #[test]
+    fn a_picture_copied_again_meanwhile_leaves_no_file_behind() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-undo-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("images")).unwrap(); // as Store::load does
+        let mut s = Store::empty(Some(dir.clone()));
+        let rgba = vec![9u8; 2 * 2 * 4];
+        assert!(s.add_image(2, 2, rgba.clone(), 42));
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        assert!(s.add_image(2, 2, rgba.clone(), 42)); // the same picture, copied again
+        let again = s.clips[0].id;
+        let again_file = s.image_path(again).unwrap();
+        assert!(again_file.exists());
+        assert!(s.restore_clip(d));
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(s.clips[0].id, id);
+        assert!(!again_file.exists(), "the re-copy's picture file was left on disk");
+        assert!(s.image_path(id).unwrap().exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restoring_keeps_the_history_within_its_limit() {
+        let mut s = three();
+        s.settings.max_history = 3;
+        let last = s.clips[2].id;
+        let d = s.take_clip(last).unwrap();
+        s.add_text("four".into());
+        s.restore_clip(d);
+        assert_eq!(s.clips.len(), 3);
+    }
+
+    #[test]
     fn restoring_twice_does_nothing() {
         let mut s = three();
         let id = s.clips[0].id;
@@ -329,9 +400,33 @@ mod tests {
     fn the_offer_ends_after_five_seconds() {
         let mut s = three();
         let id = s.clips[0].id;
-        let u = Undo::new(Deleted::Clip(s.take_clip(id).unwrap()), 100.0);
-        assert!(u.open(100.0));
-        assert!(u.open(104.9));
-        assert!(!u.open(105.0));
+        let d = Deleted::Clip(s.take_clip(id).unwrap());
+        let u = Undo::new(d, 100.0, &s);
+        assert!(u.open(100.0, &s));
+        assert!(u.open(104.9, &s));
+        assert!(!u.open(105.0, &s));
+    }
+
+    #[test]
+    fn nothing_comes_back_after_the_history_is_cleared() {
+        // By hand ("Clear everything" / "Keep pinned"), on quit and in a factory reset.
+        for keep_pinned in [false, true] {
+            let mut s = three();
+            let id = s.clips[0].id;
+            let d = Deleted::Clip(s.take_clip(id).unwrap());
+            let u = Undo::new(d, 0.0, &s);
+            s.clear(keep_pinned);
+            assert!(!u.open(1.0, &s));
+        }
+        // "Clear history periodically".
+        let mut s = three();
+        s.settings.clear_every = crate::store::ClearEvery::Hour;
+        s.settings.last_auto_clear = 1_000;
+        let id = s.clips[0].id;
+        let d = Deleted::Clip(s.take_clip(id).unwrap());
+        let u = Undo::new(d, 0.0, &s);
+        assert!(u.open(1.0, &s));
+        assert!(s.auto_clear_due(1_000 + 3_600));
+        assert!(!u.open(1.0, &s));
     }
 }

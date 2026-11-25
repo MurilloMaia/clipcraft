@@ -558,6 +558,9 @@ pub struct Store {
     pub data_dir: Option<PathBuf>,
     /// Bumped whenever the history changes (so the UI can notice).
     pub version: u64,
+    /// Bumped by every Clear history (by hand, periodic, on quit or by a reset). A pending
+    /// "Undo" from before a clear is dropped: what was cleared can't come back.
+    pub clears: u64,
     /// Ids that the monitor should clear from the system clipboard after expiring.
     pub expired_hashes: Vec<u64>,
     /// Names of the saved secrets (their values live in `vault`).
@@ -597,6 +600,7 @@ impl Store {
             images: HashMap::new(),
             data_dir,
             version: 0,
+            clears: 0,
             expired_hashes: Vec::new(),
             secrets: Vec::new(),
             vault: crate::secrets::Vault::Memory(HashMap::new()),
@@ -1280,6 +1284,7 @@ impl Store {
     }
 
     pub fn clear(&mut self, keep_pinned: bool) {
+        self.clears += 1;
         let ids: Vec<u64> = self
             .clips
             .iter()
