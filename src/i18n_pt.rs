@@ -87,6 +87,11 @@ pub const PT: &[(&str, &str)] = &[
     // Top bar and status
     ("Saving copies", "Salvando cópias"),
     ("Paused", "Pausado"),
+    // Names said by a screen reader (#41).
+    ("Save new copies", "Salvar novas cópias"),
+    ("Scroll left", "Rolar para a esquerda"),
+    ("Scroll right", "Rolar para a direita"),
+    ("Hidden item", "Item oculto"),
     // The space bar, in a shortcut (#49).
     ("Space", "Espaço"),
     // The button next to a shortcut box that opens the by-hand builder (#50).

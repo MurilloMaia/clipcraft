@@ -345,7 +345,7 @@ impl ShelfApp {
             let ok = d.level != ResetLevel::Everything || d.confirm.trim().eq_ignore_ascii_case(word);
             if d.level == ResetLevel::Everything {
                 ui.label(tf("Type {} to confirm:", &[&word]));
-                ui.add(egui::TextEdit::singleline(&mut d.confirm).desired_width(160.0));
+                ui.add(crate::theme::field(egui::TextEdit::singleline(&mut d.confirm).desired_width(160.0)));
                 ui.add_space(8.0);
             }
             // Cancel is the safe default (it has the focus: Enter or Space presses it).

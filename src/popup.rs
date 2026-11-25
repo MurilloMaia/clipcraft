@@ -3,6 +3,7 @@
 //! a preview panel with details, search modes with highlighted matches, app icons, color
 //! swatches, picture thumbnails, keys to pin / delete / preview, and a footer.
 
+use crate::theme::Named as _;
 use crate::app::{How, Pick, ShelfApp};
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Highlight, PopupPosition};
@@ -719,6 +720,7 @@ impl ShelfApp {
                         }
                         ui.painter().text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.5), pal.text);
                         ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, key, FontId::proportional(11.0), pal.weak);
+                        th::accessible(ui, &resp, r, 6, egui::Role::Button, label, None);
                         if resp.clicked() {
                             action = Some(id);
                         }
@@ -732,7 +734,7 @@ impl ShelfApp {
                         (false, true) => crate::i18n::t("Enter paste · Ctrl+Enter copy only · Ctrl+P pin · Ctrl+⌫ delete · Ctrl+Space preview"),
                         (false, false) => crate::i18n::t("Enter copy · Ctrl+P pin · Ctrl+⌫ delete · Ctrl+Space preview"),
                     };
-                    ui.label(RichText::new(hint).size(10.5).color(pal.weak));
+                    ui.label(RichText::new(hint).size(11.0).color(pal.weak));
                 }
             });
 
@@ -786,7 +788,7 @@ impl ShelfApp {
         // ⌘1–9 hint for the first nine.
         if i < 9 {
             let hint = if cfg!(target_os = "macos") { format!("⌘{}", i + 1) } else { format!("Ctrl+{}", i + 1) };
-            p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, hint, FontId::monospace(10.5), pal.weak);
+            p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, hint, FontId::monospace(11.0), pal.weak);
         }
         let mut x = rect.left() + 8.0;
         let mut title_col = pal.text;
@@ -898,6 +900,11 @@ impl ShelfApp {
         let job = highlighted(&title, q, st, lerp(title_col, pal.strong, h), pal.primary, 13.0, right - x);
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         p.with_clip_rect(clip).galley(pos2(x, cy - galley.size().y / 2.0), galley, pal.text);
+        let spoken = match e {
+            Entry::Clip(c) => crate::views::spoken_title(c, st, self.reveal.contains_key(&c.id), &self.secret_names),
+            Entry::Snippet { .. } => title,
+        };
+        th::accessible(ui, &resp, rect, 8, egui::Role::ListBoxOption, &spoken, Some(selected));
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     }
 
@@ -980,7 +987,7 @@ impl ShelfApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         use crate::theme::{Hint, sc};
-                        if th::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(crate::i18n::tf("Delete ({})", &[&sc("⌘", "⌫")])).clicked() {
+                        if th::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(crate::i18n::tf("Delete ({})", &[&sc("⌘", "⌫")])).named(crate::i18n::t("Delete")).clicked() {
                             self.delete_clip(ctx, c.id);
                         }
                         let pin = if c.pinned { crate::i18n::t("Unpin") } else { "" };

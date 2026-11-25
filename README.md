@@ -67,6 +67,8 @@ screenshot checks). These are read only with `--screenshot`:
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
   as code.
+- `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
+  focus ring (e.g. `3` on History is the third filter chip).
 
 ## Data
 

@@ -2,6 +2,7 @@
 //! grouped in folders. Each folder — and "All snippets" — can have its own global shortcut
 //! that opens the quick pop-up with just those snippets; a single snippet can have one too.
 
+use crate::theme::Named as _;
 use crate::app::{How, Pick, RecKey, ShelfApp};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
@@ -142,7 +143,7 @@ impl ShelfApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if th::ghost_icon(ui, Some(Icon::Plus), "", false).hint("⇧⌘", "N").on_hover_text(t("New folder")).clicked() {
+                        if th::ghost_icon(ui, Some(Icon::Plus), "", false).hint("⇧⌘", "N").on_hover_text(t("New folder")).named(t("New folder")).clicked() {
                             new_folder = true;
                         }
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -249,7 +250,7 @@ impl ShelfApp {
                         ui.set_max_width(ui.available_width() - th::SCROLL_HANDLE_ROOM);
                         ui.label(RichText::new(t("Title")).color(pal.weak));
                         let mut title = sn.title.clone();
-                        if ui.add(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)).changed() {
+                        if ui.add(th::field(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY))).changed() {
                             self.edit_snippet(sn.id, |x| x.title = title.clone());
                         }
                         ui.add_space(6.0);
@@ -457,7 +458,7 @@ impl ShelfApp {
                                         self.sel_folder = None;
                                         hotkeys_changed = true;
                                     }
-                                } else if th::ghost_icon(ui, Some(Icon::Trash), "", true).on_hover_text(t("Delete folder")).clicked() {
+                                } else if th::ghost_icon(ui, Some(Icon::Trash), "", true).on_hover_text(t("Delete folder")).named(t("Delete folder")).clicked() {
                                     if f.snippets.is_empty() {
                                         let mut s = self.store.lock().unwrap();
                                         s.folders.retain(|x| x.id != f.id);
@@ -545,7 +546,8 @@ impl ShelfApp {
                         if on && self.scroll_to_sel {
                             resp.scroll_to_me(None);
                         }
-                        if resp.clicked() {
+                        crate::keys::note_row_focus(ctx, &resp);
+                        if resp.clicked() || resp.gained_focus() {
                             self.sel_snippet = Some(sn.id);
                         }
                         if resp.double_clicked() {
@@ -707,7 +709,7 @@ impl ShelfApp {
         // Right side: shortcut keycap, folder name.
         let mut rx = r.right() - 10.0;
         if !sn.hotkey.is_empty() {
-            let g = painter.layout_no_wrap(crate::platform::pretty_hotkey(&sn.hotkey), FontId::monospace(10.5), pal.primary);
+            let g = painter.layout_no_wrap(crate::platform::pretty_hotkey(&sn.hotkey), FontId::monospace(11.0), pal.primary);
             let kr = egui::Rect::from_min_size(pos2(rx - g.size().x - 10.0, cy - 9.0), vec2(g.size().x + 10.0, 18.0));
             painter.rect_stroke(kr, CornerRadius::same(5), Stroke::new(1.0, alpha(pal.primary, 110)), egui::StrokeKind::Inside);
             painter.galley(kr.center() - g.size() / 2.0, g, pal.primary);
@@ -730,6 +732,7 @@ impl ShelfApp {
             // Then the first line of the text, like a history item with a name.
             th::text_elided(&painter, pos2(tr.right() + 10.0, cy), Align2::LEFT_CENTER, line, FontId::proportional(12.5), pal.weak, rx - tr.right() - 10.0);
         }
+        th::accessible(ui, &resp, r, 10, egui::Role::ListBoxOption, title, Some(selected));
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // Resting the pointer on a row shows its description here too.
         if sn.description.trim().is_empty() { resp } else { resp.on_hover_text(sn.description.trim()) }
@@ -756,10 +759,11 @@ fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize
     let mut rx = rect.right() - 8.0;
     let right_text = if hotkey.is_empty() { count.to_string() } else { crate::platform::pretty_hotkey(hotkey) };
     let rc = if hotkey.is_empty() { pal.weak } else { pal.primary };
-    let tr = p.text(pos2(rx, rect.center().y), Align2::RIGHT_CENTER, right_text, FontId::monospace(10.5), rc);
+    let tr = p.text(pos2(rx, rect.center().y), Align2::RIGHT_CENTER, right_text, FontId::monospace(11.0), rc);
     rx = tr.left() - 6.0;
     let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h).gamma_multiply(dim) };
     th::text_elided(p, pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), col, rx - rect.left() - 34.0);
+    th::accessible(ui, &resp, rect, 9, egui::Role::ListItem, name, Some(on));
     ui.add_space(2.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
