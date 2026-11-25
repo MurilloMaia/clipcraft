@@ -108,12 +108,18 @@ pub(crate) fn history_search_id() -> egui::Id {
 /// Delete or ⌘⌫ (Ctrl+Backspace) pressed to delete the selected history item. Runs before the
 /// search box is drawn, so taking the keys here would keep them from the text being edited.
 pub(crate) fn take_delete_keys(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
+    take_list_keys(ctx, search_id, search, &[(Modifiers::COMMAND, Key::Backspace), (Modifiers::NONE, Key::Delete)])
+}
+
+/// Take any of `keys` for the list, unless they belong to the text being edited (see
+/// `list_may_take_edit_keys`). Must run before the search box is drawn in the frame.
+pub(crate) fn take_list_keys(ctx: &egui::Context, search_id: egui::Id, search: &str, keys: &[(Modifiers, Key)]) -> bool {
     let text_focused = ctx.text_edit_focused();
     let search_focused = ctx.memory(|m| m.has_focus(search_id));
     if !list_may_take_edit_keys(text_focused, search_focused, search) {
         return false;
     }
-    ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Backspace) || i.consume_key(Modifiers::NONE, Key::Delete))
+    ctx.input_mut(|i| keys.iter().any(|(m, k)| i.consume_key(*m, *k)))
 }
 
 /// What a global shortcut does.
