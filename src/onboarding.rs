@@ -10,8 +10,28 @@ use eframe::egui::{self, RichText};
 
 pub struct Welcome {
     clipy: Option<ClipyPrefs>,
+    /// Off until the person ticks it: Enter starts ClipCraft, and must not quietly bring
+    /// over Clipy's settings (such as a 20-character title length).
     import_settings: bool,
-    message: Option<String>,
+    /// The result of the last snippets import: Ok(summary) or Err(what went wrong).
+    message: Option<Result<String, String>>,
+}
+
+impl Welcome {
+    fn new(clipy: Option<ClipyPrefs>) -> Self {
+        Welcome { clipy, import_settings: false, message: None }
+    }
+
+    /// Apply Clipy's settings if the person asked for them. Returns whether it did.
+    fn apply_choice(&self, st: &mut Settings) -> bool {
+        match &self.clipy {
+            Some(c) if self.import_settings => {
+                c.apply(st);
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,8 +52,7 @@ pub struct ResetDialog {
 impl ShelfApp {
     pub(crate) fn open_welcome(&mut self) {
         let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
-        let import_settings = clipy.as_ref().is_some_and(|c| !c.describe().is_empty());
-        self.welcome = Some(Welcome { clipy, import_settings, message: None });
+        self.welcome = Some(Welcome::new(clipy));
     }
 
     pub(crate) fn welcome_ui(&mut self, ctx: &egui::Context) {
@@ -97,14 +116,26 @@ impl ShelfApp {
                     match importer::read_snippets_file(&path) {
                         Ok(folders) => {
                             let (f, n) = importer::add_folders(&mut self.store.lock().unwrap(), folders);
-                            w.message = Some(tf("Added {} folders with {} snippets.", &[&f, &n]));
+                            w.message = Some(Ok(tf("Added {} folders with {} snippets.", &[&f, &n])));
                         }
-                        Err(e) => w.message = Some(e),
+                        Err(e) => w.message = Some(Err(e)),
                     }
                 }
             }
-            if let Some(m) = &w.message {
-                ui.label(RichText::new(m).color(pal.success));
+            match &w.message {
+                Some(Ok(m)) => {
+                    ui.horizontal(|ui| {
+                        crate::icons::show(ui, crate::icons::Icon::Check, 14.0, pal.success);
+                        ui.label(RichText::new(m).color(pal.success));
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.horizontal(|ui| {
+                        crate::icons::show(ui, crate::icons::Icon::Close, 14.0, pal.danger);
+                        ui.add(egui::Label::new(RichText::new(e).color(pal.danger)).wrap());
+                    });
+                }
+                None => {}
             }
             ui.label(RichText::new(t("Clipy's history can't be brought over: it keeps it in its own database.")).size(12.0).color(pal.weak));
             ui.add_space(12.0);
@@ -121,13 +152,16 @@ impl ShelfApp {
             });
         });
         if done {
-            if w.import_settings {
-                if let Some(c) = &w.clipy {
-                    let mut s = self.store.lock().unwrap();
-                    c.apply(&mut s.settings);
+            let imported = {
+                let mut s = self.store.lock().unwrap();
+                let imported = w.apply_choice(&mut s.settings);
+                if imported {
                     s.trim();
                     s.touch();
                 }
+                imported
+            };
+            if imported {
                 self.toast(ctx, t("Settings brought over from Clipy"));
             }
             let mut s = self.store.lock().unwrap();
@@ -232,5 +266,28 @@ impl ShelfApp {
         if level == ResetLevel::Everything {
             self.open_welcome();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #9: Clipy's settings were pre-ticked, so Enter ("Start using ClipCraft") applied them.
+    #[test]
+    fn clipy_settings_are_not_applied_unless_ticked() {
+        let clipy = ClipyPrefs { title_length: Some(20), max_history: Some(3000), ..Default::default() };
+        assert!(!clipy.describe().is_empty());
+        let mut w = Welcome::new(Some(clipy));
+        assert!(!w.import_settings, "the box starts unticked");
+        let mut st = Settings::default();
+        assert!(!w.apply_choice(&mut st));
+        assert_eq!((st.title_length, st.max_history), (Settings::default().title_length, Settings::default().max_history));
+        // Ticked on purpose: applied.
+        w.import_settings = true;
+        assert!(w.apply_choice(&mut st));
+        assert_eq!((st.title_length, st.max_history), (20, 3000));
+        // No Clipy found: nothing to apply.
+        assert!(!Welcome::new(None).apply_choice(&mut st));
     }
 }
