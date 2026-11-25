@@ -15,6 +15,14 @@ pub struct AppPicker {
     focus: bool,
 }
 
+/// Height of the app list, so the whole picker (title, search, list, buttons) fits in the
+/// window with a little room around it: the full 340 points from about 590 high, less below
+/// (it overflowed at 760x480, #41).
+fn picker_list_height(window_h: f32) -> f32 {
+    const CHROME: f32 = 250.0;
+    (window_h - CHROME).clamp(120.0, 340.0)
+}
+
 fn key(a: &AppRef) -> String {
     if a.id.is_empty() { a.name.to_lowercase() } else { a.id.to_lowercase() }
 }
@@ -158,6 +166,9 @@ impl ShelfApp {
         } else if already {
             p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, crate::i18n::t("excluded"), FontId::proportional(11.0), pal.weak);
         }
+        // A tick box: chosen or not (an app excluded already can't be chosen again).
+        let name = if already { format!("{} ({})", a.name, crate::i18n::t("excluded")) } else { a.name.clone() };
+        th::accessible(ui, &resp, rect, 9, egui::Role::CheckBox, &name, Some(chosen || already));
         resp.on_hover_text(if a.id.is_empty() { a.name.clone() } else { format!("{}\n{}", a.name, a.id) })
     }
 
@@ -181,7 +192,9 @@ impl ShelfApp {
                 egui::TextEdit::singleline(&mut pk.search)
                     .hint_text(crate::i18n::t("Search applications"))
                     .desired_width(f32::INFINITY)
-                    .margin(Margin::symmetric(10, 6)),
+                    .margin(Margin::symmetric(10, 6))
+                    .min_size(egui::vec2(0.0, 32.0))
+                    .align(egui::Align2::LEFT_CENTER),
             );
             if pk.focus {
                 r.request_focus();
@@ -190,7 +203,7 @@ impl ShelfApp {
             ui.add_space(6.0);
             let q = pk.search.trim().to_lowercase();
             let matches = |a: &AppRef| q.is_empty() || a.name.to_lowercase().contains(&q) || a.id.to_lowercase().contains(&q);
-            egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(picker_list_height(ctx.content_rect().height())).auto_shrink([false, false]).show(ui, |ui| {
                 let recent: Vec<&AppRef> = recent.iter().filter(|a| matches(a)).collect();
                 if !recent.is_empty() {
                     crate::views::section_header(ui, "RECENTLY USED", pal.primary, Some(recent.len()));
@@ -277,5 +290,15 @@ impl ShelfApp {
             }
             self.app_picker = Some(pk);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn picker_list_fits_the_window() {
+        assert_eq!(super::picker_list_height(900.0), 340.0);
+        assert_eq!(super::picker_list_height(480.0), 230.0);
+        assert_eq!(super::picker_list_height(300.0), 120.0);
     }
 }

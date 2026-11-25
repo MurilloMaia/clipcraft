@@ -400,7 +400,7 @@ pub fn highlight(code: &str, lang: Lang, pal: &Pal, size: f32, wrap_width: f32) 
 
 /// A small language tag ("py") drawn as a pill at `right_center`. Returns its left edge.
 pub fn paint_tag(p: &egui::Painter, right_center: egui::Pos2, lang: Lang, pal: &Pal) -> f32 {
-    let g = p.layout_no_wrap(lang.tag().to_string(), FontId::monospace(10.0), pal.primary);
+    let g = p.layout_no_wrap(lang.tag().to_string(), FontId::monospace(11.0), pal.primary);
     let r = egui::Rect::from_min_size(egui::pos2(right_center.x - g.size().x - 10.0, right_center.y - 8.0), egui::vec2(g.size().x + 10.0, 16.0));
     p.rect_filled(r, egui::CornerRadius::same(5), crate::theme::alpha(pal.primary, 26));
     p.galley(r.center() - g.size() / 2.0, g, pal.primary);

@@ -1,6 +1,7 @@
 //! Settings, split into sections listed down the left side:
 //! General, Menu, Types, Exclude, Shortcuts, Privacy, Advanced and About.
 
+use crate::theme::Named as _;
 use crate::app::{HotAction, PRIVATE, ShelfApp};
 use crate::platform;
 use crate::store::{self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice, TrayIconStyle};
@@ -182,8 +183,8 @@ fn appearance_preview(ui: &mut egui::Ui) {
 /// Small "NEW" pill for features the classic app never had. Left out when it would run past
 /// `max_right` ("Privacidade e secrets" fills the row).
 fn new_tag(p: &egui::Painter, left_center: egui::Pos2, max_right: f32, pal: &crate::theme::Pal) {
-    let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(9.0), pal.on_primary);
-    let r = egui::Rect::from_min_size(pos2(left_center.x, left_center.y - 7.0), vec2(g.size().x + 10.0, 14.0));
+    let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(11.0), pal.on_primary);
+    let r = egui::Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(g.size().x + 10.0, 16.0));
     if r.right() > max_right {
         return;
     }
@@ -228,7 +229,7 @@ fn group_end(ui: &mut egui::Ui) {
 
 fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usize>, unit: &str) {
     ui.horizontal(|ui| {
-        ui.add(egui::DragValue::new(v).range(range));
+        crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(v).range(range)));
         if !unit.is_empty() {
             ui.label(crate::i18n::t(unit));
         }
@@ -248,7 +249,7 @@ where
 {
     let key = ui.scope_id().with(("committed-number", salt));
     let mut draft = ui.data(|d| d.get_temp::<T>(key)).unwrap_or(current);
-    let resp = ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false));
+    let resp = crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false)));
     if resp.dragged() || resp.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, draft));
         None
@@ -490,6 +491,7 @@ impl ShelfApp {
                         if sec == Section::Privacy {
                             new_tag(p, pos2(tr.right() + 6.0, rect.center().y), rect.right() + 8.0, &pal);
                         }
+                        th::accessible(ui, &resp, rect, 9, egui::Role::Tab, sec.title(), Some(on));
                         if resp.clicked() {
                             self.settings_section = sec;
                             self.recording = None;
@@ -599,7 +601,7 @@ impl ShelfApp {
             });
         });
         row(ui, "Sort history by", |ui| {
-            egui::ComboBox::from_id_salt("sort")
+            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("sort")
                 .selected_text(match st.sort_by {
                     SortBy::LastUsed => crate::i18n::t("Last used"),
                     SortBy::Copied => crate::i18n::t("Time copied"),
@@ -609,7 +611,7 @@ impl ShelfApp {
                     ui.selectable_value(&mut st.sort_by, SortBy::LastUsed, crate::i18n::t("Last used"));
                     ui.selectable_value(&mut st.sort_by, SortBy::Copied, crate::i18n::t("Time copied"));
                     ui.selectable_value(&mut st.sort_by, SortBy::MostUsed, crate::i18n::t("Most used"));
-                });
+                }));
         });
         row(ui, "Copying the same thing", |ui| {
             ui.checkbox(&mut st.save_duplicates, crate::i18n::t("Save it again when it is copied again"));
@@ -632,7 +634,7 @@ impl ShelfApp {
                 st.clear_every = if periodic { ClearEvery::Day } else { ClearEvery::Never };
             }
             ui.add_enabled_ui(st.clear_every != ClearEvery::Never, |ui| {
-                egui::ComboBox::from_id_salt("clear-every")
+                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("clear-every")
                     .selected_text(match st.clear_every {
                         ClearEvery::Hour | ClearEvery::Never => crate::i18n::t("Every hour"),
                         ClearEvery::Day => crate::i18n::t("Every day"),
@@ -642,7 +644,7 @@ impl ShelfApp {
                         ui.selectable_value(&mut st.clear_every, ClearEvery::Hour, crate::i18n::t("Every hour"));
                         ui.selectable_value(&mut st.clear_every, ClearEvery::Day, crate::i18n::t("Every day"));
                         ui.selectable_value(&mut st.clear_every, ClearEvery::Week, crate::i18n::t("Every week"));
-                    });
+                    }));
             });
             // A tick box and a number, instead of "0 days" meaning off (#29). The number stays
             // remembered while the box is off.
@@ -730,6 +732,7 @@ impl ShelfApp {
                         p.circle_stroke(r.center(), 14.0, egui::Stroke::new(2.0, c0));
                     }
                     th::gradient_rrect(p, r.shrink(5.0), 10.0, c0, c1);
+                    th::accessible(ui, &resp, r, 15, egui::Role::RadioButton, a.name(), Some(st.accent == a));
                     if resp.on_hover_text(a.name()).clicked() {
                         st.accent = a;
                     }
@@ -809,7 +812,7 @@ impl ShelfApp {
     fn popup_settings(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         use store::{Highlight, PopupPosition};
         row(ui, "Pop-up appears", |ui| {
-            egui::ComboBox::from_id_salt("popup-pos")
+            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("popup-pos")
                 .selected_text(match st.popup_position {
                     PopupPosition::Cursor => crate::i18n::t("At the pointer"),
                     PopupPosition::MenuIcon => crate::i18n::t("Under the menu-bar icon"),
@@ -821,7 +824,7 @@ impl ShelfApp {
                     ui.selectable_value(&mut st.popup_position, PopupPosition::MenuIcon, crate::i18n::t("Under the menu-bar icon"));
                     ui.selectable_value(&mut st.popup_position, PopupPosition::ScreenCenter, crate::i18n::t("In the middle of the screen"));
                     ui.selectable_value(&mut st.popup_position, PopupPosition::LastPosition, crate::i18n::t("Where it was last time"));
-                });
+                }));
             note(ui, "The middle of the screen means the screen the pointer is on.");
             note(ui, "Whether the shortcut opens the pop-up or the full window, and how search works, are set in General.");
         });
@@ -858,11 +861,11 @@ impl ShelfApp {
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::t("Open it beside the list after"));
                 let text = |n: u32| if n == 0 { crate::i18n::t("Never").to_string() } else { crate::i18n::tf("{} s", &[&n]) };
-                egui::ComboBox::from_id_salt("popup-desc-secs").selected_text(text(st.popup_desc_secs)).width(90.0).show_ui(ui, |ui| {
+                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("popup-desc-secs").selected_text(text(st.popup_desc_secs)).width(90.0).show_ui(ui, |ui| {
                     for n in [0u32, 1, 2, 3, 5] {
                         ui.selectable_value(&mut st.popup_desc_secs, n, text(n));
                     }
-                });
+                }));
             });
             note(ui, "When you rest on a snippet that has a description, a side panel opens with it and closes again when you move on. With the preview panel on, the description is there right away.");
         });
@@ -883,7 +886,7 @@ impl ShelfApp {
             ui.add_enabled_ui(st.show_tray, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(crate::i18n::t("Style"));
-                    egui::ComboBox::from_id_salt("icon-style")
+                    crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("icon-style")
                         .selected_text(match st.tray_icon_style {
                             TrayIconStyle::Clipboard => crate::i18n::t("Clipboard"),
                             TrayIconStyle::Stack => crate::i18n::t("Stack"),
@@ -893,7 +896,7 @@ impl ShelfApp {
                             ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Clipboard, crate::i18n::t("Clipboard"));
                             ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Stack, crate::i18n::t("Stack"));
                             ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Bookmark, crate::i18n::t("Bookmark"));
-                        });
+                        }));
                 });
             });
             if let Some(e) = &self.tray_error {
@@ -910,7 +913,7 @@ impl ShelfApp {
         row(ui, "Item text", |ui| {
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::t("Show the first"));
-                ui.add(egui::DragValue::new(&mut st.title_length).range(10..=200));
+                crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.title_length).range(10..=200)));
                 ui.label(crate::i18n::t("characters of each item"));
             });
         });
@@ -947,9 +950,9 @@ impl ShelfApp {
             ui.checkbox(&mut st.tray_show_images, crate::i18n::t("Show pictures"));
             ui.add_enabled_ui(st.tray_show_images, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px"));
+                    crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px")));
                     ui.label(crate::i18n::t("wide ×"));
-                    ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px"));
+                    crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px")));
                     ui.label(crate::i18n::t("tall"));
                 });
                 if cfg!(target_os = "macos") {
@@ -968,7 +971,7 @@ impl ShelfApp {
         group_end(ui);
         row(ui, "Marked confidential", |ui| {
             note(ui, "Password managers and some other apps mark what they copy as confidential.");
-            egui::ComboBox::from_id_salt("confidential")
+            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("confidential")
                 .selected_text(match st.confidential {
                     ConfidentialAction::Temporary => crate::i18n::t("Keep it as temporary"),
                     ConfidentialAction::Ignore => crate::i18n::t("Don't save it"),
@@ -978,7 +981,7 @@ impl ShelfApp {
                     ui.selectable_value(&mut st.confidential, ConfidentialAction::Temporary, crate::i18n::t("Keep it as temporary"));
                     ui.selectable_value(&mut st.confidential, ConfidentialAction::Ignore, crate::i18n::t("Don't save it"));
                     ui.selectable_value(&mut st.confidential, ConfidentialAction::Record, crate::i18n::t("Save it like anything else"));
-                });
+                }));
             if !cfg!(target_os = "macos") {
                 note(ui, "Only macOS tells apps about this mark.");
             }
@@ -1004,13 +1007,13 @@ impl ShelfApp {
                     Some(l) => l.name().to_string(),
                     None => crate::i18n::t("Detect automatically").to_string(),
                 };
-                egui::ComboBox::from_id_salt("code-default-lang").selected_text(current).height(260.0).show_ui(ui, |ui| {
+                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("code-default-lang").selected_text(current).height(260.0).show_ui(ui, |ui| {
                     ui.selectable_value(&mut st.code_default_lang, None, crate::i18n::t("Detect automatically"));
                     ui.separator();
                     for l in crate::code::Lang::ALL {
                         ui.selectable_value(&mut st.code_default_lang, Some(l), l.name());
                     }
-                });
+                }));
                 note(ui, "The language used when you turn a text into code. You can always pick another one on the item.");
             });
             row(ui, "Tidying", |ui| {
@@ -1100,10 +1103,10 @@ impl ShelfApp {
             ui.horizontal(|ui| {
                 let recent: Vec<AppRef> = self.store.lock().unwrap().recent_apps.clone();
                 // "+" opens a picker to choose the app itself (like Finder's Open dialog).
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "", false).on_hover_text(crate::i18n::t("Choose apps to exclude")).clicked() {
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "", false).on_hover_text(crate::i18n::t("Choose apps to exclude")).named(crate::i18n::t("Choose apps to exclude")).clicked() {
                     self.open_app_picker();
                 }
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove the selected app")).clicked() {
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove the selected app")).named(crate::i18n::t("Remove the selected app")).clicked() {
                     if let Some(i) = self.exclude_sel.take() {
                         if i < st.excluded_apps.len() {
                             st.excluded_apps.remove(i);
@@ -1131,7 +1134,7 @@ impl ShelfApp {
                     ui.separator();
                     ui.label(crate::i18n::t("Or type its name:"));
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.exclude_new).desired_width(160.0));
+                        ui.add(crate::theme::field(egui::TextEdit::singleline(&mut self.exclude_new)).desired_width(160.0));
                         if crate::theme::ghost_button(ui, "Add", false).clicked() && !self.exclude_new.trim().is_empty() {
                             st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
                             self.exclude_new.clear();
@@ -1185,7 +1188,7 @@ impl ShelfApp {
             let mut text = ui.data(|d| d.get_temp::<String>(draft_id)).filter(|_| on).unwrap_or_else(|| saved.clone());
             let r = ui.add_enabled(
                 on,
-                egui::TextEdit::singleline(&mut text).hint_text(crate::i18n::t("password, PIN")).desired_width(220.0),
+                crate::theme::field(egui::TextEdit::singleline(&mut text)).hint_text(crate::i18n::t("password, PIN")).desired_width(220.0),
             );
             if focus {
                 r.request_focus();
@@ -1217,7 +1220,7 @@ impl ShelfApp {
                     if !ok {
                         ui.label(RichText::new(crate::i18n::t("not a valid pattern")).size(11.0).color(pal.danger));
                     }
-                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove")).clicked() {
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove")).named(crate::i18n::t("Remove")).clicked() {
                         remove = Some(i);
                     }
                 });
@@ -1226,7 +1229,7 @@ impl ShelfApp {
                 st.ignore_patterns.remove(i);
             }
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.pattern_new).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
+                let r = ui.add(crate::theme::field(egui::TextEdit::singleline(&mut self.pattern_new)).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
                 let valid = !self.pattern_new.trim().is_empty() && regex::Regex::new(self.pattern_new.trim()).is_ok();
                 let add = ui.add_enabled_ui(valid, |ui| crate::theme::ghost_button(ui, "Add", false)).inner.clicked()
                     || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
@@ -1402,7 +1405,7 @@ mod tests {
                     rect = ui
                         .horizontal(|ui| {
                             if plain {
-                                ui.add(egui::DragValue::new(&mut *value).range(5..=10_000));
+                                crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut *value).range(5..=10_000)));
                             } else {
                                 commit = committed_number(ui, "test", *value, 5..=10_000, "");
                             }

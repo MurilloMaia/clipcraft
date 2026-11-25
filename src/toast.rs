@@ -6,6 +6,7 @@
 //! starts with a plain sentence; the system's own wording, if any, goes on a second, smaller
 //! line (`detail`).
 
+use crate::theme::Named as _;
 use crate::app::ShelfApp;
 use crate::icons::{self, Icon};
 use crate::theme as th;
@@ -140,7 +141,9 @@ impl ShelfApp {
                                 let x = icons::show(ui, Icon::Close, 13.0, pal.weak)
                                     .interact(Sense::click())
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(crate::i18n::t("Close"));
+                                    .on_hover_text(crate::i18n::t("Close"))
+                                    .named(crate::i18n::t("Close"));
+                                th::focus_ring(ui.painter(), &x, x.rect.expand(3.0), 4);
                                 if x.clicked() {
                                     close = true;
                                 }

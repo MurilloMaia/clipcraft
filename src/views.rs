@@ -1,6 +1,6 @@
 //! Top bar, status bar, snippets and settings screens, plus small drawing helpers.
 
-use crate::app::{PRIVATE, ShelfApp, Tab};
+use crate::app::{ShelfApp, Tab};
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
 use eframe::egui::{
@@ -93,6 +93,7 @@ impl ShelfApp {
                             Tab::Settings => "4",
                         };
                         crate::theme::paint_hint(ui.ctx(), rect, &crate::theme::sc("⌥⌘", n));
+                        th::accessible(ui, &resp, rect, 8, egui::Role::Tab, label, Some(on));
                         let resp = if fit.tab_labels { resp } else { resp.on_hover_text(label) };
                         if resp.clicked() {
                             self.tab = tab;
@@ -292,7 +293,7 @@ pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
     let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
     let track = if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) };
     crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temp, 2.0);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(8.5), pal.temp);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(11.0), pal.temp);
     resp.on_hover_text(crate::i18n::tf("Hidden again in {} s", &[&secs]));
 }
 
@@ -358,8 +359,9 @@ pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, 
 pub fn paste_permission_row(ui: &mut egui::Ui) {
     if platform::can_paste() {
         ui.horizontal(|ui| {
-            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, Color32::from_rgb(70, 190, 110));
-            ui.colored_label(Color32::from_rgb(70, 190, 110), crate::i18n::t("Allowed to paste into other apps"));
+            let ok = crate::theme::pal(ui.ctx()).success;
+            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, ok);
+            ui.colored_label(ok, crate::i18n::t("Allowed to paste into other apps"));
         });
     } else {
         let who = platform::permission_app_name();
@@ -368,7 +370,7 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
         } else {
             crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
         };
-        ui.colored_label(PRIVATE, msg);
+        ui.colored_label(crate::theme::pal(ui.ctx()).temp, msg);
         ui.horizontal_wrapped(|ui| {
             if crate::theme::ghost_button(ui, "Ask for permission", false).clicked() {
                 platform::ask_paste_permission();
@@ -392,6 +394,15 @@ pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::c
 
 /// The title for a History row: the whole first line, which the row cuts by its width (#37).
 /// (Long lines are capped, so a huge copy is never laid out whole.)
+/// What a screen reader says for a History or pop-up row (#41): its title, or "Hidden item"
+/// while a hidden item is masked (not even its masked form), and a secret's name only.
+pub fn spoken_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+    if c.sensitive.is_some() && st.mask_sensitive && !revealed {
+        return crate::i18n::t("Hidden item").to_string();
+    }
+    list_title(c, st, revealed, names)
+}
+
 pub fn list_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
     title_up_to(c, st, revealed, names, 400)
 }
@@ -466,10 +477,20 @@ pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Opti
     paint_section_header(ui, text, color, count, None)
 }
 
+/// "RECENTLY USED" as a screen reader should say it: "Recently used" (written in capitals,
+/// a short word could be spelled out letter by letter).
+pub fn spoken_case(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let mut c = lower.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
 /// The same header with a chevron that turns as it opens (`openness` from 0 shut to 1
 /// open); it is clickable.
 fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Option<usize>, openness: Option<f32>) -> egui::Response {
+    // Read out as the word it is; painted in capitals with the letter spacing (#41).
     let text = crate::i18n::t(text).to_uppercase();
+    let name = spoken_case(&text);
     let pal = crate::theme::pal(ui.ctx());
     let sense = if openness.is_some() { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_HEADER_H), sense);
@@ -489,21 +510,24 @@ fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Op
         left += 16.0;
     }
     let mut job = egui::text::LayoutJob::default();
-    job.append(&text, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(10.5), color, extra_letter_spacing: 1.2, ..Default::default() });
+    job.append(&text, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(11.0), color, extra_letter_spacing: 1.2, ..Default::default() });
     let galley = p.layout_job(job);
     let tr = egui::Rect::from_min_size(pos2(left, cy - galley.size().y / 2.0), galley.size());
     p.galley(tr.min, galley, color);
     let line_end = match count {
-        Some(n) => p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, n.to_string(), egui::FontId::monospace(10.5), pal.weak).left() - 10.0,
+        Some(n) => p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, n.to_string(), egui::FontId::monospace(11.0), pal.weak).left() - 10.0,
         None => rect.right() - 8.0,
     };
     if line_end > tr.right() + 20.0 {
         crate::theme::fade_line(p, pos2(tr.right() + 10.0, cy), pos2(line_end, cy), crate::theme::alpha(color, 90));
     }
-    if openness.is_some() {
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, ui.is_enabled(), &text));
+    if let Some(t) = openness {
+        // Its name is the word as written ("Pinned", not "P I N N E D": the spacing is drawn).
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, ui.is_enabled(), t > 0.5, &name));
+        crate::theme::focus_ring(p, &resp, rect, 6);
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &name));
         resp
     }
 }
@@ -700,6 +724,8 @@ fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     if label {
         p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.5), th::lerp(pal.text, pal.strong, h));
     }
+    // A switch: on while saving. Its name is the same with or without the label.
+    th::accessible(ui, &resp, rect, 13, egui::Role::Switch, crate::i18n::t("Save new copies"), Some(on));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -714,6 +740,7 @@ fn paused_note(ui: &mut egui::Ui) -> egui::Response {
     let col = if resp.hovered() { pal.strong } else { th::readable_on(pal.temp, pal.bg0, &pal) };
     ui.painter().circle_stroke(pos2(rect.left() + 4.0, rect.center().y), 3.0, Stroke::new(1.2, col));
     ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(11.5), col);
+    th::accessible(ui, &resp, rect.expand2(vec2(3.0, 2.0)), 4, egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -728,6 +755,8 @@ pub fn setup_style(ctx: &egui::Context) {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(12.0, 6.0);
         s.spacing.interact_size.y = 26.0;
+        // No text under 11 points anywhere (#41), egui's own small text included.
+        s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
         s.spacing.menu_margin = Margin::same(8);
         // A thin scroll handle stays visible, so a cut-off panel shows that it scrolls.
         s.spacing.scroll.dormant_handle_opacity = 0.5;
@@ -758,6 +787,9 @@ pub fn setup_style(ctx: &egui::Context) {
         v.code_bg_color = p.bg0;
         v.window_stroke = Stroke::new(1.0, p.hair_strong);
         v.hyperlink_color = p.primary;
+        // Secondary text in the theme's weak color, which reaches 4.5:1 (#41); egui's own is
+        // the normal text made see-through.
+        v.weak_text_color = Some(p.weak);
         v.text_cursor.stroke = Stroke::new(2.0, p.primary);
         v.selection.bg_fill = alpha(p.primary, if p.dark { 70 } else { 60 });
         v.selection.stroke = Stroke::new(1.0, p.primary);
@@ -954,6 +986,50 @@ mod tests {
         set_language(Language::English);
     }
     use eframe::egui;
+
+    /// #41: a screen reader hears a row's title, "Hidden item" for a masked one (not even its
+    /// masked form) and only the name of a secret.
+    #[test]
+    fn rows_are_read_by_title_and_never_by_secret_value() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let mut s = crate::store::Store::empty(None);
+        s.add_text("4111 1111 1111 1111".into());
+        s.add_text("Meeting notes\nsecond line".into());
+        s.add_secret_ref(77);
+        let names = std::collections::HashMap::from([(77, "Bank card".to_string())]);
+        let st = s.settings.clone();
+        let find = |p: &dyn Fn(&crate::store::Clip) -> bool| s.clips.iter().find(|c| p(c)).unwrap();
+        let card = find(&|c| c.sensitive.is_some());
+        assert_eq!(super::spoken_title(card, &st, false, &names), "Hidden item");
+        assert_eq!(super::spoken_title(card, &st, true, &names), "4111 1111 1111 1111");
+        let note = find(&|c| c.text().is_some_and(|t| t.starts_with("Meeting")));
+        assert_eq!(super::spoken_title(note, &st, false, &names), "Meeting notes…");
+        let secret = find(&|c| c.secret_id().is_some());
+        assert_eq!(super::spoken_title(secret, &st, false, &names), "Bank card");
+    }
+
+    /// #41: the saving pill is a switch with one name, on while saving; section headers are
+    /// read as words ("Pinned", not letter by letter); a folding one says if it is open.
+    #[test]
+    fn pill_and_headers_are_named() {
+        use crate::theme::a11y_check::{context, frame, input, named};
+        use eframe::egui::accesskit::{Role, Toggled};
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = context();
+        let draw = |ui: &mut egui::Ui| {
+            super::saving_pill(ui, false, true);
+            super::section_header(ui, "PINNED", egui::Color32::WHITE, Some(2));
+            super::fold_section(ui, "fold", "Details", None, true, |_| ());
+        };
+        frame(&ctx, input(vec![]), draw);
+        let (nodes, _) = frame(&ctx, input(vec![]), draw);
+        let pill = named(&nodes, "Save new copies");
+        assert_eq!((pill.role, pill.toggled), (Role::Switch, Some(Toggled::False)));
+        assert_eq!(named(&nodes, "Pinned").role, Role::Heading);
+        let fold = named(&nodes, "Details");
+        assert_eq!((fold.role, fold.toggled), (Role::DisclosureTriangle, Some(Toggled::True)));
+        assert_eq!(super::spoken_case("RECENTLY USED"), "Recently used");
+    }
 
     /// #39: the time beside a temporary item's ring, up to the hour the setting allows.
     #[test]

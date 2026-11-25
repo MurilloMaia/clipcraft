@@ -13,12 +13,12 @@ A calm deep-space instrument panel: near-black indigo layers, thin luminous hair
 | glass fill | white α10/255 over bg1 | white α200 |
 | glass top highlight | white α28 | white α255 |
 | border hairline / strong | `#223052` / `#33477A` | `#D5DCEA` / `#B4C0D8` |
-| text strong / normal / weak | `#EAF2FF` / `#A9B6D3` / `#7483A6` | `#0D1426` / `#3A4660` / `#6B7892` |
-| primary neon / deep | `#22E4FF` / `#0AA3FF` | `#0086C9` / `#0061D6` |
+| text strong / normal / weak | `#EAF2FF` / `#A9B6D3` / `#828FAF` | `#0D1426` / `#3A4660` / `#5B667C` |
+| primary neon / deep | `#22E4FF` / `#0AA3FF` | `#006BA1` / `#004EAB` |
 | secondary (also "secret") | `#9B7BFF` | `#6A4DFF` |
-| pinned | `#FFC24A` | `#B97A00` |
-| temporary / danger | `#FF8A3D` / `#FF4D6A` | `#D9610F` / `#D92D4F` |
-| success | `#3DF5A0` | `#0F9D63` |
+| pinned | `#FFC24A` | `#8B5B00` |
+| temporary / danger | `#FF8A3D` / `#FF4D6A` | `#A74B0C` / `#C12846` |
+| success | `#3DF5A0` | `#0B7449` |
 
 In the light theme, multiply glow alphas by 0.4 and use black α26 for elevation shadows.
 

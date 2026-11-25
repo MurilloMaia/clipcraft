@@ -1,6 +1,7 @@
 //! The Secrets tab and the "Save to Secrets" dialog.
 
-use crate::app::{How, PRIVATE, Pick, SECRET, ShelfApp};
+use crate::theme::Named as _;
+use crate::app::{How, Pick, SECRET, ShelfApp};
 use crate::store;
 use crate::theme::Hint;
 use crate::views::{section_header, short_dur};
@@ -104,7 +105,7 @@ impl ShelfApp {
             ui.label(crate::i18n::t("New value"));
             let value_r = ui
                 .horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut d.value).password(!d.show).desired_width(ui.available_width() - 70.0));
+                    let r = ui.add(crate::theme::field(egui::TextEdit::singleline(&mut d.value).password(!d.show).desired_width(ui.available_width() - 70.0)));
                     if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if d.show { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).clicked() {
                         d.show = !d.show;
                     }
@@ -181,7 +182,7 @@ impl ShelfApp {
             ui.add_space(8.0);
             ui.label(crate::i18n::t("Name"));
             let r = ui.add(
-                egui::TextEdit::singleline(&mut d.name)
+                crate::theme::field(egui::TextEdit::singleline(&mut d.name))
                     .hint_text(crate::i18n::t("e.g. Bank card, Wi-Fi at home, GitHub token"))
                     .desired_width(f32::INFINITY),
             );
@@ -193,7 +194,7 @@ impl ShelfApp {
             ui.label(crate::i18n::t("Secret"));
             let value_r = ui.horizontal(|ui| {
                 let value_r = ui.add(
-                    egui::TextEdit::singleline(&mut d.value)
+                    crate::theme::field(egui::TextEdit::singleline(&mut d.value))
                         .password(!d.show)
                         .desired_width(ui.available_width() - 70.0),
                 );
@@ -207,7 +208,7 @@ impl ShelfApp {
             // Enter). On a button, Enter presses that button, so it never saves by surprise.
             let enter_in_field = (r.lost_focus() || value_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some((plain, detail)) = &d.error {
-                ui.colored_label(PRIVATE, plain);
+                ui.colored_label(crate::theme::pal(ui.ctx()).temp, plain);
                 ui.label(RichText::new(detail).size(11.5).color(ui.visuals().weak_text_color()));
             }
             ui.add_space(10.0);
@@ -366,7 +367,8 @@ impl ShelfApp {
                             r.scroll_to_me(None);
                             self.scroll_to_sel = false;
                         }
-                        if r.clicked() {
+                        crate::keys::note_row_focus(ctx, &r);
+                        if r.clicked() || (r.gained_focus() && self.sel_secret != Some(x.id)) {
                             self.sel_secret = Some(x.id);
                             self.revealed_secret = None;
                         }
@@ -400,7 +402,7 @@ impl ShelfApp {
 
                 ui.label(RichText::new(crate::i18n::t("Name")).color(weak));
                 let mut name = meta.name.clone();
-                if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() {
+                if ui.add(crate::theme::field(egui::TextEdit::singleline(&mut name)).desired_width(f32::INFINITY)).changed() {
                     let mut s = self.store.lock().unwrap();
                     if let Some(m) = s.secrets.iter_mut().find(|x| x.id == meta.id) {
                         m.name = name;
@@ -541,7 +543,7 @@ impl ShelfApp {
                 ui.set_width(ui.available_width());
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     let tip = if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") };
-                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).clicked() {
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).named(tip).clicked() {
                         self.toggle_secret_shown(ctx, sid);
                     }
                     if shown.is_some() {

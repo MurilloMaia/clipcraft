@@ -47,7 +47,7 @@ pub const DARK: Pal = Pal {
     hair_strong: hex(0x5068A6),
     strong: hex(0xEAF2FF),
     text: hex(0xA9B6D3),
-    weak: hex(0x7483A6),
+    weak: hex(0x828FAF),
     primary: hex(0x22E4FF),
     primary_deep: hex(0x0AA3FF),
     on_primary: hex(0x04121C),
@@ -69,16 +69,16 @@ pub const LIGHT: Pal = Pal {
     hair_strong: hex(0x7B88A4),
     strong: hex(0x0D1426),
     text: hex(0x3A4660),
-    weak: hex(0x6B7892),
-    primary: hex(0x0086C9),
-    primary_deep: hex(0x0061D6),
+    weak: hex(0x5B667C),
+    primary: hex(0x006BA1),
+    primary_deep: hex(0x004EAB),
     on_primary: hex(0xFFFFFF),
     secret: hex(0x6A4DFF),
     secret_text: hex(0x5236E0),
-    pinned: hex(0xB97A00),
-    temp: hex(0xD9610F),
-    danger: hex(0xD92D4F),
-    success: hex(0x0F9D63),
+    pinned: hex(0x8B5B00),
+    temp: hex(0xA74B0C),
+    danger: hex(0xC12846),
+    success: hex(0x0B7449),
     glow: 0.4,
 };
 
@@ -113,17 +113,17 @@ impl Accent {
     pub fn colors(self, dark: bool) -> (Color32, Color32) {
         match (self, dark) {
             (Accent::Cyan, true) => (hex(0x22E4FF), hex(0x0AA3FF)),
-            (Accent::Cyan, false) => (hex(0x0086C9), hex(0x0061D6)),
-            (Accent::Blue, true) => (hex(0x6E9BFF), hex(0x3D63FF)),
-            (Accent::Blue, false) => (hex(0x2F5BEA), hex(0x1E3FC0)),
-            (Accent::Violet, true) => (hex(0xB59CFF), hex(0x7B5CFF)),
-            (Accent::Violet, false) => (hex(0x6A4DFF), hex(0x4F35D9)),
+            (Accent::Cyan, false) => (hex(0x006BA1), hex(0x004EAB)),
+            (Accent::Blue, true) => (hex(0x6E9BFF), hex(0x5073FF)),
+            (Accent::Blue, false) => (hex(0x2E59E5), hex(0x1E3FC0)),
+            (Accent::Violet, true) => (hex(0xB59CFF), hex(0x8264FF)),
+            (Accent::Violet, false) => (hex(0x6247EB), hex(0x4F35D9)),
             (Accent::Emerald, true) => (hex(0x3DF5A0), hex(0x10C77E)),
-            (Accent::Emerald, false) => (hex(0x0F9D63), hex(0x0B7A4C)),
+            (Accent::Emerald, false) => (hex(0x0B7449), hex(0x085A38)),
             (Accent::Amber, true) => (hex(0xFFC24A), hex(0xFF9A1F)),
-            (Accent::Amber, false) => (hex(0xB97A00), hex(0x9A5F00)),
+            (Accent::Amber, false) => (hex(0x8B5B00), hex(0x744700)),
             (Accent::Rose, true) => (hex(0xFF7AA8), hex(0xFF3D6E)),
-            (Accent::Rose, false) => (hex(0xD92D6A), hex(0xB21E52)),
+            (Accent::Rose, false) => (hex(0xBF285D), hex(0xB21E52)),
         }
     }
 }
@@ -442,6 +442,11 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         p.circle(c, 11.0, lerp(pal.bg2, pal.bg0, 0.3 * (1.0 - h)), Stroke::new(1.0, lerp(pal.hair_strong, pal.primary, h)));
         let col = lerp(pal.text, pal.strong, h);
         p.line(vec![c + vec2(2.0 * d, -4.0), c + vec2(-2.0 * d, 0.0), c + vec2(2.0 * d, 4.0)], Stroke::new(1.6, col));
+        let name = if right { crate::i18n::t("Scroll right") } else { crate::i18n::t("Scroll left") };
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        if shows_focus(&resp) {
+            p.circle_stroke(c, 11.0, Stroke::new(FOCUS_RING_W, pal.primary));
+        }
         if resp.clicked() {
             goto = Some(if right { (offset + step).min(max) } else { (offset - step).max(0.0) });
         }
@@ -563,6 +568,80 @@ pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(18.0).strong().color(pal.strong));
 }
 
+// ------------------------------------------------------------------ accessibility
+
+/// Width of the keyboard focus ring (#41).
+pub const FOCUS_RING_W: f32 = 1.5;
+
+/// A hand-drawn control's name, role and state for a screen reader, and a visible ring while
+/// it has the keyboard focus (#41). Call it after painting the control, so the ring sits on
+/// top. `selected` is the on / off state of a tab, chip or list row (None: it has none).
+pub fn accessible(ui: &egui::Ui, resp: &Response, rect: Rect, radius: u8, role: egui::Role, label: &str, selected: Option<bool>) {
+    let enabled = ui.is_enabled();
+    // A tab or list row is "selected", a chip or switch is "on" (egui writes both as on / off).
+    let picks = matches!(role, egui::Role::Tab | egui::Role::ListItem | egui::Role::ListBoxOption);
+    resp.widget_info(|| match selected {
+        Some(on) if !picks => egui::WidgetInfo::selected(role, enabled, on, label),
+        _ => egui::WidgetInfo::labeled(role, enabled, label),
+    });
+    if let (true, Some(on)) = (picks, selected) {
+        resp.ctx.accesskit_node_builder(resp.id, |n| n.set_selected(on));
+    }
+    focus_ring(ui.painter(), resp, rect, radius);
+}
+
+/// The 1.5-point primary ring of a control that has the keyboard focus (#41), drawn just
+/// inside `rect` so no clip rect cuts it off.
+pub fn focus_ring(p: &egui::Painter, resp: &Response, rect: Rect, radius: u8) {
+    if shows_focus(resp) {
+        let pal = pal(&resp.ctx);
+        p.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(FOCUS_RING_W, pal.primary), StrokeKind::Inside);
+    }
+}
+
+/// Does this control have the keyboard focus? (`has_focus` is false while the window is in
+/// the background; check pictures, which never take the focus, show it with CLIPCRAFT_TAB.)
+pub fn shows_focus(resp: &Response) -> bool {
+    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let forced = *FORCE.get_or_init(|| std::env::var_os("CLIPCRAFT_TAB").is_some());
+    resp.has_focus() || (forced && resp.ctx.memory(|m| m.has_focus(resp.id)))
+}
+
+/// `.named("Delete")` on a response: the name a screen reader says for a button that shows
+/// only an icon (its tooltip says the same to the eye).
+pub trait Named {
+    fn named(self, label: &str) -> Self;
+}
+
+impl Named for Response {
+    fn named(self, label: &str) -> Self {
+        let enabled = self.enabled();
+        self.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+        self
+    }
+}
+
+// ------------------------------------------------------------------ fields
+
+/// Height of every control you type in or pick from: the buttons and search fields are 32
+/// points, and text fields, number fields and drop-downs match them (#41, from the #72 review).
+pub const FIELD_H: f32 = 32.0;
+
+/// A one-line text field 32 points high, its text centered, like the search fields.
+pub fn field(edit: egui::TextEdit<'_>) -> egui::TextEdit<'_> {
+    edit.margin(egui::Margin::symmetric(8, 6)).min_size(vec2(0.0, FIELD_H)).align(Align2::LEFT_CENTER)
+}
+
+/// egui's number fields and drop-downs drawn in `add` are 32 points high (they take their
+/// height from `interact_size`, which stays 26 for checkboxes and the rest).
+pub fn field_scope<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = FIELD_H;
+        add(ui)
+    })
+    .inner
+}
+
 // ------------------------------------------------------------------ widgets
 
 /// Primary call-to-action: cyan gradient, glow, a sheen sweep on hover and a press dip.
@@ -607,6 +686,8 @@ pub fn tinted_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &s
         crate::icons::paint_at(p, ic, pos2(left + 7.0, r.center().y), 14.0, on);
     }
     p.galley(pos2(left + icon_w, r.center().y - galley.size().y / 2.0), galley, on);
+    // The ring sits just outside the gradient, which is already the primary color.
+    accessible(ui, &resp, rect.expand(2.0), 11, egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -642,7 +723,20 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
         crate::icons::paint_at(ui.painter(), ic, pos2(left + 7.0, rect.center().y), 14.0, tc);
     }
     ui.painter().galley(pos2(left + icon_w, rect.center().y - galley.size().y / 2.0), galley, tc);
+    // (Its focus ring is the border above; an icon-only one is named with `.named`.)
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// How strongly a chosen chip is tinted in its color.
+const CHIP_TINT: u8 = 36;
+
+/// A chosen chip's text: its color, moved toward the strongest text just far enough to reach
+/// 4.5:1 on its tint over any surface the chip can sit on (#41).
+pub(crate) fn chip_text(color: Color32, pal: &Pal) -> Color32 {
+    let (top, bottom) = backdrop_colors(pal.dark);
+    let worst = |c: Color32| [pal.bg0, pal.bg1, pal.bg2, top, bottom].iter().map(|bg| contrast(c, over(alpha(color, CHIP_TINT), *bg))).fold(f64::MAX, f64::min);
+    (0..=20).map(|i| lerp(color, pal.strong, i as f32 / 20.0)).find(|c| worst(*c) >= 4.5).unwrap_or(pal.strong)
 }
 
 /// Filter chip in its own color.
@@ -668,9 +762,9 @@ pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, 
     let r = if press { rect.shrink2(rect.size() * 0.02) } else { rect };
     let p = ui.painter();
     let hover_fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(8) };
-    p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, 36), s));
+    p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, CHIP_TINT), s));
     p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(lerp(pal.hair_strong, pal.weak, h), alpha(color, 160), s)), StrokeKind::Inside);
-    let tc = lerp(lerp(pal.text, pal.strong, h), color, s);
+    let tc = lerp(lerp(pal.text, pal.strong, h), chip_text(color, &pal), s);
     // Text, with the count a little weaker.
     let mut job = egui::text::LayoutJob::default();
     job.append(text, 0.0, egui::TextFormat { font_id: FontId::proportional(12.5), color: tc, ..Default::default() });
@@ -683,6 +777,7 @@ pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, 
         crate::icons::paint_at(ui.painter(), ic, pos2(left + 6.5, r.center().y), 13.0, tc);
     }
     ui.painter().galley(pos2(left + icon_w, r.center().y - g.size().y / 2.0), g, tc);
+    accessible(ui, &resp, rect, 13, egui::Role::Button, &label, Some(on));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -707,7 +802,7 @@ pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fon
 /// A small keyboard key, like ⌘ or V.
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());
-    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::monospace(10.5), pal.text);
+    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::monospace(11.0), pal.text);
     let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 10.0, 18.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(5), if pal.dark { Color32::from_white_alpha(6) } else { Color32::WHITE });
     ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, pal.hair), StrokeKind::Inside);
@@ -748,6 +843,7 @@ pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &st
     let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
     let clip = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top()), pos2(rect.right() - 6.0, rect.bottom()));
     p.with_clip_rect(clip).text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.5), col);
+    accessible(ui, &resp, rect, 9, egui::Role::ListItem, text, Some(on));
     ui.add_space(2.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -908,7 +1004,7 @@ fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text:
     };
     let painter = ctx.layer_painter(layer);
     // Proportional letters: in the mono font "⌘O" reads as "⌘0" (#32).
-    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(10.5), pal.on_primary);
+    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(11.0), pal.on_primary);
     let size = galley.size() + vec2(8.0, 4.0);
     let center = match place {
         BadgeAt::TopRight => pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0),
@@ -1110,6 +1206,81 @@ mod tests {
         }
     }
 
+    /// #41: every text color reaches 4.5:1 on every surface text sits on, in both themes and
+    /// with every accent: the panels, the window backdrop (top and bottom), a hovered row and a
+    /// selected row. The review measured the light secondary text at 3.96 to 4.21:1 and the
+    /// light amber, orange and green at 3.2 to 3.8:1.
+    #[test]
+    fn text_colors_reach_four_and_a_half_to_one_in_both_themes() {
+        let mut low = Vec::new();
+        for dark in [true, false] {
+            for accent in Accent::ALL {
+                let pal = palette_for(dark, &Prefs { accent, ..Prefs::default() });
+                let theme = if dark { "dark" } else { "light" };
+                let (top, bottom) = backdrop_colors(dark);
+                let surfaces = [
+                    ("bg0", pal.bg0),
+                    ("bg1", pal.bg1),
+                    ("bg2", pal.bg2),
+                    ("backdrop top", top),
+                    ("backdrop bottom", bottom),
+                    ("selected row", over(alpha(pal.primary, 22), pal.bg1)),
+                    ("selected pop-up row", over(alpha(pal.primary, 30), pal.bg1)),
+                ];
+                let texts = [
+                    ("strong", pal.strong),
+                    ("text", pal.text),
+                    ("weak", pal.weak),
+                    ("primary", pal.primary),
+                    ("secret text", pal.secret_text),
+                    ("pinned", pal.pinned),
+                    ("temporary", pal.temp),
+                    ("danger", pal.danger),
+                    ("success", pal.success),
+                ];
+                for (bg_name, bg) in surfaces {
+                    for (name, col) in texts {
+                        let r = contrast(col, bg);
+                        if r < 4.5 {
+                            low.push(format!("{theme} ({accent:?}): {name} text on {bg_name} is {r:.2}:1"));
+                        }
+                    }
+                }
+                // A chosen chip's text, in its own color on its own tint.
+                for (name, col) in [("primary", pal.primary), ("pinned", pal.pinned), ("temporary", pal.temp), ("secret", pal.secret)] {
+                    let text = chip_text(col, &pal);
+                    for (bg_name, bg) in [("bg0", pal.bg0), ("bg1", pal.bg1), ("bg2", pal.bg2), ("backdrop top", top), ("backdrop bottom", bottom)] {
+                        let r = contrast(text, over(alpha(col, CHIP_TINT), bg));
+                        if r < 4.5 {
+                            low.push(format!("{theme} ({accent:?}): chosen {name} chip text on {bg_name} is {r:.2}:1"));
+                        }
+                    }
+                }
+                // Text on a primary button.
+                for c in [pal.primary, pal.primary_deep] {
+                    let r = contrast(pal.on_primary, c);
+                    if r < 4.5 {
+                        low.push(format!("{theme} ({accent:?}): button text is {r:.2}:1"));
+                    }
+                }
+            }
+        }
+        assert!(low.is_empty(), "{}", low.join("\n"));
+        // As the review measured it, before this change.
+        assert!(contrast(hex(0x6B7892), LIGHT.bg0) < 4.0);
+        assert!(contrast(hex(0xB97A00), LIGHT.bg2) < 3.6);
+    }
+
+    /// egui's own secondary text (notes under settings) uses the weak color.
+    #[test]
+    fn egui_weak_text_is_the_weak_color() {
+        let ctx = egui::Context::default();
+        crate::views::setup_style(&ctx);
+        for (theme, pal) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
+            assert_eq!(ctx.style_of(theme).visuals.weak_text_color(), pal.weak, "{theme:?}");
+        }
+    }
+
     /// egui's own checkboxes, radios, text fields and dropdowns take their edge from the style.
     #[test]
     fn egui_widgets_use_the_strong_edge() {
@@ -1124,5 +1295,150 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+/// Headless checks of what a screen reader gets from the hand-drawn controls (#41): egui
+/// builds the AccessKit tree eframe hands to VoiceOver (and the Windows and Linux readers)
+/// once `enable_accesskit` is on.
+#[cfg(test)]
+pub(crate) mod a11y_check {
+    use eframe::egui::{self, Color32, accesskit};
+
+    /// One node of the tree, as a screen reader would read it.
+    #[derive(Debug, Clone)]
+    pub struct Node {
+        pub role: accesskit::Role,
+        pub label: Option<String>,
+        pub selected: Option<bool>,
+        pub toggled: Option<accesskit::Toggled>,
+    }
+
+    pub fn input(events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), events, ..Default::default() }
+    }
+
+    pub fn tab() -> egui::RawInput {
+        input(vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }])
+    }
+
+    /// A context with AccessKit on, as eframe makes it when a screen reader asks.
+    pub fn context() -> egui::Context {
+        let ctx = egui::Context::default();
+        crate::views::setup_style(&ctx);
+        ctx.enable_accesskit();
+        ctx
+    }
+
+    /// Run one frame; returns the tree's nodes and whether a focus ring was painted.
+    pub fn frame(ctx: &egui::Context, input: egui::RawInput, ui_fn: impl FnMut(&mut egui::Ui)) -> (Vec<Node>, bool) {
+        let mut out = ctx.run_ui(input, ui_fn);
+        out.textures_delta.clear(); // nothing is painted in a test
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .take()
+            .map(|u| {
+                u.nodes
+                    .into_iter()
+                    .map(|(_, n)| Node { role: n.role(), label: n.label().map(str::to_string), selected: n.is_selected(), toggled: n.toggled() })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let ring = super::pal(ctx).primary;
+        let rings = out.shapes.iter().any(|s| is_ring(&s.shape, ring));
+        (nodes, rings)
+    }
+
+    fn is_ring(s: &egui::Shape, color: Color32) -> bool {
+        match s {
+            egui::Shape::Rect(r) => r.stroke.width == super::FOCUS_RING_W && r.stroke.color == color,
+            egui::Shape::Circle(c) => c.stroke.width == super::FOCUS_RING_W && c.stroke.color == color,
+            egui::Shape::Vec(v) => v.iter().any(|s| is_ring(s, color)),
+            _ => false,
+        }
+    }
+
+    /// The node named `label`; fails with the whole tree when there is none.
+    pub fn named<'a>(nodes: &'a [Node], label: &str) -> &'a Node {
+        nodes.iter().find(|n| n.label.as_deref() == Some(label)).unwrap_or_else(|| panic!("nothing is named {label:?} in {nodes:#?}"))
+    }
+}
+
+#[cfg(test)]
+mod a11y_tests {
+    use super::a11y_check::{context, frame, input, named, tab};
+    use eframe::egui::{self, accesskit::Role, accesskit::Toggled};
+
+    /// #41 reproduced: before, a chip, a settings item or a ‹ › button painted on its own
+    /// rectangle reached the tree as a nameless, roleless node (or not at all). Now each has
+    /// its role, its name and its on / off or selected state.
+    #[test]
+    fn hand_drawn_controls_have_names_and_states() {
+        let ctx = context();
+        let draw = |ui: &mut egui::Ui| {
+            let pal = super::pal(ui.ctx());
+            ui.horizontal(|ui| {
+                super::chip_icon(ui, true, None, "All", Some(12), pal.primary);
+                super::chip_icon(ui, false, None, "Pinned", Some(2), pal.pinned);
+            });
+            super::nav_item(ui, true, crate::icons::Icon::Lock, "Bank card", pal.secret);
+            super::nav_item(ui, false, crate::icons::Icon::Lock, "Wi-Fi", pal.secret);
+            super::primary_button(ui, "Copy");
+            super::ghost_button(ui, "Cancel", false);
+            use super::Named as _;
+            super::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true).named("Delete");
+            // A row too long for its width gets the ‹ › buttons.
+            ui.allocate_ui(egui::vec2(200.0, 40.0), |ui| {
+                super::hscroll_row(ui, "test-chips", |ui| {
+                    ui.horizontal(|ui| {
+                        for i in 0..12 {
+                            super::chip(ui, false, &format!("Chip {i}"), None, pal.primary);
+                        }
+                    })
+                });
+            });
+        };
+        frame(&ctx, input(vec![]), draw);
+        let (nodes, _) = frame(&ctx, input(vec![]), draw);
+        let all = named(&nodes, &format!("{}  12", crate::i18n::t("All")));
+        assert_eq!((all.role, all.toggled), (Role::Button, Some(Toggled::True)));
+        assert_eq!(named(&nodes, &format!("{}  2", crate::i18n::t("Pinned"))).toggled, Some(Toggled::False));
+        let card = named(&nodes, "Bank card");
+        assert_eq!((card.role, card.selected), (Role::ListItem, Some(true)));
+        assert_eq!(named(&nodes, "Wi-Fi").selected, Some(false));
+        assert_eq!(named(&nodes, crate::i18n::t("Copy")).role, Role::Button);
+        assert_eq!(named(&nodes, crate::i18n::t("Cancel")).role, Role::Button);
+        assert_eq!(named(&nodes, "Delete").role, Role::Button);
+        assert_eq!(named(&nodes, crate::i18n::t("Scroll right")).role, Role::Button);
+        // No clickable thing in the tree is left without a name.
+        let nameless: Vec<_> = nodes.iter().filter(|n| matches!(n.role, Role::Button | Role::ListItem | Role::Tab) && n.label.is_none()).collect();
+        assert!(nameless.is_empty(), "nameless controls: {nameless:#?}");
+    }
+
+    /// #41: Tab moves the focus through the controls in the order they are laid out, and the
+    /// focused one shows the 1.5-point ring (nothing did before, so the focus was invisible).
+    #[test]
+    fn tab_focus_shows_a_ring_in_layout_order() {
+        let ctx = context();
+        let mut ids = Vec::new();
+        let mut draw = |ui: &mut egui::Ui| {
+            let pal = super::pal(ui.ctx());
+            ids = vec![
+                super::chip(ui, false, "Text", None, pal.primary).id,
+                super::nav_item(ui, false, crate::icons::Icon::Gear, "General", pal.primary).id,
+                super::primary_button(ui, "Copy").id,
+            ];
+        };
+        let (_, ring) = frame(&ctx, input(vec![]), &mut draw);
+        assert!(!ring, "no ring before anything has the focus");
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            frame(&ctx, tab(), &mut draw);
+            let (_, ring) = frame(&ctx, input(vec![]), &mut draw);
+            assert!(ring, "the focused control shows its ring");
+            order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
+        }
+        assert_eq!(order, ids, "Tab follows the layout");
     }
 }

@@ -1,3 +1,4 @@
+use crate::theme::Named as _;
 use crate::platform;
 use crate::store::{
     self, Clip, ClipData, Folder, Sensitive, Store, ThemeChoice,
@@ -443,7 +444,7 @@ pub(crate) fn preview_row(ui: &mut egui::Ui, auto_paste: bool, pinned: bool, del
         ui.spacing_mut().item_spacing.x = PREVIEW_GAP;
         press.how = use_buttons_in(ui, auto_paste, fit >= RowFit::NoDelete);
         let pin_tip = if pinned { t("Unpin") } else { t("Pin") };
-        if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).clicked() {
+        if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).named(pin_tip).clicked() {
             press.pin = true;
         }
         let button = crate::theme::ghost_button(ui, "More ▾", false).on_hover_text(t("More actions"));
@@ -472,7 +473,7 @@ pub(crate) fn preview_row(ui: &mut egui::Ui, auto_paste: bool, pinned: bool, del
             });
         if fit == RowFit::All {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t(delete)).clicked() {
+                if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t(delete)).named(t(delete)).clicked() {
                     press.delete = true;
                 }
             });
@@ -492,13 +493,17 @@ fn row_icon_button(
     icon: crate::icons::Icon,
     color: Color32,
     hover_color: Color32,
+    label: &str,
 ) -> (egui::Response, f32) {
     let rect = egui::Rect::from_center_size(pos2(right - 12.0, cy), vec2(24.0, 24.0));
     let r = ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if r.hovered() {
+    let lit = r.hovered() || crate::theme::shows_focus(&r);
+    if lit {
         painter.rect_filled(rect, CornerRadius::same(6), crate::theme::alpha(hover_color, 40));
     }
-    crate::icons::paint_at(painter, icon, rect.center(), 14.0, if r.hovered() { hover_color } else { color });
+    crate::icons::paint_at(painter, icon, rect.center(), 14.0, if lit { hover_color } else { color });
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    crate::theme::focus_ring(painter, &r, rect, 6);
     (r, rect.left())
 }
 
@@ -1540,6 +1545,14 @@ impl eframe::App for ShelfApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
+        // frame), to show the keyboard focus ring (#41).
+        if self.screenshot.is_some() && self.frames >= 60 && self.frames % 2 == 0 {
+            let presses = std::env::var("CLIPCRAFT_TAB").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            if (self.frames - 60) / 2 < presses {
+                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::Next)); 
+            }
+        }
         let (reduce, mode, prefs, emoji, scale) = {
             let s = self.store.lock().unwrap();
             let st = &s.settings;
@@ -1829,11 +1842,12 @@ impl ShelfApp {
         // Delete and ⌘⌫ are left to the search box while there is text in it (or to any other
         // text field being edited), so fixing a typo never deletes an item.
         let del = take_delete_keys(ctx, history_search_id(), &self.search);
+        let enter_ok = crate::keys::enter_for_list(ctx);
         let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::Enter),
+                enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
                 i.consume_key(Modifiers::COMMAND, Key::F),
                 i.consume_key(Modifiers::NONE, Key::Escape),
@@ -1995,7 +2009,7 @@ impl ShelfApp {
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new(crate::i18n::t("Pasting is blocked by macOS. Your item was copied — press ⌘V to paste it yourself.")).color(PRIVATE));
+                            ui.label(RichText::new(crate::i18n::t("Pasting is blocked by macOS. Your item was copied — press ⌘V to paste it yourself.")).color(crate::theme::pal(ui.ctx()).temp));
                             crate::views::paste_permission_row(ui);
                         });
                     ui.add_space(6.0);
@@ -2038,7 +2052,9 @@ impl ShelfApp {
                             // history…" lives in the tray menu, the pop-up and its shortcut.
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if !self.search.is_empty() {
-                                    if crate::icons::show(ui, crate::icons::Icon::Close, 14.0, pal.weak).interact(Sense::click()).on_hover_text(crate::i18n::t("Clear search")).clicked() {
+                                    let x = crate::icons::show(ui, crate::icons::Icon::Close, 14.0, pal.weak).interact(Sense::click()).on_hover_text(crate::i18n::t("Clear search")).named(crate::i18n::t("Clear search"));
+                                    crate::theme::focus_ring(ui.painter(), &x, x.rect.expand(3.0), 4);
+                                    if x.clicked() {
                                         self.search.clear();
                                     }
                                 } else if !focused {
@@ -2340,18 +2356,21 @@ impl ShelfApp {
         // Pin, and a bin beside it while the pointer is on the row: real buttons (#35). The
         // pin of a pinned item stays, and unpins it.
         let mut delete = false;
-        if c.pinned || hv > 0.3 {
+        // From the keyboard (Tab) they show while the row or one of them has the focus (#41).
+        let keyboard = ctx.memory(|m| [resp.id, id.with("pin"), id.with("bin")].iter().any(|i| m.has_focus(*i)));
+        let shown = if keyboard { 1.0 } else { hv };
+        if c.pinned || shown > 0.3 {
             let tip = if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") };
-            let col = if c.pinned { pal.pinned } else { alpha(pal.weak, (200.0 * hv) as u8) };
-            let (pr, x0) = row_icon_button(ui, &painter, id.with("pin"), rx, cy, crate::icons::Icon::Pin, col, pal.pinned);
+            let col = if c.pinned { pal.pinned } else { alpha(pal.weak, (200.0 * shown) as u8) };
+            let (pr, x0) = row_icon_button(ui, &painter, id.with("pin"), rx, cy, crate::icons::Icon::Pin, col, pal.pinned, tip);
             if pr.on_hover_text(tip).clicked() {
                 self.toggle_pin(c.id);
             }
             rx = x0;
         }
-        if hv > 0.3 {
+        if shown > 0.3 {
             let tip = if c.secret_id().is_some() { crate::i18n::t("Remove from history") } else { crate::i18n::t("Delete") };
-            let (dr, x0) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, crate::icons::Icon::Trash, alpha(pal.weak, (200.0 * hv) as u8), pal.danger);
+            let (dr, x0) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, crate::icons::Icon::Trash, alpha(pal.weak, (200.0 * shown) as u8), pal.danger, tip);
             if dr.on_hover_text(tip).clicked() {
                 delete = true;
             }
@@ -2379,6 +2398,13 @@ impl ShelfApp {
         } else {
             let base = if c.sensitive.is_some() && !revealed { pal.weak } else { pal.text };
             th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)), room);
+        }
+
+        let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
+        th::accessible(ui, &resp, r, 10, egui::Role::ListBoxOption, &spoken, Some(selected));
+        crate::keys::note_row_focus(ctx, &resp);
+        if resp.gained_focus() {
+            self.selected = Some(c.id);
         }
 
         let mut out = None;
@@ -2582,7 +2608,7 @@ impl ShelfApp {
         if let Some(exp) = c.expires_at {
             let left = exp.saturating_sub(now_secs());
             let total = st.sensitive_ttl_secs.max(1) as f32;
-            ui.label(RichText::new(crate::i18n::tf("Removes itself in {}", &[&crate::views::short_dur(left)])).color(PRIVATE));
+            ui.label(RichText::new(crate::i18n::tf("Removes itself in {}", &[&crate::views::short_dur(left)])).color(crate::theme::pal(ui.ctx()).temp));
             ui.add(egui::ProgressBar::new((left as f32 / total).clamp(0.0, 1.0)).desired_height(4.0).fill(PRIVATE));
             ui.add_space(6.0);
         }
@@ -2648,7 +2674,7 @@ impl ShelfApp {
                                 // password field's eye.
                                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                                     let tip = if revealed { t("Hide") } else { t("Show") };
-                                    if crate::theme::ghost_icon(ui, Some(Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).clicked() {
+                                    if crate::theme::ghost_icon(ui, Some(Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).named(tip).clicked() {
                                         self.toggle_reveal(ctx, c.id);
                                     }
                                     if let Some(&shown_at) = self.reveal.get(&c.id) {
@@ -2681,7 +2707,7 @@ impl ShelfApp {
                 // Pictures can be renamed; the default name is "Picture W × H".
                 detail_label(ui, t("Name"), weak);
                 let mut name = c.name.clone().unwrap_or_default();
-                let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY));
+                let r = ui.add(crate::theme::field(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY)));
                 if r.changed() {
                     self.store.lock().unwrap().rename_clip(c.id, &name);
                 }
@@ -2975,7 +3001,7 @@ mod tests {
             let mut full = ctx.run_ui(input, |ui| {
                 let (rect, row) = ui.allocate_exact_size(vec2(300.0, 40.0), Sense::click());
                 let painter = ui.painter().clone();
-                let (pin, _) = row_icon_button(ui, &painter, egui::Id::unique("pin"), rect.right() - 10.0, rect.center().y, crate::icons::Icon::Pin, Color32::GRAY, Color32::YELLOW);
+                let (pin, _) = row_icon_button(ui, &painter, egui::Id::unique("pin"), rect.right() - 10.0, rect.center().y, crate::icons::Icon::Pin, Color32::GRAY, Color32::YELLOW, "Pin");
                 out = (row.clicked(), pin.clicked());
             });
             full.textures_delta.clear(); // nothing is painted in a test

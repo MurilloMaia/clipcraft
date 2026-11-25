@@ -14,6 +14,7 @@
 //! * **By hand.** If another program already owns a combination, its key press never reaches
 //!   this app; the ▾ button next to each box builds the shortcut from tick boxes instead.
 
+use crate::theme::Named as _;
 use crate::app::{RecKey, ShelfApp};
 use crate::i18n::t;
 use crate::platform;
@@ -306,7 +307,7 @@ impl ShelfApp {
             } else {
                 RichText::new(platform::pretty_hotkey(value)).size(15.0).color(pal.primary)
             };
-            let r = ui.add_sized([width, 28.0], egui::Button::new(text).selected(recording));
+            let r = ui.add_sized([width, crate::theme::FIELD_H], egui::Button::new(text).selected(recording));
             if r.clicked() {
                 self.recording = if recording { None } else { Some(key) };
                 self.rec_alive = true;
@@ -326,7 +327,9 @@ impl ShelfApp {
             let in_words = ui.available_width() >= words_w + ui.spacing().button_padding.x * 2.0 + room_for_x;
             // Without words: room for the keyboard icon (painted below), then the arrow.
             let caption = if in_words { words } else { "      ▾" };
-            let by_hand = egui::containers::menu::MenuButton::new(caption).config(cfg).ui(ui, |ui| {
+            let by_hand = crate::theme::field_scope(ui, |ui| egui::containers::menu::MenuButton::new(caption).config(cfg).ui(ui, |ui| {
+                // (The menu's own checkboxes keep their usual size.)
+                ui.spacing_mut().interact_size.y = 26.0;
                 ui.set_min_width(230.0);
                 ui.label(RichText::new(t("Build the shortcut by hand")).strong());
                 let b = &mut self.manual;
@@ -342,7 +345,7 @@ impl ShelfApp {
                 });
                 ui.horizontal(|ui| {
                     ui.label(t("Key"));
-                    egui::ComboBox::from_id_salt(("manual-key", key))
+                    crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt(("manual-key", key))
                         .selected_text(if b.key.is_empty() { "—".to_string() } else { platform::key_label(&b.key) })
                         .height(260.0)
                         .show_ui(ui, |ui| {
@@ -350,7 +353,7 @@ impl ShelfApp {
                                 let label = platform::key_label(&k);
                                 ui.selectable_value(&mut b.key, k, label);
                             }
-                        });
+                        }));
                 });
                 let built = combo_text(b.mods, &b.key);
                 match &built {
@@ -369,16 +372,20 @@ impl ShelfApp {
                         ui.close();
                     }
                 }
-            })
+            }))
             .0;
             if !in_words {
                 let r = by_hand.rect;
                 let col = if by_hand.hovered() { pal.strong } else { pal.text };
                 crate::icons::paint_at(ui.painter(), crate::icons::Icon::Keyboard, egui::pos2(r.left() + ui.spacing().button_padding.x + 7.0, r.center().y), 14.0, col);
             }
-            by_hand.on_hover_text(t("Build the shortcut by hand (for combinations another app already uses)"));
+            let by_hand = by_hand.on_hover_text(t("Build the shortcut by hand (for combinations another app already uses)"));
+            if !in_words {
+                // Only a keyboard and ▾ are shown: say what it is (#41).
+                by_hand.named(words.trim_end_matches('▾').trim());
+            }
             if !value.is_empty()
-                && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Close), "", false).on_hover_text(t("Remove this shortcut")).clicked()
+                && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Close), "", false).on_hover_text(t("Remove this shortcut")).named(t("Remove this shortcut")).clicked()
             {
                 value.clear();
                 self.recording = None;

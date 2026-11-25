@@ -201,6 +201,26 @@ pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
     }
 }
 
+fn row_focus_id() -> egui::Id {
+    egui::Id::unique("list-row-focus")
+}
+
+/// A list row was drawn with the keyboard focus (#41): Tab reached it, and the row follows
+/// the focus, so Enter still uses it.
+pub fn note_row_focus(ctx: &egui::Context, resp: &egui::Response) {
+    if resp.has_focus() {
+        ctx.data_mut(|d| d.insert_temp(row_focus_id(), resp.id));
+    }
+}
+
+/// May the list take Enter (use the selected item)? Not while Tab has put the focus on a
+/// button, tab or chip (#41): Enter presses that, as Space does. A text field (the search box)
+/// and a list row leave it to the list.
+pub fn enter_for_list(ctx: &egui::Context) -> bool {
+    let Some(focused) = ctx.memory(|m| m.focused()) else { return true };
+    ctx.text_edit_focused() || ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(focused)
+}
+
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
@@ -211,13 +231,14 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
         return crate::app::ListKeys::default();
     }
     let delete = crate::app::list_may_take_edit_keys(text_focused, search_focused, search);
+    let enter = enter_for_list(ctx);
     let keys = ctx.input_mut(|i| {
         let mut k = crate::app::ListKeys {
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
             right: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowRight),
-            enter: i.consume_key(Modifiers::NONE, Key::Enter),
+            enter: enter && i.consume_key(Modifiers::NONE, Key::Enter),
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
             quick: None,
             new_folder: i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::N),
@@ -271,6 +292,38 @@ mod tests {
         });
         out.textures_delta.clear();
         keys
+    }
+
+    /// #41: with Tab's focus on a chip, Enter presses the chip and is not taken by the list
+    /// (before, the list took it and pasted the selected item); on a list row or with nothing
+    /// focused, Enter still uses the selected item.
+    #[test]
+    fn enter_goes_to_a_focused_button_not_the_list() {
+        let ctx = egui::Context::default();
+        let mut ids = (egui::Id::NULL, egui::Id::NULL);
+        let mut draw = |ctx: &egui::Context, focus: Option<bool>| {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let pal = crate::theme::pal(ui.ctx());
+                let chip = crate::theme::chip(ui, false, "Text", None, pal.primary);
+                let row = ui.allocate_exact_size(egui::vec2(200.0, 30.0), egui::Sense::click()).1;
+                note_row_focus(ui.ctx(), &row);
+                ids = (chip.id, row.id);
+                match focus {
+                    Some(true) => chip.request_focus(),
+                    Some(false) => row.request_focus(),
+                    None => {}
+                }
+            });
+            out.textures_delta.clear();
+        };
+        draw(&ctx, None);
+        assert!(enter_for_list(&ctx));
+        draw(&ctx, Some(true));
+        draw(&ctx, None);
+        assert!(!enter_for_list(&ctx), "a focused chip keeps Enter");
+        draw(&ctx, Some(false));
+        draw(&ctx, None);
+        assert!(enter_for_list(&ctx), "a focused row leaves Enter to the list");
     }
 
     #[test]
