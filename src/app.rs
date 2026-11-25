@@ -69,8 +69,47 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
     Some(ids[next])
 }
 
+/// One line of the History list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListRow {
+    /// "PINNED" header with its count.
+    Pinned(usize),
+    /// "RECENT" header (only under pinned items) with its count.
+    Recent(usize),
+    /// An item and the number shown beside it (⌘1–9 use the first nine).
+    Item { id: u64, num: usize },
+}
+
+/// The History list drawn from `order` (pinned items first, as in `visible`): one continuous
+/// list, so every item the arrow keys reach is on screen and numbers match positions.
+pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
+    let pinned = pinned.min(order.len());
+    let mut rows = Vec::with_capacity(order.len() + 2);
+    if pinned > 0 {
+        rows.push(ListRow::Pinned(pinned));
+    }
+    for (i, id) in order.iter().enumerate() {
+        if i == pinned && pinned > 0 {
+            rows.push(ListRow::Recent(order.len() - pinned));
+        }
+        rows.push(ListRow::Item { id: *id, num: i + 1 });
+    }
+    rows
+}
+
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
+
+/// Smallest window, in points at "Normal" interface size. Below about 760 points the three
+/// columns and the top bar no longer fit (#17); a larger Interface size raises it in step.
+pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
+
+/// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
+pub fn parse_size(v: &str) -> Option<[f32; 2]> {
+    let (w, h) = v.trim().split_once(['x', 'X'])?;
+    let (w, h): (f32, f32) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    (w >= 200.0 && h >= 200.0 && w <= 8000.0 && h <= 8000.0).then_some([w, h])
+}
 
 /// Has a value shown at `shown_at` been on screen for long enough?
 pub fn reveal_over(shown_at: f64, now: f64) -> bool {
@@ -288,6 +327,8 @@ pub struct ShelfApp {
     pub(crate) about_disk: Option<(f64, u64)>,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: crate::shortcuts::Manual,
+    /// The Interface size the window's minimum size was last set for.
+    pub(crate) min_size_scale: Option<f32>,
 }
 
 impl ShelfApp {
@@ -297,7 +338,17 @@ impl ShelfApp {
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard.
-            crate::views::demo_store()
+            let mut s = crate::views::demo_store();
+            // Review-only hooks for check pictures: theme and interface size.
+            match std::env::var("CLIPCRAFT_THEME").as_deref() {
+                Ok("light") => s.settings.theme = store::ThemeChoice::Light,
+                Ok("dark") => s.settings.theme = store::ThemeChoice::Dark,
+                _ => {}
+            }
+            if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+                s.settings.ui_scale = v;
+            }
+            s
         } else {
             Store::load()
         };
@@ -370,6 +421,7 @@ impl ShelfApp {
             rec_alive: false,
             about_disk: None,
             manual: crate::shortcuts::Manual::default(),
+            min_size_scale: None,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -1157,6 +1209,11 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
+        } else if self.min_size_scale != Some(scale) {
+            // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
+            // same room for the layout instead of squeezing it (sent once the zoom applies).
+            self.min_size_scale = Some(scale);
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(MIN_SIZE[0], MIN_SIZE[1])));
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.icon_budget = 6;
@@ -1372,6 +1429,7 @@ impl ShelfApp {
             (sc("⌘", ","), t("Settings")),
             (sc("⌥⌘", "P"), t("Pause or resume recording")),
             (clear_keys_label(), t("Clear history…")),
+            (sc("⌘", "Q"), t("Quit ClipCraft")),
         ];
         match self.tab {
             Tab::History => lines.extend([
@@ -1598,10 +1656,13 @@ impl ShelfApp {
             }
         }
 
+        // The list keeps at least ~380 points; the preview gives way first on a narrow window.
+        let preview_max = (ui.available_width() - 380.0).max(240.0);
         Panel::right("preview")
             .resizable(true)
-            .default_size(320.0)
+            .default_size(320.0f32.min(preview_max))
             .min_size(240.0)
+            .max_size(preview_max)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
             .show(ui, |ui| {
                 let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
@@ -1638,7 +1699,7 @@ impl ShelfApp {
                 let glow_idx = ui.painter().add(egui::Shape::Noop);
                 let frame = egui::Frame::new()
                     .fill(crate::theme::alpha(pal.bg0, 220))
-                    .stroke(Stroke::new(1.0 + 0.5 * f, crate::theme::lerp(pal.hair, pal.primary, f)))
+                    .stroke(Stroke::new(1.0 + 0.5 * f, crate::theme::lerp(pal.hair_strong, pal.primary, f)))
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::symmetric(10, 4))
                     .show(ui, |ui| {
@@ -1693,23 +1754,42 @@ impl ShelfApp {
                     Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
                     Filter::Secrets => c.secret_id().is_some(),
                 }).count();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    use crate::icons::Icon;
-                    for (f, icon, label, color) in [
-                        (Filter::All, None, "All", pal.primary),
-                        (Filter::Text, Some(Icon::Text), "Text", pal.primary),
-                        (Filter::Images, Some(Icon::Image), "Images", pal.primary),
-                        (Filter::Pinned, Some(Icon::Pin), "Pinned", pal.pinned),
-                        (Filter::Temporary, Some(Icon::Timer), "Temporary", pal.temp),
-                        (Filter::Secrets, Some(Icon::Lock), "Secrets", pal.secret),
-                    ] {
-                        if crate::theme::chip_icon(ui, self.filter == f, icon, label, Some(count(f)), color).clicked() {
-                            self.filter = f;
-                            self.selected = None;
+                // Filter chips: always one row. Icons go first when it is tight, then the row
+                // scrolls sideways (#17).
+                use crate::icons::Icon;
+                let chips = [
+                    (Filter::All, None, "All", pal.primary),
+                    (Filter::Text, Some(Icon::Text), "Text", pal.primary),
+                    (Filter::Images, Some(Icon::Image), "Images", pal.primary),
+                    (Filter::Pinned, Some(Icon::Pin), "Pinned", pal.pinned),
+                    (Filter::Temporary, Some(Icon::Timer), "Temporary", pal.temp),
+                    (Filter::Secrets, Some(Icon::Lock), "Secrets", pal.secret),
+                ];
+                let chip_gap = 6.0;
+                let chips_w = |icons: bool| -> f32 {
+                    chips
+                        .iter()
+                        .map(|(f, icon, label, _)| {
+                            let text = format!("{}  {}", crate::i18n::t(label), count(*f));
+                            let w = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), pal.text).size().x;
+                            w + 18.0 + if icons && icon.is_some() { 17.0 } else { 0.0 } + chip_gap
+                        })
+                        .sum()
+                };
+                let chip_icons = chips_w(true) <= ui.available_width();
+                egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
+                        for (f, icon, label, color) in chips {
+                            let icon = if chip_icons { icon } else { None };
+                            let r = crate::theme::chip_icon(ui, self.filter == f, icon, label, Some(count(f)), color);
+                            if r.clicked() {
+                                self.filter = f;
+                                self.selected = None;
+                                r.scroll_to_me(None);
+                            }
                         }
-                    }
-
+                    });
                 });
                 ui.add_space(6.0);
 
@@ -1738,45 +1818,27 @@ impl ShelfApp {
                 }
 
                 let mut clicked: Option<(u64, bool)> = None;
-                let mut num = 0usize;
+                let rows = history_rows(&self.visible, pinned.len());
+                // Same order as `visible` (pinned, then the rest), so row number n is
+                // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
+                let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if !pinned.is_empty() {
-                        crate::views::section_header(ui, "P I N N E D", crate::theme::pal(ctx).pinned, pinned.len());
-                        for c in &pinned {
-                            num += 1;
-                            if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                clicked = Some(a);
+                    // One continuous list: every item the arrow keys can reach is drawn.
+                    // (Folders of "Items per folder" are for the menu-bar/tray menu only.)
+                    let pal = crate::theme::pal(ctx);
+                    for r in &rows {
+                        match *r {
+                            ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
+                            ListRow::Recent(n) => {
+                                ui.add_space(6.0);
+                                crate::views::section_header(ui, "R E C E N T", pal.weak, n);
                             }
-                        }
-                        ui.add_space(6.0);
-                    }
-                    let grouped = query.is_empty() && self.filter == Filter::All && rest.len() > settings.group_size;
-                    if !grouped {
-                        if !pinned.is_empty() {
-                            crate::views::section_header(ui, "R E C E N T", crate::theme::pal(ctx).weak, rest.len());
-                        }
-                        for c in &rest {
-                            num += 1;
-                            if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                clicked = Some(a);
+                            ListRow::Item { id, num } => {
+                                let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { continue };
+                                if let Some(a) = self.row(ui, ctx, c, num, &settings) {
+                                    clicked = Some(a);
+                                }
                             }
-                        }
-                    } else {
-                        let g = settings.group_size.max(1);
-                        for (gi, chunk) in rest.chunks(g).enumerate() {
-                            let from = gi * g + 1;
-                            let to = from + chunk.len() - 1;
-                            egui::CollapsingHeader::new(RichText::new(crate::i18n::tf("Recent {} – {}", &[&from, &to])).size(12.0).strong())
-                                .id_salt(("group", gi))
-                                .default_open(gi == 0)
-                                .show(ui, |ui| {
-                                    for c in chunk {
-                                        num += 1;
-                                        if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                            clicked = Some(a);
-                                        }
-                                    }
-                                });
                         }
                     }
                 });
@@ -1911,15 +1973,19 @@ impl ShelfApp {
 
         let revealed = self.reveal.contains_key(&c.id);
         let title = crate::views::clip_title(c, st, revealed, &self.secret_names);
-        let clip = egui::Rect::from_min_max(pos2(x, r.top()), pos2(rx, r.bottom()));
-        let p2 = painter.with_clip_rect(clip);
+        // The title is cut with "…" by measured width, never mid-glyph under the time.
+        let room = rx - x;
         if c.secret_id().is_some() {
             // Secrets: the name, then dots. The value is never shown in the list.
-            let tr = p2.text(pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), pal.secret_text);
-            p2.text(pos2(tr.right() + 10.0, cy), Align2::LEFT_CENTER, "••••••", FontId::monospace(12.0), pal.weak);
+            let dots = painter.layout_no_wrap("••••••".to_string(), FontId::monospace(12.0), pal.weak);
+            let dots_w = dots.size().x + 10.0;
+            let tr = th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), pal.secret_text, room - dots_w);
+            if tr.right() + dots_w <= rx {
+                painter.galley(pos2(tr.right() + 10.0, cy - dots.size().y / 2.0), dots, pal.weak);
+            }
         } else {
             let base = if c.sensitive.is_some() && !revealed { pal.weak } else { pal.text };
-            p2.text(pos2(x, cy), Align2::LEFT_CENTER, title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)));
+            th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)), room);
         }
 
         let mut out = None;
@@ -2376,6 +2442,15 @@ mod tests {
     }
 
     #[test]
+    fn window_size_hook_reads_width_by_height() {
+        assert_eq!(parse_size("760x480"), Some([760.0, 480.0]));
+        assert_eq!(parse_size(" 900X600 "), Some([900.0, 600.0]));
+        assert_eq!(parse_size("760"), None);
+        assert_eq!(parse_size("ax480"), None);
+        assert_eq!(parse_size("10x10"), None);
+    }
+
+    #[test]
     fn shown_values_are_masked_after_ten_seconds() {
         assert!(!reveal_over(100.0, 100.0));
         assert!(!reveal_over(100.0, 109.9));
@@ -2393,6 +2468,28 @@ mod tests {
             assert!(!(m.alt && m.command && k == Key::Backspace));
             assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
         }
+    }
+
+    /// #18: with more items than "Items per folder", ↓ used to walk into a folded group whose
+    /// rows were not drawn. Every step now lands on a drawn row, numbered by its position.
+    #[test]
+    fn every_item_the_arrows_reach_is_drawn() {
+        let order: Vec<u64> = (1..=18).collect(); // 2 pinned, 16 recent (default folder size 10)
+        let rows = history_rows(&order, 2);
+        let drawn: Vec<(u64, usize)> =
+            rows.iter().filter_map(|r| if let ListRow::Item { id, num } = r { Some((*id, *num)) } else { None }).collect();
+        assert_eq!(drawn.len(), order.len());
+        let mut sel = None;
+        for i in 0..order.len() {
+            sel = step(&order, sel, 1);
+            let (_, num) = drawn.iter().find(|(id, _)| Some(*id) == sel).expect("selection is on a drawn row");
+            assert_eq!(*num, i + 1);
+        }
+        assert_eq!(rows[0], ListRow::Pinned(2));
+        assert_eq!(rows[3], ListRow::Recent(16));
+        assert_eq!(rows.len(), 20, "no folder headers in the window's list");
+        // No pinned items: no headers at all.
+        assert!(history_rows(&order, 0).iter().all(|r| matches!(r, ListRow::Item { .. })));
     }
 
     #[test]

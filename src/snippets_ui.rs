@@ -128,9 +128,14 @@ impl ShelfApp {
         }
 
         // ---------------------------------------------------------------- folders (left)
+        // Column widths: the folders keep a fixed width (they never collapse), the editor
+        // gives way so the list keeps at least ~300 points (#16, #17).
+        let full_w = ui.available_width();
+        let folders_w = 210.0;
+        let details_max = (full_w - folders_w - 300.0).max(250.0);
         Panel::left("folders")
             .resizable(false)
-            .exact_size(210.0)
+            .exact_size(folders_w)
             .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(12)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -198,8 +203,9 @@ impl ShelfApp {
             .and_then(|id| shown.iter().find(|(_, sn)| sn.id == id).map(|(f, sn)| ((*f).clone(), (*sn).clone())));
         Panel::right("snippet-details")
             .resizable(true)
-            .default_size(300.0)
+            .default_size(300.0f32.min(details_max))
             .min_size(250.0)
+            .max_size(details_max)
             .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(14)))
             .show(ui, |ui| match &selected {
                 None => {
@@ -237,10 +243,21 @@ impl ShelfApp {
                     ui.add_space(8.0);
                     ui.separator();
                     egui::ScrollArea::vertical().id_salt("snippet-edit").auto_shrink([false, false]).show(ui, |ui| {
+                        ui.set_max_width(ui.available_width() - th::SCROLL_HANDLE_ROOM);
                         ui.label(RichText::new(t("Title")).color(pal.weak));
                         let mut title = sn.title.clone();
                         if ui.add(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)).changed() {
                             self.edit_snippet(sn.id, |x| x.title = title.clone());
+                        }
+                        ui.add_space(6.0);
+                        // Its own shortcut: pastes this snippet straight away, from any app.
+                        // (Near the top, so it is never below the fold at the default size.)
+                        ui.label(RichText::new(t("Shortcut to paste this snippet")).color(pal.weak));
+                        let mut hk = sn.hotkey.clone();
+                        let rec_w = (ui.available_width() - 70.0).clamp(120.0, 190.0);
+                        if self.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
+                            self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
+                            hotkeys_changed = true;
                         }
                         ui.add_space(6.0);
                         // Optional: what this snippet is for. Empty unless the person writes one.
@@ -322,14 +339,6 @@ impl ShelfApp {
                             }
                         }
                         ui.add_space(8.0);
-                        // Its own shortcut: pastes this snippet straight away, from any app.
-                        ui.label(RichText::new(t("Shortcut to paste this snippet")).color(pal.weak));
-                        let mut hk = sn.hotkey.clone();
-                        if self.record_field(ui, RecKey::Snippet(sn.id), &mut hk, 190.0) {
-                            self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
-                            hotkeys_changed = true;
-                        }
-                        ui.add_space(8.0);
                         // Move to another folder.
                         if folders.len() > 1 {
                             ui.label(RichText::new(t("Folder")).color(pal.weak));
@@ -358,6 +367,11 @@ impl ShelfApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(14, 10)))
             .show(ui, |ui| {
+                // One wide widget must not widen the column under the editor (#16).
+                let col_w = ui.available_width();
+                ui.set_max_width(col_w);
+                // Room for a shortcut box next to its ▾ and ✕ buttons.
+                let rec_w = (col_w - 80.0).clamp(100.0, 160.0);
                 // What this view is, and its shortcut.
                 let cur_folder = if self.snip_all { None } else { folders.iter().find(|f| Some(f.id) == self.sel_folder) };
                 match cur_folder {
@@ -366,22 +380,25 @@ impl ShelfApp {
                             crate::icons::show(ui, Icon::Stack, 16.0, pal.primary);
                             ui.label(RichText::new(t("All snippets")).size(16.0).strong().color(pal.strong));
                         });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(t("Shortcut to open them")).color(pal.weak));
+                        // The label sits on its own line above the shortcut box.
+                        ui.label(RichText::new(t("Shortcut to open them")).color(pal.weak));
+                        {
                             let mut hk = general_hotkey.clone();
-                            if self.record_field(ui, RecKey::Action(crate::app::HotAction::Snippets), &mut hk, 140.0) {
+                            if self.record_field(ui, RecKey::Action(crate::app::HotAction::Snippets), &mut hk, rec_w) {
                                 let mut s = self.store.lock().unwrap();
                                 s.settings.hotkey_snippets = hk;
                                 s.touch();
                                 hotkeys_changed = true;
                             }
-                        });
+                        }
                     }
                     Some(f) => {
                         ui.horizontal(|ui| {
                             crate::icons::show(ui, Icon::Folder, 16.0, pal.primary);
                             let mut name = f.name.clone();
-                            let name_w = (ui.available_width() - 48.0).max(80.0);
+                            // Room for the delete button (or "Delete folder" + "Cancel" while asking).
+                            let buttons_w = if self.confirm_delete_folder == Some(f.id) { 200.0 } else { 48.0 };
+                            let name_w = (ui.available_width() - buttons_w).max(60.0);
                             if ui
                                 .add(egui::TextEdit::singleline(&mut name).desired_width(name_w).font(FontId::proportional(15.0)))
                                 .on_hover_text(t("Folder name"))
@@ -421,14 +438,15 @@ impl ShelfApp {
                                 }
                             });
                         });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(t("Shortcut to open this folder")).color(pal.weak));
+                        // The label sits on its own line above the shortcut box (#16).
+                        ui.label(RichText::new(t("Shortcut to open this folder")).color(pal.weak));
+                        {
                             let mut hk = f.hotkey.clone();
-                            if self.record_field(ui, RecKey::Folder(f.id), &mut hk, 140.0) {
+                            if self.record_field(ui, RecKey::Folder(f.id), &mut hk, rec_w) {
                                 self.edit_folder(f.id, |x| x.hotkey = hk.clone());
                                 hotkeys_changed = true;
                             }
-                        });
+                        }
                         let mut on = f.enabled;
                         if ui.checkbox(&mut on, t("In the menu and pop-up")).on_hover_text(t("Show this folder in the menu-bar menu and in the general snippets pop-up")).changed() {
                             self.edit_folder(f.id, |x| x.enabled = on);
@@ -465,6 +483,7 @@ impl ShelfApp {
                     });
                 }
                 egui::ScrollArea::vertical().id_salt("snips").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(col_w);
                     for (n, (f, sn)) in shown.iter().enumerate() {
                         let on = self.sel_snippet == Some(sn.id);
                         let resp = self.snippet_row(ui, ctx, sn, n + 1, on, if self.snip_all { Some(f.name.as_str()) } else { None });
@@ -633,23 +652,21 @@ impl ShelfApp {
             rx = kr.left() - 8.0;
         }
         if let Some(name) = folder {
-            let tr = painter.text(pos2(rx, cy), Align2::RIGHT_CENTER, name, FontId::proportional(11.5), pal.weak);
+            // The folder name gets at most a third of the row.
+            let tr = th::text_elided(&painter, pos2(rx, cy), Align2::RIGHT_CENTER, name, FontId::proportional(11.5), pal.weak, (rx - x) / 3.0);
             rx = tr.left() - 10.0;
         }
         if let Some(lang) = sn.lang {
             rx = crate::code::paint_tag(&painter, pos2(rx, cy), lang, &pal) - 8.0;
         }
-        let clip = egui::Rect::from_min_max(pos2(x, r.top()), pos2(rx, r.bottom()));
-        let p2 = painter.with_clip_rect(clip);
+        // Title and first line are cut with "…" by measured width (#16).
         let title_col = lerp(pal.text, pal.strong, hv.max(sel));
         let title = if sn.title.trim().is_empty() { t("Untitled") } else { sn.title.as_str() };
         let line = sn.content.trim().lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-        if sn.image.is_some() || line.is_empty() || line == title {
-            p2.text(pos2(x, cy), Align2::LEFT_CENTER, title, FontId::proportional(13.5), title_col);
-        } else {
-            // Title, then the first line of the text, like a history item with a name.
-            let tr = p2.text(pos2(x, cy), Align2::LEFT_CENTER, title, FontId::proportional(13.5), title_col);
-            p2.text(pos2(tr.right() + 10.0, cy), Align2::LEFT_CENTER, line, FontId::proportional(12.5), pal.weak);
+        let tr = th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, title, FontId::proportional(13.5), title_col, rx - x);
+        if sn.image.is_none() && !line.is_empty() && line != title {
+            // Then the first line of the text, like a history item with a name.
+            th::text_elided(&painter, pos2(tr.right() + 10.0, cy), Align2::LEFT_CENTER, line, FontId::proportional(12.5), pal.weak, rx - tr.right() - 10.0);
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // Resting the pointer on a row shows its description here too.
@@ -680,8 +697,7 @@ fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize
     let tr = p.text(pos2(rx, rect.center().y), Align2::RIGHT_CENTER, right_text, FontId::monospace(10.5), rc);
     rx = tr.left() - 6.0;
     let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h).gamma_multiply(dim) };
-    let clip = egui::Rect::from_min_max(pos2(rect.left() + 32.0, rect.top()), pos2(rx, rect.bottom()));
-    p.with_clip_rect(clip).text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), col);
+    th::text_elided(p, pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), col, rx - rect.left() - 34.0);
     ui.add_space(2.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
