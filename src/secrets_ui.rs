@@ -1,7 +1,7 @@
 //! The Secrets tab and the "Save to Secrets" dialog.
 
 use crate::theme::Named as _;
-use crate::app::{How, PRIVATE, Pick, SECRET, ShelfApp};
+use crate::app::{How, Pick, SECRET, ShelfApp};
 use crate::store;
 use crate::theme::Hint;
 use crate::views::{section_header, short_dur};
@@ -208,7 +208,7 @@ impl ShelfApp {
             // Enter). On a button, Enter presses that button, so it never saves by surprise.
             let enter_in_field = (r.lost_focus() || value_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some((plain, detail)) = &d.error {
-                ui.colored_label(PRIVATE, plain);
+                ui.colored_label(crate::theme::pal(ui.ctx()).temp, plain);
                 ui.label(RichText::new(detail).size(11.5).color(ui.visuals().weak_text_color()));
             }
             ui.add_space(10.0);

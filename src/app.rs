@@ -2009,7 +2009,7 @@ impl ShelfApp {
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new(crate::i18n::t("Pasting is blocked by macOS. Your item was copied — press ⌘V to paste it yourself.")).color(PRIVATE));
+                            ui.label(RichText::new(crate::i18n::t("Pasting is blocked by macOS. Your item was copied — press ⌘V to paste it yourself.")).color(crate::theme::pal(ui.ctx()).temp));
                             crate::views::paste_permission_row(ui);
                         });
                     ui.add_space(6.0);
@@ -2608,7 +2608,7 @@ impl ShelfApp {
         if let Some(exp) = c.expires_at {
             let left = exp.saturating_sub(now_secs());
             let total = st.sensitive_ttl_secs.max(1) as f32;
-            ui.label(RichText::new(crate::i18n::tf("Removes itself in {}", &[&crate::views::short_dur(left)])).color(PRIVATE));
+            ui.label(RichText::new(crate::i18n::tf("Removes itself in {}", &[&crate::views::short_dur(left)])).color(crate::theme::pal(ui.ctx()).temp));
             ui.add(egui::ProgressBar::new((left as f32 / total).clamp(0.0, 1.0)).desired_height(4.0).fill(PRIVATE));
             ui.add_space(6.0);
         }
