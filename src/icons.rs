@@ -47,6 +47,17 @@ pub enum Icon {
 }
 
 impl Icon {
+    /// Every icon (for checks).
+    #[cfg(test)]
+    pub const ALL: &'static [Icon] = &[
+        Icon::Lock, Icon::Timer, Icon::Eye, Icon::Pin, Icon::Text, Icon::Image, Icon::Pencil, Icon::Trash,
+        Icon::Expand, Icon::Sidebar, Icon::Gear, Icon::Popup, Icon::Menu, Icon::File, Icon::Ban,
+        Icon::Keyboard, Icon::Shield, Icon::Sliders, Icon::Info, Icon::Sun, Icon::Moon, Icon::Auto,
+        Icon::Search, Icon::Check, Icon::Close, Icon::Clipboard, Icon::Folder, Icon::Palette, Icon::Plus,
+        Icon::Minus, Icon::Copy, Icon::History, Icon::Snippet, Icon::Key, Icon::Stack, Icon::Bookmark,
+        Icon::Code, Icon::Warning,
+    ];
+
     /// The emoji used when Appearance → Icons is set to emoji.
     pub fn glyph(self) -> &'static str {
         match self {

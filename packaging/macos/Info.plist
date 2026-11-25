@@ -10,5 +10,8 @@
 		<string>en</string>
 		<string>pt</string>
 	</array>
+	<!-- Overrides the "Utility" category in Cargo.toml, which is there for the Linux desktop entry. -->
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
 </dict>
 </plist>

@@ -53,6 +53,8 @@ screenshot checks). These are read only with `--screenshot`:
 - `CLIPCRAFT_THEME=light|dark` picks the theme (the sample data is dark otherwise).
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
+- `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.
+  `10000`, the largest history limit), to check a long History.
 
 ## Data
 
@@ -64,3 +66,16 @@ system keychain under the service name `ClipCraft`.
 
 Licensed under either of the [MIT License](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at your option.
+
+### Bundled fonts
+
+`assets/fonts/` holds small subsets of third-party fonts, built into the app on Linux and
+Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
+They keep their own licences, not the ones above:
+
+- `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera.
+  Bitstream Vera licence; DejaVu changes are in the public domain. See
+  [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt).
+- `symbols-noto2.ttf`, `symbols-notomath.ttf`, `symbols-notoemoji.ttf`: Noto Sans Symbols 2,
+  Noto Sans Math and Noto Emoji, by Google. SIL Open Font License 1.1. See
+  [LICENSE-Noto.txt](assets/fonts/LICENSE-Noto.txt).

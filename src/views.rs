@@ -839,6 +839,27 @@ pub fn demo_store() -> Store {
     s
 }
 
+/// Make the sample history `n` items longer, with older plain-text items at the end (for check
+/// pictures of a long History, CLIPCRAFT_DEMO_ITEMS=10000). Never saved anywhere.
+pub fn add_demo_items(s: &mut Store, n: usize) {
+    let Some(template) = s.clips.iter().find(|c| c.text().is_some() && c.sensitive.is_none()).cloned() else { return };
+    let oldest = s.clips.iter().map(|c| c.created).min().unwrap_or_else(now_secs);
+    s.clips.reserve(n);
+    for i in 0..n {
+        let text = format!("Sample item {} of {n}: a line of text copied earlier", i + 1);
+        let mut c = template.clone();
+        c.id = s.next_id;
+        s.next_id += 1;
+        c.hash = store::hash_text(&text);
+        c.data = ClipData::Text(text);
+        c.pinned = false;
+        c.lang = None;
+        c.created = oldest.saturating_sub(60 * (i as u64 + 1));
+        s.clips.push(c);
+    }
+    s.settings.max_history = s.settings.max_history.max(s.clips.len());
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui;

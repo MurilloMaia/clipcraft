@@ -117,6 +117,64 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
     rows
 }
 
+/// Height of one History line with the space under it, in points: what `section_header` and
+/// `ShelfApp::row` take (the row and the 2 points after it) plus the item spacing.
+pub fn list_row_height(row: ListRow, image: bool, density: f32, spacing: f32) -> f32 {
+    match row {
+        ListRow::Pinned(_) => 28.0 + spacing,
+        ListRow::Recent(_) => 6.0 + 28.0 + spacing,
+        ListRow::Item { .. } => (if image { 52.0 } else { 40.0 }) * density + 2.0 + spacing,
+    }
+}
+
+/// The rows of a list with these `tops` (each row's top, then the bottom of the last one) that
+/// touch the band from `top` to `bottom`.
+pub fn visible_rows(tops: &[f32], top: f32, bottom: f32) -> std::ops::Range<usize> {
+    let n = tops.len().saturating_sub(1);
+    // The first row whose bottom is below `top`, then the first whose top is at or past `bottom`.
+    let first = tops[1..].partition_point(|&b| b <= top).min(n);
+    let end = tops[..n].partition_point(|&t| t < bottom).max(first);
+    first..end
+}
+
+/// A vertical list that lays out only the rows in view (#65), so a 10,000-item History costs
+/// about one screen of rows per frame. `heights` are the rows' heights (with spacing),
+/// `reveal` a row to scroll into view; `draw` draws row `i` into a box of its height.
+/// Returns the rows drawn.
+pub fn virtual_list(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    heights: &[f32],
+    reveal: Option<usize>,
+    mut draw: impl FnMut(&mut egui::Ui, usize),
+) -> std::ops::Range<usize> {
+    let mut tops = Vec::with_capacity(heights.len() + 1);
+    let mut y = 0.0;
+    tops.push(0.0);
+    for h in heights {
+        y += h;
+        tops.push(y);
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .auto_shrink([false, false])
+        .show_viewport(ui, |ui, viewport| {
+            ui.set_height(y);
+            let origin = ui.max_rect().min;
+            let w = ui.available_width();
+            let rows = visible_rows(&tops, viewport.top(), viewport.bottom());
+            let rect_of = |i: usize| egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]));
+            for i in rows.clone() {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| draw(ui, i));
+            }
+            if let Some(i) = reveal.filter(|&i| i < heights.len()) {
+                ui.scroll_to_rect(rect_of(i), None);
+            }
+            rows
+        })
+        .inner
+}
+
 /// The window is being closed while "keep running" is on: is this the first time? Marks it as
 /// told, so "ClipCraft is still running" is shown once only.
 pub fn first_close(st: &mut store::Settings) -> bool {
@@ -129,6 +187,23 @@ pub const REVEAL_SECS: f64 = 10.0;
 /// Smallest window, in points at "Normal" interface size. Below about 760 points the three
 /// columns and the top bar no longer fit (#17); a larger Interface size raises it in step.
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
+
+/// Room left around the smallest window, in screen points: the title bar, the menu bar or
+/// taskbar, the Dock. winit gives the monitor's whole size, not the part windows may use.
+const SCREEN_MARGIN: [f32; 2] = [40.0, 120.0];
+
+/// The smallest window, in egui points, at interface zoom `zoom` on a monitor of
+/// `monitor` points (egui points, so already divided by the zoom; `None` while unknown).
+/// It grows with the zoom (MIN_SIZE points) but never past the monitor less a margin (#64),
+/// and never below the base MIN_SIZE in screen points (the size at "Normal").
+pub fn min_inner_size(zoom: f32, monitor: Option<egui::Vec2>) -> egui::Vec2 {
+    let want = egui::vec2(MIN_SIZE[0], MIN_SIZE[1]);
+    // MIN_SIZE screen points; below "Normal" the plain MIN_SIZE points are already smaller.
+    let base = want / zoom.max(1.0);
+    let Some(m) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else { return want };
+    let usable = m - egui::vec2(SCREEN_MARGIN[0], SCREEN_MARGIN[1]) / zoom.max(0.1);
+    want.min(usable).max(base)
+}
 
 /// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
 pub fn parse_size(v: &str) -> Option<[f32; 2]> {
@@ -353,8 +428,8 @@ pub struct ShelfApp {
     pub(crate) about_disk: Option<(f64, u64)>,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: crate::shortcuts::Manual,
-    /// The Interface size the window's minimum size was last set for.
-    pub(crate) min_size_scale: Option<f32>,
+    /// The minimum window size last sent (points), see `min_inner_size`.
+    pub(crate) min_size_sent: Option<egui::Vec2>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
 }
@@ -362,6 +437,10 @@ pub struct ShelfApp {
 impl ShelfApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool) -> Self {
         let ctx = cc.egui_ctx.clone();
+        // Symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
+        if !cfg!(target_os = "macos") {
+            ctx.set_fonts(crate::fonts::with_symbols());
+        }
         crate::views::setup_style(&ctx);
 
         let store = if screenshot.is_some() {
@@ -375,6 +454,10 @@ impl ShelfApp {
             }
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
+            }
+            // A long history, to check that History stays quick (#65).
+            if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS").ok().and_then(|v| v.parse::<usize>().ok()) {
+                crate::views::add_demo_items(&mut s, n.min(100_000));
             }
             s
         } else {
@@ -449,7 +532,7 @@ impl ShelfApp {
             rec_alive: false,
             about_disk: None,
             manual: crate::shortcuts::Manual::default(),
-            min_size_scale: None,
+            min_size_sent: None,
             close_hint: false,
         };
         // Lets a check picture open on a given screen.
@@ -1256,11 +1339,16 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
-        } else if self.min_size_scale != Some(scale) {
+        } else {
             // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
-            // same room for the layout instead of squeezing it (sent once the zoom applies).
-            self.min_size_scale = Some(scale);
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(MIN_SIZE[0], MIN_SIZE[1])));
+            // same room for the layout instead of squeezing it (sent once the zoom applies),
+            // as far as the screen allows (#64). Sent again when the window changes monitor.
+            let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let min = min_inner_size(scale, monitor);
+            if self.min_size_sent != Some(min) {
+                self.min_size_sent = Some(min);
+                ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
+            }
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.icon_budget = 6;
@@ -1838,7 +1926,9 @@ impl ShelfApp {
                             .sum()
                     };
                     let chip_icons = chips_w(true) <= ui.available_width();
-                    egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
+                    // Scrolls sideways when even without icons the chips don't fit; a fade and a
+                    // › button at the edge say so.
+                    crate::theme::hscroll_row(ui, "filter-chips", |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
                             for &(f, icon, color, n) in &chips {
@@ -1877,23 +1967,34 @@ impl ShelfApp {
                 // Same order as `visible` (pinned, then the rest), so row number n is
                 // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
                 let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    // One continuous list: every item the arrow keys can reach is drawn.
-                    // (Folders of "Items per folder" are for the menu-bar/tray menu only.)
-                    let pal = crate::theme::pal(ctx);
-                    for r in &rows {
-                        match *r {
-                            ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
-                            ListRow::Recent(n) => {
-                                ui.add_space(6.0);
-                                crate::views::section_header(ui, "R E C E N T", pal.weak, n);
-                            }
-                            ListRow::Item { id, num } => {
-                                let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { continue };
-                                if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                    clicked = Some(a);
-                                }
-                            }
+                // One continuous list: every item the arrow keys can reach is in it, but only
+                // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
+                // menu-bar/tray menu only.)
+                let density = crate::theme::density(ctx);
+                let spacing = ui.spacing().item_spacing.y;
+                let heights: Vec<f32> = rows
+                    .iter()
+                    .map(|r| {
+                        let image = matches!(r, ListRow::Item { num, .. } if ordered.get(num - 1).is_some_and(|c| c.is_image()));
+                        list_row_height(*r, image, density, spacing)
+                    })
+                    .collect();
+                let reveal = if std::mem::take(&mut self.scroll_to_sel) {
+                    self.selected.and_then(|sel| rows.iter().position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel)))
+                } else {
+                    None
+                };
+                let pal = crate::theme::pal(ctx);
+                virtual_list(ui, "history-list", &heights, reveal, |ui, i| match rows[i] {
+                    ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
+                    ListRow::Recent(n) => {
+                        ui.add_space(6.0);
+                        crate::views::section_header(ui, "R E C E N T", pal.weak, n);
+                    }
+                    ListRow::Item { id, num } => {
+                        let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { return };
+                        if let Some(a) = self.row(ui, ctx, c, num, &settings) {
+                            clicked = Some(a);
                         }
                     }
                 });
@@ -1969,11 +2070,8 @@ impl ShelfApp {
         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
         ui.add_space(2.0);
         let id = egui::Id::unique(("row", c.id));
+        // (`virtual_list` scrolls the selected row into view, drawn or not.)
         let selected = self.selected == Some(c.id);
-        if selected && self.scroll_to_sel {
-            resp.scroll_to_me(None);
-            self.scroll_to_sel = false;
-        }
         if num <= 9 {
             crate::theme::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &crate::theme::sc("⌘", &num.to_string()));
         }
@@ -2483,6 +2581,127 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_rows_finds_the_rows_in_a_band() {
+        // Rows 10 high: 0..10, 10..20, 20..30, 30..40.
+        let tops = [0.0, 10.0, 20.0, 30.0, 40.0];
+        assert_eq!(visible_rows(&tops, 0.0, 15.0), 0..2);
+        assert_eq!(visible_rows(&tops, 10.0, 20.0), 1..2, "touching edges are not in view");
+        assert_eq!(visible_rows(&tops, 12.0, 35.0), 1..4);
+        assert_eq!(visible_rows(&tops, 50.0, 60.0), 4..4, "past the end: nothing");
+        assert_eq!(visible_rows(&tops, -5.0, 100.0), 0..4);
+        assert_eq!(visible_rows(&[0.0], 0.0, 100.0), 0..0, "an empty list");
+    }
+
+    /// The heights of a History list like the real one: a pinned section, then the rest, with
+    /// a picture every so often.
+    fn long_history(n: usize) -> (Vec<ListRow>, Vec<f32>) {
+        let order: Vec<u64> = (1..=n as u64).collect();
+        let rows = history_rows(&order, 3);
+        let heights = rows
+            .iter()
+            .map(|r| list_row_height(*r, matches!(r, ListRow::Item { num, .. } if num % 7 == 0), 1.0, 6.0))
+            .collect();
+        (rows, heights)
+    }
+
+    /// One frame of `virtual_list` in a 900x600 window; returns the rows drawn.
+    fn list_frame(ctx: &egui::Context, heights: &[f32], reveal: Option<usize>, drawn: &mut Vec<usize>) -> std::ops::Range<usize> {
+        // Time moves on a second a frame, so scrolling (animated) has settled by the next one.
+        let time = ctx.input(|i| i.time) + 1.0;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0))),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut range = 0..0;
+        let mut out = ctx.run_ui(input, |ui| {
+            range = virtual_list(ui, "test-list", heights, reveal, |ui, i| {
+                drawn.push(i);
+                ui.allocate_exact_size(vec2(ui.available_width(), heights[i] - 6.0), Sense::click());
+            });
+        });
+        out.textures_delta.clear(); // nothing is painted in a test
+        range
+    }
+
+    /// #65: with a 10,000-item history only about one screen of rows is laid out, wherever
+    /// the list is scrolled to, and a selected row far down is scrolled into view.
+    #[test]
+    fn history_lays_out_only_the_rows_in_view() {
+        let (rows, heights) = long_history(10_000);
+        assert_eq!(rows.len(), 10_002);
+        let ctx = egui::Context::default();
+        let mut drawn = Vec::new();
+        list_frame(&ctx, &heights, None, &mut drawn);
+        // 600 points of 48-point rows: about 13 rows; never hundreds.
+        assert!(!drawn.is_empty() && drawn.len() <= 16, "drew {} rows", drawn.len());
+        assert_eq!(drawn[0], 0, "starts at the PINNED header");
+
+        // Keyboard selection of item 9,000: the list scrolls there and draws only around it.
+        let target = rows.iter().position(|r| matches!(r, ListRow::Item { num: 9_000, .. })).unwrap();
+        list_frame(&ctx, &heights, Some(target), &mut Vec::new());
+        let mut drawn = Vec::new();
+        let mut range = 0..0;
+        for _ in 0..3 {
+            drawn.clear();
+            range = list_frame(&ctx, &heights, None, &mut drawn);
+        }
+        assert!(range.contains(&target), "row {target} not in view: {range:?}");
+        assert!(drawn.len() <= 16, "drew {} rows", drawn.len());
+        assert_eq!(drawn, range.collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn list_row_heights_match_the_drawn_rows() {
+        // Comfortable: text 40, picture 52, then 2 points and the item spacing.
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0, 6.0), 48.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0, 6.0), 60.0);
+        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0, 6.0), 34.0);
+        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0, 6.0), 40.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8, 6.0), 40.0);
+    }
+
+    /// Screen points (what the person's display shows) of a minimum given in egui points.
+    fn on_screen(zoom: f32, pts: egui::Vec2) -> egui::Vec2 {
+        pts * zoom
+    }
+
+    #[test]
+    fn min_window_grows_with_interface_size_on_a_big_screen() {
+        // 1920x1080 at 100%: the monitor is 1920x1080 screen points, divided by the zoom.
+        for zoom in [0.8, 1.0, 1.15, 1.3, 1.4] {
+            let m = egui::vec2(1920.0, 1080.0) / zoom;
+            assert_eq!(min_inner_size(zoom, Some(m)), egui::vec2(760.0, 480.0), "zoom {zoom}");
+        }
+        // Unknown monitor (first frame): as before #64.
+        assert_eq!(min_inner_size(1.3, None), egui::vec2(760.0, 480.0));
+        assert_eq!(min_inner_size(1.3, Some(egui::Vec2::ZERO)), egui::vec2(760.0, 480.0));
+    }
+
+    #[test]
+    fn min_window_fits_a_small_laptop_at_larger() {
+        // 1366x768 at 125% is 1093x614 screen points; "Larger" is zoom 1.3.
+        let zoom = 1.3;
+        let screen = egui::vec2(1366.0, 768.0) / 1.25;
+        let min = on_screen(zoom, min_inner_size(zoom, Some(screen / zoom)));
+        // Before: 988x624, taller than the screen.
+        assert!(min.x <= screen.x - 40.0 + 0.01 && min.y <= screen.y - 120.0 + 0.01, "{min:?} on {screen:?}");
+        assert!((min.x - 988.0).abs() < 0.01, "the width still fits, so it still grows: {min:?}");
+        assert!(min.y >= 480.0, "never below the base size: {min:?}");
+    }
+
+    #[test]
+    fn min_window_never_goes_below_the_base_size() {
+        // A tiny 800x500 screen at "Larger": the base 760x480 stays, even if it is tight.
+        let zoom = 1.3;
+        let min = on_screen(zoom, min_inner_size(zoom, Some(egui::vec2(800.0, 500.0) / zoom)));
+        assert!((min.x - 760.0).abs() < 0.01 && (min.y - 480.0).abs() < 0.01, "{min:?}");
+        // At "Normal" nothing changes on any screen.
+        let min = min_inner_size(1.0, Some(egui::vec2(800.0, 500.0)));
+        assert_eq!(min, egui::vec2(760.0, 480.0));
+    }
 
     fn key(k: Key, modifiers: Modifiers) -> egui::RawInput {
         egui::RawInput {
