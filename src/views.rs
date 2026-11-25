@@ -132,7 +132,7 @@ impl ShelfApp {
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
         use crate::theme as th;
         let pal = th::pal(ui.ctx());
-        let (n, pinned, temporary, secrets, hotkey) = {
+        let (n, pinned, temporary, secrets, hotkey, paused) = {
             let s = self.store.lock().unwrap();
             (
                 s.clips.len(),
@@ -140,6 +140,7 @@ impl ShelfApp {
                 s.clips.iter().filter(|c| c.expires_at.is_some()).count(),
                 s.secrets.len(),
                 s.settings.hotkey_history.clone(),
+                s.paused,
             )
         };
         Panel::bottom("status")
@@ -155,6 +156,10 @@ impl ShelfApp {
                     th::dot_label(ui, pal.temp, temporary, "temporary");
                     ui.add_space(8.0);
                     th::dot_label(ui, pal.secret, secrets, "secrets");
+                    // While paused, say so here too, not only in the top bar's pill (#51).
+                    if paused && paused_note(ui).on_hover_text(crate::i18n::t("Click to save new copies again")).clicked() {
+                        self.store.lock().unwrap().paused = false;
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !hotkey.is_empty() {
                             for k in hotkey_keys(&hotkey).iter().rev() {
@@ -648,6 +653,20 @@ fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// "○ Paused: new copies aren't saved" in the status bar: the same hollow dot as the pill.
+fn paused_note(ui: &mut egui::Ui) -> egui::Response {
+    use crate::theme as th;
+    let pal = th::pal(ui.ctx());
+    ui.add_space(12.0);
+    let text = crate::i18n::t("Paused: new copies aren't saved");
+    let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(11.5), pal.temp);
+    let (rect, resp) = ui.allocate_exact_size(vec2(12.0 + g.size().x, 14.0), Sense::click());
+    let col = if resp.hovered() { pal.strong } else { th::readable_on(pal.temp, pal.bg0, &pal) };
+    ui.painter().circle_stroke(pos2(rect.left() + 4.0, rect.center().y), 3.0, Stroke::new(1.2, col));
+    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(11.5), col);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 pub fn window_icon() -> egui::IconData {
     let n = 64;
     egui::IconData { rgba: crate::app_icon::rgba(n), width: n, height: n }
@@ -722,6 +741,13 @@ pub fn setup_style(ctx: &egui::Context) {
 }
 
 /// Sample history for pictures taken by checks (never the person's real clipboard).
+/// Nothing at all (no history, snippets or secrets), for pictures of the empty states.
+pub fn empty_demo_store() -> Store {
+    let mut s = Store::empty(None);
+    s.settings.theme = ThemeChoice::Dark;
+    s
+}
+
 pub fn demo_store() -> Store {
     let mut s = Store::empty(None);
     s.settings.theme = ThemeChoice::Dark;

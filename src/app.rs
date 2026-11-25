@@ -580,8 +580,9 @@ impl ShelfApp {
         crate::views::setup_style(&ctx);
 
         let store = if screenshot.is_some() {
-            // Pictures for checks use sample data, never the person's real clipboard.
-            let mut s = crate::views::demo_store();
+            // Pictures for checks use sample data, never the person's real clipboard
+            // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
+            let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() { crate::views::empty_demo_store() } else { crate::views::demo_store() };
             // Review-only hooks for check pictures: theme and interface size.
             match std::env::var("CLIPCRAFT_THEME").as_deref() {
                 Ok("light") => s.settings.theme = store::ThemeChoice::Light,
@@ -590,6 +591,10 @@ impl ShelfApp {
             }
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
+            }
+            // Saving paused, as the top-bar pill (or ⌥⌘P) would leave it.
+            if std::env::var_os("CLIPCRAFT_PAUSED").is_some() {
+                s.paused = true;
             }
             // A long history, to check that History stays quick (#65).
             if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS").ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -723,6 +728,24 @@ impl ShelfApp {
             });
             if let Some(c) = found {
                 app.selected = Some(c.id);
+            }
+        }
+        // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
+        // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
+        if screenshot.is_some() {
+            match std::env::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
+                Ok("clear") => {
+                    app.tab = Tab::History;
+                    app.confirm_clear = true;
+                }
+                Ok("reset") => {
+                    app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Settings, confirm: String::new() });
+                }
+                Ok("secret") => match app.selected {
+                    Some(id) if store.lock().unwrap().clips.iter().any(|c| c.id == id && c.text().is_some()) => app.save_clip_to_secrets(id),
+                    _ => app.open_secret_dialog(None, "", ""),
+                },
+                _ => {}
             }
         }
 

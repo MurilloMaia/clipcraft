@@ -57,6 +57,14 @@ screenshot checks). These are read only with `--screenshot`:
   `10000`, the largest history limit), to check a long History.
 - `CLIPCRAFT_SELECT=text|image|temp|secret` opens History on the first item of that kind
   (plain text, a picture, a temporary item, a secret).
+- `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
+  states.
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|secret` opens "Clear history", "Restore factory
+  settings" or "Save to Secrets" (for the selected item when it is text, so it can be combined
+  with `CLIPCRAFT_SELECT=text`).
+- `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
+  `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
+- `CLIPCRAFT_PAUSED=1` starts with saving paused.
 
 ## Data
 
