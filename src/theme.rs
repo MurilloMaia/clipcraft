@@ -203,6 +203,52 @@ pub fn alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
+/// WCAG relative luminance of an sRGB color.
+fn luminance(c: Color32) -> f64 {
+    let ch = |v: u8| {
+        let v = v as f64 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+}
+
+/// WCAG contrast ratio between two opaque colors (1 to 21).
+pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// A (premultiplied, possibly translucent) color painted over an opaque one.
+pub(crate) fn over(top: Color32, bg: Color32) -> Color32 {
+    let k = 1.0 - top.a() as f32 / 255.0;
+    let m = |t: u8, b: u8| (t as f32 + b as f32 * k).round().min(255.0) as u8;
+    Color32::from_rgb(m(top.r(), bg.r()), m(top.g(), bg.g()), m(top.b(), bg.b()))
+}
+
+/// Text in `col` made readable on `bg`: moved toward the theme's strongest text just far
+/// enough to reach 4.5:1 (WCAG AA for small text), so it keeps its hue.
+pub(crate) fn readable_on(col: Color32, bg: Color32, pal: &Pal) -> Color32 {
+    let mut out = col;
+    for i in 1..=20 {
+        if contrast(out, bg) >= 4.5 {
+            break;
+        }
+        out = lerp(col, pal.strong, i as f32 / 20.0);
+    }
+    out
+}
+
+/// Alpha of the background grid's lines (`major`: every 4th line). Fainter in the light
+/// theme, where dark lines on a pale page show more and sat behind the list's text (#52).
+pub(crate) fn grid_alpha(dark: bool, major: bool) -> u8 {
+    match (dark, major) {
+        (true, true) => 9,
+        (true, false) => 5,
+        (false, true) => 6,
+        (false, false) => 3,
+    }
+}
+
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
@@ -435,10 +481,9 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     // Grid: 1px lines every 32px, every 4th a little brighter, drifting 4px/s.
     let step = 32.0;
     let off = (t * 4.0) % step;
-    let line_col = |i: i32| if pal.dark {
-        Color32::from_white_alpha(if i % 4 == 0 { 9 } else { 5 })
-    } else {
-        Color32::from_black_alpha(if i % 4 == 0 { 10 } else { 6 })
+    let line_col = |i: i32| {
+        let a = grid_alpha(pal.dark, i % 4 == 0);
+        if pal.dark { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a) }
     };
     let ppp = ctx.pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp + 0.5 / ppp;
@@ -989,19 +1034,34 @@ mod tests {
         assert_eq!(badge_spot(badge(200.0), &[], screen), badge(200.0));
     }
 
-    /// WCAG relative luminance of an sRGB color.
-    fn luminance(c: Color32) -> f64 {
-        let ch = |v: u8| {
-            let v = v as f64 / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+
+    /// #53: the item badges (Secret, Pinned, Temporary, Hidden) reach 4.5:1 for their text in
+    /// both themes, on every surface the preview can sit on.
+    #[test]
+    fn badge_text_reaches_four_and_a_half_to_one() {
+        use crate::app::{PIN, PRIVATE, SECRET};
+        for pal in [DARK, LIGHT] {
+            let theme = if pal.dark { "dark" } else { "light" };
+            for (name, col) in [("Secret", SECRET), ("Pinned", PIN), ("Temporary", PRIVATE)] {
+                for bg in [pal.bg0, pal.bg1, pal.bg2] {
+                    let fill = over(crate::views::badge_fill(col), bg);
+                    let text = crate::views::badge_text(col, fill, &pal);
+                    let r = contrast(text, fill);
+                    assert!(r >= 4.5, "{theme}: {name} badge text is {r:.2}:1");
+                }
+            }
+        }
+        // As the review measured it: the plain violet on its own tint in light was below 4.5:1.
+        let fill = over(crate::views::badge_fill(SECRET), LIGHT.bg1);
+        assert!(contrast(SECRET, fill) < 4.5);
     }
 
-    /// WCAG contrast ratio between two opaque colors (1 to 21).
-    fn contrast(a: Color32, b: Color32) -> f64 {
-        let (la, lb) = (luminance(a), luminance(b));
-        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    /// #52: the light grid is fainter than it was, and no louder than the dark one.
+    #[test]
+    fn light_grid_is_fainter() {
+        assert!(grid_alpha(false, true) < 10 && grid_alpha(false, false) < 6);
+        assert!(grid_alpha(false, true) <= grid_alpha(true, true));
+        assert!(grid_alpha(false, false) <= grid_alpha(true, false));
     }
 
     #[test]

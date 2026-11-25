@@ -482,13 +482,28 @@ pub fn section_label(ui: &mut egui::Ui, text: &str) {
 /// A small tinted tag. The text is shown as given (it can be a folder's or a language's name),
 /// so pass interface words through `t` / `tc`.
 pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
+    let pal = crate::theme::pal(ui.ctx());
+    let fill = badge_fill(col);
+    // The badge sits on a panel (bg1); its text must stay readable on the tint (#53).
+    let text_col = badge_text(col, crate::theme::over(fill, pal.bg1), &pal);
     egui::Frame::new()
-        .fill(col.gamma_multiply(0.18))
+        .fill(fill)
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(col));
+            ui.label(RichText::new(text).size(11.0).color(text_col));
         });
+}
+
+/// A badge's tint.
+pub(crate) fn badge_fill(col: Color32) -> Color32 {
+    col.gamma_multiply(0.18)
+}
+
+/// A badge's text color on its (opaque, composed) tint: its own color, darkened in the light
+/// theme (or lightened in the dark one) only as far as 4.5:1 needs.
+pub(crate) fn badge_text(col: Color32, fill: Color32, pal: &crate::theme::Pal) -> Color32 {
+    crate::theme::readable_on(col, fill, pal)
 }
 
 
