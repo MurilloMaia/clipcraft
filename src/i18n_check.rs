@@ -1,0 +1,407 @@
+//! Every visible English text in the UI source has a Portuguese entry (#21).
+//!
+//! The check reads the source files and looks at the string literals passed straight to the
+//! calls that put text on screen:
+//! * `t("…")`, `tf("…")`, `tn(…)` and the app's own widgets that translate their text
+//!   (`primary_button`, `row`, `note`, …): the literal needs an entry in `PT`.
+//! * egui's own calls (`ui.label`, `ui.button`, `ui.checkbox`, `RichText::new`, …) and the
+//!   toasts, which show the text as given: a literal with letters there never reaches the
+//!   translator, so it fails unless it is on the short allow-list below.
+//!
+//! Comments and `#[cfg(test)]` items are skipped. Text built elsewhere (a `const` list, a
+//! `match` that returns `&str`) is not seen, so keep visible text at the call when you can.
+
+/// Shown the same in every language: brand names, the nouns the owner chose to keep in English
+/// (#23, decided 2026-11-25), and key names.
+const KEEP: &[&str] = &[
+    // Brand names
+    "ClipCraft",
+    "Clipy",
+    // Kept in English in Portuguese too (#23)
+    "Secrets",
+    "Secret",
+    "SECRETS",
+    "Snippets",
+    "Snippet",
+    "SNIPPETS",
+    "secrets",
+    "snippets",
+    // Key names
+    "esc",
+    "Esc",
+    "Enter",
+    "⌃ Control",
+    "⌥ Option",
+    "⇧ Shift",
+    "⌘ Command",
+    "Ctrl",
+    "Alt",
+    "Shift",
+    "Win",
+];
+
+/// The app's own widgets that pass their text through `t()` (called as free functions).
+const TRANSLATING: &[&str] = &[
+    "t",
+    "tf",
+    "tn",
+    "primary_button",
+    "ghost_button",
+    "ghost_icon",
+    "tinted_button",
+    "tinted_icon",
+    "chip",
+    "chip_icon",
+    "section_label",
+    "section_header",
+    "dot_label",
+    "heading",
+    "row",
+    "note",
+    "label",
+    "tile",
+    "para",
+    "number",
+    "tc",
+];
+
+/// egui calls (as methods) and the app's toasts: they show the text as given.
+const RAW_METHODS: &[&str] = &[
+    "label",
+    "colored_label",
+    "button",
+    "small_button",
+    "checkbox",
+    "radio",
+    "radio_value",
+    "selectable_label",
+    "selectable_value",
+    "heading",
+    "small",
+    "monospace",
+    "strong",
+    "weak",
+    "hyperlink_to",
+    "hint_text",
+    "on_hover_text",
+    "on_disabled_hover_text",
+    "menu_button",
+    "collapsing",
+    "text",
+    "toast",
+    "toast_info",
+    "toast_error",
+    "toast_kind",
+];
+
+/// The app's own functions that show their text as given (callers pass `t(…)`).
+const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge"];
+
+/// `Type::new("…")` for these egui types shows the text as given too.
+const RAW_NEW: &[&str] = &["RichText", "Label", "Button", "Checkbox", "SelectableLabel"];
+
+const CFG_TEST: &str = "#[cfg(test)]";
+
+fn starts_string(b: &[char], i: usize) -> bool {
+    match b[i] {
+        '"' => true,
+        // r"…" or r#"…"#, but not the end of a name like `bar"`.
+        'r' => matches!(b.get(i + 1), Some('"') | Some('#')) && !(i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_')),
+        _ => false,
+    }
+}
+
+/// Index just past the string literal (plain or raw) starting at `i`.
+fn skip_string(b: &[char], mut i: usize) -> usize {
+    if b[i] == 'r' {
+        i += 1;
+        let mut hashes = 0;
+        while b.get(i) == Some(&'#') {
+            hashes += 1;
+            i += 1;
+        }
+        i += 1; // the opening quote
+        while i < b.len() {
+            if b[i] == '"' && (1..=hashes).all(|k| b.get(i + k) == Some(&'#')) {
+                return i + 1 + hashes;
+            }
+            i += 1;
+        }
+        return i;
+    }
+    i += 1;
+    while i < b.len() {
+        match b[i] {
+            '\\' => i += 2,
+            '"' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+/// The source with comments, char literals and `#[cfg(test)]` items blanked out, so only code
+/// and string literals are left.
+fn code_only(src: &str) -> String {
+    let b: Vec<char> = src.chars().collect();
+    let cfg_test: Vec<char> = CFG_TEST.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == '/' && b.get(i + 1) == Some(&'/') {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && b.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == '*' && b[i + 1] == '/') {
+                i += 1;
+            }
+            i += 2;
+        } else if starts_string(&b, i) {
+            let start = i;
+            i = skip_string(&b, i);
+            out.extend(&b[start..i]);
+        } else if c == '\'' {
+            // A char literal ('x', '\n', '"') or a lifetime ('a).
+            if b.get(i + 1) == Some(&'\\') {
+                i += 2;
+                while i < b.len() && b[i] != '\'' {
+                    i += 1;
+                }
+                i += 1;
+            } else if b.get(i + 2) == Some(&'\'') {
+                i += 3;
+            } else {
+                i += 1;
+            }
+            out.push(' ');
+        } else if b[i..].starts_with(&cfg_test) {
+            // Skip the item: up to its `;`, or its whole `{ … }` block.
+            while i < b.len() && b[i] != '{' && b[i] != ';' {
+                i += 1;
+            }
+            if i < b.len() && b[i] == '{' {
+                let mut depth = 0;
+                while i < b.len() {
+                    if starts_string(&b, i) {
+                        i = skip_string(&b, i);
+                        continue;
+                    }
+                    match b[i] {
+                        '{' => depth += 1,
+                        '}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+            i += 1;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The value of a string literal as written in the source.
+fn unescape(lit: &str) -> String {
+    if let Some(raw) = lit.strip_prefix('r') {
+        return raw.trim_matches('#').trim_start_matches('"').trim_end_matches('"').to_string();
+    }
+    let inner = &lit[1..lit.len() - 1];
+    let mut out = String::new();
+    let mut it = inner.chars().peekable();
+    while let Some(c) = it.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('\n') => {
+                // Line continuation: the next line's leading spaces are dropped.
+                while it.peek().is_some_and(|c| c.is_whitespace()) {
+                    it.next();
+                }
+            }
+            Some(o) => out.push(o),
+            None => {}
+        }
+    }
+    out
+}
+
+/// The string literals given as arguments to the call whose `(` is at `open`: directly, or as
+/// items of an array or tuple argument (`para(ui, "Title", &["one", "two"])`), but not those
+/// inside nested calls, macros, indexing or blocks.
+fn direct_literals(b: &[char], open: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    // For each open bracket: does a literal inside it still count as an argument?
+    let mut stack: Vec<bool> = Vec::new();
+    let mut i = open;
+    while i < b.len() {
+        if starts_string(b, i) {
+            let end = skip_string(b, i);
+            if stack.iter().all(|&through| through) {
+                found.push(b[i..end].iter().collect::<String>());
+            }
+            i = end;
+            continue;
+        }
+        match b[i] {
+            '(' | '[' | '{' if i == open => stack.push(true),
+            '(' | '[' => {
+                // An array or a tuple, unless a name, `!` or `)` comes right before (a call,
+                // a macro, indexing).
+                let prev = b[..i].iter().rev().find(|c| !c.is_whitespace());
+                stack.push(!prev.is_some_and(|&p| p.is_alphanumeric() || matches!(p, '_' | '!' | ')' | ']' | '>')));
+            }
+            // A block counts only when it is just a literal: `if mac { "⌘ Command" } else { "Win" }`.
+            '{' => {
+                let mut j = i + 1;
+                while j < b.len() && b[j].is_whitespace() {
+                    j += 1;
+                }
+                let only_literal = j < b.len() && starts_string(b, j) && {
+                    let mut k = skip_string(b, j);
+                    while k < b.len() && b[k].is_whitespace() {
+                        k += 1;
+                    }
+                    b.get(k) == Some(&'}')
+                };
+                stack.push(only_literal);
+            }
+            ')' | ']' | '}' => {
+                stack.pop();
+                if stack.is_empty() {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    found
+}
+
+/// True when the text has a word in it (placeholders like `{date}` don't count).
+fn has_letters(s: &str) -> bool {
+    let mut in_brace = false;
+    s.chars().any(|c| {
+        match c {
+            '{' => in_brace = true,
+            '}' => in_brace = false,
+            _ => {}
+        }
+        !in_brace && c.is_alphabetic()
+    })
+}
+
+/// (file, line, text, why) for every visible text that would stay in English.
+fn untranslated() -> Vec<(String, usize, String, &'static str)> {
+    let pt: std::collections::HashSet<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect();
+    files.sort();
+    let mut bad = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if matches!(name.as_str(), "i18n_pt.rs" | "i18n.rs" | "i18n_check.rs") {
+            continue;
+        }
+        let code = code_only(&std::fs::read_to_string(&path).unwrap());
+        let b: Vec<char> = code.chars().collect();
+        for open in (0..b.len()).filter(|&i| b[i] == '(') {
+            // The name just before the `(`, and what comes before the name.
+            let mut s = open;
+            while s > 0 && (b[s - 1].is_alphanumeric() || b[s - 1] == '_') {
+                s -= 1;
+            }
+            let fname: String = b[s..open].iter().collect();
+            if fname.is_empty() {
+                continue;
+            }
+            let method = s > 0 && b[s - 1] == '.';
+            let path_type = (s >= 2 && b[s - 2] == ':' && b[s - 1] == ':').then(|| {
+                let mut ts = s - 2;
+                while ts > 0 && (b[ts - 1].is_alphanumeric() || b[ts - 1] == '_') {
+                    ts -= 1;
+                }
+                b[ts..s - 2].iter().collect::<String>()
+            });
+            let raw = (method && RAW_METHODS.contains(&fname.as_str()))
+                || (!method && RAW_FREE.contains(&fname.as_str()))
+                || (fname == "new" && path_type.as_deref().is_some_and(|t| RAW_NEW.contains(&t)));
+            let translating = !method && TRANSLATING.contains(&fname.as_str());
+            if !raw && !translating {
+                continue;
+            }
+            let line = b[..open].iter().filter(|&&c| c == '\n').count() + 1;
+            let lits = direct_literals(&b, open);
+            if fname == "tc" {
+                // tc("context", "text") looks up "context|text".
+                let key = lits.iter().map(|l| unescape(l)).collect::<Vec<_>>().join("|");
+                if !pt.contains(key.as_str()) {
+                    bad.push((name.clone(), line, key, "no Portuguese entry"));
+                }
+                continue;
+            }
+            for lit in lits {
+                let text = unescape(&lit);
+                if !has_letters(&text) || KEEP.contains(&text.as_str()) {
+                    continue;
+                }
+                if raw {
+                    bad.push((name.clone(), line, text, "shown without t()"));
+                } else if !pt.contains(text.as_str()) {
+                    bad.push((name.clone(), line, text, "no Portuguese entry"));
+                }
+            }
+        }
+    }
+    bad
+}
+
+#[test]
+fn every_visible_text_has_a_portuguese_entry() {
+    let bad = untranslated();
+    let list: Vec<String> = bad.iter().map(|(f, l, s, why)| format!("  src/{f}:{l}  {why}: {s:?}")).collect();
+    assert!(bad.is_empty(), "{} texts would show in English in the Portuguese interface:\n{}", bad.len(), list.join("\n"));
+}
+
+#[test]
+fn the_scanner_sees_what_it_should() {
+    let src = r##"
+        fn f(ui: &mut Ui) {
+            ui.label("Raw text");
+            ui.label(t("History"));
+            ui.checkbox(&mut on, "Raw box");
+            ui.label(RichText::new("·"));
+            let c = '"'; ui.label("after a char literal");
+            ui.label(format!("{} inside a macro", 1));
+            ui.label(if on { "in a ternary" } else { "Raw text" });
+            ui.label({ let x = "in a block"; x });
+            // ui.label("in a comment");
+        }
+        #[cfg(test)]
+        mod tests { fn g() { ui.label("in a test"); } }
+        fn h() { ui.label("after the tests"); }
+    "##;
+    let code = code_only(src);
+    assert!(!code.contains("in a comment") && !code.contains("in a test"));
+    assert!(code.contains("after a char literal") && code.contains("after the tests"));
+    let b: Vec<char> = code.chars().collect();
+    let label_args: Vec<String> = (0..b.len()).filter(|&i| b[i] == '(' && b[..i].ends_with(&['l', 'a', 'b', 'e', 'l'])).flat_map(|i| direct_literals(&b, i)).map(|l| unescape(&l)).collect();
+    assert_eq!(label_args, ["Raw text", "after a char literal", "in a ternary", "Raw text", "after the tests"]);
+    assert_eq!(unescape(r#""a \"b\" c""#), "a \"b\" c");
+    assert!(!has_letters("{} × {}") && has_letters("{} days") && !has_letters("{date}"));
+}

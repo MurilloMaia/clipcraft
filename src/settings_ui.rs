@@ -95,9 +95,9 @@ fn how_it_works(ui: &mut egui::Ui) {
         .show(ui, |ui| {
             let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
                 ui.add_space(4.0);
-                ui.label(RichText::new(title).strong());
+                ui.label(RichText::new(crate::i18n::t(title)).strong());
                 for l in lines {
-                    ui.add(egui::Label::new(RichText::new(format!("•  {l}")).size(12.5).color(weak)).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("•  {}", crate::i18n::t(l))).size(12.5).color(weak)).wrap());
                 }
             };
             para(ui, "1. Spotting sensitive text (each time you copy)", &[
@@ -217,7 +217,7 @@ fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usiz
     ui.horizontal(|ui| {
         ui.add(egui::DragValue::new(v).range(range));
         if !unit.is_empty() {
-            ui.label(unit);
+            ui.label(crate::i18n::t(unit));
         }
     });
 }
@@ -304,10 +304,13 @@ impl ShelfApp {
             ),
             Lowering::Age(days) => (
                 t("Remove old items?"),
-                if n == 1 {
-                    crate::i18n::tf("This removes 1 item older than {} days. Continue?", &[&days])
-                } else {
-                    crate::i18n::tf("This removes {} items older than {} days. Continue?", &[&n, &days])
+                {
+                    let age = crate::i18n::tn(days as usize, "{} day", "{} days");
+                    if n == 1 {
+                        crate::i18n::tf("This removes 1 item older than {}. Continue?", &[&age])
+                    } else {
+                        crate::i18n::tf("This removes {} items older than {}. Continue?", &[&n, &age])
+                    }
                 },
                 t("Remove them"),
             ),
@@ -1031,9 +1034,9 @@ impl ShelfApp {
             }
             if ui.menu_button(crate::i18n::t("Examples ▾"), |ui| {
                 for (label, pat) in [
-                    ("Six-digit codes", r"^\d{6}$"),
-                    ("Anything with “password”", r"(?i)password"),
-                    ("Long numbers (10+ digits)", r"^\d{10,}$"),
+                    (crate::i18n::t("Six-digit codes"), r"^\d{6}$"),
+                    (crate::i18n::t("Anything with “password”"), r"(?i)password"),
+                    (crate::i18n::t("Long numbers (10+ digits)"), r"^\d{10,}$"),
                 ] {
                     if ui.button(label).on_hover_text(pat).clicked() {
                         self.pattern_new = pat.to_string();
@@ -1069,8 +1072,8 @@ impl ShelfApp {
         });
         row(ui, "Discover them", |ui| {
             note(ui, "Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:");
-            ui.checkbox(&mut st.shortcut_badges, "Show each action's shortcut as a badge on its button");
-            ui.checkbox(&mut st.shortcut_card, "Show a strip at the bottom listing the screen's shortcuts");
+            ui.checkbox(&mut st.shortcut_badges, crate::i18n::t("Show each action's shortcut as a badge on its button"));
+            ui.checkbox(&mut st.shortcut_card, crate::i18n::t("Show a strip at the bottom listing the screen's shortcuts"));
             note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
         });
         row(ui, "Using an item", |ui| {
@@ -1121,7 +1124,8 @@ impl ShelfApp {
             (s.vault.place(), s.secrets.len())
         };
         row(ui, "Secrets", |ui| {
-            ui.label(crate::i18n::tf("{} saved in {}", &[&count, &crate::i18n::t(place)]));
+            let place = crate::i18n::t(place);
+            ui.label(if count == 1 { crate::i18n::tf("1 secret saved in {}", &[&place]) } else { crate::i18n::tf("{} secrets saved in {}", &[&count, &place]) });
             note(ui, "Use “Save to Secrets” on any item to keep it under a name. In the history and the menu it shows as 🔒 and its name only.");
             if ui.button(crate::i18n::t("Manage secrets…")).clicked() {
                 self.tab = crate::app::Tab::Secrets;

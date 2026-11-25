@@ -1440,7 +1440,7 @@ impl ShelfApp {
             let mut s = self.store.lock().unwrap();
             s.paused = !s.paused;
             drop(s);
-            let msg = if self.store.lock().unwrap().paused { "Recording paused" } else { "Recording resumed" };
+            let msg = if self.store.lock().unwrap().paused { "Paused: new copies aren't saved" } else { "Saving copies again" };
             self.toast_info(ctx, crate::i18n::t(msg));
         }
         if clear {
@@ -1480,7 +1480,7 @@ impl ShelfApp {
             (format!("{} / {}", sc("⌥⌘", "←"), sc("⌥⌘", "→")), t("Previous / next tab")),
             (sc("⌥⌘", "1–4"), t("Go to History, Snippets, Secrets, Settings")),
             (sc("⌘", ","), t("Settings")),
-            (sc("⌥⌘", "P"), t("Pause or resume recording")),
+            (sc("⌥⌘", "P"), t("Pause or resume saving copies")),
             (clear_keys_label(), t("Clear history…")),
             (sc("⌘", "Q"), t("Quit ClipCraft")),
         ];
@@ -1784,7 +1784,7 @@ impl ShelfApp {
                                         self.search.clear();
                                     }
                                 } else if !focused {
-                                    crate::theme::keycap(ui, if cfg!(target_os = "macos") { crate::i18n::t("⌘F") } else { crate::i18n::t("Ctrl+F") });
+                                    crate::theme::keycap(ui, if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" });
                                 }
                             });
                         });
@@ -1922,7 +1922,8 @@ impl ShelfApp {
             let helper = if hotkey.is_empty() {
                 t("Copy anything. Then open ClipCraft to get it back.").to_string()
             } else {
-                tf("Copy anything. Then press {} in any app to get it back.", &[&platform::pretty_hotkey(hotkey)])
+                // The shortcut itself is drawn as keycaps just below.
+                t("Copy anything. Then press this shortcut in any app to get it back:").to_string()
             };
             crate::views::empty_state(ui, Icon::Clipboard, pal.primary, t("Nothing copied yet"), &helper, |ui| {
                 if !hotkey.is_empty() {
@@ -2261,12 +2262,12 @@ impl ShelfApp {
                 crate::views::badge(ui, l.name(), crate::theme::pal(ui.ctx()).primary);
             }
             if c.pinned {
-                crate::views::badge(ui, "Pinned", PIN);
+                crate::views::badge(ui, crate::i18n::tc("item", "Pinned"), PIN);
             }
             if c.expires_at.is_some() {
-                crate::views::badge(ui, "Temporary", PRIVATE);
+                crate::views::badge(ui, crate::i18n::tc("item", "Temporary"), PRIVATE);
             } else if c.sensitive.is_some() {
-                crate::views::badge(ui, "Hidden", PRIVATE);
+                crate::views::badge(ui, crate::i18n::tc("item", "Hidden"), PRIVATE);
             }
         });
         ui.add_space(6.0);
@@ -2430,13 +2431,7 @@ impl ShelfApp {
             match &c.data {
                 ClipData::Text(t) => {
                     ui.label(RichText::new(crate::i18n::t("Size")).color(weak));
-                    let plural = |n: usize, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
-                    ui.label(format!(
-                        "{} · {} · {}",
-                        plural(t.chars().count(), "character"),
-                        plural(t.split_whitespace().count(), "word"),
-                        plural(t.lines().count().max(1), "line")
-                    ));
+                    ui.label(crate::views::text_size(t, true));
                     ui.end_row();
                 }
                 ClipData::Image { width, height } => {

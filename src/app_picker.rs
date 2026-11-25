@@ -156,7 +156,7 @@ impl ShelfApp {
         if chosen {
             crate::icons::paint_at(p, crate::icons::Icon::Check, pos2(rect.right() - 18.0, rect.center().y), 15.0, pal.primary);
         } else if already {
-            p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, "excluded", FontId::proportional(11.0), pal.weak);
+            p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, crate::i18n::t("excluded"), FontId::proportional(11.0), pal.weak);
         }
         resp.on_hover_text(if a.id.is_empty() { a.name.clone() } else { format!("{}\n{}", a.name, a.id) })
     }

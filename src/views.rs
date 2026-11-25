@@ -32,7 +32,7 @@ impl ShelfApp {
                     let tabs_w = |labels: bool, icons: bool| -> f32 {
                         label_ws.iter().map(|w| if labels { w + 22.0 + if icons { 20.0 } else { 0.0 } } else { TAB_ICON_W }).sum::<f32>() + sp * 3.0
                     };
-                    let pill_text = if paused { crate::i18n::t("Paused") } else { crate::i18n::t("Recording") };
+                    let pill_text = pill_label(!paused);
                     let widths = TopBarWidths {
                         logo: 22.0 + 4.0,
                         wordmark: wordmark_w + sp + 20.0,
@@ -123,9 +123,12 @@ impl ShelfApp {
                             s.touch();
                         }
                         ui.add_space(4.0);
-                        let pill = recording_pill(ui, !paused, fit.pill_label);
-                        let pill = if fit.pill_label { pill } else { pill.on_hover_text(pill_text) };
-                        if crate::theme::Hint::hint(pill, "⌥⌘", "P").on_hover_text(crate::i18n::t("Pause or resume saving what you copy")).clicked() {
+                        let pill = saving_pill(ui, !paused, fit.pill_label);
+                        // The pill is the pause button: say what a click does (and, without its
+                        // label, what state it is in).
+                        let action = if paused { crate::i18n::t("Click to save new copies again") } else { crate::i18n::t("Click to stop saving new copies") };
+                        let tip = if fit.pill_label { action.to_string() } else { format!("{pill_text}\n{action}") };
+                        if crate::theme::Hint::hint(pill, "⌥⌘", "P").on_hover_text(tip).clicked() {
                             let mut s = self.store.lock().unwrap();
                             s.paused = !s.paused;
                         }
@@ -439,11 +442,26 @@ pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: usiz
     crate::theme::fade_line(p, pos2(tr.right() + 10.0, rect.center().y), pos2(ct.left() - 10.0, rect.center().y), crate::theme::alpha(color, 90));
 }
 
+/// How long a text is: "196 characters · 20 words · 9 lines" (the singular for 1).
+pub fn text_size(text: &str, with_lines: bool) -> String {
+    use crate::i18n::tn;
+    let mut parts = vec![
+        tn(text.chars().count(), "{} character", "{} characters"),
+        tn(text.split_whitespace().count(), "{} word", "{} words"),
+    ];
+    if with_lines {
+        parts.push(tn(text.lines().count().max(1), "{} line", "{} lines"));
+    }
+    parts.join(" · ")
+}
+
 pub fn section_label(ui: &mut egui::Ui, text: &str) {
     let text = crate::i18n::t(text);
     ui.label(RichText::new(text).size(11.0).strong().color(ui.visuals().weak_text_color()));
 }
 
+/// A small tinted tag. The text is shown as given (it can be a folder's or a language's name),
+/// so pass interface words through `t` / `tc`.
 pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
     egui::Frame::new()
         .fill(col.gamma_multiply(0.18))
@@ -463,7 +481,7 @@ const TAB_ICON_W: f32 = 36.0;
 /// One segment of the Auto / Light / Dark switch.
 const THEME_SEG_W: f32 = 34.0;
 const THEME_SWITCH_W: f32 = THEME_SEG_W * 3.0 + 4.0;
-/// The recording pill without its label.
+/// The saving pill without its label.
 const PILL_DOT_W: f32 = 26.0;
 
 /// What the top bar needs, in points (each part includes the spacing after it).
@@ -510,15 +528,15 @@ pub(crate) fn top_bar_fit(avail: f32, w: &TopBarWidths) -> TopBarFit {
 mod top_bar_tests {
     use super::*;
 
-    // Roughly the Portuguese labels ("Configurações", "Gravando").
+    // Roughly the Portuguese labels ("Configurações", "Salvando cópias").
     const W: TopBarWidths =
-        TopBarWidths { logo: 26.0, wordmark: 98.0, tabs_full: 470.0, tabs_icons: 168.0, right: 122.0, pill_label: 94.0, pill_dot: PILL_DOT_W };
+        TopBarWidths { logo: 26.0, wordmark: 98.0, tabs_full: 470.0, tabs_icons: 168.0, right: 122.0, pill_label: 124.0, pill_dot: PILL_DOT_W };
 
     #[test]
     fn the_top_bar_gives_up_parts_in_order_and_never_overlaps() {
         let full = TopBarFit { wordmark: true, tab_labels: true, pill_label: true };
         assert_eq!(top_bar_fit(900.0, &W), full);
-        assert_eq!(top_bar_fit(740.0, &W), TopBarFit { wordmark: false, ..full });
+        assert_eq!(top_bar_fit(780.0, &W), TopBarFit { wordmark: false, ..full });
         assert_eq!(top_bar_fit(600.0, &W), TopBarFit { wordmark: false, tab_labels: false, pill_label: true });
         assert_eq!(top_bar_fit(300.0, &W), TopBarFit { wordmark: false, tab_labels: false, pill_label: false });
         // Whatever is chosen fits whenever anything can.
@@ -544,21 +562,42 @@ fn paint_glyph(p: &egui::Painter, r: egui::Rect, col: Color32) {
     }
 }
 
-/// "● Recording" pill whose dot pulses; hollow and still when paused.
+/// The pill's label: what ClipCraft is doing with new copies.
+fn pill_label(on: bool) -> &'static str {
+    if on { crate::i18n::t("Saving copies") } else { crate::i18n::t("Paused") }
+}
+
+/// "● Saving copies" pill whose dot pulses; hollow and still when paused. It is the pause
+/// button, so it reacts like one: on hover the dot becomes a pause (or play) glyph and the
+/// pill lights up, and it dips when pressed.
 /// With `label` false only the dot is drawn (a tight top bar).
-fn recording_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
+fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     use crate::theme as th;
     let pal = th::pal(ui.ctx());
-    let text = if on { crate::i18n::t("Recording") } else { crate::i18n::t("Paused") };
+    let text = pill_label(on);
     let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(12.5), pal.text);
     let w = if label { g.size().x + 34.0 } else { PILL_DOT_W };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     let h = th::anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+    let rect = if resp.is_pointer_button_down_on() { rect.translate(vec2(0.0, 1.0)) } else { rect };
     let p = ui.painter();
+    let hover_fill = if pal.dark { Color32::from_white_alpha(14) } else { Color32::from_black_alpha(10) };
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
+    p.rect_filled(rect, CornerRadius::same(13), th::lerp(Color32::TRANSPARENT, hover_fill, h));
     p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair_strong, pal.weak, h)), egui::StrokeKind::Inside);
     let c = if label { pos2(rect.left() + 14.0, rect.center().y) } else { rect.center() };
-    if on {
+    if resp.hovered() {
+        // What a click does: pause while saving, play while paused.
+        let col = if on { pal.strong } else { pal.success };
+        if on {
+            for dx in [-2.0, 2.0] {
+                p.rect_filled(egui::Rect::from_center_size(pos2(c.x + dx, c.y), vec2(2.2, 9.0)), CornerRadius::same(1), col);
+            }
+        } else {
+            let pts = vec![pos2(c.x - 3.0, c.y - 4.5), pos2(c.x + 4.5, c.y), pos2(c.x - 3.0, c.y + 4.5)];
+            p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+    } else if on {
         // Pulse ring: 3.5 → 9px, fading out, every 1.6s.
         let t = th::time(ui.ctx());
         if !th::reduce_motion(ui.ctx()) {
