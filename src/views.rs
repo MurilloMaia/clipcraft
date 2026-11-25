@@ -1,6 +1,6 @@
 //! Top bar, status bar, snippets and settings screens, plus small drawing helpers.
 
-use crate::app::{PRIVATE, ShelfApp, Tab};
+use crate::app::{ShelfApp, Tab};
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
 use eframe::egui::{
@@ -359,8 +359,9 @@ pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, 
 pub fn paste_permission_row(ui: &mut egui::Ui) {
     if platform::can_paste() {
         ui.horizontal(|ui| {
-            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, Color32::from_rgb(70, 190, 110));
-            ui.colored_label(Color32::from_rgb(70, 190, 110), crate::i18n::t("Allowed to paste into other apps"));
+            let ok = crate::theme::pal(ui.ctx()).success;
+            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, ok);
+            ui.colored_label(ok, crate::i18n::t("Allowed to paste into other apps"));
         });
     } else {
         let who = platform::permission_app_name();
@@ -369,7 +370,7 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
         } else {
             crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
         };
-        ui.colored_label(PRIVATE, msg);
+        ui.colored_label(crate::theme::pal(ui.ctx()).temp, msg);
         ui.horizontal_wrapped(|ui| {
             if crate::theme::ghost_button(ui, "Ask for permission", false).clicked() {
                 platform::ask_paste_permission();
