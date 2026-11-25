@@ -131,6 +131,11 @@ impl ShelfApp {
                             self.apply_hotkeys();
                         }
                     }
+                    // Same as Settings → Shortcuts: a shortcut that is taken or that the system
+                    // refused is said here, not only later in Settings.
+                    if let Some(e) = &self.hotkey_error {
+                        ui.add(egui::Label::new(RichText::new(e).size(12.0).color(pal.danger)).wrap());
+                    }
                 });
                 // 2. The paste permission (macOS only).
                 if mac {
