@@ -643,6 +643,7 @@ impl ShelfApp {
             ctx.set_fonts(crate::fonts::with_symbols());
         }
         crate::views::setup_style(&ctx);
+        crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(screenshot.is_some(), std::env::var_os("CLIPCRAFT_TAB").as_deref()));
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard

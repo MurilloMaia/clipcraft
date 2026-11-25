@@ -10,6 +10,10 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Fixed
+- A keyboard focus ring no longer shows while the window is in the background when
+  `CLIPCRAFT_TAB` happens to be set outside a `--screenshot` check.
+
 ## [0.4.1] - 2026-11-25
 
 ### Security

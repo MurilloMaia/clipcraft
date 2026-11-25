@@ -599,11 +599,26 @@ pub fn focus_ring(p: &egui::Painter, resp: &Response, rect: Rect, radius: u8) {
     }
 }
 
+/// Set once at start: check pictures (`--screenshot` with CLIPCRAFT_TAB) draw the ring of the
+/// control that holds the focus although their window, never active, has no keyboard focus.
+static FORCE_FOCUS_RING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Should the focus ring be drawn in a window that is not active? Only for a check picture
+/// that pressed Tab: a normal run must not show a ring while the window is in the background.
+pub fn forces_focus_ring(screenshot: bool, tab_var: Option<&std::ffi::OsStr>) -> bool {
+    screenshot && tab_var.is_some()
+}
+
+/// Called once by the app at start, with what `forces_focus_ring` says.
+pub fn set_force_focus_ring(on: bool) {
+    FORCE_FOCUS_RING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Does this control have the keyboard focus? (`has_focus` is false while the window is in
-/// the background; check pictures, which never take the focus, show it with CLIPCRAFT_TAB.)
+/// the background; check pictures, which never take the focus, show it with
+/// `--screenshot` and CLIPCRAFT_TAB.)
 pub fn shows_focus(resp: &Response) -> bool {
-    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let forced = *FORCE.get_or_init(|| std::env::var_os("CLIPCRAFT_TAB").is_some());
+    let forced = FORCE_FOCUS_RING.load(std::sync::atomic::Ordering::Relaxed);
     resp.has_focus() || (forced && resp.ctx.memory(|m| m.has_focus(resp.id)))
 }
 
@@ -1184,6 +1199,17 @@ mod tests {
         assert!(grid_alpha(false, false) <= grid_alpha(true, false));
     }
 
+    /// From the #79 review: the ring is drawn without the window's focus only in a check
+    /// picture that pressed Tab, never in a normal run that has CLIPCRAFT_TAB set.
+    #[test]
+    fn focus_ring_is_forced_only_for_check_pictures() {
+        let three = std::ffi::OsStr::new("3");
+        assert!(forces_focus_ring(true, Some(three)));
+        assert!(!forces_focus_ring(false, Some(three)));
+        assert!(!forces_focus_ring(true, None));
+        assert!(!forces_focus_ring(false, None));
+    }
+
     #[test]
     fn contrast_matches_known_values() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
@@ -1440,5 +1466,4 @@ mod a11y_tests {
             order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
         }
         assert_eq!(order, ids, "Tab follows the layout");
-    }
-}
+    }}
