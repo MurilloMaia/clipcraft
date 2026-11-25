@@ -65,6 +65,12 @@ fn random_u64() -> u64 {
     h.finish()
 }
 
+/// The account name of a secret in the secure store. Saved secrets are found by this and
+/// [`SERVICE`], so these names must never change.
+fn account(id: u64) -> String {
+    format!("secret-{id}")
+}
+
 pub enum Vault {
     /// The operating system's secure store.
     System,
@@ -74,7 +80,7 @@ pub enum Vault {
 
 impl Vault {
     fn entry(id: u64) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, &format!("secret-{id}")).map_err(|e| e.to_string())
+        keyring::Entry::new(SERVICE, &account(id)).map_err(|e| e.to_string())
     }
 
     pub fn set(&mut self, id: u64, value: &str) -> Result<(), String> {
@@ -125,6 +131,15 @@ impl Vault {
 
 #[cfg(test)]
 mod tests {
+    /// Secrets already in the Keychain / Credential Manager / Secret Service are looked up by
+    /// these names (on Windows the target is "secret-<id>.ClipCraft"). Never touches the store.
+    #[test]
+    fn secure_store_names_stay_the_same() {
+        assert_eq!(super::SERVICE, "ClipCraft");
+        assert_eq!(super::account(42), "secret-42");
+        assert_eq!(super::account(u64::MAX), "secret-18446744073709551615");
+    }
+
     #[test]
     fn fingerprint_key_is_kept_locally_and_reused() {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/fp-key"));

@@ -67,10 +67,10 @@ pub struct Tray {
 pub fn install_handlers(pending: Arc<Mutex<Vec<String>>>, ctx: egui::Context) {
     let p = pending.clone();
     let c = ctx.clone();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
         p.lock().unwrap().push(e.id.0.clone());
         c.request_repaint();
-    }));
+    })));
     // Double-click on the tray icon (Windows / Linux) opens the window.
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         if let TrayIconEvent::DoubleClick { .. } = e {

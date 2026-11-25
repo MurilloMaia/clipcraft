@@ -14,15 +14,15 @@ dirs = "7.0.0"
 eframe = "0.37.0"
 global-hotkey = "0.10.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+keyring = "4.2"
 plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
-rusqlite = { version = "0.42.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sys-locale = "0.3.2"
-tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
+tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
 winit = { version = "0.30.13", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -30,10 +30,10 @@ enigo = "0.6.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Which app is in front, on X11 (already used by enigo and arboard; pure Rust).
-x11rb = "0.13"
+x11rb = "0.14"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }
