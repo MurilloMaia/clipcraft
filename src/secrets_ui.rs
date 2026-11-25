@@ -14,6 +14,11 @@ pub struct SecretDraft {
     pub show: bool,
     pub error: Option<String>,
     pub focus: bool,
+    /// "Change value…" (#61): the secret whose value is replaced. The name is fixed and the
+    /// value field starts empty.
+    pub change: Option<u64>,
+    /// "Change value…" asked "Replace the saved value?" and waits for the answer.
+    pub confirm: bool,
 }
 
 /// The Secrets search box ("Find by name").
@@ -30,11 +35,133 @@ impl ShelfApp {
             show: false,
             error: None,
             focus: true,
+            change: None,
+            confirm: false,
         });
+    }
+
+    /// "Change value…" on a secret: the same kind of dialog as "Save to Secrets", with the name
+    /// fixed and an empty, hidden value field.
+    pub(crate) fn open_change_value(&mut self, id: u64, name: &str) {
+        self.revealed_secret = None;
+        self.secret_dialog = Some(SecretDraft {
+            name: name.to_string(),
+            value: String::new(),
+            from_clip: None,
+            show: false,
+            error: None,
+            focus: true,
+            change: Some(id),
+            confirm: false,
+        });
+    }
+
+    /// The "Change value…" dialog. Saving asks once more before the old value is overwritten,
+    /// with Cancel as the safe default; a vault error shows as an error toast and the dialog
+    /// stays open so nothing typed is lost.
+    fn change_value_ui(&mut self, ctx: &egui::Context, mut d: SecretDraft, id: u64) {
+        let mut keep_open = true;
+        let mut write = false;
+        let place = self.store.lock().unwrap().vault.place();
+        let modal_id = egui::Id::unique("secret-change-dialog");
+        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.horizontal(|ui| {
+                crate::icons::show(ui, crate::icons::Icon::Lock, 20.0, SECRET);
+                ui.heading(crate::i18n::tf("Change the value of “{}”", &[&d.name]));
+            });
+            ui.add_space(4.0);
+            if d.confirm {
+                ui.label(crate::i18n::tf("Replace the value saved in {}?", &[&crate::i18n::t(place)]));
+                ui.label(
+                    RichText::new(crate::i18n::t("The old value can't be brought back. The name, the pin and the history entry stay as they are."))
+                        .size(12.0)
+                        .color(ui.visuals().weak_text_color()),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    // Cancel is the safe default (it has the focus: Enter or Space presses it).
+                    let cancel = crate::theme::ghost_button(ui, "Cancel", false).hint("", "esc");
+                    crate::views::focus_once(ui, modal_id, &cancel);
+                    if cancel.clicked() {
+                        d.confirm = false;
+                        crate::views::forget_focus(ui.ctx(), modal_id);
+                    }
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pencil), "Replace value", true).clicked() {
+                        write = true;
+                    }
+                });
+                return;
+            }
+            ui.label(
+                RichText::new(crate::i18n::tf("The new value replaces the old one in {}. The name and everything else stay.", &[&crate::i18n::t(place)]))
+                    .size(12.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+            ui.add_space(8.0);
+            ui.label(crate::i18n::t("New value"));
+            let value_r = ui
+                .horizontal(|ui| {
+                    let r = ui.add(egui::TextEdit::singleline(&mut d.value).password(!d.show).desired_width(ui.available_width() - 70.0));
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if d.show { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).clicked() {
+                        d.show = !d.show;
+                    }
+                    r
+                })
+                .inner;
+            if d.focus {
+                value_r.request_focus();
+                d.focus = false;
+            }
+            let enter_in_field = value_r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if crate::theme::ghost_button(ui, "Cancel", false).hint("", "esc").clicked() {
+                    keep_open = false;
+                }
+                let can = !d.value.is_empty();
+                if ui.add_enabled_ui(can, |ui| crate::theme::primary_button(ui, "Save new value")).inner.hint("", "⏎").clicked() && can
+                    || (can && enter_in_field)
+                {
+                    d.confirm = true;
+                    d.show = false;
+                }
+            });
+        });
+        if resp.should_close() {
+            // Esc on the question goes back to the field; otherwise it closes the dialog.
+            if d.confirm && !write {
+                d.confirm = false;
+            } else {
+                keep_open = false;
+            }
+            crate::views::forget_focus(ctx, modal_id);
+        }
+        if write {
+            crate::views::forget_focus(ctx, modal_id);
+            let res = self.store.lock().unwrap().change_secret_value(id, &d.value);
+            match res {
+                Ok(()) => {
+                    self.revealed_secret = None;
+                    self.toast(ctx, crate::i18n::tf("Changed the value of “{}”", &[&d.name]));
+                    keep_open = false;
+                }
+                Err(e) => {
+                    self.toast_error(ctx, crate::i18n::t("Couldn't save the new value in the system vault."), Some(e));
+                    d.confirm = false;
+                }
+            }
+        }
+        if keep_open {
+            self.secret_dialog = Some(d);
+        }
     }
 
     pub(crate) fn secret_dialog_ui(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.secret_dialog.take() else { return };
+        if let Some(id) = d.change {
+            return self.change_value_ui(ctx, d, id);
+        }
         let mut keep_open = true;
         let mut saved: Option<u64> = None;
         let place = self.store.lock().unwrap().vault.place();
@@ -139,6 +266,18 @@ impl ShelfApp {
         };
         if self.sel_secret.is_none_or(|id| !secrets.iter().any(|x| x.id == id)) {
             self.sel_secret = secrets.first().map(|x| x.id);
+        }
+        // Check pictures only: CLIPCRAFT_CHANGE_SECRET=1 opens "Change value…" on the selected
+        // secret, =confirm opens it at the "Replace the saved value?" question.
+        if self.screenshot.is_some() && !ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("change-secret-hook")).unwrap_or(false)) {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("change-secret-hook"), true));
+            if let (Ok(v), Some(x)) = (std::env::var("CLIPCRAFT_CHANGE_SECRET"), self.sel_secret.and_then(|id| secrets.iter().find(|x| x.id == id))) {
+                self.open_change_value(x.id, &x.name);
+                if let Some(d) = self.secret_dialog.as_mut() {
+                    d.value = "new value".into();
+                    d.confirm = v == "confirm";
+                }
+            }
         }
         // Keyboard: ↑ ↓ move, Enter uses it (pastes if that's on), ⌘/Ctrl+Enter copies.
         let q = self.secret_search.trim().to_lowercase();
@@ -309,6 +448,13 @@ impl ShelfApp {
                         self.confirm_delete_secret = Some(meta.id);
                     }
                 });
+                // Change value… (#61): a new value under the same name, pin and history entry.
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pencil), "Change value…", false)
+                    .on_hover_text(crate::i18n::t("Save a new value under the same name"))
+                    .clicked()
+                {
+                    self.open_change_value(meta.id, &meta.name);
+                }
                 ui.add_space(10.0);
                 ui.separator();
                 egui::Grid::new("secret-info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
