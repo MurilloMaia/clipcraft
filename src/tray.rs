@@ -17,6 +17,8 @@ pub const SECRETS: &str = "secrets";
 pub const PAUSE: &str = "pause";
 pub const CLEAR: &str = "clear";
 pub const QUIT: &str = "quit";
+pub const UPDATE: &str = "update";
+pub const CHECK_UPDATES: &str = "check-updates";
 
 pub enum Action {
     Show,
@@ -27,6 +29,9 @@ pub enum Action {
     IgnoreNext,
     Clear,
     Quit,
+    /// "Version X is available": opens Settings → About.
+    ShowUpdate,
+    CheckUpdates,
     Clip(u64),
     Snippet(u64),
     Secret(u64),
@@ -42,6 +47,8 @@ pub fn parse(id: &str) -> Option<Action> {
         IGNORE_NEXT => Action::IgnoreNext,
         CLEAR => Action::Clear,
         QUIT => Action::Quit,
+        UPDATE => Action::ShowUpdate,
+        CHECK_UPDATES => Action::CheckUpdates,
         other => {
             if let Some(n) = other.strip_prefix("clip:") {
                 Action::Clip(n.parse().ok()?)
@@ -58,8 +65,8 @@ pub fn parse(id: &str) -> Option<Action> {
 
 pub struct Tray {
     icon: TrayIcon,
-    /// (history version, paused) the menu was last built for.
-    built_for: Option<(u64, bool, bool)>,
+    /// (history version, paused, ignore next, newer version) the menu was last built for.
+    built_for: Option<(u64, bool, bool, Option<String>)>,
     style: TrayIconStyle,
 }
 
@@ -103,8 +110,9 @@ impl Tray {
         ))
     }
 
-    /// Rebuild the menu when the history, snippets or settings changed.
-    pub fn refresh(&mut self, store: &mut Store) {
+    /// Rebuild the menu when the history, snippets or settings changed, or a newer version
+    /// (`newer`) was found.
+    pub fn refresh(&mut self, store: &mut Store, newer: Option<&str>) {
         let style = store.settings.tray_icon_style;
         if style != self.style {
             self.style = style;
@@ -117,12 +125,12 @@ impl Tray {
                 let _ = self.icon.set_icon(Some(i));
             }
         }
-        let key = (store.version, store.paused, store.ignore_next);
-        if self.built_for == Some(key) {
+        let key = (store.version, store.paused, store.ignore_next, newer.map(str::to_string));
+        if self.built_for.as_ref() == Some(&key) {
             return;
         }
         self.built_for = Some(key);
-        self.icon.set_menu(Some(Box::new(build_menu(store))));
+        self.icon.set_menu(Some(Box::new(build_menu(store, newer))));
     }
 }
 
@@ -216,7 +224,7 @@ fn clip_item(store: &mut Store, c: &store::Clip, n: Option<usize>, shortcut: Opt
     }
 }
 
-fn build_menu(store: &mut Store) -> Menu {
+fn build_menu(store: &mut Store, newer: Option<&str>) -> Menu {
     let menu = Menu::new();
     let st = store.settings.clone();
     let sep = || PredefinedMenuItem::separator();
@@ -305,6 +313,12 @@ fn build_menu(store: &mut Store) -> Menu {
     let _ = menu.append(&MenuItem::with_id(SECRETS, crate::i18n::t("Manage secrets…"), true, None));
     let settings_accel = "CmdOrCtrl+Comma".parse::<Accelerator>().ok();
     let _ = menu.append(&MenuItem::with_id(SETTINGS, crate::i18n::t("Settings…"), true, settings_accel));
+    let _ = menu.append(&sep());
+    // The quiet indicator (#74): one line when a newer version is out, and the manual check.
+    if let Some(v) = newer {
+        let _ = menu.append(&MenuItem::with_id(UPDATE, crate::i18n::tf("Version {} is available…", &[&v]), true, None));
+    }
+    let _ = menu.append(&MenuItem::with_id(CHECK_UPDATES, crate::i18n::t("Check for updates"), true, None));
     let _ = menu.append(&sep());
     let _ = menu.append(&MenuItem::with_id(QUIT, crate::i18n::t("Quit ClipCraft"), true, None));
     menu

@@ -27,6 +27,7 @@ mod theme;
 mod toast;
 mod tray;
 mod undo;
+mod update;
 mod views;
 #[cfg(target_os = "linux")]
 mod x11_front;
