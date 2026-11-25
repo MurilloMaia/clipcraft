@@ -2701,7 +2701,7 @@ impl ShelfApp {
                 if text && c.lang.is_none() {
                     ui.menu_button(t("Show as code"), |ui| lang = self.lang_menu(ui, None))
                         .response
-                        .on_hover_text(t("Show this text with code colours in the language you choose. The text itself doesn't change."));
+                        .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                 }
             }
             if fit < RowFit::All {
@@ -2929,7 +2929,7 @@ mod tests {
             ]
         };
         frame(&ctx, vec![]);
-        // The pin's centre: 12 points left of where it ends.
+        // The pin's center: 12 points left of where it ends.
         let on_pin = pos2(300.0 - 10.0 - 12.0, 20.0);
         let mut got = frame(&ctx, click(on_pin));
         if got == (false, false) {

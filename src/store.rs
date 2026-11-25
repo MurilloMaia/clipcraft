@@ -576,7 +576,7 @@ pub struct Store {
     pub vault: crate::secrets::Vault,
     /// (hash, when) — wipe the clipboard at `when` if it still holds that text.
     pub clipboard_wipes: Vec<(u64, u64)>,
-    /// Key for recognising secret values (from the vault).
+    /// Key for recognizing secret values (from the vault).
     pub fp_key: Option<crate::secrets::FpKey>,
     /// Apps seen in front lately (for the Exclude list), newest first; not saved.
     pub recent_apps: Vec<AppRef>,
@@ -1901,7 +1901,7 @@ mod tests {
         assert_ne!(s.secrets[0].fp, old_fp, "the fingerprint follows the new value");
         assert!(s.secret_pinned(id), "the pin in the history stays");
         assert_eq!(s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id), entry, "same history entry");
-        // Copies of the new value are recognised as this secret; the old value no longer is.
+        // Copies of the new value are recognized as this secret; the old value no longer is.
         assert_eq!(s.secret_for_text("new-pass-2"), Some(id));
         assert_eq!(s.secret_for_text("old-pass-1"), None);
     }

@@ -1,8 +1,8 @@
 //! Code support: any text (a history item or a snippet) can be marked as code in a language.
-//! It is then shown with syntax colours, and can be tidied with the standard formatter.
+//! It is then shown with syntax colors, and can be tidied with the standard formatter.
 //!
 //! * `Lang` — the languages offered, and `detect` to guess one from the text.
-//! * `highlight` — colours for keywords, strings, numbers, comments (one small tokenizer that
+//! * `highlight` — colors for keywords, strings, numbers, comments (one small tokenizer that
 //!   knows each language's comment and string rules; no external grammar files).
 //! * `format` — the standard formatter: real formatting for JSON and SQL, brace-based
 //!   re-indenting for C-like languages and CSS, and safe clean-up for the rest (Python's
@@ -242,7 +242,7 @@ pub enum Tok {
     Key,
 }
 
-/// Split code into coloured pieces. Every byte of the input is in exactly one piece.
+/// Split code into colored pieces. Every byte of the input is in exactly one piece.
 pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
     let b = code.as_bytes();
     let n = b.len();
@@ -369,10 +369,10 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
     out
 }
 
-/// Text above this size is shown without colours (to stay quick).
+/// Text above this size is shown without colors (to stay quick).
 const MAX_HIGHLIGHT: usize = 40_000;
 
-/// The code as coloured text, in the app's palette.
+/// The code as colored text, in the app's palette.
 pub fn highlight(code: &str, lang: Lang, pal: &Pal, size: f32, wrap_width: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;

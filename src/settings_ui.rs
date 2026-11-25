@@ -726,7 +726,7 @@ impl ShelfApp {
                 }
             });
         });
-        row(ui, "Accent colour", |ui| {
+        row(ui, "Accent color", |ui| {
             ui.horizontal(|ui| {
                 for a in Accent::ALL {
                     let (c0, c1) = a.colors(pal.dark);
@@ -834,7 +834,7 @@ impl ShelfApp {
         group_end(ui);
         row(ui, "Highlight matches", |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut st.highlight, Highlight::Color, crate::i18n::t("Colour"));
+                ui.radio_value(&mut st.highlight, Highlight::Color, crate::i18n::t("Color"));
                 ui.radio_value(&mut st.highlight, Highlight::Underline, crate::i18n::t("Underline"));
                 ui.radio_value(&mut st.highlight, Highlight::Off, crate::i18n::t("Off"));
             });
@@ -844,7 +844,7 @@ impl ShelfApp {
             ui.checkbox(&mut st.popup_preview, crate::i18n::t("Preview panel with details (⌃Space toggles it)"));
             ui.checkbox(&mut st.popup_show_search, crate::i18n::t("Search field (when off, just start typing)"));
             ui.checkbox(&mut st.popup_app_icons, crate::i18n::t("The icon of the app each item came from"));
-            ui.checkbox(&mut st.popup_color_swatch, crate::i18n::t("A colour swatch for colour codes like #4078FF"));
+            ui.checkbox(&mut st.popup_color_swatch, crate::i18n::t("A color swatch for color codes like #4078FF"));
             ui.checkbox(&mut st.popup_show_footer, crate::i18n::t("Footer with Clear history and Settings"));
             ui.horizontal_wrapped(|ui| {
                 ui.label(crate::i18n::t("Pictures in the list"));
@@ -962,7 +962,7 @@ impl ShelfApp {
                     note(ui, "macOS shows menu pictures at most 18 points tall.");
                 }
             });
-            ui.checkbox(&mut st.tray_color_preview, crate::i18n::t("Show a colour swatch for colour codes like #4078FF"));
+            ui.checkbox(&mut st.tray_color_preview, crate::i18n::t("Show a color swatch for color codes like #4078FF"));
         });
     }
 
@@ -1000,7 +1000,7 @@ impl ShelfApp {
         // Code: any text can be shown as code in a language, and tidied with the formatter.
         // Folded away: most people never need it (#29).
         egui::CollapsingHeader::new(RichText::new(crate::i18n::t("Code")).strong()).id_salt("types-code").default_open(false).show(ui, |ui| {
-            note(ui, "Any text in the history or in a snippet can be shown as code, with colours for the language you choose. Use “Show as code” on the item.");
+            note(ui, "Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.");
             ui.add_space(4.0);
             row(ui, "Spot code", |ui| {
                 ui.checkbox(&mut st.code_auto_detect, crate::i18n::t("Mark what I copy as code when it looks like code"));

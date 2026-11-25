@@ -326,7 +326,7 @@ pub fn shortcut_keycaps(ui: &mut egui::Ui, hotkey: &str) {
     }
 }
 
-/// Lay out a row of widgets centred in the space available (measured on the frame before).
+/// Lay out a row of widgets centered in the space available (measured on the frame before).
 pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui::Ui)) {
     let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let pad = ((ui.available_width() - width) / 2.0).max(0.0);
@@ -342,7 +342,7 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
 }
 
 /// An empty screen that says what to do next: an icon, one bold line, one helper line, then
-/// any buttons (`actions`), all centred. Same look as the Secrets screen with nothing chosen.
+/// any buttons (`actions`), all centered. Same look as the Secrets screen with nothing chosen.
 pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
     let weak = ui.visuals().weak_text_color();
     ui.vertical_centered(|ui| {
@@ -458,7 +458,7 @@ pub fn short_dur(s: u64) -> String {
     }
 }
 
-/// History section header: caps label in its colour and a hairline fading to the right.
+/// History section header: caps label in its color and a hairline fading to the right.
 pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: usize) {
     let text = crate::i18n::t(text);
     let pal = crate::theme::pal(ui.ctx());

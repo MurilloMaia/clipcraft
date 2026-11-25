@@ -1,5 +1,5 @@
 //! One consistent set of line icons, drawn with the painter (crisp at any size, tinted in any
-//! colour). Settings → Appearance can switch to emoji glyphs instead.
+//! color). Settings → Appearance can switch to emoji glyphs instead.
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, vec2};
 

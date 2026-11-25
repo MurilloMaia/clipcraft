@@ -73,7 +73,7 @@ Licensed under either of the [MIT License](LICENSE-MIT) or the
 
 `assets/fonts/` holds small subsets of third-party fonts, built into the app on Linux and
 Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
-They keep their own licences, not the ones above:
+They keep their own licenses, not the ones above:
 
 - `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera.
   Bitstream Vera licence; DejaVu changes are in the public domain. See

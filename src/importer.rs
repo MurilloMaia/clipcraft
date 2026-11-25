@@ -1,7 +1,7 @@
 //! Bringing things over from Clipy (settings and exported snippets), and backups.
 //!
 //! Clipy keeps its settings in the macOS preferences file `com.clipy-app.Clipy.plist`; the
-//! keys are recognised loosely by name, so small differences between versions still match.
+//! keys are recognized loosely by name, so small differences between versions still match.
 //! Its history lives in its own database, which can't be read, so history isn't imported.
 //! Snippets come from Clipy's "Export" (Edit Snippets → Export), an XML file.
 
@@ -128,7 +128,7 @@ impl ClipyPrefs {
         push("Show pictures in the menu", self.images_in_menu.map(yes));
         push("Clear history menu item", self.clear_item.map(yes));
         push("Ask before clearing", self.confirm_clear.map(yes));
-        push("Colour swatches", self.color_preview.map(yes));
+        push("Color swatches", self.color_preview.map(yes));
         push("Replace the previous entry", self.replace_same.map(yes));
         push("Save repeated copies", self.save_same.map(yes));
         push("Icons in the menu", self.icons_in_menu.map(yes));

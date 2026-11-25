@@ -113,7 +113,7 @@ pub fn app_glyph(p: &egui::Painter, center: egui::Pos2, name: &str, icon: Option
     avatar(p, center, name);
 }
 
-/// A round letter avatar in a colour picked from the name.
+/// A round letter avatar in a color picked from the name.
 fn avatar(p: &egui::Painter, center: egui::Pos2, name: &str) {
     let colors = [0x22E4FF, 0x9B7BFF, 0xFFC24A, 0xFF8A3D, 0x3DF5A0, 0x0AA3FF, 0xFF4D6A];
     let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
@@ -137,7 +137,7 @@ impl ShelfApp {
         self.app_picker = Some(AppPicker { found, search: String::new(), chosen: HashSet::new(), focus: true });
     }
 
-    /// One app line: its icon and name only; ticked when chosen, greyed when already excluded.
+    /// One app line: its icon and name only; ticked when chosen, grayed when already excluded.
     pub(crate) fn picker_row(ui: &mut egui::Ui, a: &AppRef, icon: Option<egui::TextureHandle>, chosen: bool, already: bool) -> egui::Response {
         let pal = th::pal(ui.ctx());
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());

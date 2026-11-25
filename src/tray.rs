@@ -161,7 +161,7 @@ fn label(store: &Store, c: &store::Clip, n: Option<usize>) -> String {
     }
 }
 
-/// A "#4078FF" style colour code, if the text is one.
+/// A "#4078FF" style color code, if the text is one.
 fn color_code(text: &str) -> Option<[u8; 3]> {
     let t = text.trim();
     let hex = t.strip_prefix('#').unwrap_or(t);

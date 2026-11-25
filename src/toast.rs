@@ -1,7 +1,7 @@
 //! Short messages at the bottom of the window: success, info and error.
 //!
 //! Success and info leave on their own, after a time that grows with the length of the text.
-//! Errors are drawn in the danger colour with a warning sign, stay at least
+//! Errors are drawn in the danger color with a warning sign, stay at least
 //! `ERROR_MIN_SECS` (and while the pointer rests on them), and can be closed with ✕. An error
 //! starts with a plain sentence; the system's own wording, if any, goes on a second, smaller
 //! line (`detail`).

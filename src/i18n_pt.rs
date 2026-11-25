@@ -4,7 +4,7 @@
 //! Words for Portuguese:
 //! * "Secrets" and "Snippets" stay in English (#23, the owner's decision of 2026-11-25). They
 //!   are masculine: "o secret" / "os secrets", "o snippet" / "os snippets". Lower case for the
-//!   things ("Nenhum secret ainda", "Adicionar aos snippets"), capitalised only for the screen
+//!   things ("Nenhum secret ainda", "Adicionar aos snippets"), capitalized only for the screen
 //!   of that name, without an article ("Salvar em Secrets", "na tela Snippets").
 //! * The exclude-apps feature is "Ignorar apps" / "apps ignorados", never "excluir", which
 //!   reads as "delete" (#22).
@@ -246,7 +246,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Match system", "Igual ao sistema"),
     ("This computer is set to {}.", "Este computador está em {}."),
     ("Theme", "Tema"),
-    ("Accent colour", "Cor de destaque"),
+    ("Accent color", "Cor de destaque"),
     ("Glow", "Brilho"),
     ("Soft", "Suave"),
     ("Normal", "Normal"),
@@ -302,12 +302,12 @@ pub const PT: &[(&str, &str)] = &[
     ("Finds a pattern, like \\d{4} for four digits in a row.", "Encontra um padrão, como \\d{4} para quatro dígitos seguidos."),
     ("Tries exact words first, then a pattern, then fuzzy.", "Tenta as palavras exatas, depois o padrão, depois a busca aproximada."),
     ("Highlight matches", "Destacar o que foi encontrado"),
-    ("Colour", "Cor"),
+    ("Color", "Cor"),
     ("Underline", "Sublinhado"),
     ("Preview panel with details (⌃Space toggles it)", "Painel de prévia com detalhes (⌃Espaço liga e desliga)"),
     ("Search field (when off, just start typing)", "Campo de busca (desligado, é só começar a digitar)"),
     ("The icon of the app each item came from", "O ícone do app de onde cada item veio"),
-    ("A colour swatch for colour codes like #4078FF", "Uma amostra de cor para códigos como #4078FF"),
+    ("A color swatch for color codes like #4078FF", "Uma amostra de cor para códigos como #4078FF"),
     ("Footer with Clear history and Settings", "Rodapé com Limpar histórico e Configurações"),
     ("Picture height in the list", "Altura das imagens na lista"),
     ("Keys in the pop-up", "Teclas no pop-up"),
@@ -377,7 +377,7 @@ pub const PT: &[(&str, &str)] = &[
     ("wide ×", "de largura ×"),
     ("tall", "de altura"),
     ("macOS shows menu pictures at most 18 points tall.", "O macOS mostra imagens no menu com no máximo 18 pontos de altura."),
-    ("Show a colour swatch for colour codes like #4078FF", "Mostrar uma amostra de cor para códigos como #4078FF"),
+    ("Show a color swatch for color codes like #4078FF", "Mostrar uma amostra de cor para códigos como #4078FF"),
     // Settings: Types
     ("Save to history", "Salvar no histórico"),
     ("Text (also links, rich text and HTML, kept as plain text)", "Texto (inclui links, texto formatado e HTML, guardados como texto simples)"),
@@ -517,7 +517,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Show pictures in the menu", "Mostrar imagens no menu"),
     ("Clear history menu item", "Item Limpar histórico no menu"),
     ("Ask before clearing", "Perguntar antes de limpar"),
-    ("Colour swatches", "Amostras de cor"),
+    ("Color swatches", "Amostras de cor"),
     ("Replace the previous entry", "Substituir a anterior"),
     ("Save repeated copies", "Salvar cópias repetidas"),
     ("Icons in the menu", "Ícones no menu"),
@@ -603,7 +603,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Secrets kept in your system's vault, shown only by name", "Secrets guardados no cofre do sistema, mostrados só pelo nome"),
     ("Snippets that hold text or pictures, with a shortcut per folder and per snippet", "Snippets com texto ou imagem, com atalho por pasta e por snippet"),
     ("Shortcuts for everything: hold ⌘ / Ctrl to see them", "Atalhos para tudo: segure ⌘ / Ctrl para ver"),
-    ("Themes, accent colours, density and interface size", "Temas, cores de destaque, densidade e tamanho da interface"),
+    ("Themes, accent colors, density and interface size", "Temas, cores de destaque, densidade e tamanho da interface"),
     ("The same app on macOS, Windows and Linux, in English and Portuguese", "O mesmo app no macOS, Windows e Linux, em inglês e português"),
     ("HANDY", "ÚTEIS"),
     ("Open the data folder", "Abrir a pasta de dados"),
@@ -669,7 +669,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Shown as plain text", "Mostrando como texto simples"),
     ("Couldn't tell the language — choose one in “Show as code”", "Não deu para reconhecer a linguagem — escolha uma em “Mostrar como código”"),
     ("Couldn't tell the language — choose one in “Show as”", "Não deu para reconhecer a linguagem — escolha uma em “Mostrar como”"),
-    ("Show this text with code colours in the language you choose. The text itself doesn't change.", "Mostra este texto com as cores de código da linguagem escolhida. O texto em si não muda."),
+    ("Show this text with code colors in the language you choose. The text itself doesn't change.", "Mostra este texto com as cores de código da linguagem escolhida. O texto em si não muda."),
     ("Code / plain text", "Código / texto simples"),
     ("Format code", "Formatar código"),
     ("Re-indents the whole document (it must be valid JSON).", "Refaz o recuo do documento inteiro (precisa ser um JSON válido)."),
@@ -677,7 +677,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Re-indents by { } and tidies spaces at line ends.", "Refaz o recuo pelas chaves { } e limpa espaços no fim das linhas."),
     ("Tidies spaces and blank lines; indentation is left as it is.", "Limpa espaços e linhas em branco; o recuo fica como está."),
     ("Tidies spaces at line ends and extra blank lines.", "Limpa espaços no fim das linhas e linhas em branco sobrando."),
-    ("Any text in the history or in a snippet can be shown as code, with colours for the language you choose. Use “Show as code” on the item.", "Qualquer texto do histórico ou de um snippet pode ser mostrado como código, com as cores da linguagem que você escolher. Use “Mostrar como código” no item."),
+    ("Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.", "Qualquer texto do histórico ou de um snippet pode ser mostrado como código, com as cores da linguagem que você escolher. Use “Mostrar como código” no item."),
     ("Mark what I copy as code when it looks like code", "Marcar o que eu copio como código quando parecer código"),
     ("The language used when you turn a text into code. You can always pick another one on the item.", "A linguagem usada quando você transforma um texto em código. Dá para escolher outra no próprio item."),
     ("Standard formatter", "Formatador padrão"),
@@ -773,7 +773,7 @@ pub const PT: &[(&str, &str)] = &[
     ("month|Oct", "out."),
     ("month|Nov", "nov."),
     ("month|Dec", "dez."),
-    // 0.3: Settings reorganised (#29), About (#30), "Change value…" for secrets (#61), #40
+    // 0.3: Settings reorganized (#29), About (#30), "Change value…" for secrets (#61), #40
     ("Works from any app. Click the box and press the keys you want.", "Funciona em qualquer app. Clique na caixa e pressione as teclas que quiser."),
     ("How the search box finds things in History, Snippets and the pop-up.", "Como a busca encontra as coisas no Histórico, nos Snippets e no pop-up."),
     ("Smart (recommended)", "Inteligente (recomendado)"),

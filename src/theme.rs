@@ -1,12 +1,12 @@
 //! "Cryo Console" look (design spec in design/fable-design.md): deep indigo layers, thin
-//! hairlines, one cyan signal colour, glass panels, glows that mean state, and small animations.
+//! hairlines, one cyan signal color, glass panels, glows that mean state, and small animations.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
     StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
 };
 
-/// Colour tokens for the current theme.
+/// Color tokens for the current theme.
 #[derive(Clone, Copy)]
 pub struct Pal {
     pub dark: bool,
@@ -84,7 +84,7 @@ pub const LIGHT: Pal = Pal {
 
 // ------------------------------------------------------------------ appearance preferences
 
-/// Accent colours offered in Settings → Appearance.
+/// Accent colors offered in Settings → Appearance.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Accent {
     Cyan,
@@ -310,7 +310,7 @@ pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Colo
     p.add(Shape::line(pts, Stroke::new(width, color)));
 }
 
-/// Top and bottom colours of the window background gradient.
+/// Top and bottom colors of the window background gradient.
 fn backdrop_colors(dark: bool) -> (Color32, Color32) {
     if dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) }
 }
@@ -502,7 +502,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
     tinted_button(ui, text, pal.primary, pal.primary_deep, pal.on_primary)
 }
 
-/// Gradient button in any colour pair (violet for "Save to Secrets").
+/// Gradient button in any color pair (violet for "Save to Secrets").
 pub fn tinted_button(ui: &mut egui::Ui, text: &str, c0: Color32, c1: Color32, on: Color32) -> Response {
     tinted_icon(ui, None, text, c0, c1, on)
 }
@@ -576,7 +576,7 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Filter chip in its own colour.
+/// Filter chip in its own color.
 pub fn chip(ui: &mut egui::Ui, on: bool, text: &str, count: Option<usize>, color: Color32) -> Response {
     chip_icon(ui, on, None, text, count, color)
 }
@@ -645,7 +645,7 @@ pub fn keycap(ui: &mut egui::Ui, text: &str) {
     ui.painter().galley(rect.center() - g.size() / 2.0, g, pal.text);
 }
 
-/// Small coloured dot followed by text (status bar counts).
+/// Small colored dot followed by text (status bar counts).
 pub fn dot_label(ui: &mut egui::Ui, color: Color32, number: usize, text: &str) {
     let pal = pal(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
@@ -654,7 +654,7 @@ pub fn dot_label(ui: &mut egui::Ui, color: Color32, number: usize, text: &str) {
     ui.label(RichText::new(crate::i18n::t(text)).size(11.5).color(pal.weak));
 }
 
-/// Kind badge: 24×24 rounded square tinted in the kind colour with its glyph.
+/// Kind badge: 24×24 rounded square tinted in the kind color with its glyph.
 pub fn kind_badge(p: &egui::Painter, center: Pos2, icon: crate::icons::Icon, color: Color32) {
     let r = Rect::from_center_size(center, vec2(24.0, 24.0));
     p.rect_filled(r, CornerRadius::same(7), alpha(color, 28 + 10));
@@ -989,7 +989,7 @@ mod tests {
         assert_eq!(badge_spot(badge(200.0), &[], screen), badge(200.0));
     }
 
-    /// WCAG relative luminance of an sRGB colour.
+    /// WCAG relative luminance of an sRGB color.
     fn luminance(c: Color32) -> f64 {
         let ch = |v: u8| {
             let v = v as f64 / 255.0;
@@ -998,7 +998,7 @@ mod tests {
         0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
     }
 
-    /// WCAG contrast ratio between two opaque colours (1 to 21).
+    /// WCAG contrast ratio between two opaque colors (1 to 21).
     fn contrast(a: Color32, b: Color32) -> f64 {
         let (la, lb) = (luminance(a), luminance(b));
         (la.max(lb) + 0.05) / (la.min(lb) + 0.05)

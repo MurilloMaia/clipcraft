@@ -8,8 +8,8 @@ const BLUE: [u8; 3] = [64, 120, 255];
 const CLIP: [u8; 3] = [200, 215, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
 
-/// Colour of the point (x, y) on the 64-unit grid, or None when it is outside the icon.
-fn colour_at(x: f32, y: f32) -> Option<[u8; 3]> {
+/// Color of the point (x, y) on the 64-unit grid, or None when it is outside the icon.
+fn color_at(x: f32, y: f32) -> Option<[u8; 3]> {
     let within = |v: f32, lo: f32, hi: f32| v >= lo && v < hi;
     let inside = within(x, 8.0, 56.0) && within(y, 6.0, 60.0);
     let clip = within(x, 22.0, 42.0) && within(y, 2.0, 12.0);
@@ -38,7 +38,7 @@ pub fn rgba(n: u32) -> Vec<u8> {
                 for sx in 0..S {
                     let x = (px as f32 + (sx as f32 + 0.5) / S as f32) * scale;
                     let y = (py as f32 + (sy as f32 + 0.5) / S as f32) * scale;
-                    if let Some(c) = colour_at(x, y) {
+                    if let Some(c) = color_at(x, y) {
                         r += c[0] as u32;
                         g += c[1] as u32;
                         b += c[2] as u32;
@@ -94,7 +94,7 @@ mod tests {
     fn big_sizes_scale_the_same_shapes() {
         let big = super::rgba(1024);
         let small = original_64();
-        // The centre of every 16×16 block of the big icon has the colour of the small pixel.
+        // The center of every 16×16 block of the big icon has the color of the small pixel.
         for y in 0..64 {
             for x in 0..64 {
                 let b = ((y * 16 + 8) * 1024 + (x * 16 + 8)) * 4;

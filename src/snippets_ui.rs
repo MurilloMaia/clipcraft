@@ -19,7 +19,7 @@ pub(crate) fn snippet_search_id() -> egui::Id {
 
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colours on / off.
+        // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colors on / off.
         let (k_format, k_code) = if self.dialog_open() || self.recording.is_some() {
             (false, false)
         } else {
@@ -287,7 +287,7 @@ impl ShelfApp {
                                 ui.label(RichText::new(tf("{} × {} pixels", &[&w, &h])).size(12.0).color(pal.weak));
                             }
                             None => {
-                                // Plain text, or code in a language (colours + formatter).
+                                // Plain text, or code in a language (colors + formatter).
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(RichText::new(t("Show as")).color(pal.weak));
                                     let current = match sn.lang {
@@ -308,7 +308,7 @@ impl ShelfApp {
                                             }
                                         }
                                     });
-                                    combo.response.hint("⌘", "E").on_hover_text(t("Show this text with code colours in the language you choose. The text itself doesn't change."));
+                                    combo.response.hint("⌘", "E").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                                     if let Some(l) = sn.lang {
                                         if th::ghost_icon(ui, Some(Icon::Code), "Format", false).hint("⇧⌘", "F").on_hover_text(t(l.formatter_note())).clicked() {
                                             format_now = Some(sn.id);
@@ -321,7 +321,7 @@ impl ShelfApp {
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(8)
                                     .font(egui::TextStyle::Monospace);
-                                // Code is coloured as you type.
+                                // Code is colored as you type.
                                 let lang = sn.lang;
                                 let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                                     let job = crate::code::highlight(buf.as_str(), lang.unwrap_or(crate::code::Lang::Markdown), &pal, 13.0, wrap);
