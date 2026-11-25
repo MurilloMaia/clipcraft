@@ -1,6 +1,83 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "America/Sao_Paulo",
+  "schedule": ["* 0-5 * * 1"],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 1,
+  "automerge": false,
+  "dependencyDashboard": { "enabled": true },
+  "labels": ["dependencies"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-5 1 * *"]
+  },
+  "packageRules": [
+    {
+      "description": "An application with a committed Cargo.lock (checks run with --locked): in-range updates only touch the lockfile.",
+      "matchManagers": ["cargo"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "All non-breaking Rust updates in one weekly PR.",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": false,
+      "groupName": "Rust non-breaking dependencies",
+      "groupSlug": "rust-non-breaking"
+    },
+    {
+      "description": "Breaking Rust updates (majors, and 0.x minors such as 0.42 -> 0.43) wait for approval on the Dependency Dashboard.",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": true,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "egui family: eframe pins its own egui and winit versions, so they must move together.",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": true,
+      "matchPackageNames": ["eframe", "egui", "egui-*", "egui_*", "epaint", "epaint_*", "emath", "ecolor", "winit"],
+      "groupName": "egui family"
+    },
+    {
+      "description": "macOS platform crates: the objc2 family and the core-foundation-rs crates come in sets.",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": true,
+      "matchPackageNames": ["objc2", "objc2-*", "block2", "dispatch2", "core-foundation", "core-foundation-*", "core-graphics", "core-graphics-*"],
+      "groupName": "macOS platform crates"
+    },
+    {
+      "description": "Windows platform crates (windows-rs).",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": true,
+      "matchPackageNames": ["windows", "windows-*"],
+      "groupName": "Windows platform crates"
+    },
+    {
+      "description": "Linux X11 crates.",
+      "matchManagers": ["cargo"],
+      "matchIsBreaking": true,
+      "matchPackageNames": ["x11rb", "x11rb-*"],
+      "groupName": "x11rb"
+    },
+    {
+      "description": "All GitHub Actions updates, majors and digest pins included, in one monthly PR.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action", "workflow"],
+      "groupName": "GitHub Actions",
+      "groupSlug": "github-actions",
+      "separateMajorMinor": false,
+      "schedule": ["* 0-5 1 * *"]
+    },
+    {
+      "description": "Runner images (macos-14, ubuntu-22.04): change them by hand (see draft PR #58), or approve on the Dependency Dashboard.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "groupName": "GitHub runner images",
+      "groupSlug": "github-runners",
+      "dependencyDashboardApproval": true
+    }
   ]
 }
