@@ -140,9 +140,11 @@ impl Popup {
 }
 
 /// How far a pop-up at `outer` moves to make room for the side panel on its right: not at all,
-/// unless that would run past the right edge of the screen.
+/// unless that would run past the right edge of the screen. `screen` is the one under the
+/// pointer; when the pop-up is on another screen (opened at its last position or under the
+/// menu-bar icon), it doesn't move, so it can never jump onto a screen beside it.
 pub fn side_shift(outer: egui::Rect, screen: Option<egui::Rect>) -> f32 {
-    let Some(s) = screen else { return 0.0 };
+    let Some(s) = screen.filter(|s| s.contains(outer.center())) else { return 0.0 };
     let over = outer.right() + PREVIEW_W - (s.right() - 8.0);
     if over <= 0.0 { 0.0 } else { -over.min((outer.left() - s.left()).max(0.0)) }
 }
@@ -1252,6 +1254,9 @@ mod tests {
         assert!(s < 0.0 && at(900.0).right() + PREVIEW_W + s <= 1440.0 - 8.0);
         let narrow = Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 900.0)));
         assert_eq!(side_shift(at(40.0), narrow), -40.0);
+        // The pointer on a screen to the left: the pop-up stays on its own screen.
+        let left_screen = Some(egui::Rect::from_min_size(pos2(-1440.0, 500.0), vec2(1440.0, 900.0)));
+        assert_eq!(side_shift(at(900.0), left_screen), 0.0);
     }
 
     #[test]

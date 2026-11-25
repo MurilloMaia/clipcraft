@@ -1678,6 +1678,9 @@ impl ShelfApp {
             || self.close_hint
     }
 
+    /// The shortcuts strip's height besides its list: the title row, the margins and the border.
+    const STRIP_CHROME_H: f32 = 48.0;
+
     /// Hold ⌘ (Ctrl) for a moment to see the shortcuts for this screen. It is a strip docked at
     /// the bottom that pushes the content up — it never floats over other windows or dialogs —
     /// and it can be switched off in Settings → Shortcuts. It takes at most a quarter of the
@@ -1702,7 +1705,8 @@ impl ShelfApp {
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
         let lines = crate::keys::strip_lines(self.tab, popup, auto_paste);
         let pal = crate::theme::pal(&ctx);
-        let body_h = crate::keys::strip_body_height(lines.len(), ui.max_rect().width() - 28.0, ui.max_rect().height() * 0.25);
+        // The whole strip (its title row and margins too) takes at most a quarter of the window.
+        let body_h = crate::keys::strip_body_height(lines.len(), ui.max_rect().width() - 28.0, ctx.content_rect().height() * 0.25 - Self::STRIP_CHROME_H);
         Panel::bottom(if popup { "shortcut-card-popup" } else { "shortcut-card" })
             .resizable(false)
             .frame(
