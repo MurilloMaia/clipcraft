@@ -100,8 +100,9 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
 
-/// Smallest window, in points at "Normal" interface size.
-pub const MIN_SIZE: [f32; 2] = [620.0, 420.0];
+/// Smallest window, in points at "Normal" interface size. Below about 760 points the three
+/// columns and the top bar no longer fit (#17); a larger Interface size raises it in step.
+pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
 
 /// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
 pub fn parse_size(v: &str) -> Option<[f32; 2]> {
@@ -326,6 +327,8 @@ pub struct ShelfApp {
     pub(crate) about_disk: Option<(f64, u64)>,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: crate::shortcuts::Manual,
+    /// The Interface size the window's minimum size was last set for.
+    pub(crate) min_size_scale: Option<f32>,
 }
 
 impl ShelfApp {
@@ -418,6 +421,7 @@ impl ShelfApp {
             rec_alive: false,
             about_disk: None,
             manual: crate::shortcuts::Manual::default(),
+            min_size_scale: None,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -1205,6 +1209,11 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
+        } else if self.min_size_scale != Some(scale) {
+            // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
+            // same room for the layout instead of squeezing it (sent once the zoom applies).
+            self.min_size_scale = Some(scale);
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(MIN_SIZE[0], MIN_SIZE[1])));
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.icon_budget = 6;
@@ -1420,6 +1429,7 @@ impl ShelfApp {
             (sc("⌘", ","), t("Settings")),
             (sc("⌥⌘", "P"), t("Pause or resume recording")),
             (clear_keys_label(), t("Clear history…")),
+            (sc("⌘", "Q"), t("Quit ClipCraft")),
         ];
         match self.tab {
             Tab::History => lines.extend([
@@ -1646,10 +1656,13 @@ impl ShelfApp {
             }
         }
 
+        // The list keeps at least ~380 points; the preview gives way first on a narrow window.
+        let preview_max = (ui.available_width() - 380.0).max(240.0);
         Panel::right("preview")
             .resizable(true)
-            .default_size(320.0)
+            .default_size(320.0f32.min(preview_max))
             .min_size(240.0)
+            .max_size(preview_max)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
             .show(ui, |ui| {
                 let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
@@ -1741,23 +1754,42 @@ impl ShelfApp {
                     Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
                     Filter::Secrets => c.secret_id().is_some(),
                 }).count();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    use crate::icons::Icon;
-                    for (f, icon, label, color) in [
-                        (Filter::All, None, "All", pal.primary),
-                        (Filter::Text, Some(Icon::Text), "Text", pal.primary),
-                        (Filter::Images, Some(Icon::Image), "Images", pal.primary),
-                        (Filter::Pinned, Some(Icon::Pin), "Pinned", pal.pinned),
-                        (Filter::Temporary, Some(Icon::Timer), "Temporary", pal.temp),
-                        (Filter::Secrets, Some(Icon::Lock), "Secrets", pal.secret),
-                    ] {
-                        if crate::theme::chip_icon(ui, self.filter == f, icon, label, Some(count(f)), color).clicked() {
-                            self.filter = f;
-                            self.selected = None;
+                // Filter chips: always one row. Icons go first when it is tight, then the row
+                // scrolls sideways (#17).
+                use crate::icons::Icon;
+                let chips = [
+                    (Filter::All, None, "All", pal.primary),
+                    (Filter::Text, Some(Icon::Text), "Text", pal.primary),
+                    (Filter::Images, Some(Icon::Image), "Images", pal.primary),
+                    (Filter::Pinned, Some(Icon::Pin), "Pinned", pal.pinned),
+                    (Filter::Temporary, Some(Icon::Timer), "Temporary", pal.temp),
+                    (Filter::Secrets, Some(Icon::Lock), "Secrets", pal.secret),
+                ];
+                let chip_gap = 6.0;
+                let chips_w = |icons: bool| -> f32 {
+                    chips
+                        .iter()
+                        .map(|(f, icon, label, _)| {
+                            let text = format!("{}  {}", crate::i18n::t(label), count(*f));
+                            let w = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), pal.text).size().x;
+                            w + 18.0 + if icons && icon.is_some() { 17.0 } else { 0.0 } + chip_gap
+                        })
+                        .sum()
+                };
+                let chip_icons = chips_w(true) <= ui.available_width();
+                egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
+                        for (f, icon, label, color) in chips {
+                            let icon = if chip_icons { icon } else { None };
+                            let r = crate::theme::chip_icon(ui, self.filter == f, icon, label, Some(count(f)), color);
+                            if r.clicked() {
+                                self.filter = f;
+                                self.selected = None;
+                                r.scroll_to_me(None);
+                            }
                         }
-                    }
-
+                    });
                 });
                 ui.add_space(6.0);
 
@@ -1938,15 +1970,19 @@ impl ShelfApp {
 
         let revealed = self.reveal.contains_key(&c.id);
         let title = crate::views::clip_title(c, st, revealed, &self.secret_names);
-        let clip = egui::Rect::from_min_max(pos2(x, r.top()), pos2(rx, r.bottom()));
-        let p2 = painter.with_clip_rect(clip);
+        // The title is cut with "…" by measured width, never mid-glyph under the time.
+        let room = rx - x;
         if c.secret_id().is_some() {
             // Secrets: the name, then dots. The value is never shown in the list.
-            let tr = p2.text(pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), pal.secret_text);
-            p2.text(pos2(tr.right() + 10.0, cy), Align2::LEFT_CENTER, "••••••", FontId::monospace(12.0), pal.weak);
+            let dots = painter.layout_no_wrap("••••••".to_string(), FontId::monospace(12.0), pal.weak);
+            let dots_w = dots.size().x + 10.0;
+            let tr = th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), pal.secret_text, room - dots_w);
+            if tr.right() + dots_w <= rx {
+                painter.galley(pos2(tr.right() + 10.0, cy - dots.size().y / 2.0), dots, pal.weak);
+            }
         } else {
             let base = if c.sensitive.is_some() && !revealed { pal.weak } else { pal.text };
-            p2.text(pos2(x, cy), Align2::LEFT_CENTER, title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)));
+            th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)), room);
         }
 
         let mut out = None;

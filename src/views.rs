@@ -5,7 +5,7 @@ use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, Stroke,
-    ViewportCommand, pos2, vec2,
+    pos2, vec2,
 };
 
 impl ShelfApp {
@@ -17,20 +17,52 @@ impl ShelfApp {
             .frame(egui::Frame::new().fill(alpha(pal.bg1, 235)).inner_margin(Margin::symmetric(14, 0)))
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
+                    let sp = ui.spacing().item_spacing.x;
+                    let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
+                    let tab_icons = self.store.lock().unwrap().settings.tab_icons;
+                    let (paused, theme) = {
+                        let s = self.store.lock().unwrap();
+                        (s.paused, s.settings.theme)
+                    };
+                    // Measure first, then drop the wordmark, the tab labels and the pill's
+                    // label (in that order) until everything fits on one line (#17).
+                    let text_w = |ui: &egui::Ui, text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal.text).size().x;
+                    let wordmark_w = text_w(ui, crate::i18n::t("ClipCraft"), 15.0);
+                    let label_ws: Vec<f32> = tabs.iter().map(|(_, l)| text_w(ui, crate::i18n::t(l), 13.5)).collect();
+                    let tabs_w = |labels: bool, icons: bool| -> f32 {
+                        label_ws.iter().map(|w| if labels { w + 22.0 + if icons { 20.0 } else { 0.0 } } else { TAB_ICON_W }).sum::<f32>() + sp * 3.0
+                    };
+                    let pill_text = if paused { crate::i18n::t("Paused") } else { crate::i18n::t("Recording") };
+                    let widths = TopBarWidths {
+                        logo: 22.0 + 4.0,
+                        wordmark: wordmark_w + sp + 20.0,
+                        tabs_full: tabs_w(true, tab_icons),
+                        tabs_icons: tabs_w(false, true),
+                        right: THEME_SWITCH_W + sp + 4.0 + sp,
+                        pill_label: text_w(ui, pill_text, 12.5) + 34.0,
+                        pill_dot: PILL_DOT_W,
+                    };
+                    let fit = top_bar_fit(ui.available_width(), &widths);
+
                     // Logo: cyan→violet gradient tile with a dark clipboard glyph.
-                    let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                    let (r, logo) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                     th::gradient_rrect(ui.painter(), r, 6.0, pal.primary, pal.secret);
                     paint_glyph(ui.painter(), r.shrink(4.0), pal.on_primary);
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(crate::i18n::t("ClipCraft")).size(15.0).strong().color(pal.strong));
-                    ui.add_space(20.0);
+                    ui.add_space(4.0 - sp);
+                    if fit.wordmark {
+                        ui.add_space(sp);
+                        ui.label(RichText::new(crate::i18n::t("ClipCraft")).size(15.0).strong().color(pal.strong));
+                        ui.add_space(20.0);
+                    } else {
+                        logo.on_hover_text(crate::i18n::t("ClipCraft"));
+                        ui.add_space(sp + 6.0);
+                    }
 
                     // Tabs with a sliding pill + neon bar behind the active one.
                     let mut rects = Vec::new();
-                    let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
                     let bg_idx = ui.painter().add(egui::Shape::Noop);
                     let bar_idx = ui.painter().add(egui::Shape::Noop);
-                    let tab_icons = self.store.lock().unwrap().settings.tab_icons;
+                    let show_icons = tab_icons || !fit.tab_labels;
                     for (tab, label) in tabs {
                         use crate::icons::Icon;
                         let on = self.tab == tab;
@@ -42,15 +74,21 @@ impl ShelfApp {
                         };
                         let label = crate::i18n::t(label);
                         let g = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(13.5), pal.text);
-                        let iw = if tab_icons { 20.0 } else { 0.0 };
-                        let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 22.0 + iw, 30.0), Sense::click());
+                        let iw = if show_icons { 20.0 } else { 0.0 };
+                        let w = if fit.tab_labels { g.size().x + 22.0 + iw } else { TAB_ICON_W };
+                        let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
                         let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
                         let col = if on { pal.strong } else { lerp(pal.weak, pal.text, h) };
-                        let left = rect.center().x - (g.size().x + iw) / 2.0;
-                        if tab_icons {
-                            crate::icons::paint_at(ui.painter(), icon, pos2(left + 7.0, rect.center().y), 14.0, if on { pal.primary } else { col });
+                        let icon_col = if on { pal.primary } else { col };
+                        if fit.tab_labels {
+                            let left = rect.center().x - (g.size().x + iw) / 2.0;
+                            if show_icons {
+                                crate::icons::paint_at(ui.painter(), icon, pos2(left + 7.0, rect.center().y), 14.0, icon_col);
+                            }
+                            ui.painter().text(pos2(left + iw, rect.center().y), Align2::LEFT_CENTER, label, egui::FontId::proportional(13.5), col);
+                        } else {
+                            crate::icons::paint_at(ui.painter(), icon, rect.center(), 15.0, icon_col);
                         }
-                        ui.painter().text(pos2(left + iw, rect.center().y), Align2::LEFT_CENTER, label, egui::FontId::proportional(13.5), col);
                         let n = match tab {
                             Tab::History => "1",
                             Tab::Snippets => "2",
@@ -58,6 +96,7 @@ impl ShelfApp {
                             Tab::Settings => "4",
                         };
                         crate::theme::paint_hint(ui.ctx(), rect, &crate::theme::sc("⌥⌘", n));
+                        let resp = if fit.tab_labels { resp } else { resp.on_hover_text(label) };
                         if resp.clicked() {
                             self.tab = tab;
                             self.focus_search = true;
@@ -74,17 +113,9 @@ impl ShelfApp {
                         th::glow(ui.painter(), bar, 1, alpha(pal.primary, (40.0 * pal.glow) as u8), 12, 0, [0, 0]);
                     }
 
+                    // Quit lives in the tray menu and on ⌘Q / Ctrl+Q (and in the shortcuts card),
+                    // which leaves the bar room for the tabs.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self.screenshot.is_none()
-                            && crate::theme::Hint::hint(th::ghost_button(ui, "Quit", false), "⌘", "Q").on_hover_text(crate::i18n::t("Stop watching the clipboard and close")).clicked()
-                        {
-                            self.quitting = true;
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                        }
-                        let (paused, theme) = {
-                            let s = self.store.lock().unwrap();
-                            (s.paused, s.settings.theme)
-                        };
                         // Three-segment theme switch with a sliding thumb.
                         if let Some(t) = theme_switch(ui, theme) {
                             let mut s = self.store.lock().unwrap();
@@ -92,7 +123,9 @@ impl ShelfApp {
                             s.touch();
                         }
                         ui.add_space(4.0);
-                        if crate::theme::Hint::hint(recording_pill(ui, !paused), "⌥⌘", "P").on_hover_text(crate::i18n::t("Pause or resume saving what you copy")).clicked() {
+                        let pill = recording_pill(ui, !paused, fit.pill_label);
+                        let pill = if fit.pill_label { pill } else { pill.on_hover_text(pill_text) };
+                        if crate::theme::Hint::hint(pill, "⌥⌘", "P").on_hover_text(crate::i18n::t("Pause or resume saving what you copy")).clicked() {
                             let mut s = self.store.lock().unwrap();
                             s.paused = !s.paused;
                         }
@@ -334,7 +367,7 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
             crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
         };
         ui.colored_label(PRIVATE, msg);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button(crate::i18n::t("Ask for permission")).clicked() {
                 platform::ask_paste_permission();
             }
@@ -423,6 +456,83 @@ pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
 
 
 
+/// Width of a tab drawn as its icon alone.
+const TAB_ICON_W: f32 = 36.0;
+/// One segment of the Auto / Light / Dark switch.
+const THEME_SEG_W: f32 = 34.0;
+const THEME_SWITCH_W: f32 = THEME_SEG_W * 3.0 + 4.0;
+/// The recording pill without its label.
+const PILL_DOT_W: f32 = 26.0;
+
+/// What the top bar needs, in points (each part includes the spacing after it).
+pub(crate) struct TopBarWidths {
+    pub logo: f32,
+    pub wordmark: f32,
+    pub tabs_full: f32,
+    pub tabs_icons: f32,
+    /// Theme switch and gaps.
+    pub right: f32,
+    pub pill_label: f32,
+    pub pill_dot: f32,
+}
+
+/// Which parts of the top bar are drawn in full.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct TopBarFit {
+    pub wordmark: bool,
+    pub tab_labels: bool,
+    pub pill_label: bool,
+}
+
+/// Fit the top bar into `avail` points: first the "ClipCraft" wordmark goes, then the tab
+/// labels (icons stay, with the name on hover), then the pill's label. Nothing overlaps.
+pub(crate) fn top_bar_fit(avail: f32, w: &TopBarWidths) -> TopBarFit {
+    const GAP: f32 = 12.0; // breathing room between the tabs and the right-hand controls
+    let need = |f: TopBarFit| {
+        w.logo
+            + if f.wordmark { w.wordmark } else { 10.0 }
+            + if f.tab_labels { w.tabs_full } else { w.tabs_icons }
+            + GAP
+            + w.right
+            + if f.pill_label { w.pill_label } else { w.pill_dot }
+    };
+    let steps = [
+        TopBarFit { wordmark: true, tab_labels: true, pill_label: true },
+        TopBarFit { wordmark: false, tab_labels: true, pill_label: true },
+        TopBarFit { wordmark: false, tab_labels: false, pill_label: true },
+    ];
+    steps.into_iter().find(|f| need(*f) <= avail).unwrap_or(TopBarFit { wordmark: false, tab_labels: false, pill_label: false })
+}
+
+#[cfg(test)]
+mod top_bar_tests {
+    use super::*;
+
+    // Roughly the Portuguese labels ("Configurações", "Gravando").
+    const W: TopBarWidths =
+        TopBarWidths { logo: 26.0, wordmark: 98.0, tabs_full: 470.0, tabs_icons: 168.0, right: 122.0, pill_label: 94.0, pill_dot: PILL_DOT_W };
+
+    #[test]
+    fn the_top_bar_gives_up_parts_in_order_and_never_overlaps() {
+        let full = TopBarFit { wordmark: true, tab_labels: true, pill_label: true };
+        assert_eq!(top_bar_fit(900.0, &W), full);
+        assert_eq!(top_bar_fit(740.0, &W), TopBarFit { wordmark: false, ..full });
+        assert_eq!(top_bar_fit(600.0, &W), TopBarFit { wordmark: false, tab_labels: false, pill_label: true });
+        assert_eq!(top_bar_fit(300.0, &W), TopBarFit { wordmark: false, tab_labels: false, pill_label: false });
+        // Whatever is chosen fits whenever anything can.
+        for avail in (380..1200).step_by(10) {
+            let f = top_bar_fit(avail as f32, &W);
+            let need = W.logo
+                + if f.wordmark { W.wordmark } else { 10.0 }
+                + if f.tab_labels { W.tabs_full } else { W.tabs_icons }
+                + 12.0
+                + W.right
+                + if f.pill_label { W.pill_label } else { W.pill_dot };
+            assert!(need <= avail as f32, "{avail}: {f:?}");
+        }
+    }
+}
+
 /// The clipboard glyph inside the logo tile.
 fn paint_glyph(p: &egui::Painter, r: egui::Rect, col: Color32) {
     p.rect_stroke(r.shrink2(vec2(1.0, 0.0)), CornerRadius::same(2), Stroke::new(1.5, col), egui::StrokeKind::Inside);
@@ -433,17 +543,19 @@ fn paint_glyph(p: &egui::Painter, r: egui::Rect, col: Color32) {
 }
 
 /// "● Recording" pill whose dot pulses; hollow and still when paused.
-fn recording_pill(ui: &mut egui::Ui, on: bool) -> egui::Response {
+/// With `label` false only the dot is drawn (a tight top bar).
+fn recording_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     use crate::theme as th;
     let pal = th::pal(ui.ctx());
     let text = if on { crate::i18n::t("Recording") } else { crate::i18n::t("Paused") };
     let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(12.5), pal.text);
-    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 34.0, 26.0), Sense::click());
+    let w = if label { g.size().x + 34.0 } else { PILL_DOT_W };
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     let h = th::anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
     p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair_strong, pal.weak, h)), egui::StrokeKind::Inside);
-    let c = pos2(rect.left() + 14.0, rect.center().y);
+    let c = if label { pos2(rect.left() + 14.0, rect.center().y) } else { rect.center() };
     if on {
         // Pulse ring: 3.5 → 9px, fading out, every 1.6s.
         let t = th::time(ui.ctx());
@@ -458,7 +570,9 @@ fn recording_pill(ui: &mut egui::Ui, on: bool) -> egui::Response {
     } else {
         p.circle_stroke(c, 3.5, Stroke::new(1.3, pal.weak));
     }
-    p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.5), th::lerp(pal.text, pal.strong, h));
+    if label {
+        p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.5), th::lerp(pal.text, pal.strong, h));
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -467,7 +581,7 @@ fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> 
     use crate::theme as th;
     let pal = th::pal(ui.ctx());
     let opts = [(ThemeChoice::System, crate::icons::Icon::Auto), (ThemeChoice::Light, crate::icons::Icon::Sun), (ThemeChoice::Dark, crate::icons::Icon::Moon)];
-    let seg = vec2(40.0, 22.0);
+    let seg = vec2(THEME_SEG_W, 22.0);
     let (rect, _) = ui.allocate_exact_size(vec2(seg.x * 3.0 + 4.0, 26.0), Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
@@ -506,6 +620,8 @@ pub fn setup_style(ctx: &egui::Context) {
         s.spacing.button_padding = vec2(12.0, 6.0);
         s.spacing.interact_size.y = 26.0;
         s.spacing.menu_margin = Margin::same(8);
+        // A thin scroll handle stays visible, so a cut-off panel shows that it scrolls.
+        s.spacing.scroll.dormant_handle_opacity = 0.5;
         s.visuals.window_corner_radius = CornerRadius::same(14);
         s.visuals.menu_corner_radius = CornerRadius::same(10);
         s.visuals.popup_shadow = egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) };

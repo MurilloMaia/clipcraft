@@ -519,6 +519,20 @@ pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Paint one line of text no wider than `max_w`, cut with "…" by measured width.
+/// Returns the rect it took (empty when there is no room at all).
+pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, font: FontId, color: Color32, max_w: f32) -> Rect {
+    if max_w < 8.0 {
+        return Rect::from_min_size(pos, Vec2::ZERO);
+    }
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_w);
+    let g = p.layout_job(job);
+    let rect = anchor.anchor_size(pos, g.size());
+    p.galley(rect.min, g, color);
+    rect
+}
+
 /// A small keyboard key, like ⌘ or V.
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());

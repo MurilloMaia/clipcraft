@@ -83,6 +83,8 @@ impl Section {
 }
 
 const LABEL_W: f32 = 200.0;
+/// Below this much room beside the label column, labels go above their controls.
+const STACK_BELOW: f32 = 340.0;
 
 /// "How it works": the exact rules for spotting sensitive text, temporary items and secrets.
 fn how_it_works(ui: &mut egui::Ui) {
@@ -179,6 +181,16 @@ fn new_tag(p: &egui::Painter, left_center: egui::Pos2, pal: &crate::theme::Pal) 
 /// A form line: the label on the left (right-aligned), the controls on the right.
 fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let label = crate::i18n::t(label);
+    // Narrow card: the label goes above its controls instead of keeping a 200-point column
+    // that squeezes the text into three-word lines (#17).
+    if ui.available_width() < LABEL_W + STACK_BELOW {
+        if !label.is_empty() {
+            ui.label(RichText::new(label).strong());
+        }
+        ui.vertical(|ui| add(ui));
+        ui.add_space(6.0);
+        return;
+    }
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(vec2(LABEL_W, 22.0), Layout::right_to_left(Align::Center), |ui| {
             if !label.is_empty() {
@@ -328,42 +340,45 @@ impl ShelfApp {
             .exact_size(190.0)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(10)))
             .show(ui, |ui| {
-                ui.add_space(4.0);
-                use crate::theme::{self as th, alpha, anim, follow, lerp};
-                let pal = th::pal(ui.ctx());
-                let bar_idx = ui.painter().add(egui::Shape::Noop);
-                let mut active_y = None;
-                for sec in Section::ALL {
-                    let on = self.settings_section == sec;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
-                    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-                    let p = ui.painter();
-                    if on {
-                        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
-                        active_y = Some(rect.center().y);
-                    } else if h > 0.0 {
-                        p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+                // Scrolls when the window is too short for every section (#17).
+                egui::ScrollArea::vertical().id_salt("settings-nav-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.add_space(4.0);
+                    use crate::theme::{self as th, alpha, anim, follow, lerp};
+                    let pal = th::pal(ui.ctx());
+                    let bar_idx = ui.painter().add(egui::Shape::Noop);
+                    let mut active_y = None;
+                    for sec in Section::ALL {
+                        let on = self.settings_section == sec;
+                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
+                        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
+                        let p = ui.painter();
+                        if on {
+                            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
+                            active_y = Some(rect.center().y);
+                        } else if h > 0.0 {
+                            p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+                        }
+                        let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
+                        crate::icons::paint_at(p, sec.icon(), pos2(rect.left() + 18.0, rect.center().y), 15.0, if on { pal.primary } else { pal.weak });
+                        let tr = p.text(pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, sec.title(), egui::FontId::proportional(13.5), col);
+                        if sec == Section::Privacy {
+                            new_tag(p, pos2(tr.right() + 6.0, rect.center().y), &pal);
+                        }
+                        if resp.clicked() {
+                            self.settings_section = sec;
+                            self.recording = None;
+                        }
+                        ui.add_space(2.0);
                     }
-                    let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
-                    crate::icons::paint_at(p, sec.icon(), pos2(rect.left() + 18.0, rect.center().y), 15.0, if on { pal.primary } else { pal.weak });
-                    let tr = p.text(pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, sec.title(), egui::FontId::proportional(13.5), col);
-                    if sec == Section::Privacy {
-                        new_tag(p, pos2(tr.right() + 6.0, rect.center().y), &pal);
+                    if let Some(y) = active_y {
+                        // The neon bar slides between items.
+                        let y = follow(ui.ctx(), egui::Id::unique("settings-bar"), y, 0.20);
+                        let x = ui.min_rect().left();
+                        let bar = egui::Rect::from_center_size(pos2(x + 1.5, y), vec2(3.0, 18.0));
+                        th::glow(ui.painter(), bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
+                        ui.painter().set(bar_idx, egui::Shape::rect_filled(bar, CornerRadius::same(2), pal.primary));
                     }
-                    if resp.clicked() {
-                        self.settings_section = sec;
-                        self.recording = None;
-                    }
-                    ui.add_space(2.0);
-                }
-                if let Some(y) = active_y {
-                    // The neon bar slides between items.
-                    let y = follow(ui.ctx(), egui::Id::unique("settings-bar"), y, 0.20);
-                    let x = ui.min_rect().left();
-                    let bar = egui::Rect::from_center_size(pos2(x + 1.5, y), vec2(3.0, 18.0));
-                    th::glow(ui.painter(), bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
-                    ui.painter().set(bar_idx, egui::Shape::rect_filled(bar, CornerRadius::same(2), pal.primary));
-                }
+                });
             });
 
         egui::CentralPanel::default()
