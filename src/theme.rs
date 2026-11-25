@@ -1275,9 +1275,11 @@ mod tests {
     }
 
     /// #41: every text color reaches 4.5:1 on every surface text sits on, in both themes and
-    /// with every accent: the panels, the window backdrop (top and bottom), a hovered row and a
-    /// selected row. The review measured the light secondary text at 3.96 to 4.21:1 and the
-    /// light amber, orange and green at 3.2 to 3.8:1.
+    /// with every accent: the panels, the window backdrop (top and bottom), a selected row and
+    /// each kind of hovered row (History and Snippets rows, the lists in the side panels, the
+    /// pop-up's menu, egui's own menus and drop-downs) on what it sits on. The review measured
+    /// the light secondary text at 3.96 to 4.21:1 and the light amber, orange and green at 3.2
+    /// to 3.8:1.
     #[test]
     fn text_colors_reach_four_and_a_half_to_one_in_both_themes() {
         let mut low = Vec::new();
@@ -1286,15 +1288,33 @@ mod tests {
                 let pal = palette_for(dark, &Prefs { accent, ..Prefs::default() });
                 let theme = if dark { "dark" } else { "light" };
                 let (top, bottom) = backdrop_colors(dark);
-                let surfaces = [
-                    ("bg0", pal.bg0),
-                    ("bg1", pal.bg1),
-                    ("bg2", pal.bg2),
-                    ("backdrop top", top),
-                    ("backdrop bottom", bottom),
-                    ("selected row", over(alpha(pal.primary, 22), pal.bg1)),
-                    ("selected pop-up row", over(alpha(pal.primary, 30), pal.bg1)),
+                // A side panel (Settings, Secrets, Snippets folders): bg1, see-through by up to
+                // the most glass Settings → Appearance allows (`panel_fill_ctx`).
+                let glass_panel = alpha(pal.bg1, if dark { 255 - 60 } else { 255 - 40 });
+                let panels = [("panel", pal.bg1), ("glass panel at top", over(glass_panel, top)), ("glass panel at bottom", over(glass_panel, bottom))];
+                // The hover fills as the code paints them.
+                let list_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 14) };
+                let egui_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 18) };
+                let mut surfaces = vec![
+                    ("bg0".to_string(), pal.bg0),
+                    ("bg1".to_string(), pal.bg1),
+                    ("bg2".to_string(), pal.bg2),
+                    ("backdrop top".to_string(), top),
+                    ("backdrop bottom".to_string(), bottom),
+                    ("selected row".to_string(), over(alpha(pal.primary, 22), pal.bg1)),
+                    ("selected pop-up row".to_string(), over(alpha(pal.primary, 30), pal.bg1)),
+                    // A hovered History or Snippets row is filled with bg2 (its glow is outside).
+                    ("hovered History or Snippets row".to_string(), pal.bg2),
+                    // The pop-up's "Open ClipCraft" and "Settings…" menu, on the pop-up's bg1.
+                    ("hovered pop-up menu item".to_string(), over(alpha(pal.primary, 26), pal.bg1)),
+                    // egui's own menus (window fill bg2) and drop-downs in a panel (bg1).
+                    ("hovered egui item on bg1".to_string(), over(egui_hover, pal.bg1)),
+                    ("hovered egui item on bg2".to_string(), over(egui_hover, pal.bg2)),
                 ];
+                // `nav_item` (Settings sections, Secrets) and the Snippets folders.
+                for (panel_name, panel) in panels {
+                    surfaces.push((format!("hovered list item on {panel_name}"), over(list_hover, panel)));
+                }
                 let texts = [
                     ("strong", pal.strong),
                     ("text", pal.text),
@@ -1306,7 +1326,8 @@ mod tests {
                     ("danger", pal.danger),
                     ("success", pal.success),
                 ];
-                for (bg_name, bg) in surfaces {
+                for (bg_name, bg) in &surfaces {
+                    let bg = *bg;
                     for (name, col) in texts {
                         let r = contrast(col, bg);
                         if r < 4.5 {
