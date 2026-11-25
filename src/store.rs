@@ -454,6 +454,14 @@ pub struct Settings {
     pub popup_desc_secs: u32,
 }
 
+impl Settings {
+    /// The settings of a new install: the defaults, plus what the system already says about
+    /// the person (Reduce motion, #42).
+    pub fn first_install() -> Self {
+        Self { reduce_motion: crate::platform::system_reduces_motion().unwrap_or(false), ..Self::default() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -644,6 +652,9 @@ impl Store {
             }
             let _ = std::fs::create_dir_all(dir.join("images"));
             s.first_run = !dir.join("settings.json").exists();
+            if s.first_run {
+                s.settings = Settings::first_install();
+            }
             if let Ok(b) = std::fs::read(dir.join("settings.json")) {
                 if let Ok(v) = serde_json::from_slice::<Settings>(&b) {
                     s.settings = v;

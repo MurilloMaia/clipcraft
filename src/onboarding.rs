@@ -385,7 +385,7 @@ impl ShelfApp {
         {
             let mut s = self.store.lock().unwrap();
             was_login = s.settings.launch_at_login;
-            s.settings = Settings::default();
+            s.settings = Settings::first_install();
             if level != ResetLevel::Settings {
                 s.clear(false);
             }
