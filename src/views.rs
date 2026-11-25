@@ -21,6 +21,7 @@ impl ShelfApp {
                     let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
                     let tab_icons = self.store.lock().unwrap().settings.tab_icons;
                     let paused = self.store.lock().unwrap().paused;
+                    let update_dot = self.update_available().is_some();
                     // Measure first, then drop the wordmark, the tab labels and the pill's
                     // label (in that order) until everything fits on one line (#17).
                     let text_w = |ui: &egui::Ui, text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal.text).size().x;
@@ -93,8 +94,19 @@ impl ShelfApp {
                             Tab::Settings => "4",
                         };
                         crate::theme::paint_hint(ui.ctx(), rect, &crate::theme::sc("⌥⌘", n));
+                        // The quiet "new version" indicator (#74): a small dot, nothing more.
+                        let newer = tab == Tab::Settings && update_dot;
+                        if newer {
+                            update_dot_at(ui.painter(), pos2(rect.right() - 5.0, rect.top() + 6.0), &pal);
+                        }
                         th::accessible(ui, &resp, rect, 8, egui::Role::Tab, label, Some(on));
-                        let resp = if fit.tab_labels { resp } else { resp.on_hover_text(label) };
+                        let news = crate::i18n::t("A new version of ClipCraft is available");
+                        let resp = match (newer, fit.tab_labels) {
+                            (false, true) => resp,
+                            (false, false) => resp.on_hover_text(label),
+                            (true, true) => resp.on_hover_text(news),
+                            (true, false) => resp.on_hover_text(format!("{label}\n{news}")),
+                        };
                         if resp.clicked() {
                             self.tab = tab;
                             self.focus_search = true;
@@ -588,6 +600,13 @@ pub(crate) fn badge_text(col: Color32, fill: Color32, pal: &crate::theme::Pal) -
 
 
 
+
+/// The quiet "a new version is out" dot (#74), on the Settings tab and beside About. Ringed in
+/// the bar's color so it stays a separate dot on the tab's pill.
+pub(crate) fn update_dot_at(p: &egui::Painter, center: egui::Pos2, pal: &crate::theme::Pal) {
+    p.circle_filled(center, 4.5, pal.bg1);
+    p.circle_filled(center, 3.2, pal.primary);
+}
 
 /// Width of a tab drawn as its icon alone.
 const TAB_ICON_W: f32 = 36.0;

@@ -116,7 +116,98 @@ fn heading(ui: &mut egui::Ui, text: &str) {
     crate::views::section_header(ui, text, pal.weak, None);
 }
 
+/// The line About shows for the update check (#74), when no newer version is known: what the
+/// last check found, or how checks happen. A failed automatic check says nothing; a failed check
+/// that was asked for says so plainly. Returns (text, ok) for `status`.
+fn update_line(state: &crate::update::State, auto: bool) -> (String, Option<bool>) {
+    use crate::update::Outcome;
+    if state.checking {
+        return (t("Checking for updates…").to_string(), None);
+    }
+    match &state.last {
+        Some(Outcome::UpToDate) => (tf("ClipCraft is up to date (version {}).", &[&crate::update::running_version()]), Some(true)),
+        Some(Outcome::NoInfo) => (t("No update information is published yet.").to_string(), None),
+        Some(Outcome::Failed(_)) if state.manual => (t("Couldn't check for updates. Try again later.").to_string(), None),
+        _ if auto => (t("ClipCraft checks for updates once a day.").to_string(), None),
+        _ => (t("Automatic update checks are off.").to_string(), None),
+    }
+}
+
+/// Release notes are Markdown (from CHANGELOG.md): show them as plain text, without the
+/// heading marks, with bullets for list items and the link syntax reduced to its words.
+fn notes_as_text(md: &str) -> String {
+    let link = markdown_link();
+    md.lines()
+        .map(|l| {
+            let l = l.trim_end();
+            let l = if l.trim_start().starts_with('#') { l.trim_start().trim_start_matches('#').trim_start() } else { l };
+            let l = match l.trim_start().strip_prefix("- ").or_else(|| l.trim_start().strip_prefix("* ")) {
+                Some(rest) => format!("•  {rest}"),
+                None => l.to_string(),
+            };
+            link.replace_all(&l, "$1").replace("**", "").replace('`', "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `[words](link)` → the words.
+fn markdown_link() -> &'static regex::Regex {
+    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RX.get_or_init(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap())
+}
+
 impl ShelfApp {
+    /// About → Updates: the newer version with its notes and release page, or where the check
+    /// stands, and "Check for updates".
+    fn about_updates(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, st: &crate::store::Settings) {
+        let pal = th::pal(ctx);
+        let state = self.updates.lock().unwrap().clone();
+        let newer = state.available(st.update_known.as_ref()).cloned();
+        if let Some(r) = &newer {
+            ui.horizontal(|ui| {
+                let (dot, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+                crate::views::update_dot_at(ui.painter(), dot.center(), &pal);
+                ui.add(egui::Label::new(RichText::new(tf("Version {} is available", &[&r.version])).size(14.5).strong().color(pal.strong)).wrap());
+            });
+            ui.label(RichText::new(tf("You have version {}.", &[&crate::update::running_version()])).size(12.0).color(pal.weak));
+            if !r.notes.is_empty() {
+                ui.add_space(4.0);
+                egui::Frame::new()
+                    .fill(alpha(pal.primary, 10))
+                    .stroke(Stroke::new(1.0, alpha(pal.primary, 40)))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        egui::ScrollArea::vertical().id_salt("update-notes").max_height(120.0).show(ui, |ui| {
+                            ui.add(egui::Label::new(RichText::new(notes_as_text(&r.notes)).size(12.0).color(pal.text)).wrap());
+                        });
+                    });
+            }
+        } else {
+            let (text, ok) = update_line(&state, st.check_updates);
+            status(ui, ok, &text, None);
+        }
+        let last = if state.finished_at > 0 { state.finished_at } else { st.update_last_check };
+        if last > 0 && !state.checking {
+            ui.label(RichText::new(tf("Last checked {}.", &[&crate::store::shown_date(last)])).size(12.0).color(pal.weak));
+        }
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(r) = newer.as_ref().filter(|r| crate::update::is_release_page(&r.url)) {
+                if th::ghost_icon(ui, Some(Icon::Expand), "Open the release page", false).on_hover_text(&r.url).clicked() {
+                    crate::platform::open_url(&r.url);
+                }
+            }
+            ui.add_enabled_ui(!state.checking, |ui| {
+                if th::ghost_button(ui, "Check for updates", false).clicked() {
+                    self.check_for_updates(ctx);
+                }
+            });
+        });
+    }
+
     pub(crate) fn about(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let pal = th::pal(ctx);
         let (stats, st, paused, place, data_dir, in_db) = {
@@ -169,6 +260,10 @@ impl ShelfApp {
             )
             .wrap(),
         );
+
+        // ---------------------------------------------------------------- updates
+        heading(ui, "UPDATES");
+        self.about_updates(ui, ctx, &st);
 
         // ---------------------------------------------------------------- library
         heading(ui, "YOUR LIBRARY RIGHT NOW");
@@ -263,8 +358,14 @@ impl ShelfApp {
 
         // ---------------------------------------------------------------- privacy
         heading(ui, "YOUR PRIVACY");
+        // True to the settings: the update check is the one request ClipCraft makes (#74).
+        let online = if st.check_updates {
+            "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name."
+        } else {
+            "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”."
+        };
         for line in [
-            "Everything stays on this computer: no account, no sync, and ClipCraft never connects to the internet.",
+            online,
             "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.",
             "Secret values live only in your system's vault. ClipCraft's files hold just their names.",
             "What you copy in the apps on your Exclude list is never saved.",
@@ -364,6 +465,42 @@ mod tests {
         assert_eq!(platform_label("windows", "aarch64"), "Windows, 64-bit ARM");
         assert_eq!(platform_label("linux", "x86_64"), "Linux, 64-bit Intel or AMD");
         assert_eq!(platform_label("freebsd", "riscv64"), "freebsd, riscv64");
+    }
+
+    #[test]
+    fn release_notes_read_as_plain_text() {
+        let md = "### Added\n- Check for a new version ([#74](https://github.com/x/y/issues/74)).\n* **Bold** and `code`\n\nPlain line";
+        assert_eq!(super::notes_as_text(md), "Added\n•  Check for a new version (#74).\n•  Bold and code\n\nPlain line");
+    }
+
+    /// #74: an automatic check that fails says nothing; one that was asked for says so; 404
+    /// (nothing published yet) is information, not an error.
+    #[test]
+    fn update_line_is_quiet_about_automatic_failures() {
+        use crate::update::{Failure, Outcome, State};
+        let failed = |manual| State { last: Some(Outcome::Failed(Failure::Timeout)), manual, ..Default::default() };
+        let quiet = super::update_line(&State::default(), true);
+        assert_eq!(super::update_line(&failed(false), true), quiet, "automatic: as if nothing happened");
+        assert_eq!(super::update_line(&failed(true), true).0, "Couldn't check for updates. Try again later.");
+        let no_info = State { last: Some(Outcome::NoInfo), ..Default::default() };
+        assert_eq!(super::update_line(&no_info, true), ("No update information is published yet.".to_string(), None));
+        let ok = State { last: Some(Outcome::UpToDate), ..Default::default() };
+        assert_eq!(super::update_line(&ok, true).1, Some(true));
+        assert!(super::update_line(&ok, true).0.contains(env!("CARGO_PKG_VERSION")));
+        assert_eq!(super::update_line(&State::default(), false).0, "Automatic update checks are off.");
+        let checking = State { checking: true, last: Some(Outcome::UpToDate), ..Default::default() };
+        assert_eq!(super::update_line(&checking, true).0, "Checking for updates…");
+    }
+
+    /// The privacy lines are picked from a list, so the source check can't see them.
+    #[test]
+    fn privacy_lines_about_going_online_are_translated() {
+        for en in [
+            "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.",
+            "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.",
+        ] {
+            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+        }
     }
 
     #[test]

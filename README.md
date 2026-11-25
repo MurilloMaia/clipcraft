@@ -69,12 +69,24 @@ screenshot checks). These are read only with `--screenshot`:
   as code.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
   focus ring (e.g. `3` on History is the third filter chip).
+- `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
+  Settings → About and the quiet indicators (the dot on Settings and beside About), with no
+  network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
+  nothing published yet (404), or a check still running. Use it with
+  `CLIPCRAFT_START_TAB=settings:about`. The app never checks for updates during a
+  `--screenshot` run.
 
 ## Data
 
 History, snippets and settings live in a `ClipCraft` folder in the user's data
 directory (`~/Library/Application Support/ClipCraft` on macOS). Secrets live in the
 system keychain under the service name `ClipCraft`.
+
+## Updates
+
+Once a day, ClipCraft sends one HTTPS request to this repository's GitHub Releases to see
+whether a newer version is out. It sends no personal data. You can switch this off in
+Settings → Privacy & secrets. See [docs/updates.md](docs/updates.md).
 
 ## License
 

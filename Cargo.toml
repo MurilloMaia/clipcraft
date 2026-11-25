@@ -19,6 +19,7 @@ plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sys-locale = "0.3.2"
@@ -28,9 +29,16 @@ winit = { version = "0.30.13", default-features = false }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 enigo = "0.6.1"
 
+# The update check (#74) is one HTTPS GET, made with ureq. On macOS and Windows it uses the
+# system's own TLS (Security.framework, SChannel): no OpenSSL and nothing to compile in C.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # Which app is in front, on X11 (already used by enigo and arboard; pure Rust).
 x11rb = "0.14"
+# The update check on Linux: rustls with the Mozilla root list, so no OpenSSL either.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi"] }

@@ -15,6 +15,20 @@ pub fn open_folder(path: &std::path::Path) {
     let _ = std::process::Command::new(program).arg(path).spawn();
 }
 
+/// Open a web page in the default browser. Only https links: nothing else is ever opened.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    // Not `cmd /C start`, which would read the & in a link as a second command.
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 /// Step the window aside. With a tray icon it goes fully into the tray
 /// (and on macOS the Dock icon goes away too when `hide_dock` is set).
 pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {

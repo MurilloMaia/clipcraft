@@ -10,6 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Added
+- ClipCraft can tell you when a new version is out. Once a day it checks this project's
+  GitHub Releases, or you can check any time with "Check for updates" in Settings → About
+  or in the menu-bar / tray menu. About shows the new version with its release notes and a
+  link to the release page. A small dot on Settings and a line in the tray menu point to it,
+  and there are no pop-ups. (#74)
+- The check sends one request whose User-Agent holds only the app version and the system
+  name. It never sends anything you copied. Switch it off with "Check for updates
+  automatically" in Settings → Privacy & secrets. The welcome and About now say this. (#74)
+
 ### Fixed
 - Pressing Tab onto a History filter chip that is partly hidden in a narrow window now
   scrolls the chip row so the chip is fully visible, clear of the ‹ › buttons.

@@ -633,6 +633,8 @@ pub struct ShelfApp {
     pub(crate) min_size_sent: Option<egui::Vec2>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
+    /// Where the update check stands (#74), shared with its background thread.
+    pub(crate) updates: crate::update::Shared,
 }
 
 impl ShelfApp {
@@ -740,6 +742,7 @@ impl ShelfApp {
             manual: crate::shortcuts::Manual::default(),
             min_size_sent: None,
             close_hint: false,
+            updates: Default::default(),
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -813,9 +816,15 @@ impl ShelfApp {
                 },
                 _ => {}
             }
+            // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
+            // that update-check state, with no network (#74).
+            if let Some(st) = std::env::var("CLIPCRAFT_UPDATE").ok().as_deref().and_then(crate::update::demo_state) {
+                app.updates = Arc::new(Mutex::new(st));
+            }
         }
 
         if screenshot.is_none() {
+            crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
             app.clipboard = arboard::Clipboard::new().ok();
             crate::monitor::spawn(store, ctx.clone());
             match GlobalHotKeyManager::new() {
@@ -1304,6 +1313,20 @@ impl ShelfApp {
         platform::hide(ctx, self.tray.is_some(), self.tray.is_some() && hide_dock);
     }
 
+    /// The newer version to point at (this session's check, or the one remembered in settings).
+    pub(crate) fn update_available(&self) -> Option<crate::update::Release> {
+        let known = self.store.lock().unwrap().settings.update_known.clone();
+        self.updates.lock().unwrap().available(known.as_ref()).cloned()
+    }
+
+    /// "Check for updates" (About, tray menu): in the background; About shows the answer.
+    pub(crate) fn check_for_updates(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        crate::update::check_now(self.updates.clone(), self.store.clone(), ctx.clone());
+    }
+
     fn ensure_tray(&mut self) {
         if self.tray.is_none() {
             match crate::tray::Tray::new(self.store.lock().unwrap().settings.tray_icon_style) {
@@ -1331,8 +1354,9 @@ impl ShelfApp {
             self.tray = None;
             platform::show(ctx);
         }
+        let newer = self.update_available().map(|r| r.version);
         if let Some(t) = &mut self.tray {
-            t.refresh(&mut self.store.lock().unwrap());
+            t.refresh(&mut self.store.lock().unwrap(), newer.as_deref());
         }
 
         let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock().unwrap());
@@ -1348,6 +1372,15 @@ impl ShelfApp {
                         _ => Tab::History,
                     };
                     self.focus_search = true;
+                    self.show_full(ctx);
+                }
+                // Both open Settings → About, where the answer shows (never a pop-up).
+                Action::ShowUpdate | Action::CheckUpdates => {
+                    if matches!(action, Action::CheckUpdates) {
+                        self.check_for_updates(ctx);
+                    }
+                    self.tab = Tab::Settings;
+                    self.settings_section = crate::settings_ui::Section::About;
                     self.show_full(ctx);
                 }
                 Action::IgnoreNext => {

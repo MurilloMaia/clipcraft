@@ -452,6 +452,14 @@ pub struct Settings {
     /// Quick pop-up: seconds the selection rests on a snippet before its description opens
     /// in a side panel (0: never on its own).
     pub popup_desc_secs: u32,
+    // Updates (#74; added in 0.5, older settings files get the defaults)
+    /// Ask GitHub once a day whether a newer version is out.
+    pub check_updates: bool,
+    /// When the last update check started (seconds since 1970; 0: never).
+    pub update_last_check: u64,
+    /// The newer release the last check found, kept so About and the quiet indicator still
+    /// show it after a restart. Cleared when a check says the app is up to date.
+    pub update_known: Option<crate::update::Release>,
 }
 
 impl Settings {
@@ -550,6 +558,9 @@ impl Default for Settings {
             code_indent: 4,
             code_format_on_convert: false,
             popup_desc_secs: 2,
+            check_updates: true,
+            update_last_check: 0,
+            update_known: None,
         }
     }
 }

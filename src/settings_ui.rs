@@ -462,6 +462,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let update_dot = self.update_available().is_some();
         Panel::left("settings-nav")
             .resizable(false)
             .exact_size(190.0)
@@ -490,6 +491,9 @@ impl ShelfApp {
                         let tr = p.text(pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, sec.title(), egui::FontId::proportional(13.5), col);
                         if sec == Section::Privacy {
                             new_tag(p, pos2(tr.right() + 6.0, rect.center().y), rect.right() + 8.0, &pal);
+                        }
+                        if sec == Section::About && update_dot {
+                            crate::views::update_dot_at(p, pos2(tr.right() + 9.0, rect.center().y), &pal);
                         }
                         th::accessible(ui, &resp, rect, 9, egui::Role::Tab, sec.title(), Some(on));
                         if resp.clicked() {
@@ -1313,6 +1317,11 @@ impl ShelfApp {
             }
         });
         group_end(ui);
+        row(ui, "Updates", |ui| {
+            ui.checkbox(&mut st.check_updates, crate::i18n::t("Check for updates automatically"));
+            note(ui, "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.");
+        });
+        group_end(ui);
         let dir = self.store.lock().unwrap().data_dir.clone();
         row(ui, "Your data", |ui| {
             let where_ = dir.map(|d| d.display().to_string()).unwrap_or_else(|| "memory only (sample data)".into());
@@ -1538,8 +1547,9 @@ mod tests {
         for (k, v) in old.as_object().unwrap() {
             assert_eq!(again.get(k), Some(v), "setting {k} changed");
         }
-        // The one new field gets its default.
+        // The new fields get their defaults.
         assert_eq!(st.max_age_days_last, 30);
+        assert!(st.check_updates && st.update_last_check == 0 && st.update_known.is_none());
 
         // And the new screens show the same choices.
         assert_eq!(st.max_age_days, 7, "age limit on, 7 days");
@@ -1552,6 +1562,29 @@ mod tests {
         assert!(st.code_auto_detect && st.code_format_on_convert && st.code_indent == 2);
         let found = ignore_presets(&st.ignore_patterns);
         assert_eq!(found, IgnorePresets { six: true, long: true, words: vec!["password".into()], other: vec![2] });
+    }
+
+    /// #74: a settings.json from 0.4 (no update fields) loads with update checks on, never
+    /// checked; and what a check remembers is written back and read again.
+    #[test]
+    fn update_settings_load_from_old_files_and_round_trip() {
+        let mut old: serde_json::Value = serde_json::from_str(OLD_SETTINGS).unwrap();
+        assert!(old.get("check_updates").is_none(), "really an old file");
+        let st: store::Settings = serde_json::from_value(old.clone()).unwrap();
+        assert!(st.check_updates, "on by default");
+        assert_eq!((st.update_last_check, st.update_known.clone()), (0, None));
+        assert!(crate::update::due(st.check_updates, st.update_last_check, store::now_secs()), "checks soon after the upgrade");
+
+        old["check_updates"] = false.into();
+        old["update_last_check"] = 1_800_000_000u64.into();
+        old["update_known"] = serde_json::json!({"version": "0.5.0", "url": "https://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0", "notes": "New"});
+        let st: store::Settings = serde_json::from_value(old).unwrap();
+        assert!(!st.check_updates);
+        assert_eq!(st.update_last_check, 1_800_000_000);
+        assert_eq!(st.update_known.as_ref().map(|r| r.version.as_str()), Some("0.5.0"));
+        let again: store::Settings = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        assert_eq!(again.update_known, st.update_known);
+        assert!(!crate::update::due(again.check_updates, 0, store::now_secs()), "off stays off");
     }
 
     #[test]

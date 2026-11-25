@@ -67,9 +67,9 @@ impl ShelfApp {
         let Some(mut w) = self.welcome.take() else { return };
         let pal = th::pal(ctx);
         let mut done = false;
-        let (lang, hotkey, privacy) = {
+        let (lang, hotkey, privacy, updates) = {
             let s = self.store.lock().unwrap();
-            (s.settings.language, s.settings.hotkey_history.clone(), privacy_line(&s.settings))
+            (s.settings.language, s.settings.hotkey_history.clone(), privacy_line(&s.settings), updates_line(&s.settings))
         };
         let mac = cfg!(target_os = "macos");
         crate::theme::dialog(ctx, egui::Id::unique("welcome")).show(ctx, |ui| {
@@ -154,6 +154,7 @@ impl ShelfApp {
                 n += 1;
                 step(ui, n, t("Private by default"), |ui| {
                     ui.add(egui::Label::new(RichText::new(&privacy).color(pal.weak)).wrap());
+                    ui.add(egui::Label::new(RichText::new(updates).color(pal.weak)).wrap());
                 });
 
                 // Clipy: only on a Mac, and only when Clipy's settings file was found.
@@ -445,6 +446,15 @@ fn privacy_line(st: &Settings) -> String {
         SensitiveAction::Expire => tf("Passwords and card numbers you copy are spotted, hidden, and removed after {} s.", &[&st.sensitive_ttl_secs]),
         SensitiveAction::Ignore => t("Passwords and card numbers you copy are spotted and never saved.").to_string(),
         SensitiveAction::Keep => t("Passwords and card numbers you copy are spotted, hidden, and never written to disk.").to_string(),
+    }
+}
+
+/// The welcome's line on the update check (#74), true to the setting.
+fn updates_line(st: &Settings) -> &'static str {
+    if st.check_updates {
+        t("ClipCraft checks for updates once a day, sending only its version and your system's name. You can turn this off in Settings → Privacy & secrets.")
+    } else {
+        t("Automatic update checks are off. You can turn them on in Settings → Privacy & secrets.")
     }
 }
 
