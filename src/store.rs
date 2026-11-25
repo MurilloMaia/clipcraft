@@ -1080,7 +1080,7 @@ impl Store {
         self.touch();
     }
 
-    fn image_path(&self, id: u64) -> Option<PathBuf> {
+    pub(crate) fn image_path(&self, id: u64) -> Option<PathBuf> {
         self.data_dir
             .as_ref()
             .map(|d| d.join("images").join(format!("{id}.png")))

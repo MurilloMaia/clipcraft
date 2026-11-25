@@ -23,6 +23,7 @@ mod snippets_ui;
 mod store;
 mod theme;
 mod tray;
+mod undo;
 mod views;
 #[cfg(target_os = "linux")]
 mod x11_front;
