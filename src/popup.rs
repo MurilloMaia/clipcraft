@@ -1,6 +1,6 @@
 //! Quick pop-up: when the shortcut is pressed (and Settings → General says so), the window turns
 //! into a small borderless list — search, pick, paste, gone — like a menu. Ideas from Maccy:
-//! a preview panel with details, search modes with highlighted matches, app icons, colour
+//! a preview panel with details, search modes with highlighted matches, app icons, color
 //! swatches, picture thumbnails, keys to pin / delete / preview, and a footer.
 
 use crate::app::{How, Pick, ShelfApp};
@@ -268,11 +268,11 @@ impl ShelfApp {
         let ppp = ctx.pixels_per_point();
         let screen = platform::screen_under_cursor(ppp);
         let monitor = ctx.input(|i| i.viewport().monitor_size);
-        let centre_of = |r: egui::Rect| pos2(r.center().x - size.x / 2.0, r.center().y - size.y / 2.0);
+        let center_of = |r: egui::Rect| pos2(r.center().x - size.x / 2.0, r.center().y - size.y / 2.0);
         let at = match position {
             PopupPosition::Cursor => platform::cursor_position(ppp).map(|p| platform::place_near(p, size, screen)),
-            PopupPosition::ScreenCenter => screen.map(centre_of),
-            PopupPosition::LastPosition => last.map(|(x, y)| pos2(x, y)).or_else(|| screen.map(centre_of)),
+            PopupPosition::ScreenCenter => screen.map(center_of),
+            PopupPosition::LastPosition => last.map(|(x, y)| pos2(x, y)).or_else(|| screen.map(center_of)),
             PopupPosition::MenuIcon => self
                 .tray
                 .as_ref()
@@ -838,7 +838,7 @@ impl ShelfApp {
                         x += sz.x * s + 8.0;
                     }
                 }
-                // Colour swatch for colour codes.
+                // Color swatch for color codes.
                 if st.popup_color_swatch && c.sensitive.is_none() {
                     if let Some(col) = c.text().and_then(color_code) {
                         let r = egui::Rect::from_center_size(pos2(x + 7.0, cy), vec2(14.0, 14.0));

@@ -41,13 +41,21 @@ mod tests {
         epaint::text::{Fonts, TextOptions},
     };
 
-    /// The characters outside ASCII in the string and char literals of a Rust file, leaving out
-    /// comments and the file's test module (test data is never drawn).
+    /// The characters outside ASCII in the string and char literals of a Rust file, written as
+    /// themselves or as `\u{…}` escapes, leaving out comments and test-only items (`#[cfg(test)]`
+    /// modules, functions and imports, wherever they are in the file: test data is never drawn).
     fn literal_chars(src: &str) -> Vec<char> {
-        let src = src.split("#[cfg(test)]\nmod tests").next().unwrap_or(src);
         let b: Vec<char> = src.chars().collect();
         let mut out = Vec::new();
+        // Inside a test-only item: Some(brace depth), or Some(0) until its body opens.
+        let mut skip: Option<usize> = None;
+        let mut opened = false;
         let mut i = 0;
+        let mut push = |c: char, skip: &Option<usize>| {
+            if skip.is_none() && !c.is_ascii() {
+                out.push(c);
+            }
+        };
         while i < b.len() {
             let c = b[i];
             let next = b.get(i + 1).copied();
@@ -60,8 +68,17 @@ mod tests {
                     i += 1;
                 }
                 i += 2;
+            } else if c == '#' && next == Some('[') && skip.is_none() {
+                // An attribute: is it `#[cfg(test)]` (or `all(…, test, …)`)?
+                let end = (i..b.len()).find(|&j| b[j] == ']').unwrap_or(b.len());
+                let attr: String = b[i + 2..end].iter().filter(|c| !c.is_whitespace()).collect();
+                if cfg_is_test(&attr) {
+                    skip = Some(0);
+                    opened = false;
+                }
+                i = end + 1;
             } else if c == 'r' && matches!(next, Some('"' | '#')) && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_')) {
-                // A raw string: r"…" or r#"…"#.
+                // A raw string: r"…" or r#"…"# (no escapes in it).
                 let mut j = i + 1;
                 let mut hashes = 0;
                 while b.get(j) == Some(&'#') {
@@ -74,9 +91,7 @@ mod tests {
                 }
                 j += 1;
                 while j < b.len() && !(b[j] == '"' && (0..hashes).all(|k| b.get(j + 1 + k) == Some(&'#'))) {
-                    if !b[j].is_ascii() {
-                        out.push(b[j]);
-                    }
+                    push(b[j], &skip);
                     j += 1;
                 }
                 i = j + 1 + hashes;
@@ -84,30 +99,107 @@ mod tests {
                 let mut j = i + 1;
                 while j < b.len() && b[j] != '"' {
                     if b[j] == '\\' {
+                        let (ch, len) = escape(&b[j..]);
+                        if let Some(ch) = ch {
+                            push(ch, &skip);
+                        }
+                        j += len;
+                    } else {
+                        push(b[j], &skip);
                         j += 1;
-                    } else if !b[j].is_ascii() {
-                        out.push(b[j]);
                     }
-                    j += 1;
                 }
                 i = j + 1;
+            } else if c == '\'' && next == Some('\\') {
+                // An escaped char literal like '\n' or '\u{2318}'.
+                let (ch, len) = escape(&b[i + 1..]);
+                if let Some(ch) = ch {
+                    push(ch, &skip);
+                }
+                i += 1 + len + 1;
             } else if c == '\'' && b.get(i + 2) == Some(&'\'') {
                 // A char literal like '…' (not a lifetime).
-                if !b[i + 1].is_ascii() {
-                    out.push(b[i + 1]);
-                }
+                push(b[i + 1], &skip);
                 i += 3;
             } else {
+                // Track the extent of a test-only item: up to its `;`, or its matching `}`.
+                if let Some(depth) = skip {
+                    match c {
+                        ';' if !opened => skip = None,
+                        '{' => {
+                            opened = true;
+                            skip = Some(depth + 1);
+                        }
+                        '}' if opened => skip = if depth <= 1 { None } else { Some(depth - 1) },
+                        _ => {}
+                    }
+                }
                 i += 1;
             }
         }
         out
     }
 
+    /// `cfg(test)`, or `cfg(all(…))` with `test` among its parts (not `not(test)`).
+    fn cfg_is_test(attr: &str) -> bool {
+        let Some(pred) = attr.strip_prefix("cfg(").and_then(|p| p.strip_suffix(')')) else { return false };
+        if pred == "test" {
+            return true;
+        }
+        let Some(parts) = pred.strip_prefix("all(").and_then(|p| p.strip_suffix(')')) else { return false };
+        let mut depth = 0;
+        let mut part = String::new();
+        let mut found = false;
+        for ch in parts.chars().chain([',']) {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    found |= part == "test";
+                    part.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            part.push(ch);
+        }
+        found
+    }
+
+    /// The character a backslash escape stands for (None for ASCII-only ones such as `\n`), and
+    /// how many characters the escape takes, from the backslash on.
+    fn escape(s: &[char]) -> (Option<char>, usize) {
+        if s.get(1) == Some(&'u') && s.get(2) == Some(&'{') {
+            if let Some(close) = s.iter().position(|&c| c == '}') {
+                let hex: String = s[3..close].iter().filter(|&&c| c != '_').collect();
+                return (u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32), close + 1);
+            }
+        }
+        (None, 2)
+    }
+
     #[test]
     fn literal_chars_skips_comments_and_tests() {
         let src = "// ⌘ comment\nlet a = \"⌥ x\"; /* ⇧ */ let c = '✓'; let r = r#\"⏎\"#; fn f<'a>() {}\n#[cfg(test)]\nmod tests { \"日\" }";
         assert_eq!(literal_chars(src), vec!['⌥', '✓', '⏎']);
+    }
+
+    /// Code after a test module is still read, and only the test items themselves are skipped.
+    #[test]
+    fn literal_chars_reads_on_after_a_test_module() {
+        let src = "#[cfg(test)]\nmod tests { fn f() { let x = \"日\"; if a { \"本\" } } }\nfn later() { \"→\" }\n\
+                   #[cfg(test)]\nuse std::fmt; const A: &str = \"←\";\n\
+                   #[cfg(all(test, target_os = \"macos\"))]\nmod mac { \"語\" }\n\
+                   #[cfg(not(test))]\nfn live() { \"✕\" }\n\
+                   #[cfg(test)]\nfn helper() { \"{}\"; '}'; \"⌘\" }\nfn last() { \"⚠\" }";
+        assert_eq!(literal_chars(src), vec!['→', '←', '✕', '⚠']);
+    }
+
+    /// `\u{…}` escapes count, in strings and in char literals.
+    #[test]
+    fn literal_chars_reads_unicode_escapes() {
+        let src = r#"let a = "x\u{2318}y\n"; let b = '\u{21E7}'; let c = '\n'; let d = "\u{1F_512}"; let e = '\'';"#;
+        assert_eq!(literal_chars(src), vec!['⌘', '⇧', '🔒']);
     }
 
     /// Every symbol the app writes in a string, in any file and either language, is in a font

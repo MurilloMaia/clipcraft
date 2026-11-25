@@ -20,10 +20,7 @@ impl ShelfApp {
                     let sp = ui.spacing().item_spacing.x;
                     let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
                     let tab_icons = self.store.lock().unwrap().settings.tab_icons;
-                    let (paused, theme) = {
-                        let s = self.store.lock().unwrap();
-                        (s.paused, s.settings.theme)
-                    };
+                    let paused = self.store.lock().unwrap().paused;
                     // Measure first, then drop the wordmark, the tab labels and the pill's
                     // label (in that order) until everything fits on one line (#17).
                     let text_w = |ui: &egui::Ui, text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal.text).size().x;
@@ -38,7 +35,7 @@ impl ShelfApp {
                         wordmark: wordmark_w + sp + 20.0,
                         tabs_full: tabs_w(true, tab_icons),
                         tabs_icons: tabs_w(false, true),
-                        right: THEME_SWITCH_W + sp + 4.0 + sp,
+                        right: sp,
                         pill_label: text_w(ui, pill_text, 12.5) + 34.0,
                         pill_dot: PILL_DOT_W,
                     };
@@ -115,14 +112,9 @@ impl ShelfApp {
 
                     // Quit lives in the tray menu and on ⌘Q / Ctrl+Q (and in the shortcuts card),
                     // which leaves the bar room for the tabs.
+                    // The theme is chosen in Settings → Appearance, with its words (#45): three
+                    // bare icons here said too little and took room from the tabs.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Three-segment theme switch with a sliding thumb.
-                        if let Some(t) = theme_switch(ui, theme) {
-                            let mut s = self.store.lock().unwrap();
-                            s.settings.theme = t;
-                            s.touch();
-                        }
-                        ui.add_space(4.0);
                         let pill = saving_pill(ui, !paused, fit.pill_label);
                         // The pill is the pause button: say what a click does (and, without its
                         // label, what state it is in).
@@ -140,7 +132,7 @@ impl ShelfApp {
     pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
         use crate::theme as th;
         let pal = th::pal(ui.ctx());
-        let (n, pinned, temporary, secrets, hotkey) = {
+        let (n, pinned, temporary, secrets, hotkey, paused) = {
             let s = self.store.lock().unwrap();
             (
                 s.clips.len(),
@@ -148,6 +140,7 @@ impl ShelfApp {
                 s.clips.iter().filter(|c| c.expires_at.is_some()).count(),
                 s.secrets.len(),
                 s.settings.hotkey_history.clone(),
+                s.paused,
             )
         };
         Panel::bottom("status")
@@ -163,6 +156,10 @@ impl ShelfApp {
                     th::dot_label(ui, pal.temp, temporary, "temporary");
                     ui.add_space(8.0);
                     th::dot_label(ui, pal.secret, secrets, "secrets");
+                    // While paused, say so here too, not only in the top bar's pill (#51).
+                    if paused && paused_note(ui).on_hover_text(crate::i18n::t("Click to save new copies again")).clicked() {
+                        self.store.lock().unwrap().paused = false;
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !hotkey.is_empty() {
                             for k in hotkey_keys(&hotkey).iter().rev() {
@@ -326,7 +323,7 @@ pub fn shortcut_keycaps(ui: &mut egui::Ui, hotkey: &str) {
     }
 }
 
-/// Lay out a row of widgets centred in the space available (measured on the frame before).
+/// Lay out a row of widgets centered in the space available (measured on the frame before).
 pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui::Ui)) {
     let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let pad = ((ui.available_width() - width) / 2.0).max(0.0);
@@ -342,7 +339,7 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
 }
 
 /// An empty screen that says what to do next: an icon, one bold line, one helper line, then
-/// any buttons (`actions`), all centred. Same look as the Secrets screen with nothing chosen.
+/// any buttons (`actions`), all centered. Same look as the Secrets screen with nothing chosen.
 pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
     let weak = ui.visuals().weak_text_color();
     ui.vertical_centered(|ui| {
@@ -458,7 +455,7 @@ pub fn short_dur(s: u64) -> String {
     }
 }
 
-/// History section header: caps label in its colour and a hairline fading to the right.
+/// History section header: caps label in its color and a hairline fading to the right.
 pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: usize) {
     let text = crate::i18n::t(text);
     let pal = crate::theme::pal(ui.ctx());
@@ -490,13 +487,28 @@ pub fn section_label(ui: &mut egui::Ui, text: &str) {
 /// A small tinted tag. The text is shown as given (it can be a folder's or a language's name),
 /// so pass interface words through `t` / `tc`.
 pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
+    let pal = crate::theme::pal(ui.ctx());
+    let fill = badge_fill(col);
+    // The badge sits on a panel (bg1); its text must stay readable on the tint (#53).
+    let text_col = badge_text(col, crate::theme::over(fill, pal.bg1), &pal);
     egui::Frame::new()
-        .fill(col.gamma_multiply(0.18))
+        .fill(fill)
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(col));
+            ui.label(RichText::new(text).size(11.0).color(text_col));
         });
+}
+
+/// A badge's tint.
+pub(crate) fn badge_fill(col: Color32) -> Color32 {
+    col.gamma_multiply(0.18)
+}
+
+/// A badge's text color on its (opaque, composed) tint: its own color, darkened in the light
+/// theme (or lightened in the dark one) only as far as 4.5:1 needs.
+pub(crate) fn badge_text(col: Color32, fill: Color32, pal: &crate::theme::Pal) -> Color32 {
+    crate::theme::readable_on(col, fill, pal)
 }
 
 
@@ -505,9 +517,6 @@ pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
 
 /// Width of a tab drawn as its icon alone.
 const TAB_ICON_W: f32 = 36.0;
-/// One segment of the Auto / Light / Dark switch.
-const THEME_SEG_W: f32 = 34.0;
-const THEME_SWITCH_W: f32 = THEME_SEG_W * 3.0 + 4.0;
 /// The saving pill without its label.
 const PILL_DOT_W: f32 = 26.0;
 
@@ -517,7 +526,7 @@ pub(crate) struct TopBarWidths {
     pub wordmark: f32,
     pub tabs_full: f32,
     pub tabs_icons: f32,
-    /// Theme switch and gaps.
+    /// Gaps on the right-hand side.
     pub right: f32,
     pub pill_label: f32,
     pub pill_dot: f32,
@@ -644,36 +653,18 @@ fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Auto / Light / Dark switch with a sliding thumb. Returns the new choice when clicked.
-fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> {
+/// "○ Paused: new copies aren't saved" in the status bar: the same hollow dot as the pill.
+fn paused_note(ui: &mut egui::Ui) -> egui::Response {
     use crate::theme as th;
     let pal = th::pal(ui.ctx());
-    let opts = [(ThemeChoice::System, crate::icons::Icon::Auto), (ThemeChoice::Light, crate::icons::Icon::Sun), (ThemeChoice::Dark, crate::icons::Icon::Moon)];
-    let seg = vec2(THEME_SEG_W, 22.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(seg.x * 3.0 + 4.0, 26.0), Sense::hover());
-    let p = ui.painter().clone();
-    p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
-    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, pal.hair_strong), egui::StrokeKind::Inside);
-    let idx = opts.iter().position(|(t, _)| *t == current).unwrap_or(0) as f32;
-    let x = th::follow(ui.ctx(), egui::Id::unique("theme-thumb"), idx, 0.18);
-    let thumb = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + x * seg.x, rect.top() + 2.0), seg);
-    p.rect_filled(thumb, CornerRadius::same(11), pal.bg2);
-    p.rect_stroke(thumb, CornerRadius::same(11), Stroke::new(1.0, pal.weak), egui::StrokeKind::Inside);
-    let mut picked = None;
-    for (i, (t, label)) in opts.iter().enumerate() {
-        let r = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * seg.x, rect.top() + 2.0), seg);
-        let resp = ui.interact(r, egui::Id::unique(("theme-seg", i)), Sense::click()).on_hover_text(match t {
-            ThemeChoice::System => crate::i18n::t("Match the system"),
-            ThemeChoice::Light => crate::i18n::t("Light"),
-            ThemeChoice::Dark => crate::i18n::t("Dark"),
-        });
-        let col = if *t == current { pal.strong } else if resp.hovered() { pal.text } else { pal.weak };
-        crate::icons::paint_at(&p, *label, r.center(), 14.0, col);
-        if resp.clicked() && *t != current {
-            picked = Some(*t);
-        }
-    }
-    picked
+    ui.add_space(12.0);
+    let text = crate::i18n::t("Paused: new copies aren't saved");
+    let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(11.5), pal.temp);
+    let (rect, resp) = ui.allocate_exact_size(vec2(12.0 + g.size().x, 14.0), Sense::click());
+    let col = if resp.hovered() { pal.strong } else { th::readable_on(pal.temp, pal.bg0, &pal) };
+    ui.painter().circle_stroke(pos2(rect.left() + 4.0, rect.center().y), 3.0, Stroke::new(1.2, col));
+    ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(11.5), col);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn window_icon() -> egui::IconData {
@@ -747,6 +738,13 @@ pub fn setup_style(ctx: &egui::Context) {
     let light = crate::theme::palette_for(false, &prefs);
     ctx.style_mut_of(egui::Theme::Dark, |s| apply(s, &dark));
     ctx.style_mut_of(egui::Theme::Light, |s| apply(s, &light));
+}
+
+/// Nothing at all (no history, snippets or secrets), for pictures of the empty states.
+pub fn empty_demo_store() -> Store {
+    let mut s = Store::empty(None);
+    s.settings.theme = ThemeChoice::Dark;
+    s
 }
 
 /// Sample history for pictures taken by checks (never the person's real clipboard).
@@ -930,6 +928,34 @@ mod tests {
             assert_eq!(f5, ["Ctrl", "F5"]);
         }
         assert!(super::hotkey_keys("").is_empty());
+    }
+
+    /// #49: keys by their symbol, not the library's name.
+    #[test]
+    fn keys_are_shown_by_their_symbol() {
+        use crate::platform::key_label;
+        assert_eq!(key_label("ArrowLeft"), "←");
+        assert_eq!(key_label("ArrowDown"), "↓");
+        assert_eq!(key_label("BracketLeft"), "[");
+        assert_eq!(key_label("Semicolon"), ";");
+        assert_eq!(key_label("Backslash"), "\\");
+        assert_eq!(key_label("KeyA"), "A");
+        assert_eq!(key_label("Digit5"), "5");
+        assert_eq!(key_label("v"), "V");
+        assert_eq!(key_label("F5"), "F5");
+        assert_eq!(key_label("PageUp"), "Page Up");
+        // Every key the by-hand builder offers has a short, readable name.
+        for k in crate::shortcuts::manual_keys() {
+            let l = key_label(&k);
+            assert!(!l.is_empty() && l.chars().count() <= 9, "{k} -> {l}");
+            assert!(!l.contains("Arrow") && !l.contains("Bracket"), "{k} -> {l}");
+        }
+        let left = super::hotkey_keys("CmdOrCtrl+Shift+ArrowLeft");
+        if cfg!(target_os = "macos") {
+            assert_eq!(left, ["⌘", "⇧", "←"]);
+        } else {
+            assert_eq!(left, ["Ctrl", "Shift", "←"]);
+        }
     }
 
     /// One frame of a dialog with a Cancel button that should be the safe default.

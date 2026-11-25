@@ -68,10 +68,46 @@ pub fn pretty_hotkey(s: &str) -> String {
             "ctrl" | "control" => if mac { "⌃".into() } else { "Ctrl".into() },
             "shift" => if mac { "⇧".into() } else { "Shift".into() },
             "alt" | "option" => if mac { "⌥".into() } else { "Alt".into() },
-            other => other.trim_start_matches("key").to_ascii_uppercase(),
+            _ => key_label(p.trim()),
         })
         .collect::<Vec<String>>()
         .join(if mac { "" } else { "+" })
+}
+
+/// A key as people read it (#49): "←" for "ArrowLeft", "[" for "BracketLeft", ";" for
+/// "Semicolon". Takes the global-shortcut library's name; letters come out in capitals.
+pub fn key_label(name: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    let lower = name.to_ascii_lowercase();
+    let bare = lower.strip_prefix("key").or_else(|| lower.strip_prefix("digit")).filter(|r| r.len() == 1).unwrap_or(&lower);
+    match bare {
+        "arrowleft" | "left" => "←".into(),
+        "arrowright" | "right" => "→".into(),
+        "arrowup" | "up" => "↑".into(),
+        "arrowdown" | "down" => "↓".into(),
+        "bracketleft" => "[".into(),
+        "bracketright" => "]".into(),
+        "semicolon" => ";".into(),
+        "comma" => ",".into(),
+        "period" => ".".into(),
+        "slash" => "/".into(),
+        "backslash" => "\\".into(),
+        "quote" => "'".into(),
+        "backquote" => "`".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        "space" => crate::i18n::t("Space").into(),
+        "enter" | "return" => "Enter".into(),
+        "tab" => if mac { "⇥".into() } else { "Tab".into() },
+        "backspace" => if mac { "⌫".into() } else { "Backspace".into() },
+        "delete" => if mac { "⌦".into() } else { "Delete".into() },
+        "escape" => "Esc".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        "pageup" => "Page Up".into(),
+        "pagedown" => "Page Down".into(),
+        other => other.to_ascii_uppercase(),
+    }
 }
 
 /// Whether this app may press keys in other apps (macOS: Accessibility permission).
@@ -204,6 +240,112 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
     }
     #[allow(unreachable_code)]
     None
+}
+
+/// Whether the system asks apps to cut down on motion (#42), when this computer says.
+/// * macOS: System Settings → Accessibility → Display → Reduce motion.
+/// * Windows: Settings → Accessibility → Visual effects → Animation effects (off = reduce).
+/// * Linux: GNOME's "enable-animations" (off = reduce), or KDE's animation speed set to
+///   instant. Other desktops have no setting to read, so the answer is None there.
+///
+/// Neither eframe nor winit exposes this setting, so each system is asked directly. Read once
+/// (on first run and on a factory reset), not watched.
+pub fn system_reduces_motion() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        return Some(ws.accessibilityDisplayShouldReduceMotion());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+        let mut on: i32 = 1;
+        // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the pointer given.
+        let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut on as *mut i32).cast(), 0) };
+        return if ok != 0 { Some(on == 0) } else { None };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = std::process::Command::new("gsettings");
+        cmd.args(["get", "org.gnome.desktop.interface", "enable-animations"]);
+        // This runs on the UI thread (factory reset), so don't wait long for an answer.
+        let gnome = output_within(&mut cmd, std::time::Duration::from_millis(500))
+            .filter(|o| o.status.success())
+            .and_then(|o| gnome_animations_reduce(&String::from_utf8_lossy(&o.stdout)));
+        let kde = || {
+            let path = dirs::config_dir()?.join("kdeglobals");
+            kde_animations_reduce(&std::fs::read_to_string(path).ok()?)
+        };
+        return gnome.or_else(kde);
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+/// Run `cmd` and collect its (short) output, or give up and stop it after `limit`. None when the
+/// command is missing, fails to start or takes too long.
+#[cfg(target_os = "linux")]
+fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> Option<std::process::Output> {
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// `gsettings get org.gnome.desktop.interface enable-animations` prints "true" or "false".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn gnome_animations_reduce(out: &str) -> Option<bool> {
+    match out.trim() {
+        "false" => Some(true),
+        "true" => Some(false),
+        _ => None,
+    }
+}
+
+/// KDE keeps `AnimationDurationFactor` in the `[KDE]` group of kdeglobals; 0 means "instant".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn kde_animations_reduce(kdeglobals: &str) -> Option<bool> {
+    let mut in_kde = false;
+    for line in kdeglobals.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_kde = line == "[KDE]";
+        } else if in_kde {
+            if let Some(v) = line.strip_prefix("AnimationDurationFactor=") {
+                return v.trim().parse::<f32>().ok().map(|f| f <= 0.0);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod motion_tests {
+    #[test]
+    fn reads_the_linux_desktops_animation_settings() {
+        assert_eq!(super::gnome_animations_reduce("false\n"), Some(true));
+        assert_eq!(super::gnome_animations_reduce("true\n"), Some(false));
+        assert_eq!(super::gnome_animations_reduce(""), None);
+        let kde = "[General]\nAnimationDurationFactor=1\n[KDE]\nLookAndFeelPackage=x\nAnimationDurationFactor=0\n";
+        assert_eq!(super::kde_animations_reduce(kde), Some(true));
+        assert_eq!(super::kde_animations_reduce("[KDE]\nAnimationDurationFactor=0.5"), Some(false));
+        assert_eq!(super::kde_animations_reduce("[General]\nAnimationDurationFactor=0"), None);
+    }
+
+    /// It answers without panicking wherever the tests run (the answer depends on the machine).
+    #[test]
+    fn asking_the_system_is_safe() {
+        let _ = super::system_reduces_motion();
+    }
 }
 
 /// Whether this computer can tell which app is in front (for Exclude apps and "copied from").

@@ -57,6 +57,14 @@ screenshot checks). These are read only with `--screenshot`:
   `10000`, the largest history limit), to check a long History.
 - `CLIPCRAFT_SELECT=text|image|temp|secret` opens History on the first item of that kind
   (plain text, a picture, a temporary item, a secret).
+- `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
+  states.
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|secret` opens "Clear history", "Restore factory
+  settings" or "Save to Secrets" (for the selected item when it is text, so it can be combined
+  with `CLIPCRAFT_SELECT=text`).
+- `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
+  `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
+- `CLIPCRAFT_PAUSED=1` starts with saving paused.
 
 ## Data
 
@@ -73,11 +81,12 @@ Licensed under either of the [MIT License](LICENSE-MIT) or the
 
 `assets/fonts/` holds small subsets of third-party fonts, built into the app on Linux and
 Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
-They keep their own licences, not the ones above:
+They keep their own licenses, not the ones above:
 
-- `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera.
-  Bitstream Vera licence; DejaVu changes are in the public domain. See
-  [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt).
+- `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera, with
+  glyphs from Arev by Tavmjong Bah. Bitstream Vera and Arev licenses; DejaVu changes are in
+  the public domain. See [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt) (DejaVu's own
+  LICENSE file).
 - `symbols-noto2.ttf`, `symbols-notomath.ttf`, `symbols-notoemoji.ttf`: Noto Sans Symbols 2,
   Noto Sans Math and Noto Emoji, by Google. SIL Open Font License 1.1. See
   [LICENSE-Noto.txt](assets/fonts/LICENSE-Noto.txt).

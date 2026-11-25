@@ -382,10 +382,12 @@ impl ShelfApp {
         // Nothing deleted before the reset comes back after it.
         self.undo = None;
         let was_login;
+        // Asks the system (Reduce motion), so it is done before taking the store's lock.
+        let fresh = Settings::first_install();
         {
             let mut s = self.store.lock().unwrap();
             was_login = s.settings.launch_at_login;
-            s.settings = Settings::default();
+            s.settings = fresh;
             if level != ResetLevel::Settings {
                 s.clear(false);
             }

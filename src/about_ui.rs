@@ -284,7 +284,7 @@ impl ShelfApp {
             (Icon::Lock, "Secrets kept in your system's vault, shown only by name"),
             (Icon::Snippet, "Snippets that hold text or pictures, with a shortcut per folder and per snippet"),
             (Icon::Keyboard, "Shortcuts for everything: hold ⌘ / Ctrl to see them"),
-            (Icon::Palette, "Themes, accent colours, density and interface size"),
+            (Icon::Palette, "Themes, accent colors, density and interface size"),
             (Icon::Auto, "The same app on macOS, Windows and Linux, in English and Portuguese"),
         ] {
             ui.horizontal(|ui| {

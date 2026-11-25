@@ -454,6 +454,14 @@ pub struct Settings {
     pub popup_desc_secs: u32,
 }
 
+impl Settings {
+    /// The settings of a new install: the defaults, plus what the system already says about
+    /// the person (Reduce motion, #42).
+    pub fn first_install() -> Self {
+        Self { reduce_motion: crate::platform::system_reduces_motion().unwrap_or(false), ..Self::default() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -576,7 +584,7 @@ pub struct Store {
     pub vault: crate::secrets::Vault,
     /// (hash, when) — wipe the clipboard at `when` if it still holds that text.
     pub clipboard_wipes: Vec<(u64, u64)>,
-    /// Key for recognising secret values (from the vault).
+    /// Key for recognizing secret values (from the vault).
     pub fp_key: Option<crate::secrets::FpKey>,
     /// Apps seen in front lately (for the Exclude list), newest first; not saved.
     pub recent_apps: Vec<AppRef>,
@@ -644,6 +652,9 @@ impl Store {
             }
             let _ = std::fs::create_dir_all(dir.join("images"));
             s.first_run = !dir.join("settings.json").exists();
+            if s.first_run {
+                s.settings = Settings::first_install();
+            }
             if let Ok(b) = std::fs::read(dir.join("settings.json")) {
                 if let Ok(v) = serde_json::from_slice::<Settings>(&b) {
                     s.settings = v;
@@ -1681,15 +1692,29 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
         }
         Sensitive::SecretKey => {
             let head: String = t.chars().take(4).collect();
-            format!("{head}•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()]))
+            format!("{head}•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)"))
         }
-        _ => format!("•••••••• {}", crate::i18n::tf("({} chars)", &[&t.chars().count()])),
+        _ => format!("•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #47: the masked length is a whole, translated word.
+    #[test]
+    fn masked_length_is_spelled_out_and_translated() {
+        use crate::i18n::{Language, set_language};
+        set_language(Language::English);
+        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 characters)");
+        assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 character)");
+        assert_eq!(mask("sk-abcdefgh", Sensitive::SecretKey), "sk-a•••••••• (11 characters)");
+        set_language(Language::Portuguese);
+        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 caracteres)");
+        assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 caractere)");
+        set_language(Language::English);
+    }
 
     /// #38: dates in the reader's language, with a fixed "now".
     #[test]
@@ -1901,7 +1926,7 @@ mod tests {
         assert_ne!(s.secrets[0].fp, old_fp, "the fingerprint follows the new value");
         assert!(s.secret_pinned(id), "the pin in the history stays");
         assert_eq!(s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id), entry, "same history entry");
-        // Copies of the new value are recognised as this secret; the old value no longer is.
+        // Copies of the new value are recognized as this secret; the old value no longer is.
         assert_eq!(s.secret_for_text("new-pass-2"), Some(id));
         assert_eq!(s.secret_for_text("old-pass-1"), None);
     }

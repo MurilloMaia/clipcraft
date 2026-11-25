@@ -12,7 +12,9 @@ pub struct SecretDraft {
     /// History item the value came from (removed from the history once saved).
     pub from_clip: Option<u64>,
     pub show: bool,
-    pub error: Option<String>,
+    /// Saving failed: a plain sentence in the reader's language, and the system's own words
+    /// as the detail (#54).
+    pub error: Option<(String, String)>,
     pub focus: bool,
     /// "Change value…" (#61): the secret whose value is replaced. The name is fixed and the
     /// value field starts empty.
@@ -204,8 +206,9 @@ impl ShelfApp {
             // Enter saves only from the two fields (a single-line field gives up the focus on
             // Enter). On a button, Enter presses that button, so it never saves by surprise.
             let enter_in_field = (r.lost_focus() || value_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if let Some(e) = &d.error {
-                ui.colored_label(PRIVATE, e);
+            if let Some((plain, detail)) = &d.error {
+                ui.colored_label(PRIVATE, plain);
+                ui.label(RichText::new(detail).size(11.5).color(ui.visuals().weak_text_color()));
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
@@ -224,7 +227,7 @@ impl ShelfApp {
                     let res = self.store.lock().unwrap().add_secret(&d.name, &d.value);
                     match res {
                         Ok(id) => saved = Some(id),
-                        Err(e) => d.error = Some(crate::i18n::tf("Couldn't save it: {}", &[&e])),
+                        Err(e) => d.error = Some((crate::i18n::t("Couldn't save the secret in the system vault.").to_string(), e)),
                     }
                 }
             });

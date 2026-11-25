@@ -39,7 +39,7 @@ for out, path in sources:
         continue
     opts = subset.Options()
     opts.layout_features = []
-    opts.name_IDs = ["*"]  # keep the copyright and licence names
+    opts.name_IDs = ["*"]  # keep the copyright and license names
     opts.notdef_outline = True
     font = subset.load_font(path, opts)
     s = subset.Subsetter(opts)
@@ -50,7 +50,9 @@ for out, path in sources:
 if left:
     raise SystemExit("no font has: " + "".join(left))
 PY
-cp /usr/share/doc/fonts-dejavu-core/copyright /out/LICENSE-DejaVu.txt
+# LICENSE-DejaVu.txt is DejaVu's own LICENSE (Bitstream Vera, Arev and TeX Gyre DJV Math),
+# from https://github.com/dejavu-fonts/dejavu-fonts/blob/master/LICENSE, kept in the
+# repository: Debian's copyright file leaves out the Arev section.
 cp /usr/share/doc/fonts-noto-core/copyright /out/LICENSE-Noto.txt
 '
 ls -l assets/fonts

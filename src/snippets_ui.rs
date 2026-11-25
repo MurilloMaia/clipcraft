@@ -19,7 +19,7 @@ pub(crate) fn snippet_search_id() -> egui::Id {
 
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colours on / off.
+        // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colors on / off.
         let (k_format, k_code) = if self.dialog_open() || self.recording.is_some() {
             (false, false)
         } else {
@@ -287,7 +287,7 @@ impl ShelfApp {
                                 ui.label(RichText::new(tf("{} × {} pixels", &[&w, &h])).size(12.0).color(pal.weak));
                             }
                             None => {
-                                // Plain text, or code in a language (colours + formatter).
+                                // Plain text, or code in a language (colors + formatter).
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(RichText::new(t("Show as")).color(pal.weak));
                                     let current = match sn.lang {
@@ -308,7 +308,7 @@ impl ShelfApp {
                                             }
                                         }
                                     });
-                                    combo.response.hint("⌘", "E").on_hover_text(t("Show this text with code colours in the language you choose. The text itself doesn't change."));
+                                    combo.response.hint("⌘", "E").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                                     if let Some(l) = sn.lang {
                                         if th::ghost_icon(ui, Some(Icon::Code), "Format", false).hint("⇧⌘", "F").on_hover_text(t(l.formatter_note())).clicked() {
                                             format_now = Some(sn.id);
@@ -317,11 +317,13 @@ impl ShelfApp {
                                 });
                                 ui.add_space(2.0);
                                 let mut content = sn.content.clone();
+                                let edit_id = egui::Id::unique(("snippet-content", sn.id));
                                 let mut edit = egui::TextEdit::multiline(&mut content)
+                                    .id(edit_id)
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(8)
                                     .font(egui::TextStyle::Monospace);
-                                // Code is coloured as you type.
+                                // Code is colored as you type.
                                 let lang = sn.lang;
                                 let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                                     let job = crate::code::highlight(buf.as_str(), lang.unwrap_or(crate::code::Lang::Markdown), &pal, 13.0, wrap);
@@ -336,7 +338,29 @@ impl ShelfApp {
                                 if let Some(l) = sn.lang {
                                     ui.label(RichText::new(format!("{}: {}", t("Format"), t(l.formatter_note()))).size(12.0).color(pal.weak));
                                 }
-                                ui.label(RichText::new(t("Placeholders: {date}  {time}  {clipboard}")).size(12.0).color(pal.weak));
+                                // Placeholders: each button puts its placeholder where the cursor
+                                // was (at the end if the text was never clicked), #48.
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.label(RichText::new(t("Insert:")).size(12.0).color(pal.weak));
+                                    for (ph, tip) in [
+                                        ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
+                                        ("{time}", t("The time when the snippet is pasted, like 14:05")),
+                                        ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
+                                    ] {
+                                        let b = egui::Button::new(RichText::new(ph).monospace().size(11.0).color(pal.primary)).small();
+                                        if ui.add(b).on_hover_text(tip).clicked() {
+                                            let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
+                                            let at = state.cursor.char_range().map(|r| r.primary.index.0).unwrap_or(usize::MAX);
+                                            let end = insert_placeholder(&mut content, at, ph);
+                                            self.edit_snippet(sn.id, |x| x.content = content.clone());
+                                            let c = egui::text::CCursor::new(end);
+                                            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(c)));
+                                            state.store(ui.ctx(), edit_id);
+                                            ui.ctx().memory_mut(|m| m.request_focus(edit_id));
+                                        }
+                                    }
+                                });
                             }
                         }
                         ui.add_space(8.0);
@@ -728,4 +752,30 @@ fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize
     th::text_elided(p, pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), col, rx - rect.left() - 34.0);
     ui.add_space(2.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Put `placeholder` into `text` at character `at` (the end when `at` is past it). Returns the
+/// character index just after it, where the cursor goes.
+fn insert_placeholder(text: &mut String, at: usize, placeholder: &str) -> usize {
+    let at = at.min(text.chars().count());
+    let byte = text.char_indices().nth(at).map(|(b, _)| b).unwrap_or(text.len());
+    text.insert_str(byte, placeholder);
+    at + placeholder.chars().count()
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    /// #48: a placeholder button inserts at the cursor, counting characters, not bytes.
+    #[test]
+    fn placeholders_go_in_at_the_cursor() {
+        let mut s = String::from("Olá, até logo");
+        assert_eq!(super::insert_placeholder(&mut s, 4, " {date}"), 11);
+        assert_eq!(s, "Olá, {date} até logo");
+        let mut s = String::from("Hi");
+        assert_eq!(super::insert_placeholder(&mut s, usize::MAX, "{time}"), 8);
+        assert_eq!(s, "Hi{time}");
+        let mut s = String::new();
+        assert_eq!(super::insert_placeholder(&mut s, 0, "{clipboard}"), 11);
+        assert_eq!(s, "{clipboard}");
+    }
 }

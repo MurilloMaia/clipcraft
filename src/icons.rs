@@ -1,63 +1,34 @@
 //! One consistent set of line icons, drawn with the painter (crisp at any size, tinted in any
-//! colour). Settings → Appearance can switch to emoji glyphs instead.
+//! color). Settings → Appearance can switch to emoji glyphs instead.
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, vec2};
 
-#[allow(dead_code)] // the full set, so new screens can use any of them
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Icon {
-    Lock,
-    Timer,
-    Eye,
-    Pin,
-    Text,
-    Image,
-    Pencil,
-    Trash,
-    Expand,
-    Sidebar,
-    Gear,
-    Popup,
-    Menu,
-    File,
-    Ban,
-    Keyboard,
-    Shield,
-    Sliders,
-    Info,
-    Sun,
-    Moon,
-    Auto,
-    Search,
-    Check,
-    Close,
-    Clipboard,
-    Folder,
-    Palette,
-    Plus,
-    Minus,
-    Copy,
-    History,
-    Snippet,
-    Key,
-    Stack,
-    Bookmark,
-    Code,
-    Warning,
+/// Declares `Icon` and `Icon::ALL` from one list, so a new icon can't be left out of the checks
+/// that go through every icon.
+macro_rules! icon_set {
+    ($($name:ident),* $(,)?) => {
+        #[allow(dead_code)] // the full set, so new screens can use any of them
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum Icon {
+            $($name),*
+        }
+
+        impl Icon {
+            /// Every icon (for checks), in the order declared.
+            #[cfg(test)]
+            pub const ALL: &'static [Icon] = &[$(Icon::$name),*];
+        }
+    };
+}
+
+icon_set! {
+    Lock, Timer, Eye, Pin, Text, Image, Pencil, Trash, Expand, Sidebar, Gear, Popup, Menu,
+    File, Ban, Keyboard, Shield, Sliders, Info, Sun, Moon, Auto, Search, Check, Close,
+    Clipboard, Folder, Palette, Plus, Minus, Copy, History, Snippet, Key, Stack, Bookmark,
+    Code, Warning,
 }
 
 impl Icon {
-    /// Every icon (for checks).
-    #[cfg(test)]
-    pub const ALL: &'static [Icon] = &[
-        Icon::Lock, Icon::Timer, Icon::Eye, Icon::Pin, Icon::Text, Icon::Image, Icon::Pencil, Icon::Trash,
-        Icon::Expand, Icon::Sidebar, Icon::Gear, Icon::Popup, Icon::Menu, Icon::File, Icon::Ban,
-        Icon::Keyboard, Icon::Shield, Icon::Sliders, Icon::Info, Icon::Sun, Icon::Moon, Icon::Auto,
-        Icon::Search, Icon::Check, Icon::Close, Icon::Clipboard, Icon::Folder, Icon::Palette, Icon::Plus,
-        Icon::Minus, Icon::Copy, Icon::History, Icon::Snippet, Icon::Key, Icon::Stack, Icon::Bookmark,
-        Icon::Code, Icon::Warning,
-    ];
-
     /// The emoji used when Appearance → Icons is set to emoji.
     pub fn glyph(self) -> &'static str {
         match self {
@@ -363,5 +334,20 @@ pub fn show(ui: &mut egui::Ui, icon: Icon, size: f32, color: Color32) -> egui::R
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
     paint(ui.painter(), icon, rect, color);
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Icon;
+
+    /// `ALL` comes from the same list as the enum: every icon, once, in order.
+    #[test]
+    fn all_lists_every_icon_once() {
+        for (i, icon) in Icon::ALL.iter().enumerate() {
+            assert_eq!(*icon as usize, i, "{icon:?}");
+        }
+        assert_eq!(Icon::ALL.last().map(|i| *i as usize + 1), Some(Icon::ALL.len()));
+        assert!(Icon::ALL.iter().all(|i| !i.glyph().is_empty()));
+    }
 }
 

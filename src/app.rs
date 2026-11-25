@@ -580,8 +580,9 @@ impl ShelfApp {
         crate::views::setup_style(&ctx);
 
         let store = if screenshot.is_some() {
-            // Pictures for checks use sample data, never the person's real clipboard.
-            let mut s = crate::views::demo_store();
+            // Pictures for checks use sample data, never the person's real clipboard
+            // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
+            let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() { crate::views::empty_demo_store() } else { crate::views::demo_store() };
             // Review-only hooks for check pictures: theme and interface size.
             match std::env::var("CLIPCRAFT_THEME").as_deref() {
                 Ok("light") => s.settings.theme = store::ThemeChoice::Light,
@@ -590,6 +591,10 @@ impl ShelfApp {
             }
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
+            }
+            // Saving paused, as the top-bar pill (or ⌥⌘P) would leave it.
+            if std::env::var_os("CLIPCRAFT_PAUSED").is_some() {
+                s.paused = true;
             }
             // A long history, to check that History stays quick (#65).
             if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS").ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -723,6 +728,24 @@ impl ShelfApp {
             });
             if let Some(c) = found {
                 app.selected = Some(c.id);
+            }
+        }
+        // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
+        // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
+        if screenshot.is_some() {
+            match std::env::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
+                Ok("clear") => {
+                    app.tab = Tab::History;
+                    app.confirm_clear = true;
+                }
+                Ok("reset") => {
+                    app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Settings, confirm: String::new() });
+                }
+                Ok("secret") => match app.selected {
+                    Some(id) if store.lock().unwrap().clips.iter().any(|c| c.id == id && c.text().is_some()) => app.save_clip_to_secrets(id),
+                    _ => app.open_secret_dialog(None, "", ""),
+                },
+                _ => {}
             }
         }
 
@@ -2606,7 +2629,7 @@ impl ShelfApp {
         egui::Grid::new("details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if let ClipData::Image { width, height } = &c.data {
                 // Pictures can be renamed; the default name is "Picture W × H".
-                ui.label(RichText::new(t("Name")).color(weak));
+                detail_label(ui, t("Name"), weak);
                 let mut name = c.name.clone().unwrap_or_default();
                 let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY));
                 if r.changed() {
@@ -2614,22 +2637,22 @@ impl ShelfApp {
                 }
                 ui.end_row();
             }
-            ui.label(RichText::new(t("Copied")).color(weak));
+            detail_label(ui, t("Copied"), weak);
             ui.label(store::shown_date(c.created));
             ui.end_row();
-            ui.label(RichText::new(t("Used")).color(weak));
+            detail_label(ui, t("Used"), weak);
             ui.label(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) });
             ui.end_row();
             match &c.data {
                 // While the text is hidden its size would describe it (#39).
                 ClipData::Text(_) if masked => {}
                 ClipData::Text(text) => {
-                    ui.label(RichText::new(t("Size")).color(weak));
+                    detail_label(ui, t("Size"), weak);
                     ui.label(crate::views::text_size(text, true));
                     ui.end_row();
                 }
                 ClipData::Image { width, height } => {
-                    ui.label(RichText::new(t("Size")).color(weak));
+                    detail_label(ui, t("Size"), weak);
                     ui.label(crate::i18n::tf("{} × {} pixels", &[width, height]));
                     ui.end_row();
                 }
@@ -2701,7 +2724,7 @@ impl ShelfApp {
                 if text && c.lang.is_none() {
                     ui.menu_button(t("Show as code"), |ui| lang = self.lang_menu(ui, None))
                         .response
-                        .on_hover_text(t("Show this text with code colours in the language you choose. The text itself doesn't change."));
+                        .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                 }
             }
             if fit < RowFit::All {
@@ -2763,6 +2786,19 @@ impl ShelfApp {
     }
 
 }
+
+/// A label in the details grid: weak, in an 88-point column, right-aligned against its value
+/// (the spec's details grid, #46).
+fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let h = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_width(DETAIL_LABEL_W);
+        ui.label(RichText::new(text).size(11.5).color(color));
+    });
+}
+
+/// Width of the details grid's label column (points).
+const DETAIL_LABEL_W: f32 = 88.0;
 
 #[cfg(test)]
 mod tests {
@@ -2929,7 +2965,7 @@ mod tests {
             ]
         };
         frame(&ctx, vec![]);
-        // The pin's centre: 12 points left of where it ends.
+        // The pin's center: 12 points left of where it ends.
         let on_pin = pos2(300.0 - 10.0 - 12.0, 20.0);
         let mut got = frame(&ctx, click(on_pin));
         if got == (false, false) {

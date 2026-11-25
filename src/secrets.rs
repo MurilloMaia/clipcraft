@@ -16,7 +16,7 @@ pub struct SecretMeta {
     pub last_used: u64,
     #[serde(default)]
     pub uses: u32,
-    /// Keyed fingerprint of the value, so a copy of it can be recognised in the history.
+    /// Keyed fingerprint of the value, so a copy of it can be recognized in the history.
     /// The key lives in the secure vault, so this alone reveals nothing.
     #[serde(default)]
     pub fp: Option<u64>,
