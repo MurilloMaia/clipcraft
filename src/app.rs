@@ -117,13 +117,23 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
     rows
 }
 
+/// The gap between History rows (the spec's "row gap 2", #37). `virtual_list` places every
+/// row itself, so egui's item spacing never adds to it.
+pub const ROW_GAP: f32 = 2.0;
+
+/// Height of one History row (text or picture) at this density: 40 points (52 for a picture)
+/// when comfortable, 32 when compact.
+pub fn item_height(image: bool, density: f32) -> f32 {
+    (if image { 52.0 } else { 40.0 }) * density
+}
+
 /// Height of one History line with the space under it, in points: what `section_header` and
-/// `ShelfApp::row` take (the row and the 2 points after it) plus the item spacing.
-pub fn list_row_height(row: ListRow, image: bool, density: f32, spacing: f32) -> f32 {
+/// `ShelfApp::row` take, and the gap.
+pub fn list_row_height(row: ListRow, image: bool, density: f32) -> f32 {
     match row {
-        ListRow::Pinned(_) => 28.0 + spacing,
-        ListRow::Recent(_) => 6.0 + 28.0 + spacing,
-        ListRow::Item { .. } => (if image { 52.0 } else { 40.0 }) * density + 2.0 + spacing,
+        ListRow::Pinned(_) => 28.0 + ROW_GAP,
+        ListRow::Recent(_) => 6.0 + 28.0 + ROW_GAP,
+        ListRow::Item { .. } => item_height(image, density) + ROW_GAP,
     }
 }
 
@@ -165,7 +175,11 @@ pub fn virtual_list(
             let rows = visible_rows(&tops, viewport.top(), viewport.bottom());
             let rect_of = |i: usize| egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]));
             for i in rows.clone() {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| draw(ui, i));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| {
+                    // Rows are placed by `heights` alone, with no item spacing inside (#37).
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    draw(ui, i)
+                });
             }
             if let Some(i) = reveal.filter(|&i| i < heights.len()) {
                 ui.scroll_to_rect(rect_of(i), None);
@@ -305,17 +319,141 @@ pub enum Pick {
     Secret(u64),
 }
 
+/// A choice in the "Show as code" menu of a History item.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LangChoice {
+    /// This language, or plain text (None).
+    Set(Option<crate::code::Lang>),
+    /// Guess the language.
+    Detect,
+}
+
 /// How it was chosen. The same three rules apply on every screen, in the pop-up, in the
 /// menu-bar menu and for an item's own shortcut.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum How {
-    /// Enter, double-click, a click in the pop-up or menu, ⌘1–9, the item's own shortcut:
-    /// copies, and also pastes when "Paste automatically" is on.
+    /// Enter, double-click, the main button, a click in the pop-up or menu, ⌘1–9, the item's
+    /// own shortcut: copies, and also pastes when "Paste automatically" is on.
     Use,
-    /// ⌘Enter, ⌘-click, the Copy button: copies only.
+    /// ⌘Enter, ⌘-click, "Copy only": copies only.
     CopyOnly,
-    /// The Paste button: always pastes.
+    /// "Paste" in a right-click menu (and the second button when pasting isn't automatic):
+    /// always pastes.
     Paste,
+}
+
+/// What Enter (and the main button) is called (#27): "Paste" when pasting is automatic,
+/// "Copy" when it isn't. The app never says "Use".
+pub fn enter_label(auto_paste: bool) -> &'static str {
+    if auto_paste { "Paste" } else { "Copy" }
+}
+
+/// The two buttons that use an item, the same on every screen (#27): the main one does what
+/// Enter does ("Paste" ⏎, or "Copy" ⏎ when pasting isn't automatic); the other is "Copy only"
+/// (⌘⏎), or "Paste" when Enter only copies.
+pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
+    use_buttons_in(ui, auto_paste, true)
+}
+
+/// `use_buttons`, with the second one or without it (it is in "More" then).
+fn use_buttons_in(ui: &mut egui::Ui, auto_paste: bool, second: bool) -> Option<How> {
+    use crate::theme::Hint;
+    let mut how = None;
+    if crate::theme::primary_button(ui, enter_label(auto_paste)).hint("", "⏎").clicked() {
+        how = Some(How::Use);
+    }
+    if !second {
+        return how;
+    }
+    if auto_paste {
+        if crate::theme::ghost_button(ui, "Copy only", false).hint("⌘", "⏎").on_hover_text(crate::i18n::t("Copy it without pasting")).clicked() {
+            how = Some(How::CopyOnly);
+        }
+    } else if crate::theme::ghost_button(ui, "Paste", false).on_hover_text(crate::i18n::t("Copy, step aside and paste into the app you were using")).clicked() {
+        how = Some(How::Paste);
+    }
+    how
+}
+
+/// The second use button: "Copy only" when Enter pastes, "Paste" when it only copies.
+fn second_use(auto_paste: bool) -> (&'static str, How) {
+    if auto_paste { ("Copy only", How::CopyOnly) } else { ("Paste", How::Paste) }
+}
+
+/// Space between the preview's buttons.
+const PREVIEW_GAP: f32 = 6.0;
+
+/// What fits in the preview's row of buttons (#28), from least to most.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum RowFit {
+    /// The main button, Pin and "More" (which holds the second use button and Delete).
+    Tight,
+    /// Both use buttons, Pin and "More" (which holds Delete).
+    NoDelete,
+    /// Everything, with Delete at the end of the row.
+    All,
+}
+
+impl RowFit {
+    /// Which of the row fits in `room` points, given the widths of the main button, the
+    /// second one and "More" (Pin and Delete are icon buttons, `ICON_W` wide).
+    pub fn for_room(room: f32, main: f32, second: f32, more: f32) -> RowFit {
+        const ICON_W: f32 = 38.0;
+        let tight = main + ICON_W + more + 2.0 * PREVIEW_GAP;
+        let no_delete = tight + second + PREVIEW_GAP;
+        if room >= no_delete + ICON_W + PREVIEW_GAP {
+            RowFit::All
+        } else if room >= no_delete {
+            RowFit::NoDelete
+        } else {
+            RowFit::Tight
+        }
+    }
+}
+
+/// What fits in the preview's row here: the buttons' widths as `primary_button` and
+/// `ghost_icon` draw them.
+fn preview_row_fit(ui: &egui::Ui, auto_paste: bool) -> RowFit {
+    let w = |text: &str, size: f32| ui.painter().layout_no_wrap(crate::i18n::t(text).to_string(), FontId::proportional(size), Color32::WHITE).size().x;
+    let main = w(enter_label(auto_paste), 13.5) + 28.0;
+    let second = w(second_use(auto_paste).0, 13.0) + 24.0;
+    let more = w("More ▾", 13.0) + 24.0;
+    RowFit::for_room(ui.available_width(), main, second, more)
+}
+
+/// A small icon button drawn in a History row, ending at `right` (#35). Returns its response
+/// and where the next thing to its left ends.
+fn row_icon_button(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    id: egui::Id,
+    right: f32,
+    cy: f32,
+    icon: crate::icons::Icon,
+    color: Color32,
+    hover_color: Color32,
+) -> (egui::Response, f32) {
+    let rect = egui::Rect::from_center_size(pos2(right - 12.0, cy), vec2(24.0, 24.0));
+    let r = ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if r.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(6), crate::theme::alpha(hover_color, 40));
+    }
+    crate::icons::paint_at(painter, icon, rect.center(), 14.0, if r.hovered() { hover_color } else { color });
+    (r, rect.left())
+}
+
+/// "Paste" and "Copy only" for a right-click menu, each doing just that (#27).
+pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
+    let mut how = None;
+    if ui.button(crate::i18n::t("Paste")).clicked() {
+        how = Some(How::Paste);
+        ui.close();
+    }
+    if ui.button(crate::i18n::t("Copy only")).clicked() {
+        how = Some(How::CopyOnly);
+        ui.close();
+    }
+    how
 }
 
 /// What a registered global shortcut triggers.
@@ -575,6 +713,19 @@ impl ShelfApp {
                 if let Some(sn) = s.folders.iter().flat_map(|f| f.snippets.iter()).find(|sn| sn.lang.is_some()) {
                     app.sel_snippet = Some(sn.id);
                 }
+            }
+            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp or secret
+            // (check pictures only: read with --screenshot alone).
+            let kind = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok()).unwrap_or_default();
+            let found = s.clips.iter().find(|c| match kind.as_str() {
+                "text" => c.text().is_some() && c.sensitive.is_none() && c.lang.is_none(),
+                "image" => c.is_image(),
+                "temp" => c.expires_at.is_some(),
+                "secret" => c.secret_id().is_some(),
+                _ => false,
+            });
+            if let Some(c) = found {
+                app.selected = Some(c.id);
             }
         }
 
@@ -1550,11 +1701,15 @@ impl ShelfApp {
     fn shortcut_lines(&self, popup: bool) -> Vec<(String, &'static str)> {
         use crate::theme::sc;
         let t = crate::i18n::t;
+        // Enter is "Paste" or "Copy", as on the main button (#27).
+        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
+        let enter = t(enter_label(auto_paste));
+        let quick = if auto_paste { t("Paste item 1–9") } else { t("Copy item 1–9") };
         if popup {
             return vec![
-                ("⏎".to_string(), t("Use (paste)")),
+                ("⏎".to_string(), enter),
                 (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "1–9"), t("Use item 1–9")),
+                (sc("⌘", "1–9"), quick),
                 ("⇥".to_string(), t("History / Snippets")),
                 (sc("⌥", "P"), t("Pin / unpin")),
                 (sc("⌥", "⌫"), t("Delete")),
@@ -1575,8 +1730,8 @@ impl ShelfApp {
         match self.tab {
             Tab::History => lines.extend([
                 (sc("⌘", "F"), t("Search")),
-                (sc("⌘", "1–9"), t("Use item 1–9")),
-                ("⏎".to_string(), t("Use (paste)")),
+                (sc("⌘", "1–9"), quick),
+                ("⏎".to_string(), enter),
                 (sc("⌘", "⏎"), t("Copy only")),
                 (sc("⌘", "P"), t("Pin / unpin")),
                 (sc("⌘", "I"), t("Show / hide hidden text")),
@@ -1590,9 +1745,9 @@ impl ShelfApp {
             ]),
             Tab::Snippets => lines.extend([
                 ("↑ ↓ / ← →".to_string(), t("Snippets / folders")),
-                ("⏎".to_string(), t("Use (paste)")),
+                ("⏎".to_string(), enter),
                 (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "1–9"), t("Use item 1–9")),
+                (sc("⌘", "1–9"), quick),
                 (sc("⌘", "N"), t("New snippet")),
                 (sc("⇧⌘", "N"), t("New folder")),
                 (sc("⌘", "E"), t("Code / plain text")),
@@ -1601,7 +1756,7 @@ impl ShelfApp {
             ]),
             Tab::Secrets => lines.extend([
                 ("↑ ↓".to_string(), t("Move")),
-                ("⏎".to_string(), t("Use (paste)")),
+                ("⏎".to_string(), enter),
                 (sc("⌘", "⏎"), t("Copy only")),
                 (sc("⌘", "N"), t("New secret")),
                 (sc("⌘", "I"), t("Show / hide")),
@@ -1801,7 +1956,7 @@ impl ShelfApp {
         let preview_max = (ui.available_width() - 380.0).max(240.0);
         Panel::right("preview")
             .resizable(true)
-            .default_size(320.0f32.min(preview_max))
+            .default_size(340.0f32.min(preview_max))
             .min_size(240.0)
             .max_size(preview_max)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
@@ -1854,7 +2009,11 @@ impl ShelfApp {
                                 egui::TextEdit::singleline(&mut self.search)
                                     .id(search_id)
                                     .frame(egui::Frame::NONE)
-                                    .hint_text(crate::i18n::t("Search history   ·   ↑ ↓ move   ·   Enter to use"))
+                                    .hint_text(if settings.auto_paste {
+                                        crate::i18n::t("Search history   ·   ↑ ↓ move   ·   Enter to paste")
+                                    } else {
+                                        crate::i18n::t("Search history   ·   ↑ ↓ move   ·   Enter to copy")
+                                    })
                                     .desired_width(w),
                             );
                             if self.focus_search {
@@ -1962,7 +2121,7 @@ impl ShelfApp {
                     return;
                 }
 
-                let mut clicked: Option<(u64, bool)> = None;
+                let mut clicked: Option<(u64, Option<How>)> = None;
                 let rows = history_rows(&self.visible, pinned.len());
                 // Same order as `visible` (pinned, then the rest), so row number n is
                 // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
@@ -1971,12 +2130,11 @@ impl ShelfApp {
                 // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
                 // menu-bar/tray menu only.)
                 let density = crate::theme::density(ctx);
-                let spacing = ui.spacing().item_spacing.y;
                 let heights: Vec<f32> = rows
                     .iter()
                     .map(|r| {
                         let image = matches!(r, ListRow::Item { num, .. } if ordered.get(num - 1).is_some_and(|c| c.is_image()));
-                        list_row_height(*r, image, density, spacing)
+                        list_row_height(*r, image, density)
                     })
                     .collect();
                 let reveal = if std::mem::take(&mut self.scroll_to_sel) {
@@ -1998,16 +2156,19 @@ impl ShelfApp {
                         }
                     }
                 });
-                if let Some((id, use_it)) = clicked {
+                if let Some((id, how)) = clicked {
                     self.selected = Some(id);
                     let m = ctx.input(|i| i.modifiers);
-                    if (m.alt && !use_it) || (m.shift && use_it) {
-                        if self.modified_use(ctx, id, m.alt && !use_it, m.shift && use_it) {
+                    // Alt-click deletes and Shift-double-click pastes and deletes (when on);
+                    // the right-click menu does just what it says.
+                    let use_it = how == Some(How::Use);
+                    if (m.alt && how.is_none()) || (m.shift && use_it) {
+                        if self.modified_use(ctx, id, m.alt && how.is_none(), m.shift && use_it) {
                             return;
                         }
                     }
-                    if use_it {
-                        self.pick(ctx, Pick::Clip(id), How::Use);
+                    if let Some(how) = how {
+                        self.pick(ctx, Pick::Clip(id), how);
                     }
                 }
             });
@@ -2061,21 +2222,23 @@ impl ShelfApp {
         }
     }
 
-    /// One history row. Returns (id, use_now) when clicked.
-    fn row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, num: usize, st: &store::Settings) -> Option<(u64, bool)> {
+    /// One history row. Returns the id and how to use it when clicked (None: just select it).
+    fn row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, num: usize, st: &store::Settings) -> Option<(u64, Option<How>)> {
         use crate::theme::{self as th, alpha, anim, lerp};
         let pal = th::pal(ctx);
-        let h = if c.is_image() { 52.0 } else { 40.0 } * crate::theme::density(ctx);
+        let h = item_height(c.is_image(), crate::theme::density(ctx));
         let w = ui.available_width();
         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
-        ui.add_space(2.0);
+        ui.add_space(ROW_GAP);
         let id = egui::Id::unique(("row", c.id));
         // (`virtual_list` scrolls the selected row into view, drawn or not.)
         let selected = self.selected == Some(c.id);
         if num <= 9 {
             crate::theme::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &crate::theme::sc("⌘", &num.to_string()));
         }
-        let hv = anim(ctx, id.with("hover"), resp.hovered(), if resp.hovered() { 0.11 } else { 0.16 });
+        // The whole row counts, also while the pointer is on its pin or bin button.
+        let over = ui.rect_contains_pointer(rect) && ui.ctx().dragged_id().is_none();
+        let hv = anim(ctx, id.with("hover"), over, if over { 0.11 } else { 0.16 });
         let sel = anim(ctx, id.with("sel"), selected, 0.12);
         let painter = ui.painter_at(rect.expand(8.0));
         // Hover lifts the row by 1px (the space it takes stays the same).
@@ -2154,27 +2317,43 @@ impl ShelfApp {
                 col = col.gamma_multiply(a);
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
-            th::ring(&painter, c0, 9.0, left as f32 / total, if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) }, col, 2.0);
-            painter.text(c0, Align2::CENTER_CENTER, format!("{left}"), FontId::proportional(8.5), col);
-            rx -= 28.0;
+            // The ring alone, and the time left beside it in readable type (#39).
+            th::ring(&painter, c0, 8.0, left as f32 / total, if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) }, col, 2.0);
+            let tl = painter.text(pos2(rx - 24.0, cy), Align2::RIGHT_CENTER, crate::views::time_left(left), FontId::proportional(11.5), col);
+            rx = tl.left() - 10.0;
         }
         let tr = painter.text(pos2(rx, cy), Align2::RIGHT_CENTER, crate::views::ago(c.created), FontId::proportional(11.5), pal.weak);
-        rx = tr.left() - 10.0;
-        if c.pinned {
-            crate::icons::paint_at(&painter, crate::icons::Icon::Pin, pos2(rx - 7.0, cy), 14.0, pal.pinned);
-            rx -= 22.0;
-        } else if hv > 0.3 {
-            crate::icons::paint_at(&painter, crate::icons::Icon::Pin, pos2(rx - 7.0, cy), 14.0, alpha(pal.weak, (90.0 * hv) as u8));
-            rx -= 22.0;
+        rx = tr.left() - 4.0;
+        // Pin, and a bin beside it while the pointer is on the row: real buttons (#35). The
+        // pin of a pinned item stays, and unpins it.
+        let mut delete = false;
+        if c.pinned || hv > 0.3 {
+            let tip = if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") };
+            let col = if c.pinned { pal.pinned } else { alpha(pal.weak, (200.0 * hv) as u8) };
+            let (pr, x0) = row_icon_button(ui, &painter, id.with("pin"), rx, cy, crate::icons::Icon::Pin, col, pal.pinned);
+            if pr.on_hover_text(tip).clicked() {
+                self.toggle_pin(c.id);
+            }
+            rx = x0;
         }
+        if hv > 0.3 {
+            let tip = if c.secret_id().is_some() { crate::i18n::t("Remove from history") } else { crate::i18n::t("Delete") };
+            let (dr, x0) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, crate::icons::Icon::Trash, alpha(pal.weak, (200.0 * hv) as u8), pal.danger);
+            if dr.on_hover_text(tip).clicked() {
+                delete = true;
+            }
+            rx = x0;
+        }
+        rx -= 4.0;
 
         if let (Some(lang), None) = (c.lang, c.sensitive) {
             rx = crate::code::paint_tag(&painter, pos2(rx, cy), lang, &pal) - 8.0;
         }
 
         let revealed = self.reveal.contains_key(&c.id);
-        let title = crate::views::clip_title(c, st, revealed, &self.secret_names);
-        // The title is cut with "…" by measured width, never mid-glyph under the time.
+        let title = crate::views::list_title(c, st, revealed, &self.secret_names);
+        // The title is cut with "…" by measured width only, never mid-glyph under the time
+        // (#37: "Maximum text length" is for the menu-bar menu).
         let room = rx - x;
         if c.secret_id().is_some() {
             // Secrets: the name, then dots. The value is never shown in the list.
@@ -2191,26 +2370,40 @@ impl ShelfApp {
 
         let mut out = None;
         if resp.clicked() {
-            out = Some((c.id, false));
+            out = Some((c.id, None));
         }
         if resp.double_clicked() {
-            out = Some((c.id, true));
+            out = Some((c.id, Some(How::Use)));
         }
         resp.context_menu(|ui| {
-            if ui.button(crate::i18n::t("Copy")).clicked() {
-                out = Some((c.id, true));
-                ui.close();
+            if let Some(how) = use_menu(ui) {
+                out = Some((c.id, Some(how)));
             }
+            ui.separator();
             if ui.button(if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") }).clicked() {
                 self.toggle_pin(c.id);
                 ui.close();
             }
             if ui.button(crate::i18n::t("Delete")).clicked() {
-                self.delete_clip(ctx, c.id);
+                delete = true;
                 ui.close();
             }
         });
+        if delete {
+            self.delete_from_list(ctx, c.id);
+            out = None;
+        }
         out
+    }
+
+    /// Delete a History item (undo is offered); when it was selected, the next one is.
+    /// (Same as ⌘⌫ on the selected item.)
+    pub(crate) fn delete_from_list(&mut self, ctx: &egui::Context, id: u64) {
+        if self.selected == Some(id) {
+            let pos = self.visible.iter().position(|v| *v == id);
+            self.selected = pos.and_then(|p| self.visible.get(p + 1).or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q))).copied());
+        }
+        self.delete_clip(ctx, id);
     }
 
     /// Show or hide a hidden item's text in the preview.
@@ -2341,24 +2534,27 @@ impl ShelfApp {
         s.touch();
     }
 
+    /// The preview of a History item (#28): what it is, one fixed row of buttons (the two use
+    /// buttons, Pin, "More ▾" and Delete at the end), the content, then the details.
     fn preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, st: &store::Settings) {
         if let Some(sid) = c.secret_id() {
             self.secret_preview(ui, ctx, c, sid);
             return;
         }
+        use crate::theme::Hint;
+        use crate::icons::Icon;
+        let t = crate::i18n::t;
         let weak = ui.visuals().weak_text_color();
         let revealed = self.reveal.contains_key(&c.id);
+        let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
         ui.horizontal(|ui| {
             let kind = match (&c.data, c.sensitive) {
-                (ClipData::Image { .. }, _) => crate::i18n::t("Picture").to_string(),
-                (_, Some(s)) => crate::i18n::t(s.label()).to_string(),
-                _ if c.lang.is_some() => crate::i18n::t("Code").to_string(),
-                _ => crate::i18n::t("Text").to_string(),
+                (ClipData::Image { .. }, _) => t("Picture").to_string(),
+                (_, Some(s)) => t(s.label()).to_string(),
+                _ if c.lang.is_some() => t("Code").to_string(),
+                _ => t("Text").to_string(),
             };
             ui.label(RichText::new(kind).strong().size(15.0));
-            if let Some(l) = c.lang {
-                crate::views::badge(ui, l.name(), crate::theme::pal(ui.ctx()).primary);
-            }
             if c.pinned {
                 crate::views::badge(ui, crate::i18n::tc("item", "Pinned"), PIN);
             }
@@ -2370,23 +2566,6 @@ impl ShelfApp {
         });
         ui.add_space(6.0);
 
-        if let ClipData::Image { width, height } = &c.data {
-            // Pictures can be renamed; the default name is "Picture W × H".
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::i18n::t("Name")).color(weak));
-                let mut name = c.name.clone().unwrap_or_default();
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut name)
-                        .hint_text(store::default_picture_name(*width, *height))
-                        .desired_width(f32::INFINITY),
-                );
-                if r.changed() {
-                    self.store.lock().unwrap().rename_clip(c.id, &name);
-                }
-            });
-            ui.add_space(6.0);
-        }
-
         if let Some(exp) = c.expires_at {
             let left = exp.saturating_sub(now_secs());
             let total = st.sensitive_ttl_secs.max(1) as f32;
@@ -2395,158 +2574,65 @@ impl ShelfApp {
             ui.add_space(6.0);
         }
 
-        use crate::theme::Hint;
-        ui.horizontal_wrapped(|ui| {
-            if crate::theme::primary_button(ui, "Copy").hint("⌘", "⏎").clicked() {
-                self.pick(ctx, Pick::Clip(c.id), How::CopyOnly);
+        // One row, the same for every item: the buttons never move. In a narrow panel Delete,
+        // then the second use button, move into "More".
+        let mut delete = false;
+        let fit = preview_row_fit(ui, st.auto_paste);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = PREVIEW_GAP;
+            if let Some(how) = use_buttons_in(ui, st.auto_paste, fit >= RowFit::NoDelete) {
+                self.pick(ctx, Pick::Clip(c.id), how);
             }
-            if ui.button(crate::i18n::t("Paste")).hint("", "⏎").on_hover_text(crate::i18n::t("Copy, step aside and paste into the app you were using")).clicked() {
-                self.pick(ctx, Pick::Clip(c.id), How::Paste);
-            }
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pin), if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") }, false).hint("⌘", "P").clicked() {
+            let pin_tip = if c.pinned { t("Unpin") } else { t("Pin") };
+            if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).clicked() {
                 self.toggle_pin(c.id);
             }
-            if c.sensitive.is_some() && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if revealed { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).hint("⌘", "I").clicked() {
-                self.toggle_reveal(ctx, c.id);
+            if self.more_menu(ui, ctx, c, fit, st.auto_paste) {
+                delete = true;
             }
-            if let Some(&shown_at) = self.reveal.get(&c.id) {
-                crate::views::reveal_ring(ui, shown_at);
+            if fit == RowFit::All {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t("Delete")).clicked() {
+                        delete = true;
+                    }
+                });
             }
         });
-        if let (ClipData::Text(_), Some(_)) = (&c.data, c.sensitive) {
-            // Passwords, cards and keys: offer to keep them safely with a name.
-            ui.add_space(4.0);
-            if ui
-                .add_enabled_ui(true, |ui| {
-                    let pal = crate::theme::pal(ui.ctx());
-                    crate::theme::tinted_icon(ui, Some(crate::icons::Icon::Lock), "Save to Secrets…", pal.secret, crate::theme::lerp(pal.secret, pal.primary_deep, 0.35), Color32::WHITE)
-                })
-                .inner
-                .hint("⌘", "S")
-                .on_hover_text(crate::i18n::t("Keep it in your system's secure vault under a name"))
-                .clicked()
-            {
-                self.save_clip_to_secrets(c.id);
-            }
+        if delete {
+            self.delete_from_list(ctx, c.id);
+            return;
         }
-        ui.horizontal_wrapped(|ui| {
-            if let ClipData::Text(_) = &c.data {
-                if c.sensitive.is_none() && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Lock), "Save to Secrets…", false).hint("⌘", "S").clicked() {
-                    self.save_clip_to_secrets(c.id);
+
+        // Code: its language and Format, only for an item already shown as code.
+        if let (Some(lang), None) = (c.lang, c.sensitive) {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::i18n::tc("code", "Language")).color(weak));
+                let mut choice = None;
+                ui.menu_button(format!("{} ▾", lang.name()), |ui| {
+                    choice = self.lang_menu(ui, Some(lang));
+                })
+                .response
+                .hint("⌘", "E");
+                if let Some(how) = choice {
+                    self.apply_lang_choice(ctx, c.id, how);
                 }
-                let mark = if c.sensitive.is_some() { "Keep it (not temporary)" } else { "Make temporary" };
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Timer), mark, false)
-                    .hint("⌘", "T")
-                    .on_hover_text(crate::i18n::t("Temporary items delete themselves after the time set in Settings"))
-                    .clicked()
-                {
-                    self.toggle_temporary(c.id);
+                if crate::theme::ghost_icon(ui, Some(Icon::Code), "Format", false).hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked() {
+                    self.format_clip(ctx, c.id);
                 }
-            }
-            // Code: show this text with syntax colours in a language, and tidy it.
-            if c.sensitive.is_none() && c.text().is_some() {
-                let mut choice: Option<Option<crate::code::Lang>> = None;
-                let mut detect = false;
-                let label = match c.lang {
-                    Some(l) => format!("{} ▾", l.name()),
-                    None => crate::i18n::t("Show as code ▾").to_string(),
-                };
-                let menu = ui.menu_button(label, |ui| {
-                    ui.set_min_width(170.0);
-                    if ui.selectable_label(c.lang.is_none(), crate::i18n::t("Plain text")).clicked() {
-                        choice = Some(None);
-                        ui.close();
-                    }
-                    if ui.button(crate::i18n::t("Detect automatically")).clicked() {
-                        detect = true;
-                        ui.close();
-                    }
-                    ui.separator();
-                    egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                        for l in crate::code::Lang::ALL {
-                            if ui.selectable_label(c.lang == Some(l), l.name()).clicked() {
-                                choice = Some(Some(l));
-                                ui.close();
-                            }
-                        }
-                    });
-                });
-                menu.response.hint("⌘", "E").on_hover_text(crate::i18n::t("Show this text with code colours in the language you choose. The text itself doesn't change."));
-                if let Some(lang) = choice {
-                    self.set_clip_lang(ctx, c.id, lang);
-                }
-                if detect {
-                    self.detect_clip_lang(ctx, c.id);
-                }
-                if let Some(l) = c.lang {
-                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Code), "Format", false).hint("⇧⌘", "F").on_hover_text(crate::i18n::t(l.formatter_note())).clicked() {
-                        self.format_clip(ctx, c.id);
-                    }
-                }
-            }
-            // Add this item (text or picture) to a snippet folder of your choice.
-            if c.sensitive.is_none() {
-                let folders: Vec<(u64, String)> = self.store.lock().unwrap().folders.iter().map(|f| (f.id, f.name.clone())).collect();
-                let mut target: Option<Option<u64>> = None;
-                let menu = ui.menu_button(crate::i18n::t("Add to snippets ▾"), |ui| {
-                    ui.label(RichText::new(crate::i18n::t("Choose a folder")).strong());
-                    for (id, name) in &folders {
-                        if ui.button(name).clicked() {
-                            target = Some(Some(*id));
-                            ui.close();
-                        }
-                    }
-                    ui.separator();
-                    if ui.button(crate::i18n::t("New folder…")).clicked() {
-                        let mut s = self.store.lock().unwrap();
-                        let id = s.new_id();
-                        s.folders.push(Folder { id, name: crate::i18n::t("New folder").into(), enabled: true, ..Default::default() });
-                        s.touch();
-                        target = Some(Some(id));
-                        ui.close();
-                    }
-                });
-                menu.response.hint("⇧⌘", "S");
-                if let Some(folder) = target {
-                    self.add_clip_to_folder(ctx, c.id, folder);
-                }
-            }
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), "Delete", true).hint("⌘", "⌫").clicked() {
-                self.delete_clip(ctx, c.id);
-                self.selected = None;
-            }
-        });
+            });
+        }
         ui.add_space(8.0);
-        ui.separator();
 
-        egui::Grid::new("details").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-            ui.label(RichText::new(crate::i18n::t("Copied")).color(weak));
-            ui.label(store::local_time(c.created));
-            ui.end_row();
-            ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
-            ui.label(if c.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) });
-            ui.end_row();
-            match &c.data {
-                ClipData::Text(t) => {
-                    ui.label(RichText::new(crate::i18n::t("Size")).color(weak));
-                    ui.label(crate::views::text_size(t, true));
-                    ui.end_row();
-                }
-                ClipData::Image { width, height } => {
-                    ui.label(RichText::new(crate::i18n::t("Size")).color(weak));
-                    ui.label(crate::i18n::tf("{} × {} pixels", &[width, height]));
-                    ui.end_row();
-                }
-                ClipData::Secret { .. } => {} // shown by secret_preview
-            }
-        });
-        ui.separator();
-
-        egui::ScrollArea::vertical().id_salt("preview-scroll").auto_shrink([false, false]).show(ui, |ui| match &c.data {
-            ClipData::Text(t) => {
+        // The content, straight under the buttons; it scrolls, and leaves room for the details.
+        let detail_rows = 2 + usize::from(!masked) + usize::from(c.is_image());
+        let reserve = detail_rows as f32 * (ui.spacing().interact_size.y + 6.0) + 24.0;
+        let max_h = (ui.available_height() - reserve).max(80.0);
+        egui::ScrollArea::vertical().id_salt("preview-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| match &c.data {
+            ClipData::Text(text) => {
                 let shown = match c.sensitive {
-                    Some(k) if !revealed && st.mask_sensitive => store::mask(t, k),
-                    _ => t.clone(),
+                    Some(k) if masked => store::mask(text, k),
+                    _ => text.clone(),
                 };
                 egui::Frame::new()
                     .fill(ui.visuals().extreme_bg_color)
@@ -2560,20 +2646,196 @@ impl ShelfApp {
                             ui.add(egui::Label::new(job).wrap().selectable(true));
                         } else {
                             let rt = if st.mono_previews { RichText::new(shown).monospace().size(13.0) } else { RichText::new(shown).size(14.0) };
-                            ui.add(egui::Label::new(rt).wrap().selectable(true));
+                            if c.sensitive.is_some() {
+                                // Hidden text: Show / Hide sits on the text it shows, like a
+                                // password field's eye.
+                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                    let tip = if revealed { t("Hide") } else { t("Show") };
+                                    if crate::theme::ghost_icon(ui, Some(Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).clicked() {
+                                        self.toggle_reveal(ctx, c.id);
+                                    }
+                                    if let Some(&shown_at) = self.reveal.get(&c.id) {
+                                        crate::views::reveal_ring(ui, shown_at);
+                                    }
+                                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                                        ui.add(egui::Label::new(rt).wrap().selectable(!masked));
+                                    });
+                                });
+                            } else {
+                                ui.add(egui::Label::new(rt).wrap().selectable(true));
+                            }
                         }
                     });
             }
             ClipData::Image { .. } => {
                 if let Some(tex) = self.texture_for(ctx, c.id) {
                     let sz = tex.size_vec2();
-                    let w = ui.available_width();
-                    let s = (w / sz.x).min(1.0);
+                    let s = (ui.available_width() / sz.x).min(max_h / sz.y).min(1.0);
                     ui.image((tex.id(), sz * s));
                 }
             }
             ClipData::Secret { .. } => {} // shown by secret_preview
         });
+        ui.add_space(8.0);
+        ui.separator();
+
+        egui::Grid::new("details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            if let ClipData::Image { width, height } = &c.data {
+                // Pictures can be renamed; the default name is "Picture W × H".
+                ui.label(RichText::new(t("Name")).color(weak));
+                let mut name = c.name.clone().unwrap_or_default();
+                let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY));
+                if r.changed() {
+                    self.store.lock().unwrap().rename_clip(c.id, &name);
+                }
+                ui.end_row();
+            }
+            ui.label(RichText::new(t("Copied")).color(weak));
+            ui.label(store::shown_date(c.created));
+            ui.end_row();
+            ui.label(RichText::new(t("Used")).color(weak));
+            ui.label(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) });
+            ui.end_row();
+            match &c.data {
+                // While the text is hidden its size would describe it (#39).
+                ClipData::Text(_) if masked => {}
+                ClipData::Text(text) => {
+                    ui.label(RichText::new(t("Size")).color(weak));
+                    ui.label(crate::views::text_size(text, true));
+                    ui.end_row();
+                }
+                ClipData::Image { width, height } => {
+                    ui.label(RichText::new(t("Size")).color(weak));
+                    ui.label(crate::i18n::tf("{} × {} pixels", &[width, height]));
+                    ui.end_row();
+                }
+                ClipData::Secret { .. } => {} // shown by secret_preview
+            }
+        });
+    }
+
+    /// "More ▾" in the preview (#28): the actions used less often, and what didn't fit in the
+    /// row (`fit`). Returns true when Delete was chosen in it.
+    fn more_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, fit: RowFit, auto_paste: bool) -> bool {
+        use crate::theme::sc;
+        let t = crate::i18n::t;
+        let text = c.text().is_some();
+        let folders: Vec<(u64, String)> = self.store.lock().unwrap().folders.iter().map(|f| (f.id, f.name.clone())).collect();
+        let mut secrets = false;
+        let mut temporary = false;
+        let mut lang = None;
+        let mut target: Option<Option<u64>> = None;
+        let mut how = None;
+        let mut delete = false;
+        let button = crate::theme::ghost_button(ui, "More ▾", false).on_hover_text(t("More actions"));
+        egui::Popup::menu(&button)
+            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+            ui.set_min_width(200.0);
+            if fit == RowFit::Tight {
+                let (label, second) = second_use(auto_paste);
+                let keys = if auto_paste { sc("⌘", "⏎") } else { String::new() };
+                if ui.add(egui::Button::new(t(label)).shortcut_text(keys)).clicked() {
+                    how = Some(second);
+                    ui.close();
+                }
+                ui.separator();
+            }
+            if text {
+                if ui.add(egui::Button::new(t("Save to Secrets…")).shortcut_text(sc("⌘", "S"))).on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
+                    secrets = true;
+                    ui.close();
+                }
+                let mark = if c.sensitive.is_some() { t("Keep it (not temporary)") } else { t("Make temporary") };
+                if ui.add(egui::Button::new(mark).shortcut_text(sc("⌘", "T"))).on_hover_text(t("Temporary items delete themselves after the time set in Settings")).clicked() {
+                    temporary = true;
+                    ui.close();
+                }
+            }
+            if c.sensitive.is_none() {
+                // Add this item (text or picture) to a snippet folder of your choice.
+                ui.menu_button(t("Add to snippets"), |ui| {
+                    ui.label(RichText::new(t("Choose a folder")).strong());
+                    for (id, name) in &folders {
+                        if ui.button(name).clicked() {
+                            target = Some(Some(*id));
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(t("New folder…")).clicked() {
+                        let mut s = self.store.lock().unwrap();
+                        let id = s.new_id();
+                        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
+                        s.touch();
+                        target = Some(Some(id));
+                        ui.close();
+                    }
+                });
+                // Plain text can be shown as code; code has its own controls in the preview.
+                if text && c.lang.is_none() {
+                    ui.menu_button(t("Show as code"), |ui| lang = self.lang_menu(ui, None))
+                        .response
+                        .on_hover_text(t("Show this text with code colours in the language you choose. The text itself doesn't change."));
+                }
+            }
+            if fit < RowFit::All {
+                ui.separator();
+                if ui.add(egui::Button::new(RichText::new(t("Delete")).color(crate::theme::pal(ui.ctx()).danger)).shortcut_text(sc("⌘", "⌫"))).clicked() {
+                    delete = true;
+                    ui.close();
+                }
+            }
+        });
+        if let Some(how) = how {
+            self.pick(ctx, Pick::Clip(c.id), how);
+        }
+        if secrets {
+            self.save_clip_to_secrets(c.id);
+        }
+        if temporary {
+            self.toggle_temporary(c.id);
+        }
+        if let Some(folder) = target {
+            self.add_clip_to_folder(ctx, c.id, folder);
+        }
+        if let Some(choice) = lang {
+            self.apply_lang_choice(ctx, c.id, choice);
+        }
+        delete
+    }
+
+    /// The languages to show a text item as: "Plain text", "Detect automatically", then each
+    /// language. Returns the choice.
+    fn lang_menu(&self, ui: &mut egui::Ui, current: Option<crate::code::Lang>) -> Option<LangChoice> {
+        let mut choice = None;
+        ui.set_min_width(170.0);
+        if ui.selectable_label(current.is_none(), crate::i18n::t("Plain text")).clicked() {
+            choice = Some(LangChoice::Set(None));
+            ui.close();
+        }
+        if ui.button(crate::i18n::t("Detect automatically")).clicked() {
+            choice = Some(LangChoice::Detect);
+            ui.close();
+        }
+        ui.separator();
+        egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+            for l in crate::code::Lang::ALL {
+                if ui.selectable_label(current == Some(l), l.name()).clicked() {
+                    choice = Some(LangChoice::Set(Some(l)));
+                    ui.close();
+                }
+            }
+        });
+        choice
+    }
+
+    fn apply_lang_choice(&mut self, ctx: &egui::Context, id: u64, choice: LangChoice) {
+        match choice {
+            LangChoice::Set(lang) => self.set_clip_lang(ctx, id, lang),
+            LangChoice::Detect => self.detect_clip_lang(ctx, id),
+        }
     }
 
 }
@@ -2601,7 +2863,7 @@ mod tests {
         let rows = history_rows(&order, 3);
         let heights = rows
             .iter()
-            .map(|r| list_row_height(*r, matches!(r, ListRow::Item { num, .. } if num % 7 == 0), 1.0, 6.0))
+            .map(|r| list_row_height(*r, matches!(r, ListRow::Item { num, .. } if num % 7 == 0), 1.0))
             .collect();
         (rows, heights)
     }
@@ -2619,7 +2881,7 @@ mod tests {
         let mut out = ctx.run_ui(input, |ui| {
             range = virtual_list(ui, "test-list", heights, reveal, |ui, i| {
                 drawn.push(i);
-                ui.allocate_exact_size(vec2(ui.available_width(), heights[i] - 6.0), Sense::click());
+                ui.allocate_exact_size(vec2(ui.available_width(), heights[i] - ROW_GAP), Sense::click());
             });
         });
         out.textures_delta.clear(); // nothing is painted in a test
@@ -2635,8 +2897,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut drawn = Vec::new();
         list_frame(&ctx, &heights, None, &mut drawn);
-        // 600 points of 48-point rows: about 13 rows; never hundreds.
-        assert!(!drawn.is_empty() && drawn.len() <= 16, "drew {} rows", drawn.len());
+        // 600 points of 42-point rows: about 15 rows; never hundreds.
+        assert!(!drawn.is_empty() && drawn.len() <= 18, "drew {} rows", drawn.len());
         assert_eq!(drawn[0], 0, "starts at the PINNED header");
 
         // Keyboard selection of item 9,000: the list scrolls there and draws only around it.
@@ -2649,18 +2911,113 @@ mod tests {
             range = list_frame(&ctx, &heights, None, &mut drawn);
         }
         assert!(range.contains(&target), "row {target} not in view: {range:?}");
-        assert!(drawn.len() <= 16, "drew {} rows", drawn.len());
+        assert!(drawn.len() <= 18, "drew {} rows", drawn.len());
         assert_eq!(drawn, range.collect::<Vec<_>>());
     }
 
     #[test]
     fn list_row_heights_match_the_drawn_rows() {
-        // Comfortable: text 40, picture 52, then 2 points and the item spacing.
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0, 6.0), 48.0);
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0, 6.0), 60.0);
-        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0, 6.0), 34.0);
-        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0, 6.0), 40.0);
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8, 6.0), 40.0);
+        // Comfortable: text 40, picture 52, then the 2-point gap of the spec (#37).
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0), 42.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0), 54.0);
+        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0), 30.0);
+        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0), 36.0);
+        // Compact: 32-point rows.
+        assert_eq!(item_height(false, crate::theme::density_factor(crate::theme::Density::Compact)), 32.0);
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8), 34.0);
+    }
+
+    /// #28: the preview's row keeps its buttons in place; when the panel is too narrow, Delete
+    /// and then the second use button go into "More" instead of overlapping.
+    #[test]
+    fn preview_row_gives_way_from_the_end() {
+        // Main 64, second 84, More 69, icon buttons 38, gaps 6: 183 / 273 / 317 points.
+        let fit = |room| RowFit::for_room(room, 64.0, 84.0, 69.0);
+        assert_eq!(fit(400.0), RowFit::All);
+        assert_eq!(fit(317.0), RowFit::All);
+        assert_eq!(fit(316.0), RowFit::NoDelete);
+        assert_eq!(fit(273.0), RowFit::NoDelete);
+        assert_eq!(fit(272.0), RowFit::Tight);
+        assert_eq!(fit(100.0), RowFit::Tight);
+    }
+
+    /// #27: the main button is named after what Enter does.
+    #[test]
+    fn main_button_is_what_enter_does() {
+        assert_eq!(enter_label(true), "Paste");
+        assert_eq!(enter_label(false), "Copy");
+        assert_eq!(second_use(true), ("Copy only", How::CopyOnly));
+        assert_eq!(second_use(false), ("Paste", How::Paste));
+    }
+
+    /// #37: inside the list each row sits right under the one before, 2 points apart, whatever
+    /// egui's item spacing is; a row with a space before it (the RECENT header) still fits.
+    #[test]
+    fn list_rows_are_two_points_apart() {
+        let heights = [list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0), list_row_height(ListRow::Recent(1), false, 1.0), 42.0];
+        let ctx = egui::Context::default();
+        let mut rects = Vec::new();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            virtual_list(ui, "gap-list", &heights, None, |ui, i| {
+                if i == 1 {
+                    ui.add_space(6.0);
+                    rects.push(ui.allocate_exact_size(vec2(100.0, 28.0), Sense::hover()).0);
+                } else {
+                    rects.push(ui.allocate_exact_size(vec2(100.0, 40.0), Sense::click()).0);
+                }
+                ui.add_space(ROW_GAP);
+            });
+        });
+        out.textures_delta.clear(); // nothing is painted in a test
+        assert_eq!(rects.len(), 3);
+        assert_eq!(rects[1].top() - rects[0].bottom(), ROW_GAP + 6.0, "the header's own space only");
+        assert_eq!(rects[2].top() - rects[1].bottom(), ROW_GAP);
+    }
+
+    /// #35: the pin (and bin) drawn on a row take the click; the row under them doesn't.
+    /// Before, the pin was only painted, so a click on it selected the row like anywhere else.
+    #[test]
+    fn row_buttons_take_their_click() {
+        let ctx = egui::Context::default();
+        let frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = (false, false);
+            let mut full = ctx.run_ui(input, |ui| {
+                let (rect, row) = ui.allocate_exact_size(vec2(300.0, 40.0), Sense::click());
+                let painter = ui.painter().clone();
+                let (pin, _) = row_icon_button(ui, &painter, egui::Id::unique("pin"), rect.right() - 10.0, rect.center().y, crate::icons::Icon::Pin, Color32::GRAY, Color32::YELLOW);
+                out = (row.clicked(), pin.clicked());
+            });
+            full.textures_delta.clear(); // nothing is painted in a test
+            out
+        };
+        let click = |p: egui::Pos2| {
+            vec![
+                egui::Event::PointerMoved(p),
+                egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+                egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            ]
+        };
+        frame(&ctx, vec![]);
+        // The pin's centre: 12 points left of where it ends.
+        let on_pin = pos2(300.0 - 10.0 - 12.0, 20.0);
+        let mut got = frame(&ctx, click(on_pin));
+        if got == (false, false) {
+            got = frame(&ctx, vec![]);
+        }
+        assert_eq!(got, (false, true), "a click on the pin is the pin's");
+        frame(&ctx, vec![]);
+        let mut got = frame(&ctx, click(pos2(50.0, 20.0)));
+        if got == (false, false) {
+            got = frame(&ctx, vec![]);
+        }
+        assert_eq!(got, (true, false), "elsewhere it is the row's");
     }
 
     /// Screen points (what the person's display shows) of a minimum given in egui points.

@@ -173,7 +173,12 @@ pub fn set_prefs(ctx: &egui::Context, p: Prefs) {
 
 /// Row-height factor for the chosen density.
 pub fn density(ctx: &egui::Context) -> f32 {
-    match prefs(ctx).density {
+    density_factor(prefs(ctx).density)
+}
+
+/// Compact makes a 40-point History row 32 points (#37).
+pub fn density_factor(d: Density) -> f32 {
+    match d {
         Density::Compact => 0.8,
         Density::Comfortable => 1.0,
         Density::Spacious => 1.2,

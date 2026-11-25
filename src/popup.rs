@@ -638,10 +638,12 @@ impl ShelfApp {
                         }
                     }
                 } else {
-                    let hint = if cfg!(target_os = "macos") {
-                        crate::i18n::t("⏎ paste · ⌘⏎ copy · ⌥P pin · ⌥⌫ delete · ⌃Space preview · esc")
-                    } else {
-                        crate::i18n::t("Enter paste · Ctrl+Enter copy · Alt+P pin · Alt+⌫ delete · Ctrl+Space preview")
+                    // Enter pastes, or only copies, as in the main window (#27).
+                    let hint = match (cfg!(target_os = "macos"), self.store.lock().unwrap().settings.auto_paste) {
+                        (true, true) => crate::i18n::t("⏎ paste · ⌘⏎ copy only · ⌥P pin · ⌥⌫ delete · ⌃Space preview · esc"),
+                        (true, false) => crate::i18n::t("⏎ copy · ⌥P pin · ⌥⌫ delete · ⌃Space preview · esc"),
+                        (false, true) => crate::i18n::t("Enter paste · Ctrl+Enter copy only · Alt+P pin · Alt+⌫ delete · Ctrl+Space preview"),
+                        (false, false) => crate::i18n::t("Enter copy · Alt+P pin · Alt+⌫ delete · Ctrl+Space preview"),
                     };
                     ui.label(RichText::new(hint).size(10.5).color(pal.weak));
                 }
@@ -956,11 +958,11 @@ impl ShelfApp {
                     }
                     if c.first_copied > 0 {
                         label(ui, "First copy");
-                        value(ui, store::local_time(c.first_copied));
+                        value(ui, store::shown_date(c.first_copied));
                         ui.end_row();
                     }
                     label(ui, "Last copy");
-                    value(ui, store::local_time(c.created));
+                    value(ui, store::shown_date(c.created));
                     ui.end_row();
                     label(ui, "Copies");
                     value(ui, c.copies.max(1).to_string());

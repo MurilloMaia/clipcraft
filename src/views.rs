@@ -390,6 +390,16 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
 }
 
 pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+    title_up_to(c, st, revealed, names, st.title_length.max(10))
+}
+
+/// The title for a History row: the whole first line, which the row cuts by its width (#37).
+/// (Long lines are capped, so a huge copy is never laid out whole.)
+pub fn list_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+    title_up_to(c, st, revealed, names, 400)
+}
+
+fn title_up_to(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>, n: usize) -> String {
     match &c.data {
         ClipData::Image { .. } => c.display_name().unwrap_or_default(),
         ClipData::Secret { secret_id } => names.get(secret_id).cloned().unwrap_or_else(|| "Secret".into()),
@@ -400,7 +410,6 @@ pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::c
                 }
             }
             let line = t.trim().lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-            let n = st.title_length.max(10);
             let mut out: String = line.chars().take(n).collect();
             if line.chars().count() > n || t.trim().lines().count() > 1 {
                 out.push('…');
@@ -418,6 +427,18 @@ pub fn ago(t: u64) -> String {
         60..=3599 => crate::i18n::tf("{} min ago", &[&(d / 60)]),
         3600..=86_399 => crate::i18n::tf("{} h ago", &[&(d / 3600)]),
         _ => crate::i18n::tf("{} d ago", &[&(d / 86_400)]),
+    }
+}
+
+/// The time a temporary item has left, beside its ring in the list (#39): "40 s", "12 min",
+/// "1 h".
+pub fn time_left(s: u64) -> String {
+    if s >= 3600 {
+        crate::i18n::tf("{} h", &[&(s / 3600)])
+    } else if s >= 60 {
+        crate::i18n::tf("{} min", &[&(s / 60)])
+    } else {
+        crate::i18n::tf("{} s", &[&s])
     }
 }
 
@@ -863,6 +884,18 @@ pub fn add_demo_items(s: &mut Store, n: usize) {
 #[cfg(test)]
 mod tests {
     use eframe::egui;
+
+    /// #39: the time beside a temporary item's ring, up to the hour the setting allows.
+    #[test]
+    fn time_left_is_short_and_readable() {
+        use super::time_left;
+        assert_eq!(time_left(0), "0 s");
+        assert_eq!(time_left(40), "40 s");
+        assert_eq!(time_left(59), "59 s");
+        assert_eq!(time_left(60), "1 min");
+        assert_eq!(time_left(12 * 60 + 30), "12 min");
+        assert_eq!(time_left(3600), "1 h");
+    }
 
     /// The shortcut as keys: modifiers one by one, a longer key name kept whole.
     #[test]

@@ -176,7 +176,7 @@ impl ShelfApp {
         );
         if let Some(since) = stats.since {
             ui.label(
-                RichText::new(tf("{} copies kept since {}.", &[&stats.copies, &crate::store::local_time(since)]))
+                RichText::new(tf("{} copies kept since {}.", &[&stats.copies, &crate::store::shown_day(since)]))
                     .size(12.0)
                     .color(pal.weak),
             );

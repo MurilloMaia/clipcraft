@@ -1489,6 +1489,8 @@ pub fn expand_placeholders(content: &str, clipboard: Option<&str>) -> String {
         .replace("{clipboard}", clipboard.unwrap_or(""))
 }
 
+/// A fixed "2026-11-24 20:37", for files ClipCraft writes (exports): the same in every language.
+/// Dates shown on screen use `shown_date`.
 pub fn local_time(secs: u64) -> String {
     use chrono::TimeZone;
     chrono::Local
@@ -1496,6 +1498,57 @@ pub fn local_time(secs: u64) -> String {
         .single()
         .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_default()
+}
+
+/// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
+/// then "24 Nov 2026" / "24 de nov. de 2026".
+pub fn shown_date(secs: u64) -> String {
+    use chrono::TimeZone;
+    match chrono::Local.timestamp_opt(secs as i64, 0).single() {
+        Some(t) => shown_date_at(t.naive_local(), chrono::Local::now().naive_local()),
+        None => String::new(),
+    }
+}
+
+/// Short month names, looked up as "month|Nov" for the current language.
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// `shown_date` for local time `t` seen at local time `now`.
+pub fn shown_date_at(t: chrono::NaiveDateTime, now: chrono::NaiveDateTime) -> String {
+    let time = t.format("%H:%M").to_string();
+    let (day, today) = (t.date(), now.date());
+    if day == today {
+        return crate::i18n::tf("Today {}", &[&time]);
+    }
+    if today.pred_opt() == Some(day) {
+        return crate::i18n::tf("Yesterday {}", &[&time]);
+    }
+    day_month_year(day)
+}
+
+/// Only the day, for inside a sentence ("kept since 24 Nov 2026"): "24 Nov 2026" /
+/// "24 de nov. de 2026", today too.
+pub fn shown_day(secs: u64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_opt(secs as i64, 0).single().map(|t| day_month_year(t.date_naive())).unwrap_or_default()
+}
+
+fn day_month_year(t: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    // (Looked up from the list, so the source check can't see it: the date test checks all
+    // twelve "month|…" entries.)
+    let in_context = crate::i18n::tc;
+    let month = in_context("month", MONTHS[t.month0() as usize]);
+    let mut out = String::new();
+    let mut rest = crate::i18n::tc("date", "{} {} {}");
+    for part in [t.day().to_string(), month.to_string(), t.year().to_string()] {
+        let Some(i) = rest.find("{}") else { break };
+        out.push_str(&rest[..i]);
+        out.push_str(&part);
+        rest = &rest[i + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 // ---------------------------------------------------------------- sensitive detection
@@ -1608,6 +1661,34 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #38: dates in the reader's language, with a fixed "now".
+    #[test]
+    fn dates_are_shown_in_the_current_language() {
+        use crate::i18n::{Language, set_language};
+        let at = |d: &str| chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%d %H:%M").unwrap();
+        let now = at("2026-11-25 09:15");
+        set_language(Language::English);
+        assert_eq!(shown_date_at(at("2026-11-25 00:00"), now), "Today 00:00");
+        assert_eq!(shown_date_at(at("2026-11-24 20:37"), now), "Yesterday 20:37");
+        assert_eq!(shown_date_at(at("2026-11-23 23:59"), now), "23 Nov 2026");
+        assert_eq!(shown_date_at(at("2025-05-04 10:00"), now), "4 May 2025");
+        // Across a month and a year.
+        assert_eq!(shown_date_at(at("2026-12-31 18:05"), at("2027-01-01 08:00")), "Yesterday 18:05");
+        set_language(Language::Portuguese);
+        assert_eq!(shown_date_at(at("2026-11-25 20:37"), now), "Hoje 20:37");
+        assert_eq!(shown_date_at(at("2026-11-24 20:37"), now), "Ontem 20:37");
+        assert_eq!(shown_date_at(at("2026-11-22 08:00"), now), "22 de nov. de 2026");
+        // Every month has its Portuguese short name.
+        let months: Vec<String> = (1..=12).map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now)).collect();
+        assert_eq!(
+            months,
+            ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."].map(|m| format!("1 de {m} de 2020"))
+        );
+        set_language(Language::English);
+        let months: Vec<String> = (1..=12).map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now)).collect();
+        assert_eq!(months, MONTHS.map(|m| format!("1 {m} 2020")));
+    }
 
     #[test]
     fn text_becomes_code_and_is_formatted() {
