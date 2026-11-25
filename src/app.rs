@@ -2812,8 +2812,8 @@ impl ShelfApp {
 }
 
 /// A label in the details grid: weak, in an 88-point column, right-aligned against its value
-/// (the spec's details grid, #46).
-fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+/// (the spec's details grid, #46). Also used by the secret preview.
+pub(crate) fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     let h = ui.spacing().interact_size.y;
     ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_width(DETAIL_LABEL_W);

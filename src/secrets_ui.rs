@@ -557,29 +557,16 @@ impl ShelfApp {
         ui.separator();
         egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if let Some(m) = &meta {
-                detail_label(ui, crate::i18n::t("Saved on"), weak);
+                crate::app::detail_label(ui, crate::i18n::t("Saved on"), weak);
                 ui.label(store::shown_date(m.created));
                 ui.end_row();
-                detail_label(ui, crate::i18n::t("Used"), weak);
+                crate::app::detail_label(ui, crate::i18n::t("Used"), weak);
                 ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
                 ui.end_row();
             }
-            detail_label(ui, crate::i18n::t("Stored in"), weak);
+            crate::app::detail_label(ui, crate::i18n::t("Stored in"), weak);
             ui.label(place);
             ui.end_row();
         });
     }
 }
-
-/// A label in the details grid of a secret in History: weak, in an 88-point column,
-/// right-aligned against its value, like the other History items' details (#46).
-fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    let h = ui.spacing().interact_size.y;
-    ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
-        ui.set_min_width(DETAIL_LABEL_W);
-        ui.label(RichText::new(text).size(11.5).color(color));
-    });
-}
-
-/// Width of the details grid's label column (points).
-const DETAIL_LABEL_W: f32 = 88.0;
