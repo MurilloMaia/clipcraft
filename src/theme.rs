@@ -410,13 +410,22 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         return out.inner;
     }
     let ctx = ui.ctx().clone();
+    let mut goto = None;
+    // Tab onto a chip that is partly or wholly hidden scrolls it clear of the fades and the
+    // ‹ › buttons (#67 added them; the row did not follow the keyboard focus before).
+    let content = Rect::from_min_size(view.min - vec2(offset, 0.0), vec2(out.content_size.x, view.height()));
+    let focused = ctx.memory(|m| m.focused()).filter(|id| *id != goto_id.with(false) && *id != goto_id.with(true));
+    if let Some(r) = focused.and_then(|id| ctx.read_response(id)) {
+        if r.gained_focus() && r.layer_id == ui.layer_id() && content.expand(1.0).contains_rect(r.rect) {
+            goto = reveal_offset(offset, max, (view.left(), view.right()), (r.rect.left(), r.rect.right()));
+        }
+    }
     let pal = pal(&ctx);
     let (top, bottom) = backdrop_colors(pal.dark);
     let screen = ctx.content_rect();
     let bg = lerp(top, bottom, ((view.center().y - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
     let p = ui.painter().with_clip_rect(view.expand2(vec2(0.0, 2.0)));
     let step = (view.width() * 0.7).max(80.0);
-    let mut goto = None;
     for (right, more) in [(false, offset > 1.0), (true, offset < max - 1.0)] {
         if !more {
             continue;
@@ -456,6 +465,24 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         ctx.request_repaint();
     }
     out.inner
+}
+
+/// Room kept free at each end of a scrolling row for its fade and ‹ › button.
+const HSCROLL_EDGE: f32 = 48.0;
+
+/// The offset that shows all of `item` (left, right, on screen) in a row whose `view` (left,
+/// right) is scrolled by `offset` of at most `max`, clear of the edge buttons; None when it
+/// already is. Where the row stops (offset 0 or `max`) there is no button, so no room is kept.
+fn reveal_offset(offset: f32, max: f32, view: (f32, f32), item: (f32, f32)) -> Option<f32> {
+    let (lo, hi) = (view.0 + HSCROLL_EDGE, view.1 - HSCROLL_EDGE);
+    let to = if item.0 < lo {
+        (offset - (lo - item.0)).max(0.0)
+    } else if item.1 > hi {
+        (offset + (item.1 - hi)).min(max)
+    } else {
+        return None;
+    };
+    ((to - offset).abs() > 0.5).then_some(to)
 }
 
 /// Window background: indigo gradient, two slowly drifting aurora glows and a faint moving grid.
@@ -1199,6 +1226,21 @@ mod tests {
         assert!(grid_alpha(false, false) <= grid_alpha(true, false));
     }
 
+    #[test]
+    fn reveal_offset_keeps_the_item_clear_of_the_edges() {
+        let view = (0.0, 300.0);
+        // Already clear: nothing to do.
+        assert_eq!(reveal_offset(100.0, 500.0, view, (60.0, 120.0)), None);
+        // Cut off on the right: scroll just far enough to clear the › button.
+        assert_eq!(reveal_offset(0.0, 500.0, view, (230.0, 290.0)), Some(38.0));
+        // Under the ‹ button: scroll back.
+        assert_eq!(reveal_offset(200.0, 500.0, view, (10.0, 70.0)), Some(162.0));
+        // Never past the ends of the row.
+        assert_eq!(reveal_offset(20.0, 500.0, view, (-20.0, 40.0)), Some(0.0));
+        assert_eq!(reveal_offset(480.0, 500.0, view, (290.0, 340.0)), Some(500.0));
+        assert_eq!(reveal_offset(0.0, 500.0, view, (0.0, 40.0)), None);
+    }
+
     /// From the #79 review: the ring is drawn without the window's focus only in a check
     /// picture that pressed Tab, never in a normal run that has CLIPCRAFT_TAB set.
     #[test]
@@ -1466,4 +1508,58 @@ mod a11y_tests {
             order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
         }
         assert_eq!(order, ids, "Tab follows the layout");
-    }}
+    }
+
+    /// From the #79 review: at 760 points wide, Tab onto a filter chip that the row cut off
+    /// left it hidden. Now the row scrolls until the focused chip is whole and clear of the
+    /// fade and the ‹ › buttons, and back again for Shift+Tab.
+    #[test]
+    fn tab_onto_a_hidden_chip_scrolls_it_into_view() {
+        let ctx = context();
+        // The chips' rects and the row's, as the last frame laid them out.
+        let laid = std::cell::RefCell::new((Vec::<egui::Rect>::new(), egui::Rect::NOTHING));
+        let draw = |ui: &mut egui::Ui| {
+            let pal = super::pal(ui.ctx());
+            let mut chips = Vec::new();
+            let view = ui
+                .allocate_ui(egui::vec2(300.0, 40.0), |ui| {
+                    super::hscroll_row(ui, "test-reveal", |ui| {
+                        ui.horizontal(|ui| {
+                            for i in 0..10 {
+                                chips.push(super::chip(ui, false, &format!("Chip {i}"), None, pal.primary).rect);
+                            }
+                        })
+                    });
+                    ui.min_rect()
+                })
+                .inner;
+            *laid.borrow_mut() = (chips, view);
+        };
+        frame(&ctx, input(vec![]), &draw);
+        let shift_tab = || {
+            input(vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::SHIFT }])
+        };
+        let check = |press: egui::RawInput, want: usize| {
+            frame(&ctx, press, &draw);
+            for _ in 0..3 {
+                frame(&ctx, input(vec![]), &draw);
+            }
+            let (chips, view) = laid.borrow().clone();
+            let r = chips[want];
+            let edge = super::HSCROLL_EDGE;
+            let at_start = chips[0].left() >= view.left() - 0.5;
+            let at_end = chips[chips.len() - 1].right() <= view.right() + 0.5;
+            let lo = if at_start { view.left() } else { view.left() + edge };
+            let hi = if at_end { view.right() } else { view.right() - edge };
+            assert!(r.left() >= lo - 0.5 && r.right() <= hi + 0.5, "chip {want} at {r:?} is not clear inside {lo}..{hi}");
+        };
+        for i in 0..10 {
+            check(tab(), i);
+        }
+        // The › button comes after the chips, then the ‹ one; Shift+Tab walks back.
+        frame(&ctx, shift_tab(), &draw);
+        for i in (0..9).rev() {
+            check(shift_tab(), i);
+        }
+    }
+}
