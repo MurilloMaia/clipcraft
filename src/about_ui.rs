@@ -112,9 +112,8 @@ fn platform_label(os: &str, arch: &str) -> String {
 
 fn heading(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.add_space(10.0);
-    ui.label(RichText::new(t(text)).size(11.0).strong().color(pal.weak));
-    ui.add_space(4.0);
+    ui.add_space(6.0);
+    crate::views::section_header(ui, text, pal.weak, None);
 }
 
 impl ShelfApp {

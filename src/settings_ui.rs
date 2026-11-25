@@ -90,10 +90,7 @@ const STACK_BELOW: f32 = 340.0;
 /// expander for those who want them.
 fn how_it_works(ui: &mut egui::Ui) {
     let weak = ui.visuals().weak_text_color();
-    egui::CollapsingHeader::new(RichText::new(crate::i18n::t("How it works")).strong())
-        .id_salt("privacy-how")
-        .default_open(false)
-        .show(ui, |ui| {
+    crate::views::fold_section(ui, "privacy-how", "How it works", None, false, |ui| {
             for line in [
                 "When you copy something that looks like a password, a card number or a key, ClipCraft hides it and deletes it after the time you set below.",
                 "These temporary items stay in memory only: they are never saved to disk.",
@@ -103,10 +100,7 @@ fn how_it_works(ui: &mut egui::Ui) {
                 ui.add_space(2.0);
             }
             ui.add_space(4.0);
-            egui::CollapsingHeader::new(crate::i18n::t("Details"))
-                .id_salt("privacy-how-details")
-                .default_open(false)
-                .show(ui, |ui| {
+            crate::views::fold_section(ui, "privacy-how-details", "Details", None, false, |ui| {
                     let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
                         ui.add_space(4.0);
                         ui.label(RichText::new(crate::i18n::t(title)).strong());
@@ -445,9 +439,9 @@ impl ShelfApp {
             ),
         };
         let mut done = false;
-        let resp = egui::Modal::new(egui::Id::unique("settings-lowering-modal")).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, egui::Id::unique("settings-lowering-modal")).show(ctx, |ui| {
             ui.set_width(360.0);
-            ui.heading(title);
+            crate::theme::dialog_title(ui, title);
             ui.label(body);
             ui.label(RichText::new(t("Pinned items, snippets and secrets are never removed.")).size(12.0).color(ui.visuals().weak_text_color()));
             ui.add_space(8.0);
@@ -456,7 +450,7 @@ impl ShelfApp {
                     change.apply(st);
                     done = true;
                 }
-                if crate::theme::Hint::hint(ui.button(t("Cancel")), "", "esc").clicked() {
+                if crate::theme::Hint::hint(crate::theme::ghost_button(ui, "Cancel", false), "", "esc").clicked() {
                     done = true;
                 }
             });
@@ -999,7 +993,7 @@ impl ShelfApp {
         group_end(ui);
         // Code: any text can be shown as code in a language, and tidied with the formatter.
         // Folded away: most people never need it (#29).
-        egui::CollapsingHeader::new(RichText::new(crate::i18n::t("Code")).strong()).id_salt("types-code").default_open(false).show(ui, |ui| {
+        crate::views::fold_section(ui, "types-code", "Code", None, false, |ui| {
             note(ui, "Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.");
             ui.add_space(4.0);
             row(ui, "Spot code", |ui| {
@@ -1118,8 +1112,8 @@ impl ShelfApp {
                 }
                 ui.add_space(8.0);
                 // Stays open while you type a name in it.
-                let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                egui::containers::menu::MenuButton::new(crate::i18n::t("Recent apps ▾")).config(cfg).ui(ui, |ui| {
+                let button = crate::theme::ghost_button(ui, "Recent apps ▾", false);
+                egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     ui.label(RichText::new(crate::i18n::t("Apps you used recently")).strong());
                     let mut any = false;
                     let candidates: Vec<AppRef> =
@@ -1138,7 +1132,7 @@ impl ShelfApp {
                     ui.label(crate::i18n::t("Or type its name:"));
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut self.exclude_new).desired_width(160.0));
-                        if ui.button(crate::i18n::t("Add")).clicked() && !self.exclude_new.trim().is_empty() {
+                        if crate::theme::ghost_button(ui, "Add", false).clicked() && !self.exclude_new.trim().is_empty() {
                             st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
                             self.exclude_new.clear();
                             ui.close();
@@ -1210,8 +1204,8 @@ impl ShelfApp {
         ui.add_space(4.0);
 
         let others = found.other.len();
-        let title = if others == 0 { crate::i18n::t("Advanced pattern").to_string() } else { format!("{} ({others})", crate::i18n::t("Advanced pattern")) };
-        egui::CollapsingHeader::new(title).id_salt("ignore-advanced").default_open(false).show(ui, |ui| {
+        let count = (others > 0).then_some(others);
+        crate::views::fold_section(ui, "ignore-advanced", "Advanced pattern", count, false, |ui| {
             note(ui, "For experts: copies that match any of these regular expressions are never saved.");
             let mut remove = None;
             for &i in &found.other {
@@ -1223,7 +1217,7 @@ impl ShelfApp {
                     if !ok {
                         ui.label(RichText::new(crate::i18n::t("not a valid pattern")).size(11.0).color(pal.danger));
                     }
-                    if ui.small_button("−").on_hover_text(crate::i18n::t("Remove")).clicked() {
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove")).clicked() {
                         remove = Some(i);
                     }
                 });
@@ -1234,7 +1228,7 @@ impl ShelfApp {
             ui.horizontal(|ui| {
                 let r = ui.add(egui::TextEdit::singleline(&mut self.pattern_new).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
                 let valid = !self.pattern_new.trim().is_empty() && regex::Regex::new(self.pattern_new.trim()).is_ok();
-                let add = ui.add_enabled(valid, egui::Button::new(crate::i18n::t("Add"))).clicked()
+                let add = ui.add_enabled_ui(valid, |ui| crate::theme::ghost_button(ui, "Add", false)).inner.clicked()
                     || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if add {
                     st.ignore_patterns.push(self.pattern_new.trim().to_string());
@@ -1311,7 +1305,7 @@ impl ShelfApp {
             let place = crate::i18n::t(place);
             ui.label(if count == 1 { crate::i18n::tf("1 secret saved in {}", &[&place]) } else { crate::i18n::tf("{} secrets saved in {}", &[&count, &place]) });
             note(ui, "Use “Save to Secrets” on any item to keep it under a name. In the history and the menu it shows as 🔒 and its name only.");
-            if ui.button(crate::i18n::t("Manage secrets…")).clicked() {
+            if crate::theme::ghost_button(ui, "Manage secrets…", false).clicked() {
                 self.tab = crate::app::Tab::Secrets;
             }
         });
@@ -1321,7 +1315,7 @@ impl ShelfApp {
             let where_ = dir.map(|d| d.display().to_string()).unwrap_or_else(|| "memory only (sample data)".into());
             ui.label(RichText::new(where_).monospace().size(12.0));
             ui.horizontal(|ui| {
-                if ui.button(crate::i18n::t("Export history…")).clicked() {
+                if crate::theme::ghost_button(ui, "Export history…", false).clicked() {
                     if let Some(path) = rfd::FileDialog::new().set_file_name("history.json").save_file() {
                         let s = self.store.lock().unwrap();
                         let texts: Vec<_> = s
@@ -1335,7 +1329,7 @@ impl ShelfApp {
                         }
                     }
                 }
-                if ui.button(crate::i18n::t("Clear history…")).clicked() {
+                if crate::theme::ghost_button(ui, "Clear history…", true).clicked() {
                     self.confirm_clear = true;
                     let _ = ctx;
                 }

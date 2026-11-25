@@ -3,7 +3,7 @@
 use crate::app::{How, PRIVATE, Pick, SECRET, ShelfApp};
 use crate::store;
 use crate::theme::Hint;
-use crate::views::{section_label, short_dur};
+use crate::views::{section_header, short_dur};
 use eframe::egui::{self, Align, CornerRadius, Layout, Margin, Panel, RichText};
 
 pub struct SecretDraft {
@@ -66,7 +66,7 @@ impl ShelfApp {
         let mut write = false;
         let place = self.store.lock().unwrap().vault.place();
         let modal_id = egui::Id::unique("secret-change-dialog");
-        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.horizontal(|ui| {
                 crate::icons::show(ui, crate::icons::Icon::Lock, 20.0, SECRET);
@@ -167,7 +167,7 @@ impl ShelfApp {
         let mut keep_open = true;
         let mut saved: Option<u64> = None;
         let place = self.store.lock().unwrap().vault.place();
-        let resp = egui::Modal::new(egui::Id::unique("secret-dialog")).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, egui::Id::unique("secret-dialog")).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.horizontal(|ui| {
                 crate::icons::show(ui, crate::icons::Icon::Lock, 20.0, SECRET);
@@ -334,26 +334,29 @@ impl ShelfApp {
             .exact_size(260.0)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(12)))
             .show(ui, |ui| {
+                section_header(ui, "SECRETS", crate::theme::pal(ui.ctx()).weak, Some(secrets.len()));
+                ui.add_space(2.0);
+                // "+ New …" then the search, as above the Snippets list (#36).
                 ui.horizontal(|ui| {
-                    section_label(ui, "SECRETS");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if crate::theme::Hint::hint(ui.small_button(crate::i18n::t("+ New")), "⌘", "N").clicked() {
-                            self.open_secret_dialog(None, "", "");
-                        }
-                    });
+                    if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "New secret", false), "⌘", "N").clicked() {
+                        self.open_secret_dialog(None, "", "");
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.secret_search)
+                            .id(secret_search_id())
+                            .hint_text(crate::i18n::t("Find by name"))
+                            .desired_width(f32::INFINITY)
+                            .margin(Margin::symmetric(8, 6))
+                            .min_size(egui::vec2(0.0, 32.0))
+                            .align(egui::Align2::LEFT_CENTER),
+                    );
                 });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.secret_search)
-                        .id(secret_search_id())
-                        .hint_text(crate::i18n::t("Find by name"))
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 let q = self.secret_search.trim().to_lowercase();
                 egui::ScrollArea::vertical().id_salt("secrets").show(ui, |ui| {
                     if secrets.is_empty() {
                         ui.label(
-                            RichText::new(crate::i18n::t("No secrets yet. Press + New, or use “Save to Secrets” on a copied password or card."))
+                            RichText::new(crate::i18n::t("No secrets yet. Press New secret, or use “Save to Secrets” on a copied password or card."))
                                 .color(ui.visuals().weak_text_color()),
                         );
                     }
@@ -444,7 +447,7 @@ impl ShelfApp {
                             self.confirm_delete_secret = None;
                             self.revealed_secret = None;
                         }
-                        if ui.button(crate::i18n::t("Cancel")).clicked() {
+                        if crate::theme::ghost_button(ui, "Cancel", false).clicked() {
                             self.confirm_delete_secret = None;
                         }
                     } else if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), "Delete", true), "⌘", "⌫").clicked() {
@@ -481,8 +484,12 @@ impl ShelfApp {
             });
     }
 
-    /// Detail pane for a secret shown in the history: name only, value on request.
+    /// Detail pane for a secret shown in the history: name only, value on request. It has the
+    /// same fixed row as every other History item (#28): the use buttons, Pin, "More ▾" (with
+    /// "Open in Secrets") and Delete at the right end, which removes it from the history only.
+    /// Show / Hide sits on the value box, like a password field's eye.
     pub(crate) fn secret_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &crate::store::Clip, sid: u64) {
+        use crate::theme::Hint;
         let weak = ui.visuals().weak_text_color();
         let (name, place, meta) = {
             let s = self.store.lock().unwrap();
@@ -503,59 +510,76 @@ impl ShelfApp {
         ui.add_space(6.0);
         let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == sid).map(|(_, v)| v.clone());
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
-        ui.horizontal_wrapped(|ui| {
-            if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
-                self.pick(ctx, Pick::Secret(sid), how);
-            }
-            if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
-                self.toggle_secret_shown(ctx, sid);
-            }
-            if shown.is_some() {
-                crate::views::reveal_ring(ui, self.secret_shown_at);
+        let mut open = false;
+        let press = crate::app::preview_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
+            if ui.add(egui::Button::new(crate::i18n::t("Open in Secrets")).shortcut_text(crate::theme::sc("⌘", "O"))).clicked() {
+                open = true;
+                ui.close();
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pin), if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") }, false), "⌘", "P").clicked() {
-                self.toggle_pin(c.id);
-            }
-            if crate::theme::Hint::hint(ui.button(crate::i18n::t("Open in Secrets")), "⌘", "O").clicked() {
-                self.tab = crate::app::Tab::Secrets;
-                self.sel_secret = Some(sid);
-            }
-            if ui
-                .button(crate::i18n::t("Remove from history"))
-                .hint("⌘", "⌫")
-                .on_hover_text(crate::i18n::t("The secret itself stays saved in Secrets"))
-                .clicked()
-            {
-                self.delete_clip(ctx, c.id);
-                self.selected = None;
-            }
-        });
+        if let Some(how) = press.how {
+            self.pick(ctx, Pick::Secret(sid), how);
+        }
+        if press.pin {
+            self.toggle_pin(c.id);
+        }
+        if open {
+            self.tab = crate::app::Tab::Secrets;
+            self.sel_secret = Some(sid);
+        }
+        if press.delete {
+            // The secret itself stays saved in Secrets.
+            self.delete_from_list(ctx, c.id);
+            return;
+        }
         ui.add_space(8.0);
-        ui.separator();
-        egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-            if let Some(m) = &meta {
-                ui.label(RichText::new(crate::i18n::t("Saved on")).color(weak));
-                ui.label(store::shown_date(m.created));
-                ui.end_row();
-                ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
-                ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
-                ui.end_row();
-            }
-            ui.label(RichText::new(crate::i18n::t("Stored in")).color(weak));
-            ui.label(place);
-            ui.end_row();
-        });
-        ui.separator();
         egui::Frame::new()
             .fill(ui.visuals().extreme_bg_color)
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let text = shown.clone().unwrap_or_else(|| "••••••••••••".into());
-                ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0)).wrap().selectable(shown.is_some()));
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    let tip = if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") };
+                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).clicked() {
+                        self.toggle_secret_shown(ctx, sid);
+                    }
+                    if shown.is_some() {
+                        crate::views::reveal_ring(ui, self.secret_shown_at);
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                        let text = shown.clone().unwrap_or_else(|| "••••••••••••".into());
+                        ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0)).wrap().selectable(shown.is_some()));
+                    });
+                });
             });
+        ui.add_space(8.0);
+        ui.separator();
+        egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            if let Some(m) = &meta {
+                detail_label(ui, crate::i18n::t("Saved on"), weak);
+                ui.label(store::shown_date(m.created));
+                ui.end_row();
+                detail_label(ui, crate::i18n::t("Used"), weak);
+                ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
+                ui.end_row();
+            }
+            detail_label(ui, crate::i18n::t("Stored in"), weak);
+            ui.label(place);
+            ui.end_row();
+        });
     }
 }
+
+/// A label in the details grid of a secret in History: weak, in an 88-point column,
+/// right-aligned against its value, like the other History items' details (#46).
+fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let h = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_width(DETAIL_LABEL_W);
+        ui.label(RichText::new(text).size(11.5).color(color));
+    });
+}
+
+/// Width of the details grid's label column (points).
+const DETAIL_LABEL_W: f32 = 88.0;

@@ -72,7 +72,7 @@ impl ShelfApp {
             (s.settings.language, s.settings.hotkey_history.clone(), privacy_line(&s.settings))
         };
         let mac = cfg!(target_os = "macos");
-        egui::Modal::new(egui::Id::unique("welcome")).show(ctx, |ui| {
+        crate::theme::dialog(ctx, egui::Id::unique("welcome")).show(ctx, |ui| {
             ui.set_width(520.0);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
@@ -159,10 +159,7 @@ impl ShelfApp {
                 // Clipy: only on a Mac, and only when Clipy's settings file was found.
                 if let Some(c) = w.clipy_to_offer(mac).cloned() {
                     ui.add_space(8.0);
-                    egui::CollapsingHeader::new(RichText::new(t("Bring my Clipy settings over")).strong())
-                        .id_salt("welcome-clipy")
-                        .default_open(false)
-                        .show(ui, |ui| self.clipy_block(ui, &mut w, &c));
+                    crate::views::fold_section(ui, "welcome-clipy", "Bring my Clipy settings over", None, false, |ui| self.clipy_block(ui, &mut w, &c));
                 }
             });
             ui.add_space(10.0);
@@ -270,7 +267,7 @@ impl ShelfApp {
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
         let mut quit = false;
-        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(t("ClipCraft is still running")).size(18.0).strong().color(pal.strong));
             ui.add_space(4.0);
@@ -316,7 +313,7 @@ impl ShelfApp {
         let mut close = false;
         let mut go = false;
         let modal_id = egui::Id::unique("factory-reset");
-        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.label(RichText::new(t("Restore factory settings")).size(18.0).strong().color(pal.strong));
             ui.add_space(6.0);

@@ -172,7 +172,7 @@ impl ShelfApp {
         let is_excluded = |a: &AppRef| excluded.iter().any(|e| e.matches(a));
         let mut keep = true;
         let mut add: Vec<AppRef> = Vec::new();
-        let resp = egui::Modal::new(egui::Id::unique("app-picker")).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, egui::Id::unique("app-picker")).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.label(RichText::new(crate::i18n::t("Choose apps to exclude")).size(17.0).strong().color(pal.strong));
             ui.label(RichText::new(crate::i18n::t("Nothing copied while these apps are in front is saved.")).size(12.0).color(pal.weak));
@@ -193,7 +193,7 @@ impl ShelfApp {
             egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, false]).show(ui, |ui| {
                 let recent: Vec<&AppRef> = recent.iter().filter(|a| matches(a)).collect();
                 if !recent.is_empty() {
-                    crate::views::section_header(ui, "R E C E N T L Y   U S E D", pal.primary, recent.len());
+                    crate::views::section_header(ui, "RECENTLY USED", pal.primary, Some(recent.len()));
                     for a in recent {
                         let k = key(a);
                         let already = is_excluded(a);
@@ -216,7 +216,7 @@ impl ShelfApp {
                     }
                     Some(apps) => {
                         let list: Vec<&AppRef> = apps.iter().filter(|a| matches(a)).collect();
-                        crate::views::section_header(ui, "A P P L I C A T I O N S", pal.weak, list.len());
+                        crate::views::section_header(ui, "APPLICATIONS", pal.weak, Some(list.len()));
                         if list.is_empty() {
                             ui.label(RichText::new(crate::i18n::t("No apps match. Use Browse… to pick one from anywhere.")).color(pal.weak));
                         }

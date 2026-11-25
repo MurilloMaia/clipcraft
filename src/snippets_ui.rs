@@ -141,17 +141,19 @@ impl ShelfApp {
             .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(12)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    crate::views::section_label(ui, "FOLDERS");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if th::ghost_icon(ui, Some(Icon::Plus), "", false).hint("⇧⌘", "N").on_hover_text(t("New folder")).clicked() {
                             new_folder = true;
                         }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            crate::views::section_header(ui, "FOLDERS", pal.weak, Some(folders.len()));
+                        });
                     });
                 });
                 ui.add_space(4.0);
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.horizontal(|ui| {
-                        if ui.button(t("Import…")).on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
+                        if th::ghost_button(ui, "Import…", false).on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
                             if let Some(path) = rfd::FileDialog::new().add_filter("Snippets", &["json", "xml"]).pick_file() {
                                 // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
                                 match crate::importer::read_snippets_file(&path) {
@@ -163,7 +165,7 @@ impl ShelfApp {
                                 }
                             }
                         }
-                        if ui.button(t("Export…")).clicked() {
+                        if th::ghost_button(ui, "Export…", false).clicked() {
                             if let Some(path) = rfd::FileDialog::new().set_file_name("snippets.json").save_file() {
                                 let written = serde_json::to_vec_pretty(&folders).map_err(|e| e.to_string()).and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()));
                                 toast = Some(match written {
@@ -492,7 +494,9 @@ impl ShelfApp {
                             .id(snippet_search_id())
                             .hint_text(t("Search snippets"))
                             .desired_width(f32::INFINITY)
-                            .margin(Margin::symmetric(8, 6)),
+                            .margin(Margin::symmetric(8, 6))
+                            .min_size(egui::vec2(0.0, 32.0))
+                            .align(egui::Align2::LEFT_CENTER),
                     );
                 });
                 ui.add_space(6.0);

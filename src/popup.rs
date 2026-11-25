@@ -252,7 +252,7 @@ impl ShelfApp {
             }
         }
         // For check pictures: start on the first item shown as code.
-        if std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
+        if self.screenshot.is_some() && std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
             let at = self.popup_entries().iter().position(|e| matches!(e, Entry::Clip(c) if c.lang.is_some()));
             if let (Some(at), Some(p)) = (at, self.popup.as_mut()) {
                 p.sel = at;
@@ -612,12 +612,14 @@ impl ShelfApp {
                         // The folder this pop-up was opened for.
                         th::chip_icon(ui, true, Some(crate::icons::Icon::Folder), name, None, pal.primary);
                     }
+                    // Named, not icons alone (#36): the pop-up is used from the keyboard, where a
+                    // tooltip never shows. "Preview" is lit while the side panel is open.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if th::ghost_icon(ui, Some(crate::icons::Icon::Expand), "", false).on_hover_text(crate::i18n::t("Open the full ClipCraft window")).clicked() {
+                        if th::chip_icon(ui, false, Some(crate::icons::Icon::Expand), "Window", None, pal.primary).on_hover_text(crate::i18n::t("Open the full ClipCraft window")).clicked() {
                             open_full = true;
                         }
                         let tip = if cfg!(target_os = "macos") { crate::i18n::t("Preview (⌃Space)") } else { crate::i18n::t("Preview (Ctrl+Space)") };
-                        if crate::theme::Hint::hint(th::ghost_icon(ui, Some(crate::icons::Icon::Sidebar), "", false), "⌃", "Space").on_hover_text(tip).clicked() {
+                        if crate::theme::Hint::hint(th::chip_icon(ui, preview_on, Some(crate::icons::Icon::Sidebar), "Preview", None, pal.primary), "⌃", "Space").on_hover_text(tip).clicked() {
                             action = Some("preview");
                         }
                     });
@@ -651,7 +653,7 @@ impl ShelfApp {
                 }
                 let footer_h = if st.popup_show_footer { 64.0 } else { 20.0 };
                 let list_h = ui.available_height() - footer_h;
-                egui::ScrollArea::vertical().max_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
+                let list = egui::ScrollArea::vertical().max_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
                     if entries.is_empty() {
                         ui.add_space(20.0);
                         let tab = self.popup.as_ref().map(|p| p.tab).unwrap_or(PopupTab::History);
@@ -699,6 +701,8 @@ impl ShelfApp {
                         }
                     }
                 });
+                // The row cut off at the bottom fades out, so the list says it goes on (#36).
+                th::bottom_fade_to(ui, &list, pal.bg1);
                 if st.popup_show_footer {
                     // No "Clear history…" here any more (#33): it is one slip away from the most
                     // used rows. It stays on its keys, in the menu-bar menu and in the window.

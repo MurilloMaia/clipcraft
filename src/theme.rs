@@ -364,16 +364,20 @@ fn backdrop_colors(dark: bool) -> (Color32, Color32) {
 /// The bottom of a vertical scroll area fades into the window background while there is more
 /// below, so a page that scrolls says so even when its scroll handle is faint (#30).
 pub fn bottom_fade<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let ctx = ui.ctx();
+    let (top, bottom) = backdrop_colors(pal(ctx).dark);
+    let screen = ctx.content_rect();
+    let bg = lerp(top, bottom, ((out.inner_rect.bottom() - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
+    bottom_fade_to(ui, out, bg);
+}
+
+/// `bottom_fade` into a given background (a list on a plain panel, like the pop-up's).
+pub fn bottom_fade_to<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, bg: Color32) {
     let view = out.inner_rect;
     let below = out.content_size.y - out.state.clamped_offset().y - view.height();
     if below <= 1.0 {
         return;
     }
-    let ctx = ui.ctx();
-    let pal = pal(ctx);
-    let (top, bottom) = backdrop_colors(pal.dark);
-    let screen = ctx.content_rect();
-    let bg = lerp(top, bottom, ((view.bottom() - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
     // Shorter as the end comes near, so the last lines are never hidden under it.
     let h = below.min(36.0);
     // Leave the scroll handle uncovered.
@@ -537,6 +541,26 @@ pub fn glass_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         [pos2(top.left() + 14.0, top.top() + 0.5), pos2(top.right() - 14.0, top.top() + 0.5)],
         Stroke::new(1.0, if pal.dark { Color32::from_white_alpha(28) } else { Color32::WHITE }),
     );
+}
+
+/// Every dialog of the app (#36): egui's `Modal` in the app's look, a raised card with a
+/// strong hairline, the card radius, the panel padding and the card shadow over a dimmed
+/// window.
+pub fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
+    let pal = pal(ctx);
+    let frame = egui::Frame::new()
+        .fill(if pal.dark { pal.bg1 } else { pal.bg2 })
+        .stroke(Stroke::new(1.0, pal.hair_strong))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(egui::Margin::same(20))
+        .shadow(Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if pal.dark { 110 } else { 26 }) });
+    egui::Modal::new(id).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 70 }))
+}
+
+/// A dialog's title: 18 points, strong.
+pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
+    let pal = pal(ui.ctx());
+    ui.label(RichText::new(text).size(18.0).strong().color(pal.strong));
 }
 
 // ------------------------------------------------------------------ widgets
