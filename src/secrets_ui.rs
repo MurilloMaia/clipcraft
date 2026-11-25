@@ -128,9 +128,9 @@ impl ShelfApp {
 
     pub(crate) fn secrets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let keys = self.list_keys(ctx);
-        let (secrets, place, ttl, wipe) = {
+        let (secrets, place, ttl, wipe, auto_paste) = {
             let s = self.store.lock().unwrap();
-            (s.secrets.clone(), s.vault.place(), s.settings.sensitive_ttl_secs as u64, s.settings.clear_clipboard_on_expire)
+            (s.secrets.clone(), s.vault.place(), s.settings.sensitive_ttl_secs as u64, s.settings.clear_clipboard_on_expire, s.settings.auto_paste)
         };
         if self.sel_secret.is_none_or(|id| !secrets.iter().any(|x| x.id == id)) {
             self.sel_secret = secrets.first().map(|x| x.id);
@@ -222,6 +222,13 @@ impl ShelfApp {
                         if r.double_clicked() {
                             self.pick(ctx, Pick::Secret(x.id), How::Use);
                         }
+                        // Right-click: "Paste" and "Copy only", as in History (#27).
+                        let mut how = None;
+                        r.context_menu(|ui| how = crate::app::use_menu(ui));
+                        if let Some(how) = how {
+                            self.sel_secret = Some(x.id);
+                            self.pick(ctx, Pick::Secret(x.id), how);
+                        }
                     }
                 });
             });
@@ -263,11 +270,8 @@ impl ShelfApp {
                     });
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
-                    if crate::theme::Hint::hint(crate::theme::primary_button(ui, "Copy"), "⌘", "⏎").clicked() {
-                        self.pick(ctx, Pick::Secret(meta.id), How::CopyOnly);
-                    }
-                    if crate::theme::Hint::hint(ui.button(crate::i18n::t("Paste")), "", "⏎").on_hover_text(crate::i18n::t("Copy and paste into the app you were using")).clicked() {
-                        self.pick(ctx, Pick::Secret(meta.id), How::Paste);
+                    if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
+                        self.pick(ctx, Pick::Secret(meta.id), how);
                     }
                     if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
                         self.toggle_secret_shown(ctx, meta.id);
@@ -303,7 +307,7 @@ impl ShelfApp {
                 ui.separator();
                 egui::Grid::new("secret-info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
                     ui.label(RichText::new(crate::i18n::t("Saved on")).color(weak));
-                    ui.label(store::local_time(meta.created));
+                    ui.label(store::shown_date(meta.created));
                     ui.end_row();
                     ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
                     ui.label(if meta.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&meta.uses]) });
@@ -343,12 +347,10 @@ impl ShelfApp {
         });
         ui.add_space(6.0);
         let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == sid).map(|(_, v)| v.clone());
+        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
         ui.horizontal_wrapped(|ui| {
-            if crate::theme::Hint::hint(crate::theme::primary_button(ui, "Copy"), "⌘", "⏎").clicked() {
-                self.pick(ctx, Pick::Secret(sid), How::CopyOnly);
-            }
-            if crate::theme::Hint::hint(ui.button(crate::i18n::t("Paste")), "", "⏎").on_hover_text(crate::i18n::t("Copy and paste into the app you were using")).clicked() {
-                self.pick(ctx, Pick::Secret(sid), How::Paste);
+            if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
+                self.pick(ctx, Pick::Secret(sid), how);
             }
             if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
                 self.toggle_secret_shown(ctx, sid);
@@ -380,7 +382,7 @@ impl ShelfApp {
         egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
             if let Some(m) = &meta {
                 ui.label(RichText::new(crate::i18n::t("Saved on")).color(weak));
-                ui.label(store::local_time(m.created));
+                ui.label(store::shown_date(m.created));
                 ui.end_row();
                 ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
                 ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });

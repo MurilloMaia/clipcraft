@@ -32,9 +32,9 @@ impl ShelfApp {
         };
         let keys = self.list_keys(ctx);
         let pal = th::pal(ctx);
-        let (folders, general_hotkey) = {
+        let (folders, general_hotkey, auto_paste) = {
             let s = self.store.lock().unwrap();
-            (s.folders.clone(), s.settings.hotkey_snippets.clone())
+            (s.folders.clone(), s.settings.hotkey_snippets.clone(), s.settings.auto_paste)
         };
         if !self.snip_all && self.sel_folder.is_none_or(|f| !folders.iter().any(|x| x.id == f)) {
             self.sel_folder = folders.first().map(|f| f.id);
@@ -227,11 +227,8 @@ impl ShelfApp {
                     });
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        if th::primary_button(ui, "Copy").hint("⌘", "⏎").clicked() {
-                            use_now = Some((sn.id, How::CopyOnly));
-                        }
-                        if th::ghost_button(ui, "Paste", false).hint("", "⏎").on_hover_text(t("Copy and paste into the app you were using")).clicked() {
-                            use_now = Some((sn.id, How::Paste));
+                        if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
+                            use_now = Some((sn.id, how));
                         }
                         if self.confirm_delete_snippet == Some(sn.id) {
                             if th::ghost_icon(ui, Some(Icon::Trash), "Delete snippet", true).hint("⌘", "⌫").clicked() {
@@ -520,6 +517,13 @@ impl ShelfApp {
                         if resp.double_clicked() {
                             use_now = Some((sn.id, How::Use));
                         }
+                        // Right-click: "Paste" and "Copy only", as in History (#27).
+                        resp.context_menu(|ui| {
+                            if let Some(how) = crate::app::use_menu(ui) {
+                                self.sel_snippet = Some(sn.id);
+                                use_now = Some((sn.id, how));
+                            }
+                        });
                     }
                 });
             });
