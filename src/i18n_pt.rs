@@ -120,6 +120,15 @@ pub const PT: &[(&str, &str)] = &[
     ("This removes what you copied. Pinned items can stay.", "Isso apaga o que você copiou. Os fixados podem ficar."),
     ("Keep pinned, clear the rest", "Manter fixados, limpar o resto"),
     ("Clear everything", "Limpar tudo"),
+    // Deleting safely: undo, confirmations, shown values masked again
+    ("Deleted", "Apagado"),
+    ("Undo", "Desfazer"),
+    ("Restored", "Restaurado"),
+    ("Couldn't bring it back", "Não deu para trazer de volta"),
+    ("This can't be undone.", "Não dá para desfazer."),
+    ("What is on the system clipboard now is cleared too.", "O que está agora na área de transferência do sistema também é apagado."),
+    ("Hidden again in {} s", "Oculto de novo em {} s"),
+    ("Ctrl+Shift+Delete clear history  ·  Ctrl+, settings", "Ctrl+Shift+Delete limpar histórico  ·  Ctrl+, configurações"),
     // Kinds
     ("Card number", "Número de cartão"),
     ("Password", "Senha"),

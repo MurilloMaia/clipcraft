@@ -11,6 +11,11 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, Panel, RichText, Sense, Stroke, pos2, vec2,
 };
 
+/// The Snippets search box.
+pub(crate) fn snippet_search_id() -> egui::Id {
+    egui::Id::unique("snippet-search")
+}
+
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colours on / off.
@@ -56,10 +61,14 @@ impl ShelfApp {
         if self.sel_snippet.is_none_or(|id| !ids.contains(&id)) {
             self.sel_snippet = ids.first().copied();
         }
+        // A pending "Delete snippet?" belongs to the snippet it was asked for.
+        if self.confirm_delete_snippet.is_some() && self.confirm_delete_snippet != self.sel_snippet {
+            self.confirm_delete_snippet = None;
+        }
 
         // ---------------------------------------------------------------- keys
         // ← → folders (All first), ↑ ↓ snippets, Enter uses, ⌘Enter copies, ⌘1–9 quick pick,
-        // ⌘N new snippet, ⇧⌘N new folder, ⌘⌫ delete snippet.
+        // ⌘N new snippet, ⇧⌘N new folder, ⌘⌫ delete snippet (press twice: it asks first).
         if keys.left || keys.right {
             let mut order: Vec<Option<u64>> = vec![None];
             order.extend(folders.iter().map(|f| Some(f.id)));
@@ -91,7 +100,16 @@ impl ShelfApp {
         }
         let mut new_snippet = keys.new;
         let mut new_folder = keys.new_folder;
-        let mut delete_snippet = if keys.delete { self.sel_snippet } else { None };
+        // Deleting asks first, like folders and secrets: the first ⌘⌫ (or Delete) asks, the
+        // second one deletes. "Undo" is offered afterwards too.
+        let mut delete_snippet: Option<u64> = None;
+        if keys.delete {
+            match self.sel_snippet {
+                Some(id) if self.confirm_delete_snippet == Some(id) => delete_snippet = Some(id),
+                Some(id) => self.confirm_delete_snippet = Some(id),
+                None => {}
+            }
+        }
         let mut hotkeys_changed = false;
         let mut toast: Option<String> = None;
         // Code actions on the selected snippet (from the keys, or the buttons further down).
@@ -205,8 +223,15 @@ impl ShelfApp {
                         if th::ghost_button(ui, "Paste", false).hint("", "⏎").on_hover_text(t("Copy and paste into the app you were using")).clicked() {
                             use_now = Some((sn.id, How::Paste));
                         }
-                        if th::ghost_icon(ui, Some(Icon::Trash), "Delete", true).hint("⌘", "⌫").clicked() {
-                            delete_snippet = Some(sn.id);
+                        if self.confirm_delete_snippet == Some(sn.id) {
+                            if th::ghost_icon(ui, Some(Icon::Trash), "Delete snippet", true).hint("⌘", "⌫").clicked() {
+                                delete_snippet = Some(sn.id);
+                            }
+                            if th::ghost_button(ui, "Cancel", false).clicked() {
+                                self.confirm_delete_snippet = None;
+                            }
+                        } else if th::ghost_icon(ui, Some(Icon::Trash), "Delete", true).hint("⌘", "⌫").clicked() {
+                            self.confirm_delete_snippet = Some(sn.id);
                         }
                     });
                     ui.add_space(8.0);
@@ -421,6 +446,7 @@ impl ShelfApp {
                     }
                     ui.add(
                         egui::TextEdit::singleline(&mut self.snip_search)
+                            .id(snippet_search_id())
                             .hint_text(t("Search snippets"))
                             .desired_width(f32::INFINITY)
                             .margin(Margin::symmetric(8, 6)),
@@ -481,9 +507,8 @@ impl ShelfApp {
         }
         if let Some(id) = delete_snippet {
             let next = crate::app::step(&ids, Some(id), 1).filter(|x| *x != id).or_else(|| crate::app::step(&ids, Some(id), -1).filter(|x| *x != id));
-            self.store.lock().unwrap().remove_snippet(id);
+            self.delete_snippet(ctx, id);
             self.sel_snippet = next;
-            hotkeys_changed = true;
         }
         if hotkeys_changed {
             self.apply_hotkeys();

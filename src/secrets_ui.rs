@@ -57,8 +57,8 @@ impl ShelfApp {
             }
             ui.add_space(4.0);
             ui.label(crate::i18n::t("Secret"));
-            ui.horizontal(|ui| {
-                ui.add(
+            let value_r = ui.horizontal(|ui| {
+                let value_r = ui.add(
                     egui::TextEdit::singleline(&mut d.value)
                         .password(!d.show)
                         .desired_width(ui.available_width() - 70.0),
@@ -66,12 +66,20 @@ impl ShelfApp {
                 if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if d.show { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).clicked() {
                     d.show = !d.show;
                 }
-            });
+                value_r
+            })
+            .inner;
+            // Enter saves only from the two fields (a single-line field gives up the focus on
+            // Enter). On a button, Enter presses that button, so it never saves by surprise.
+            let enter_in_field = (r.lost_focus() || value_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some(e) = &d.error {
                 ui.colored_label(PRIVATE, e);
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
+                if crate::theme::ghost_button(ui, "Cancel", false).hint("", "esc").clicked() {
+                    keep_open = false;
+                }
                 let can = !d.value.is_empty() && !d.name.trim().is_empty();
                 if ui
                     .add_enabled_ui(can, |ui| crate::theme::primary_button(ui, "Save"))
@@ -79,16 +87,13 @@ impl ShelfApp {
                     .hint("", "⏎")
                     .clicked()
                     && can
-                    || (can && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    || (can && enter_in_field)
                 {
                     let res = self.store.lock().unwrap().add_secret(&d.name, &d.value);
                     match res {
                         Ok(id) => saved = Some(id),
                         Err(e) => d.error = Some(crate::i18n::tf("Couldn't save it: {}", &[&e])),
                     }
-                }
-                if ui.button(crate::i18n::t("Cancel")).hint("", "esc").clicked() {
-                    keep_open = false;
                 }
             });
         });
@@ -155,11 +160,7 @@ impl ShelfApp {
         }
         if let Some(id) = self.sel_secret {
             if keys.show {
-                if self.revealed_secret.as_ref().is_some_and(|(x, _)| *x == id) {
-                    self.revealed_secret = None;
-                } else if let Ok(v) = self.store.lock().unwrap().read_secret(id) {
-                    self.revealed_secret = Some((id, v));
-                }
+                self.toggle_secret_shown(ctx, id);
             }
             if keys.pin {
                 let mut s = self.store.lock().unwrap();
@@ -268,15 +269,10 @@ impl ShelfApp {
                         self.pick(ctx, Pick::Secret(meta.id), How::Paste);
                     }
                     if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
-                        if shown.is_some() {
-                            self.revealed_secret = None;
-                        } else {
-                            let v = self.store.lock().unwrap().read_secret(meta.id);
-                            match v {
-                                Ok(v) => self.revealed_secret = Some((meta.id, v)),
-                                Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
-                            }
-                        }
+                        self.toggle_secret_shown(ctx, meta.id);
+                    }
+                    if shown.is_some() {
+                        crate::views::reveal_ring(ui, self.secret_shown_at);
                     }
                     let pinned = self.store.lock().unwrap().secret_pinned(meta.id);
                     if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Pin), if pinned { crate::i18n::t("Unpin from history") } else { crate::i18n::t("Pin in history") }, false), "⌘", "P")
@@ -354,15 +350,10 @@ impl ShelfApp {
                 self.pick(ctx, Pick::Secret(sid), How::Paste);
             }
             if crate::theme::Hint::hint(crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false), "⌘", "I").clicked() {
-                if shown.is_some() {
-                    self.revealed_secret = None;
-                } else {
-                    let v = self.store.lock().unwrap().read_secret(sid);
-                    match v {
-                        Ok(v) => self.revealed_secret = Some((sid, v)),
-                        Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
-                    }
-                }
+                self.toggle_secret_shown(ctx, sid);
+            }
+            if shown.is_some() {
+                crate::views::reveal_ring(ui, self.secret_shown_at);
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -379,7 +370,7 @@ impl ShelfApp {
                 .on_hover_text(crate::i18n::t("The secret itself stays saved in Secrets"))
                 .clicked()
             {
-                self.store.lock().unwrap().remove(c.id);
+                self.delete_clip(ctx, c.id);
                 self.selected = None;
             }
         });

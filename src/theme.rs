@@ -461,7 +461,9 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
     let fill = if !pal.dark && !danger { lerp(Color32::TRANSPARENT, alpha(pal.primary, 18), h) } else { fill };
     p.rect_filled(rect, CornerRadius::same(9), fill);
     let border = if danger { lerp(pal.hair, alpha(pal.danger, 140), h) } else { lerp(pal.hair, pal.hair_strong, h) };
-    p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.0, border), StrokeKind::Inside);
+    // A keyboard-focused button (Enter or Space presses it) gets a clear ring.
+    let border = if resp.has_focus() { pal.primary } else { border };
+    p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(if resp.has_focus() { 1.5 } else { 1.0 }, border), StrokeKind::Inside);
     let tc = if danger { pal.danger } else { lerp(pal.text, pal.strong, h) };
     let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), tc);
     let total = icon_w + galley.size().x;

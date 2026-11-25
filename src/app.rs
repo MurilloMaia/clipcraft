@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -67,6 +67,59 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
         Some(p) => (p as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize,
     };
     Some(ids[next])
+}
+
+/// A shown secret, or the text of a hidden item, is masked again after this many seconds.
+pub const REVEAL_SECS: f64 = 10.0;
+
+/// Has a value shown at `shown_at` been on screen for long enough?
+pub fn reveal_over(shown_at: f64, now: f64) -> bool {
+    now - shown_at >= REVEAL_SECS
+}
+
+/// The keys for "Clear history…" inside the window and the pop-up: ⌥⌘⌫ on a Mac. Elsewhere
+/// Ctrl+Shift+Delete, because Ctrl+Alt+Backspace ends the whole session on X11 setups where the
+/// server's "zap" option is on (and the X server takes it before any app sees it).
+pub fn clear_keys() -> (Modifiers, Key) {
+    if cfg!(target_os = "macos") {
+        (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
+    } else {
+        (Modifiers::SHIFT | Modifiers::COMMAND, Key::Delete)
+    }
+}
+
+/// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
+pub fn clear_keys_label() -> String {
+    if cfg!(target_os = "macos") { crate::theme::sc("⌥⌘", "⌫") } else { crate::theme::sc("⇧⌘", "Delete") }
+}
+
+/// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a
+/// text field: those keys edit text there. The search box with nothing in it is the exception,
+/// since it holds the focus whenever History is open and there is no text to edit.
+pub fn list_may_take_edit_keys(text_focused: bool, search_focused: bool, search: &str) -> bool {
+    !text_focused || (search_focused && search.is_empty())
+}
+
+/// The History search box.
+pub(crate) fn history_search_id() -> egui::Id {
+    egui::Id::unique("history-search")
+}
+
+/// Delete or ⌘⌫ (Ctrl+Backspace) pressed to delete the selected history item. Runs before the
+/// search box is drawn, so taking the keys here would keep them from the text being edited.
+pub(crate) fn take_delete_keys(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
+    take_list_keys(ctx, search_id, search, &[(Modifiers::COMMAND, Key::Backspace), (Modifiers::NONE, Key::Delete)])
+}
+
+/// Take any of `keys` for the list, unless they belong to the text being edited (see
+/// `list_may_take_edit_keys`). Must run before the search box is drawn in the frame.
+pub(crate) fn take_list_keys(ctx: &egui::Context, search_id: egui::Id, search: &str, keys: &[(Modifiers, Key)]) -> bool {
+    let text_focused = ctx.text_edit_focused();
+    let search_focused = ctx.memory(|m| m.has_focus(search_id));
+    if !list_may_take_edit_keys(text_focused, search_focused, search) {
+        return false;
+    }
+    ctx.input_mut(|i| keys.iter().any(|(m, k)| i.consume_key(*m, *k)))
 }
 
 /// What a global shortcut does.
@@ -156,7 +209,8 @@ pub struct ShelfApp {
     pub(crate) filter: Filter,
     pub(crate) selected: Option<u64>,
     pub(crate) visible: Vec<u64>,
-    pub(crate) reveal: HashSet<u64>,
+    /// Hidden items shown for now, and when each was shown (masked again after `REVEAL_SECS`).
+    pub(crate) reveal: HashMap<u64, f64>,
     pub(crate) textures: HashMap<u64, TextureHandle>,
     pub(crate) sel_folder: Option<u64>,
     pub(crate) sel_snippet: Option<u64>,
@@ -187,6 +241,8 @@ pub struct ShelfApp {
     pub(crate) secret_names: HashMap<u64, String>,
     pub(crate) secret_search: String,
     pub(crate) revealed_secret: Option<(u64, String)>,
+    /// When `revealed_secret` was shown.
+    pub(crate) secret_shown_at: f64,
     pub(crate) secret_dialog: Option<crate::secrets_ui::SecretDraft>,
     pub(crate) confirm_delete_secret: Option<u64>,
     pub(crate) paste_blocked: bool,
@@ -208,7 +264,6 @@ pub struct ShelfApp {
     /// Frames to wait before showing the pop-up (lets the resize land first).
     pub(crate) popup_show_in: u8,
     pub(crate) applied_accent: Option<crate::theme::Accent>,
-    pub(crate) clear_requested: bool,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
     /// When ⌘ (Ctrl) started being held, for the shortcuts card.
@@ -219,6 +274,10 @@ pub struct ShelfApp {
     /// The folder the pop-up should open on (set just before opening it).
     pub(crate) popup_folder: Option<u64>,
     pub(crate) confirm_delete_folder: Option<u64>,
+    /// The snippet waiting for a second "Delete" (or ⌘⌫) to be deleted.
+    pub(crate) confirm_delete_snippet: Option<u64>,
+    /// The last deleted history item or snippet, while "Undo" is offered.
+    pub(crate) undo: Option<crate::undo::Undo>,
     /// A shortcut just captured for the box that is recording.
     pub(crate) recorded: Option<String>,
     /// Global shortcuts are switched off while a box is recording.
@@ -253,7 +312,7 @@ impl ShelfApp {
             filter: Filter::All,
             selected: None,
             visible: Vec::new(),
-            reveal: HashSet::new(),
+            reveal: HashMap::new(),
             textures: HashMap::new(),
             sel_folder: None,
             sel_snippet: None,
@@ -283,6 +342,7 @@ impl ShelfApp {
             secret_names: HashMap::new(),
             secret_search: String::new(),
             revealed_secret: None,
+            secret_shown_at: 0.0,
             secret_dialog: None,
             confirm_delete_secret: None,
             paste_blocked: false,
@@ -296,7 +356,6 @@ impl ShelfApp {
             search_mode: store::SearchMode::Mixed,
             popup_show_in: 0,
             applied_accent: None,
-            clear_requested: false,
             welcome: None,
             reset_dialog: None,
             cmd_since: None,
@@ -304,6 +363,8 @@ impl ShelfApp {
             snip_search: String::new(),
             popup_folder: None,
             confirm_delete_folder: None,
+            confirm_delete_snippet: None,
+            undo: None,
             recorded: None,
             hotkeys_suspended: false,
             rec_alive: false,
@@ -455,6 +516,8 @@ impl ShelfApp {
 
     /// Clear the history (and the system clipboard too, if Settings says so).
     pub(crate) fn clear_history(&mut self, keep_pinned: bool) {
+        // "This can't be undone": a deletion from just before can't come back either.
+        self.undo = None;
         let wipe = {
             let mut s = self.store.lock().unwrap();
             s.clear(keep_pinned);
@@ -482,6 +545,140 @@ impl ShelfApp {
 
     pub(crate) fn toast(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
         self.toast = Some((msg.into(), ctx.input(|i| i.time) + 1.8));
+    }
+
+    /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
+    pub(crate) fn delete_clip(&mut self, ctx: &egui::Context, id: u64) {
+        let taken = self.store.lock().unwrap().take_clip(id);
+        self.reveal.remove(&id);
+        if let Some(d) = taken {
+            self.offer_undo(ctx, crate::undo::Deleted::Clip(d));
+        }
+    }
+
+    /// Delete a snippet (after it was confirmed) and offer "Undo" for a few seconds.
+    pub(crate) fn delete_snippet(&mut self, ctx: &egui::Context, id: u64) {
+        let taken = self.store.lock().unwrap().take_snippet(id);
+        self.confirm_delete_snippet = None;
+        if let Some(d) = taken {
+            let hotkey = d.has_hotkey();
+            self.offer_undo(ctx, crate::undo::Deleted::Snippet(d));
+            if hotkey {
+                self.apply_hotkeys();
+            }
+        }
+    }
+
+    fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
+        // Only the last deletion can be undone; an older one is final now.
+        let undo = crate::undo::Undo::new(deleted, ctx.input(|i| i.time), &self.store.lock().unwrap());
+        self.undo = Some(undo);
+        // The undo toast takes the place of whatever toast was showing.
+        self.toast = None;
+    }
+
+    /// Is "Undo" still offered? Not after its 5 s, and never once the history was cleared.
+    pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
+        self.undo.as_ref().is_some_and(|u| self.undo_open_for(u, ctx))
+    }
+
+    fn undo_open_for(&self, u: &crate::undo::Undo, ctx: &egui::Context) -> bool {
+        u.open(ctx.input(|i| i.time), &self.store.lock().unwrap())
+    }
+
+    /// Bring the last deleted item or snippet back, as it was.
+    pub(crate) fn undo_delete(&mut self, ctx: &egui::Context) {
+        let Some(u) = self.undo.take() else { return };
+        if !self.undo_open_for(&u, ctx) {
+            return;
+        }
+        let back = match u.deleted {
+            crate::undo::Deleted::Clip(d) => {
+                let id = d.id();
+                let ok = self.store.lock().unwrap().restore_clip(d);
+                if ok {
+                    self.selected = Some(id);
+                    self.scroll_to_sel = true;
+                }
+                ok
+            }
+            crate::undo::Deleted::Snippet(d) => {
+                let (id, folder, hotkey) = (d.id(), d.folder_id(), d.has_hotkey());
+                let ok = self.store.lock().unwrap().restore_snippet(d);
+                if ok {
+                    self.sel_snippet = Some(id);
+                    if !self.snip_all {
+                        self.sel_folder = Some(folder);
+                    }
+                    self.scroll_to_sel = true;
+                    if hotkey {
+                        self.apply_hotkeys();
+                    }
+                }
+                ok
+            }
+        };
+        self.toast(ctx, crate::i18n::t(if back { "Restored" } else { "Couldn't bring it back" }));
+    }
+
+    /// ⌘Z (Ctrl+Z) while "Undo" is offered, unless the person is editing text.
+    fn undo_keys(&mut self, ctx: &egui::Context) {
+        if !self.undo_open(ctx) || self.recording.is_some() || self.dialog_open() {
+            return;
+        }
+        let (search_focused, search) = match (&self.popup, self.tab) {
+            (Some(pp), _) => (ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())), pp.search.as_str()),
+            (None, Tab::Snippets) => (ctx.memory(|m| m.has_focus(crate::snippets_ui::snippet_search_id())), self.snip_search.as_str()),
+            (None, _) => (ctx.memory(|m| m.has_focus(history_search_id())), self.search.as_str()),
+        };
+        if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+            self.undo_delete(ctx);
+        }
+    }
+
+    /// Show a saved secret's value (it is masked again after `REVEAL_SECS`), or hide it.
+    pub(crate) fn toggle_secret_shown(&mut self, ctx: &egui::Context, id: u64) {
+        if self.revealed_secret.as_ref().is_some_and(|(x, _)| *x == id) {
+            self.revealed_secret = None;
+            return;
+        }
+        let v = self.store.lock().unwrap().read_secret(id);
+        match v {
+            Ok(v) => {
+                self.revealed_secret = Some((id, v));
+                self.secret_shown_at = ctx.input(|i| i.time);
+            }
+            Err(e) => self.toast(ctx, crate::i18n::tf("Couldn't read the secret: {}", &[&e])),
+        }
+    }
+
+    /// Mask every shown secret and hidden item again.
+    pub(crate) fn mask_all(&mut self) {
+        self.revealed_secret = None;
+        self.reveal.clear();
+    }
+
+    /// Mask what was shown once its time is up, or when the window loses the focus to another app.
+    fn expire_reveals(&mut self, ctx: &egui::Context) {
+        if self.revealed_secret.is_none() && self.reveal.is_empty() {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if self.screenshot.is_none() && ctx.input(|i| i.viewport().focused) == Some(false) {
+            self.mask_all();
+            return;
+        }
+        if self.revealed_secret.is_some() && reveal_over(self.secret_shown_at, now) {
+            self.revealed_secret = None;
+        }
+        self.reveal.retain(|_, shown_at| !reveal_over(*shown_at, now));
+        if self.revealed_secret.is_some() || !self.reveal.is_empty() {
+            // Keep the countdown ring moving, and wake up to mask in time.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
     }
 
     pub(crate) fn set_clipboard_text(&mut self, text: &str) -> bool {
@@ -695,6 +892,8 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
+        // Nothing stays shown for the next time the window opens.
+        self.mask_all();
         let hide_dock = self.store.lock().unwrap().settings.hide_dock_in_tray;
         platform::hide(ctx, self.tray.is_some(), self.tray.is_some() && hide_dock);
     }
@@ -886,6 +1085,8 @@ impl eframe::App for ShelfApp {
             }
         }
 
+        self.expire_reveals(ctx);
+
         // Countdown labels for private items need a tick every second.
         let has_expiring = self.store.lock().unwrap().clips.iter().any(|c| c.expires_at.is_some());
         if has_expiring {
@@ -961,9 +1162,11 @@ impl eframe::App for ShelfApp {
         self.icon_budget = 6;
         crate::theme::set_dialog_open(&ctx, self.dialog_open());
         self.capture_recording(&ctx);
+        self.undo_keys(&ctx);
         if self.popup.is_some() {
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
+            self.draw_undo(&ctx);
             return;
         }
         crate::theme::background(ui, ui.max_rect());
@@ -978,6 +1181,7 @@ impl eframe::App for ShelfApp {
             Tab::Settings => self.settings_tab(ui, &ctx),
         }
         self.draw_toast(&ctx);
+        self.draw_undo(&ctx);
         self.clear_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
         self.app_picker_ui(&ctx);
@@ -1033,14 +1237,13 @@ impl ShelfApp {
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
         };
         if alt && alt_on {
-            self.store.lock().unwrap().remove(id);
+            self.delete_clip(ctx, id);
             self.selected = None;
-            self.toast(ctx, crate::i18n::t("Deleted from history"));
             return true;
         }
         if shift && shift_on {
             self.use_clip(ctx, id, true);
-            self.store.lock().unwrap().remove(id);
+            self.delete_clip(ctx, id);
             self.selected = None;
             return true;
         }
@@ -1085,6 +1288,7 @@ impl ShelfApp {
         }
         const TABS: [Tab; 4] = [Tab::History, Tab::Snippets, Tab::Secrets, Tab::Settings];
         let am = Modifiers::ALT | Modifiers::COMMAND;
+        let (clear_mods, clear_key) = clear_keys();
         let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx.input_mut(|i| {
             (
                 i.consume_key(am, Key::ArrowLeft),
@@ -1092,7 +1296,7 @@ impl ShelfApp {
                 i.consume_key(am, Key::ArrowUp),
                 i.consume_key(am, Key::ArrowDown),
                 i.consume_key(am, Key::P),
-                i.consume_key(am, Key::Backspace),
+                i.consume_key(clear_mods, clear_key),
                 i.consume_key(Modifiers::COMMAND, Key::Comma),
                 i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
                 i.consume_key(Modifiers::CTRL, Key::Tab),
@@ -1157,7 +1361,7 @@ impl ShelfApp {
                 (sc("⌥", "P"), t("Pin / unpin")),
                 (sc("⌥", "⌫"), t("Delete")),
                 (sc("⌃", "Space"), t("Preview panel")),
-                (sc("⌥⌘", "⌫"), t("Clear history…")),
+                (clear_keys_label(), t("Clear history…")),
                 (sc("⌘", ","), t("Settings")),
                 ("esc".to_string(), t("Close")),
             ];
@@ -1167,7 +1371,7 @@ impl ShelfApp {
             (sc("⌥⌘", "1–4"), t("Go to History, Snippets, Secrets, Settings")),
             (sc("⌘", ","), t("Settings")),
             (sc("⌥⌘", "P"), t("Pause or resume recording")),
-            (sc("⌥⌘", "⌫"), t("Clear history…")),
+            (clear_keys_label(), t("Clear history…")),
         ];
         match self.tab {
             Tab::History => lines.extend([
@@ -1264,12 +1468,14 @@ impl ShelfApp {
                 self.toggle_code(ctx, id);
             }
         }
-        let (up, down, enter, del, pin, find, esc) = ctx.input_mut(|i| {
+        // Delete and ⌘⌫ are left to the search box while there is text in it (or to any other
+        // text field being edited), so fixing a typo never deletes an item.
+        let del = take_delete_keys(ctx, history_search_id(), &self.search);
+        let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(Modifiers::NONE, Key::Enter),
-                i.consume_key(Modifiers::COMMAND, Key::Backspace) || i.consume_key(Modifiers::NONE, Key::Delete),
                 i.consume_key(Modifiers::COMMAND, Key::P),
                 i.consume_key(Modifiers::COMMAND, Key::F),
                 i.consume_key(Modifiers::NONE, Key::Escape),
@@ -1300,14 +1506,8 @@ impl ShelfApp {
             }
             if k_show {
                 match secret {
-                    Some(sid) => {
-                        if self.revealed_secret.as_ref().is_some_and(|(x, _)| *x == sid) {
-                            self.revealed_secret = None;
-                        } else if let Ok(v) = self.store.lock().unwrap().read_secret(sid) {
-                            self.revealed_secret = Some((sid, v));
-                        }
-                    }
-                    None => self.toggle_reveal(id),
+                    Some(sid) => self.toggle_secret_shown(ctx, sid),
+                    None => self.toggle_reveal(ctx, id),
                 }
             }
             if k_open {
@@ -1362,7 +1562,7 @@ impl ShelfApp {
                         .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
                         .copied()
                 });
-                self.store.lock().unwrap().remove(id);
+                self.delete_clip(ctx, id);
                 self.selected = next;
             }
         }
@@ -1432,7 +1632,7 @@ impl ShelfApp {
                 }
                 // Search: glass box whose border and glow light up on focus.
                 let pal = crate::theme::pal(ctx);
-                let search_id = egui::Id::unique("history-search");
+                let search_id = history_search_id();
                 let focused = ctx.memory(|m| m.has_focus(search_id));
                 let f = crate::theme::anim(ctx, search_id.with("focus"), focused, 0.14);
                 let glow_idx = ui.painter().add(egui::Shape::Noop);
@@ -1460,16 +1660,9 @@ impl ShelfApp {
                             if r.changed() {
                                 self.selected = None;
                             }
+                            // The end of the field is for the field itself: ✕ empties it. "Clear
+                            // history…" lives in the tray menu, the pop-up and its shortcut.
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if crate::theme::Hint::hint(crate::icons::show(ui, crate::icons::Icon::Trash, 15.0, pal.weak), "⌥⌘", "⌫")
-                                    .interact(Sense::click())
-                                    .on_hover_text(crate::i18n::t("Clear history…"))
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    self.clear_requested = true;
-                                }
-                                ui.add_space(6.0);
                                 if !self.search.is_empty() {
                                     if crate::icons::show(ui, crate::icons::Icon::Close, 14.0, pal.weak).interact(Sense::click()).on_hover_text(crate::i18n::t("Clear search")).clicked() {
                                         self.search.clear();
@@ -1481,9 +1674,6 @@ impl ShelfApp {
                         });
                     });
                 crate::theme::paint_hint(ctx, frame.response.rect, &crate::theme::sc("⌘", "F"));
-                if std::mem::take(&mut self.clear_requested) {
-                    self.request_clear(ctx);
-                }
                 if f > 0.0 {
                     let rect = frame.response.rect;
                     let shadow = egui::epaint::Shadow {
@@ -1719,7 +1909,7 @@ impl ShelfApp {
             rx = crate::code::paint_tag(&painter, pos2(rx, cy), lang, &pal) - 8.0;
         }
 
-        let revealed = self.reveal.contains(&c.id);
+        let revealed = self.reveal.contains_key(&c.id);
         let title = crate::views::clip_title(c, st, revealed, &self.secret_names);
         let clip = egui::Rect::from_min_max(pos2(x, r.top()), pos2(rx, r.bottom()));
         let p2 = painter.with_clip_rect(clip);
@@ -1749,7 +1939,7 @@ impl ShelfApp {
                 ui.close();
             }
             if ui.button(crate::i18n::t("Delete")).clicked() {
-                self.store.lock().unwrap().remove(c.id);
+                self.delete_clip(ctx, c.id);
                 ui.close();
             }
         });
@@ -1757,9 +1947,10 @@ impl ShelfApp {
     }
 
     /// Show or hide a hidden item's text in the preview.
-    pub(crate) fn toggle_reveal(&mut self, id: u64) {
-        if !self.reveal.remove(&id) {
-            self.reveal.insert(id);
+    /// (Masked again after `REVEAL_SECS`.)
+    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
+        if self.reveal.remove(&id).is_none() {
+            self.reveal.insert(id, ctx.input(|i| i.time));
         }
     }
 
@@ -1890,7 +2081,7 @@ impl ShelfApp {
             return;
         }
         let weak = ui.visuals().weak_text_color();
-        let revealed = self.reveal.contains(&c.id);
+        let revealed = self.reveal.contains_key(&c.id);
         ui.horizontal(|ui| {
             let kind = match (&c.data, c.sensitive) {
                 (ClipData::Image { .. }, _) => crate::i18n::t("Picture").to_string(),
@@ -1950,7 +2141,10 @@ impl ShelfApp {
                 self.toggle_pin(c.id);
             }
             if c.sensitive.is_some() && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), if revealed { crate::i18n::t("Hide") } else { crate::i18n::t("Show") }, false).hint("⌘", "I").clicked() {
-                self.toggle_reveal(c.id);
+                self.toggle_reveal(ctx, c.id);
+            }
+            if let Some(&shown_at) = self.reveal.get(&c.id) {
+                crate::views::reveal_ring(ui, shown_at);
             }
         });
         if let (ClipData::Text(_), Some(_)) = (&c.data, c.sensitive) {
@@ -2052,7 +2246,7 @@ impl ShelfApp {
                 }
             }
             if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), "Delete", true).hint("⌘", "⌫").clicked() {
-                self.store.lock().unwrap().remove(c.id);
+                self.delete_clip(ctx, c.id);
                 self.selected = None;
             }
         });
@@ -2126,7 +2320,80 @@ impl ShelfApp {
 
 #[cfg(test)]
 mod tests {
-    use super::step;
+    use super::*;
+
+    fn key(k: Key, modifiers: Modifiers) -> egui::RawInput {
+        egui::RawInput {
+            events: vec![egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }],
+            ..Default::default()
+        }
+    }
+
+    /// One frame drawn the way History does it: its keys are read first, then the search box.
+    /// Returns whether the keys deleted the item.
+    fn history_frame(ctx: &egui::Context, input: egui::RawInput, text: &mut String) -> bool {
+        let id = history_search_id();
+        let mut deleted = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            deleted = take_delete_keys(ui.ctx(), id, text);
+            let r = ui.add(egui::TextEdit::singleline(text).id(id));
+            r.request_focus();
+        });
+        out.textures_delta.clear(); // nothing is painted in a test
+        deleted
+    }
+
+    #[test]
+    fn delete_keys_edit_the_search_text_instead_of_deleting_an_item() {
+        for (k, m) in [(Key::Delete, Modifiers::NONE), (Key::Backspace, Modifiers::COMMAND)] {
+            let ctx = egui::Context::default();
+            let mut text = "pasword".to_string();
+            history_frame(&ctx, egui::RawInput::default(), &mut text); // the box takes the focus
+            history_frame(&ctx, key(Key::ArrowLeft, Modifiers::NONE), &mut text); // cursor before "d"
+            let deleted = history_frame(&ctx, key(k, m), &mut text);
+            assert!(!deleted, "{k:?} deleted an item while typing in the search box");
+            assert_ne!(text, "pasword", "{k:?} never reached the search box");
+        }
+    }
+
+    #[test]
+    fn delete_keys_still_delete_from_an_empty_search_box() {
+        for (k, m) in [(Key::Delete, Modifiers::NONE), (Key::Backspace, Modifiers::COMMAND)] {
+            let ctx = egui::Context::default();
+            let mut text = String::new();
+            history_frame(&ctx, egui::RawInput::default(), &mut text);
+            assert!(history_frame(&ctx, key(k, m), &mut text), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn edit_keys_go_to_the_list_only_when_nothing_is_being_typed() {
+        assert!(list_may_take_edit_keys(false, false, ""));
+        assert!(list_may_take_edit_keys(true, true, ""));
+        assert!(!list_may_take_edit_keys(true, true, "abc"));
+        // Another field (a picture's name, say) is being edited.
+        assert!(!list_may_take_edit_keys(true, false, ""));
+    }
+
+    #[test]
+    fn shown_values_are_masked_after_ten_seconds() {
+        assert!(!reveal_over(100.0, 100.0));
+        assert!(!reveal_over(100.0, 109.9));
+        assert!(reveal_over(100.0, 110.0));
+    }
+
+    #[test]
+    fn clear_history_keys_avoid_the_x11_session_killer() {
+        let (m, k) = clear_keys();
+        if cfg!(target_os = "macos") {
+            assert_eq!((m, k), (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace));
+            assert_eq!(clear_keys_label(), "⌥⌘⌫");
+        } else {
+            // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
+            assert!(!(m.alt && m.command && k == Key::Backspace));
+            assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
+        }
+    }
 
     #[test]
     fn arrow_steps_stay_in_the_list() {

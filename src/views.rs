@@ -170,8 +170,10 @@ impl ShelfApp {
             (1.0, 0.0)
         };
         ctx.request_repaint();
+        // Above the "Deleted · Undo" toast when that one is showing.
+        let base = if self.undo.is_some() { -96.0 } else { -46.0 };
         egui::Area::new(egui::Id::unique("toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -46.0 + dy))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, base + dy))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ctx, |ui| {
@@ -191,33 +193,128 @@ impl ShelfApp {
             });
     }
 
-    pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
-        if !self.confirm_clear {
+    /// "Deleted · Undo" for a few seconds after a history item or snippet was deleted, however
+    /// it was deleted. ⌘Z (Ctrl+Z) does the same while it shows.
+    pub(crate) fn draw_undo(&mut self, ctx: &egui::Context) {
+        use crate::theme::{self as th, Hint};
+        let now = ctx.input(|i| i.time);
+        let Some(until) = self.undo.as_ref().map(|u| u.until) else { return };
+        // Over, or the history was cleared since (by hand, periodically or by a reset).
+        if !self.undo_open(ctx) {
+            self.undo = None;
             return;
         }
-        let resp = egui::Modal::new(egui::Id::unique("confirm-clear")).show(ctx, |ui| {
-            ui.set_width(340.0);
+        let pal = th::pal(ctx);
+        let left = (until - now) as f32;
+        let mut undo = false;
+        egui::Area::new(egui::Id::unique("undo-toast"))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -46.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(th::alpha(pal.bg2, 245))
+                    .stroke(Stroke::new(1.0, th::alpha(pal.primary, 90)))
+                    .corner_radius(CornerRadius::same(18))
+                    .inner_margin(Margin::symmetric(16, 7))
+                    .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            crate::icons::show(ui, crate::icons::Icon::Trash, 15.0, pal.weak);
+                            ui.label(RichText::new(crate::i18n::t("Deleted")).color(pal.strong));
+                            ui.label(RichText::new("·").color(pal.weak));
+                            let b = egui::Button::new(RichText::new(crate::i18n::t("Undo")).strong().color(pal.primary)).frame(false);
+                            if ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand).hint("⌘", "Z").clicked() {
+                                undo = true;
+                            }
+                            // How long "Undo" is still offered.
+                            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                            let track = if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) };
+                            th::ring(ui.painter(), r.center(), 6.0, left / crate::undo::UNDO_SECS as f32, track, pal.weak, 1.5);
+                        });
+                    });
+            });
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        if undo {
+            self.undo_delete(ctx);
+        }
+    }
+
+    pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
+        let modal_id = egui::Id::unique("confirm-clear");
+        if !self.confirm_clear {
+            forget_focus(ctx, modal_id);
+            return;
+        }
+        let pal = crate::theme::pal(ctx);
+        let wipes_clipboard = self.store.lock().unwrap().settings.clear_system_clipboard;
+        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+            ui.set_width(470.0);
             ui.heading(crate::i18n::t("Clear history?"));
             ui.label(crate::i18n::t("This removes what you copied. Pinned items can stay."));
-            ui.add_space(8.0);
+            if wipes_clipboard {
+                ui.label(crate::i18n::t("What is on the system clipboard now is cleared too."));
+            }
+            ui.label(RichText::new(crate::i18n::t("This can't be undone.")).strong().color(pal.danger));
+            ui.add_space(10.0);
+            // Cancel (safe, and focused: Enter or Space presses it) … Clear everything (danger)
+            // … Keep pinned, clear the rest.
             ui.horizontal(|ui| {
-                if ui.button(crate::i18n::t("Keep pinned, clear the rest")).clicked() {
-                    self.clear_history(true);
+                let cancel = crate::theme::Hint::hint(crate::theme::ghost_button(ui, "Cancel", false), "", "esc");
+                focus_once(ui, modal_id, &cancel);
+                if cancel.clicked() {
                     self.confirm_clear = false;
                 }
-                if ui.button(crate::i18n::t("Clear everything")).clicked() {
-                    self.clear_history(false);
-                    self.confirm_clear = false;
-                }
-                if crate::theme::Hint::hint(ui.button(crate::i18n::t("Cancel")), "", "esc").clicked() {
-                    self.confirm_clear = false;
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if crate::theme::primary_button(ui, "Keep pinned, clear the rest").clicked() {
+                        self.clear_history(true);
+                        self.confirm_clear = false;
+                    }
+                    if crate::theme::ghost_button(ui, "Clear everything", true).clicked() {
+                        self.clear_history(false);
+                        self.confirm_clear = false;
+                    }
+                });
             });
         });
         if resp.should_close() {
             self.confirm_clear = false;
         }
     }
+}
+
+/// Give a dialog's safe button (Cancel) the keyboard focus once, as the dialog opens, so Enter
+/// or Space cancels instead of doing something that can't be taken back.
+pub fn focus_once(ui: &egui::Ui, dialog: egui::Id, button: &egui::Response) {
+    let key = dialog.with("safe-focus");
+    if ui.data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
+        return;
+    }
+    // Ask until it sticks (a field behind the dialog may ask for the focus in the same frame),
+    // then leave the focus to the person.
+    if ui.memory(|m| m.has_focus(button.id)) {
+        ui.data_mut(|d| d.insert_temp(key, true));
+    } else {
+        button.request_focus();
+    }
+}
+
+/// The dialog closed: focus its safe button again the next time it opens.
+pub fn forget_focus(ctx: &egui::Context, dialog: egui::Id) {
+    ctx.data_mut(|d| d.remove::<bool>(dialog.with("safe-focus")));
+}
+
+/// The countdown ring beside "Hide": how long until a shown value is masked again.
+pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
+    use crate::app::REVEAL_SECS;
+    let pal = crate::theme::pal(ui.ctx());
+    let now = ui.input(|i| i.time);
+    let left = (REVEAL_SECS - (now - shown_at)).clamp(0.0, REVEAL_SECS);
+    let secs = left.ceil() as u64;
+    let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+    let track = if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) };
+    crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temp, 2.0);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(8.5), pal.temp);
+    resp.on_hover_text(crate::i18n::tf("Hidden again in {} s", &[&secs]));
 }
 
 // ------------------------------------------------------------------ helpers
@@ -583,4 +680,37 @@ pub fn demo_store() -> Store {
         sn.description = "Starting settings file for a new project. Change the name and the tags before using it.".into();
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+
+    /// One frame of a dialog with a Cancel button that should be the safe default.
+    fn frame(ctx: &egui::Context, input: egui::RawInput) -> bool {
+        let id = egui::Id::unique("test-dialog");
+        let mut cancelled = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::Modal::new(id).show(ui.ctx(), |ui| {
+                let cancel = crate::theme::ghost_button(ui, "Cancel", false);
+                super::focus_once(ui, id, &cancel);
+                cancelled = cancel.clicked();
+                let _ = crate::theme::ghost_button(ui, "Clear everything", true);
+            });
+        });
+        out.textures_delta.clear();
+        cancelled
+    }
+
+    #[test]
+    fn enter_in_a_dialog_presses_cancel() {
+        let ctx = egui::Context::default();
+        assert!(!frame(&ctx, egui::RawInput::default()));
+        assert!(!frame(&ctx, egui::RawInput::default()));
+        let enter = egui::RawInput {
+            events: vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
+            ..Default::default()
+        };
+        assert!(frame(&ctx, enter));
+    }
 }

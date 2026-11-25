@@ -1,0 +1,432 @@
+//! Undo for deletions. Deleting a history item or a snippet keeps it in memory for a few
+//! seconds, while a "Deleted · Undo" toast shows. Restoring puts it back exactly as it was:
+//! same place in the list, pin state, picture, and for a snippet its folder and shortcut.
+
+use crate::store::{Clip, Folder, Snippet, Store};
+use std::sync::Arc;
+
+/// How long the "Deleted · Undo" toast stays (seconds).
+pub const UNDO_SECS: f64 = 5.0;
+
+type Picture = Arc<(usize, usize, Vec<u8>)>;
+
+/// A history item that was just deleted.
+pub struct DeletedClip {
+    clip: Clip,
+    /// Where it was in the history.
+    index: usize,
+    picture: Option<Picture>,
+}
+
+/// A snippet that was just deleted.
+pub struct DeletedSnippet {
+    snippet: Snippet,
+    /// Its folder (without the snippets), in case the folder is gone by the time of the undo.
+    folder: Folder,
+    folder_index: usize,
+    /// Where it was in its folder.
+    index: usize,
+    picture: Option<Picture>,
+}
+
+impl DeletedClip {
+    pub fn id(&self) -> u64 {
+        self.clip.id
+    }
+}
+
+impl DeletedSnippet {
+    pub fn id(&self) -> u64 {
+        self.snippet.id
+    }
+    pub fn folder_id(&self) -> u64 {
+        self.folder.id
+    }
+    /// Did it have its own global shortcut? (The shortcuts must be registered again.)
+    pub fn has_hotkey(&self) -> bool {
+        !self.snippet.hotkey.trim().is_empty()
+    }
+}
+
+pub enum Deleted {
+    Clip(DeletedClip),
+    Snippet(DeletedSnippet),
+}
+
+/// The last deletion, while it can still be undone.
+pub struct Undo {
+    pub deleted: Deleted,
+    /// `ctx.input(|i| i.time)` when the offer ends.
+    pub until: f64,
+    /// `Store::clears` at the time of the deletion.
+    clears: u64,
+}
+
+impl Undo {
+    pub fn new(deleted: Deleted, now: f64, store: &Store) -> Self {
+        Self { deleted, until: now + UNDO_SECS, clears: store.clears }
+    }
+
+    /// Can it still be undone at `now`? Not after its time, and never once the history was
+    /// cleared since ("This can't be undone." must hold).
+    pub fn open(&self, now: f64, store: &Store) -> bool {
+        now < self.until && store.clears == self.clears
+    }
+}
+
+impl Store {
+    /// Delete a history item and hand it back, so it can be restored.
+    pub fn take_clip(&mut self, id: u64) -> Option<DeletedClip> {
+        let index = self.clips.iter().position(|c| c.id == id)?;
+        let clip = self.clips[index].clone();
+        // Load the picture before `remove` drops it from memory and disk.
+        let picture = if clip.is_image() { self.image(id) } else { None };
+        self.remove(id);
+        Some(DeletedClip { clip, index, picture })
+    }
+
+    /// Put a deleted history item back where it was. Returns false if it can't come back
+    /// (it is already there, or the secret it named was deleted meanwhile).
+    pub fn restore_clip(&mut self, d: DeletedClip) -> bool {
+        let DeletedClip { clip, index, picture } = d;
+        if self.clips.iter().any(|c| c.id == clip.id) {
+            return false;
+        }
+        if let Some(sid) = clip.secret_id() {
+            if !self.secrets.iter().any(|x| x.id == sid) {
+                return false;
+            }
+        }
+        // Copied again in the meantime: when the history keeps one copy of each thing, the
+        // restored item takes the new copy's place. `remove` also deletes a picture's file.
+        if !self.keeps_duplicates(&clip) {
+            let again: Vec<u64> = self.clips.iter().filter(|c| c.hash == clip.hash).map(|c| c.id).collect();
+            for id in again {
+                self.remove(id);
+            }
+        }
+        if let Some(p) = picture {
+            self.put_picture(clip.id, p);
+        }
+        // Back at the same position in the list. Copies made meanwhile sit above it, so it can
+        // end up one or two places lower than among the items it was next to; that's fine.
+        let id = clip.id;
+        let at = index.min(self.clips.len());
+        self.clips.insert(at, clip);
+        self.trim();
+        self.touch();
+        self.clips.iter().any(|c| c.id == id)
+    }
+
+    /// Would the history hold this item twice? Only text, and only with "Save duplicates" on and
+    /// "Move a repeated copy to the top" off. Pictures and secret entries are never doubled.
+    fn keeps_duplicates(&self, clip: &Clip) -> bool {
+        clip.text().is_some() && self.settings.save_duplicates && !self.settings.replace_duplicate
+    }
+
+    /// Delete a snippet and hand it back, so it can be restored.
+    pub fn take_snippet(&mut self, id: u64) -> Option<DeletedSnippet> {
+        let (folder_index, index) = self
+            .folders
+            .iter()
+            .enumerate()
+            .find_map(|(fi, f)| f.snippets.iter().position(|s| s.id == id).map(|si| (fi, si)))?;
+        let f = &self.folders[folder_index];
+        let snippet = f.snippets[index].clone();
+        let folder = Folder { snippets: Vec::new(), ..f.clone() };
+        let picture = if snippet.image.is_some() { self.image(id) } else { None };
+        self.remove_snippet(id);
+        Some(DeletedSnippet { snippet, folder, folder_index, index, picture })
+    }
+
+    /// Put a deleted snippet back in its folder, at its place, with its shortcut. If the folder
+    /// was deleted meanwhile, it comes back too.
+    pub fn restore_snippet(&mut self, d: DeletedSnippet) -> bool {
+        let DeletedSnippet { snippet, folder, folder_index, index, picture } = d;
+        if self.snippet(snippet.id).is_some() {
+            return false;
+        }
+        let fi = match self.folders.iter().position(|f| f.id == folder.id) {
+            Some(fi) => fi,
+            None => {
+                let at = folder_index.min(self.folders.len());
+                self.folders.insert(at, folder);
+                at
+            }
+        };
+        if let Some(p) = picture {
+            self.put_picture(snippet.id, p);
+        }
+        let list = &mut self.folders[fi].snippets;
+        let at = index.min(list.len());
+        list.insert(at, snippet);
+        self.touch();
+        true
+    }
+
+    /// Keep a picture in memory and write it back to disk.
+    fn put_picture(&mut self, id: u64, p: Picture) {
+        if let Some(path) = self.image_path(id) {
+            if let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone()) {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = buf.save(path);
+            }
+        }
+        self.images.insert(id, p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{ClipData, Sensitive};
+
+    fn three() -> Store {
+        let mut s = Store::empty(None);
+        s.add_text("one".into());
+        s.add_text("two".into());
+        s.add_text("three".into());
+        s
+    }
+
+    fn texts(s: &Store) -> Vec<&str> {
+        s.clips.iter().filter_map(|c| c.text()).collect()
+    }
+
+    #[test]
+    fn a_deleted_item_comes_back_in_its_place_with_its_pin() {
+        let mut s = three();
+        assert_eq!(texts(&s), ["three", "two", "one"]);
+        let id = s.clips[1].id;
+        s.clips[1].pinned = true;
+        s.clips[1].uses = 4;
+        let d = s.take_clip(id).unwrap();
+        assert_eq!(texts(&s), ["three", "one"]);
+        assert!(s.restore_clip(d));
+        assert_eq!(texts(&s), ["three", "two", "one"]);
+        let c = &s.clips[1];
+        assert_eq!(c.id, id);
+        assert!(c.pinned);
+        assert_eq!(c.uses, 4);
+        assert!(s.dirty);
+    }
+
+    #[test]
+    fn the_last_item_comes_back_at_the_end_even_if_the_list_shrank() {
+        let mut s = three();
+        let last = s.clips[2].id;
+        let d = s.take_clip(last).unwrap();
+        let first = s.clips[0].id;
+        s.remove(first);
+        assert!(s.restore_clip(d));
+        assert_eq!(texts(&s), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_temporary_item_keeps_its_timer() {
+        let mut s = three();
+        s.clips[0].sensitive = Some(Sensitive::Manual);
+        s.clips[0].expires_at = Some(12345);
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        assert!(s.restore_clip(d));
+        assert_eq!(s.clips[0].sensitive, Some(Sensitive::Manual));
+        assert_eq!(s.clips[0].expires_at, Some(12345));
+    }
+
+    #[test]
+    fn copied_again_meanwhile_does_not_leave_two() {
+        let mut s = three();
+        let id = s.clips[2].id; // "one"
+        s.clips[2].pinned = true;
+        let d = s.take_clip(id).unwrap();
+        s.add_text("one".into()); // copied again: a new item at the top
+        assert_eq!(texts(&s), ["one", "three", "two"]);
+        assert!(s.restore_clip(d));
+        assert_eq!(texts(&s), ["three", "two", "one"]);
+        assert_eq!(s.clips[2].id, id);
+        assert!(s.clips[2].pinned);
+    }
+
+    #[test]
+    fn duplicates_the_person_keeps_stay_when_one_copy_comes_back() {
+        let mut s = Store::empty(None);
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = false;
+        s.add_text("same".into());
+        s.add_text("same".into());
+        s.add_text("same".into());
+        assert_eq!(s.clips.len(), 3);
+        s.clips[2].pinned = true;
+        let pinned = s.clips[2].id;
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        assert!(s.restore_clip(d));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.clips[0].id, id);
+        assert!(s.clips.iter().any(|c| c.id == pinned && c.pinned));
+    }
+
+    #[test]
+    fn a_picture_copied_again_meanwhile_leaves_no_file_behind() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-undo-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("images")).unwrap(); // as Store::load does
+        let mut s = Store::empty(Some(dir.clone()));
+        let rgba = vec![9u8; 2 * 2 * 4];
+        assert!(s.add_image(2, 2, rgba.clone(), 42));
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        assert!(s.add_image(2, 2, rgba.clone(), 42)); // the same picture, copied again
+        let again = s.clips[0].id;
+        let again_file = s.image_path(again).unwrap();
+        assert!(again_file.exists());
+        assert!(s.restore_clip(d));
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(s.clips[0].id, id);
+        assert!(!again_file.exists(), "the re-copy's picture file was left on disk");
+        assert!(s.image_path(id).unwrap().exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restoring_keeps_the_history_within_its_limit() {
+        let mut s = three();
+        s.settings.max_history = 3;
+        let last = s.clips[2].id;
+        let d = s.take_clip(last).unwrap();
+        s.add_text("four".into());
+        s.restore_clip(d);
+        assert_eq!(s.clips.len(), 3);
+    }
+
+    #[test]
+    fn restoring_twice_does_nothing() {
+        let mut s = three();
+        let id = s.clips[0].id;
+        let d = s.take_clip(id).unwrap();
+        let again = DeletedClip { clip: d.clip.clone(), index: d.index, picture: None };
+        assert!(s.restore_clip(d));
+        assert!(!s.restore_clip(again));
+        assert_eq!(s.clips.len(), 3);
+        assert!(s.take_clip(999).is_none());
+    }
+
+    #[test]
+    fn a_secret_entry_does_not_come_back_once_the_secret_is_gone() {
+        let mut s = Store::empty(None);
+        let sid = s.add_secret("Wi-Fi", "hunter2").unwrap();
+        s.add_secret_ref(sid);
+        let id = s.clips.iter().find(|c| c.secret_id() == Some(sid)).unwrap().id;
+        let d = s.take_clip(id).unwrap();
+        s.delete_secret(sid).unwrap();
+        assert!(!s.restore_clip(d));
+        assert!(s.clips.iter().all(|c| c.secret_id().is_none()));
+    }
+
+    #[test]
+    fn a_picture_comes_back_with_its_pixels() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-undo-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Store::empty(Some(dir.clone()));
+        let rgba = vec![255u8; 2 * 2 * 4];
+        assert!(s.add_image(2, 2, rgba.clone(), 77));
+        let id = s.clips[0].id;
+        assert!(matches!(s.clips[0].data, ClipData::Image { .. }));
+        let d = s.take_clip(id).unwrap();
+        assert!(s.images.get(&id).is_none());
+        assert!(s.restore_clip(d));
+        assert_eq!(s.image(id).unwrap().2, rgba);
+        // It is on disk again too, so it survives a restart.
+        s.images.clear();
+        assert_eq!(s.image(id).unwrap().2, rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn with_snippets() -> (Store, u64, u64) {
+        let mut s = Store::empty(None);
+        let a = s.new_id();
+        let b = s.new_id();
+        s.folders.push(Folder { id: a, name: "A".into(), enabled: true, ..Default::default() });
+        s.folders.push(Folder { id: b, name: "B".into(), enabled: false, hotkey: "CmdOrCtrl+Alt+B".into(), ..Default::default() });
+        for title in ["x", "y", "z"] {
+            s.add_text_snippet(Some(b), title, title);
+        }
+        (s, a, b)
+    }
+
+    fn titles(s: &Store, folder: u64) -> Vec<String> {
+        s.folders.iter().find(|f| f.id == folder).unwrap().snippets.iter().map(|x| x.title.clone()).collect()
+    }
+
+    #[test]
+    fn a_deleted_snippet_comes_back_in_its_folder_with_its_shortcut() {
+        let (mut s, _, b) = with_snippets();
+        let id = s.folders[1].snippets[1].id;
+        s.snippet_mut(id).unwrap().hotkey = "CmdOrCtrl+Alt+Y".into();
+        let d = s.take_snippet(id).unwrap();
+        assert_eq!(titles(&s, b), ["x", "z"]);
+        assert!(s.restore_snippet(d));
+        assert_eq!(titles(&s, b), ["x", "y", "z"]);
+        let (f, sn) = s.snippet(id).unwrap();
+        assert_eq!(f.id, b);
+        assert_eq!(sn.hotkey, "CmdOrCtrl+Alt+Y");
+        assert!(!s.restore_snippet(DeletedSnippet {
+            snippet: sn.clone(),
+            folder: Folder::default(),
+            folder_index: 0,
+            index: 0,
+            picture: None
+        }));
+    }
+
+    #[test]
+    fn a_snippet_whose_folder_went_away_brings_the_folder_back() {
+        let (mut s, a, b) = with_snippets();
+        let id = s.folders[1].snippets[0].id;
+        let d = s.take_snippet(id).unwrap();
+        s.folders.retain(|f| f.id != b);
+        assert!(s.restore_snippet(d));
+        let ids: Vec<u64> = s.folders.iter().map(|f| f.id).collect();
+        assert_eq!(ids, [a, b]);
+        let f = &s.folders[1];
+        assert_eq!((f.name.as_str(), f.enabled, f.hotkey.as_str()), ("B", false, "CmdOrCtrl+Alt+B"));
+        assert_eq!(titles(&s, b), ["x"]);
+    }
+
+    #[test]
+    fn the_offer_ends_after_five_seconds() {
+        let mut s = three();
+        let id = s.clips[0].id;
+        let d = Deleted::Clip(s.take_clip(id).unwrap());
+        let u = Undo::new(d, 100.0, &s);
+        assert!(u.open(100.0, &s));
+        assert!(u.open(104.9, &s));
+        assert!(!u.open(105.0, &s));
+    }
+
+    #[test]
+    fn nothing_comes_back_after_the_history_is_cleared() {
+        // By hand ("Clear everything" / "Keep pinned"), on quit and in a factory reset.
+        for keep_pinned in [false, true] {
+            let mut s = three();
+            let id = s.clips[0].id;
+            let d = Deleted::Clip(s.take_clip(id).unwrap());
+            let u = Undo::new(d, 0.0, &s);
+            s.clear(keep_pinned);
+            assert!(!u.open(1.0, &s));
+        }
+        // "Clear history periodically".
+        let mut s = three();
+        s.settings.clear_every = crate::store::ClearEvery::Hour;
+        s.settings.last_auto_clear = 1_000;
+        let id = s.clips[0].id;
+        let d = Deleted::Clip(s.take_clip(id).unwrap());
+        let u = Undo::new(d, 0.0, &s);
+        assert!(u.open(1.0, &s));
+        assert!(s.auto_clear_due(1_000 + 3_600));
+        assert!(!u.open(1.0, &s));
+    }
+}

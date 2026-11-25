@@ -17,6 +17,17 @@ const PREVIEW_W: f32 = 360.0;
 const POPUP_H: f32 = 480.0;
 const FULL_MIN: egui::Vec2 = egui::Vec2::new(620.0, 420.0);
 
+/// The pop-up's search box.
+pub(crate) fn popup_search_id() -> egui::Id {
+    egui::Id::unique("popup-search")
+}
+
+/// ⌥⌫ (Alt+Backspace) pressed to delete the pop-up's selected item. Left to the search box while
+/// there is text in it. Runs before the box is drawn, so taking the key would keep it from the text.
+pub(crate) fn take_popup_delete_key(ctx: &egui::Context, search: &str) -> bool {
+    crate::app::take_list_keys(ctx, popup_search_id(), search, &[(Modifiers::ALT, Key::Backspace)])
+}
+
 pub fn popup_size(preview: bool) -> egui::Vec2 {
     vec2(if preview { LIST_W + PREVIEW_W } else { LIST_W }, POPUP_H)
 }
@@ -348,13 +359,18 @@ impl ShelfApp {
                 i.consume_key(Modifiers::NONE, Key::Tab),
             )
         });
-        // Maccy-style keys: ⌥P pin, ⌥⌫ delete, ⌃Space preview, ⌥⌘⌫ clear, ⌘, settings.
-        let (k_pin, k_del, k_preview, k_clear, k_settings) = ctx.input_mut(|i| {
+        // Maccy-style keys: ⌥P pin, ⌥⌫ delete, ⌃Space preview, ⌥⌘⌫ clear (Ctrl+Shift+Delete
+        // outside the Mac), ⌘, settings.
+        let (clear_mods, clear_key) = crate::app::clear_keys();
+        // ⌥⌫ (Alt+Backspace) deletes the selected item, unless the search box has text in it:
+        // then it deletes a word there, as it does in any text field.
+        let search_text = self.popup.as_ref().map(|p| p.search.clone()).unwrap_or_default();
+        let k_del = take_popup_delete_key(ctx, &search_text);
+        let (k_pin, k_preview, k_clear, k_settings) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::ALT, Key::P),
-                i.consume_key(Modifiers::ALT, Key::Backspace),
                 i.consume_key(Modifiers::CTRL, Key::Space),
-                i.consume_key(Modifiers::ALT | Modifiers::COMMAND, Key::Backspace),
+                i.consume_key(clear_mods, clear_key),
                 i.consume_key(Modifiers::COMMAND, Key::Comma),
             )
         });
@@ -446,7 +462,7 @@ impl ShelfApp {
         }
         if k_del {
             if let Some(Entry::Clip(c)) = &selected {
-                self.store.lock().unwrap().remove(c.id);
+                self.delete_clip(ctx, c.id);
             }
         }
         if k_clear {
@@ -537,6 +553,7 @@ impl ShelfApp {
                         };
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut pp.search)
+                                .id(popup_search_id())
                                 .hint_text(hint)
                                 .desired_width(f32::INFINITY)
                                 .margin(Margin::symmetric(8, 5)),
@@ -578,8 +595,9 @@ impl ShelfApp {
                 if st.popup_show_footer {
                     ui.separator();
                     let mac = cfg!(target_os = "macos");
+                    let clear = crate::app::clear_keys_label();
                     for (label, key, id) in [
-                        ("Clear history…", if mac { "⌥⌘⌫" } else { crate::i18n::t("Alt+Ctrl+⌫") }, "clear"),
+                        ("Clear history…", clear.as_str(), "clear"),
                         ("Settings…", if mac { "⌘," } else { crate::i18n::t("Ctrl+,") }, "settings"),
                     ] {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
@@ -832,7 +850,7 @@ impl ShelfApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mac = cfg!(target_os = "macos");
                         if crate::theme::Hint::hint(th::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true), "⌥", "⌫").on_hover_text(if mac { crate::i18n::t("Delete (⌥⌫)") } else { crate::i18n::t("Delete (Alt+Backspace)") }).clicked() {
-                            self.store.lock().unwrap().remove(c.id);
+                            self.delete_clip(ctx, c.id);
                         }
                         let pin = if c.pinned { crate::i18n::t("Unpin") } else { "" };
                         if crate::theme::Hint::hint(th::ghost_icon(ui, Some(crate::icons::Icon::Pin), pin, false), "⌥", "P").on_hover_text(if mac { crate::i18n::t("Pin (⌥P)") } else { crate::i18n::t("Pin (Alt+P)") }).clicked() {
@@ -947,6 +965,44 @@ fn preview_box(ui: &mut egui::Ui, pal: &th::Pal, add: impl FnOnce(&mut egui::Ui)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn alt_backspace() -> egui::RawInput {
+        let modifiers = Modifiers::ALT;
+        egui::RawInput {
+            events: vec![egui::Event::Key { key: Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers }],
+            ..Default::default()
+        }
+    }
+
+    /// One pop-up frame: its keys are read first, then the search box is drawn.
+    /// Returns whether ⌥⌫ deleted the item.
+    fn popup_frame(ctx: &egui::Context, input: egui::RawInput, text: &mut String) -> bool {
+        let mut deleted = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            deleted = take_popup_delete_key(ui.ctx(), text);
+            ui.add(egui::TextEdit::singleline(text).id(popup_search_id())).request_focus();
+        });
+        out.textures_delta.clear(); // nothing is painted in a test
+        deleted
+    }
+
+    #[test]
+    fn option_backspace_edits_the_search_text_instead_of_deleting_an_item() {
+        let ctx = egui::Context::default();
+        let mut text = "github token".to_string();
+        popup_frame(&ctx, egui::RawInput::default(), &mut text); // the box takes the focus
+        let deleted = popup_frame(&ctx, alt_backspace(), &mut text);
+        assert!(!deleted, "⌥⌫ deleted an item while typing in the pop-up search");
+        assert_ne!(text, "github token", "⌥⌫ never reached the search box");
+    }
+
+    #[test]
+    fn option_backspace_still_deletes_from_an_empty_search_box() {
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        popup_frame(&ctx, egui::RawInput::default(), &mut text);
+        assert!(popup_frame(&ctx, alt_backspace(), &mut text));
+    }
 
     #[test]
     fn description_opens_after_resting_and_restarts_on_a_new_item() {

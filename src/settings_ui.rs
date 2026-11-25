@@ -702,7 +702,7 @@ impl ShelfApp {
                 if mac { crate::i18n::t("⏎ paste  ·  ⌘⏎ or ⌘-click copy only") } else { crate::i18n::t("Enter paste  ·  Ctrl+Enter or Ctrl-click copy only") },
                 if mac { crate::i18n::t("⌘1–9 pick  ·  ⇥ History / Snippets  ·  esc close") } else { crate::i18n::t("Ctrl+1–9 pick  ·  Tab History / Snippets  ·  Esc close") },
                 if mac { crate::i18n::t("⌥P pin  ·  ⌥⌫ delete  ·  ⌃Space preview") } else { crate::i18n::t("Alt+P pin  ·  Alt+Backspace delete  ·  Ctrl+Space preview") },
-                if mac { crate::i18n::t("⌥⌘⌫ clear history  ·  ⌘, settings") } else { crate::i18n::t("Alt+Ctrl+Backspace clear history  ·  Ctrl+, settings") },
+                if mac { crate::i18n::t("⌥⌘⌫ clear history  ·  ⌘, settings") } else { crate::i18n::t("Ctrl+Shift+Delete clear history  ·  Ctrl+, settings") },
             ] {
                 note(ui, line);
             }
