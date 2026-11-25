@@ -49,7 +49,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
   -addext "extendedKeyUsage=critical,codeSigning" \
   -addext "basicConstraints=critical,CA:false"
 # A throwaway password only for moving the key into the keychain.
-# (With OpenSSL 3 add -legacy so `security import` can read the file.)
+# (If `openssl version` says OpenSSL 3 or newer, add -legacy so `security import` can read
+# the file. LibreSSL, macOS's own /usr/bin/openssl, doesn't need it and rejects it.)
 openssl pkcs12 -export -inkey key.pem -in cert.pem -name "ClipCraft Local Signing" \
   -out identity.p12 -passout pass:clipcraft
 security import identity.p12 -k ~/Library/Keychains/login.keychain-db \
