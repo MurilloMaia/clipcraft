@@ -388,6 +388,7 @@ impl ShelfApp {
                 crate::theme::paint_hint(ui.ctx(), title.rect.expand2(vec2(40.0, 0.0)), &format!("{} {}", crate::theme::sc("⌥⌘", "↑"), crate::theme::sc("⌥⌘", "↓")));
                 ui.add_space(10.0);
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - crate::theme::SCROLL_HANDLE_ROOM);
                     let (mut st, before) = {
                         let s = self.store.lock().unwrap();
                         let st = s.settings.clone();

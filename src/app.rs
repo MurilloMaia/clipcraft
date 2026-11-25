@@ -1819,6 +1819,9 @@ impl ShelfApp {
 
                 let mut clicked: Option<(u64, bool)> = None;
                 let rows = history_rows(&self.visible, pinned.len());
+                // Same order as `visible` (pinned, then the rest), so row number n is
+                // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
+                let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     // One continuous list: every item the arrow keys can reach is drawn.
                     // (Folders of "Items per folder" are for the menu-bar/tray menu only.)
@@ -1831,7 +1834,7 @@ impl ShelfApp {
                                 crate::views::section_header(ui, "R E C E N T", pal.weak, n);
                             }
                             ListRow::Item { id, num } => {
-                                let Some(c) = shown.iter().find(|c| c.id == id) else { continue };
+                                let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { continue };
                                 if let Some(a) = self.row(ui, ctx, c, num, &settings) {
                                     clicked = Some(a);
                                 }

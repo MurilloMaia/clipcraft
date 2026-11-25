@@ -243,6 +243,7 @@ impl ShelfApp {
                     ui.add_space(8.0);
                     ui.separator();
                     egui::ScrollArea::vertical().id_salt("snippet-edit").auto_shrink([false, false]).show(ui, |ui| {
+                        ui.set_max_width(ui.available_width() - th::SCROLL_HANDLE_ROOM);
                         ui.label(RichText::new(t("Title")).color(pal.weak));
                         let mut title = sn.title.clone();
                         if ui.add(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)).changed() {
