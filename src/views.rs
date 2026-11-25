@@ -285,9 +285,15 @@ impl ShelfApp {
 /// or Space cancels instead of doing something that can't be taken back.
 pub fn focus_once(ui: &egui::Ui, dialog: egui::Id, button: &egui::Response) {
     let key = dialog.with("safe-focus");
-    if !ui.data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
-        button.request_focus();
+    if ui.data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
+        return;
+    }
+    // Ask until it sticks (a field behind the dialog may ask for the focus in the same frame),
+    // then leave the focus to the person.
+    if ui.memory(|m| m.has_focus(button.id)) {
         ui.data_mut(|d| d.insert_temp(key, true));
+    } else {
+        button.request_focus();
     }
 }
 
@@ -673,4 +679,37 @@ pub fn demo_store() -> Store {
         sn.description = "Starting settings file for a new project. Change the name and the tags before using it.".into();
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+
+    /// One frame of a dialog with a Cancel button that should be the safe default.
+    fn frame(ctx: &egui::Context, input: egui::RawInput) -> bool {
+        let id = egui::Id::unique("test-dialog");
+        let mut cancelled = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::Modal::new(id).show(ui.ctx(), |ui| {
+                let cancel = crate::theme::ghost_button(ui, "Cancel", false);
+                super::focus_once(ui, id, &cancel);
+                cancelled = cancel.clicked();
+                let _ = crate::theme::ghost_button(ui, "Clear everything", true);
+            });
+        });
+        out.textures_delta.clear();
+        cancelled
+    }
+
+    #[test]
+    fn enter_in_a_dialog_presses_cancel() {
+        let ctx = egui::Context::default();
+        assert!(!frame(&ctx, egui::RawInput::default()));
+        assert!(!frame(&ctx, egui::RawInput::default()));
+        let enter = egui::RawInput {
+            events: vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
+            ..Default::default()
+        };
+        assert!(frame(&ctx, enter));
+    }
 }
