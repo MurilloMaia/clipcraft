@@ -20,10 +20,7 @@ impl ShelfApp {
                     let sp = ui.spacing().item_spacing.x;
                     let tabs = [(Tab::History, "History"), (Tab::Snippets, "Snippets"), (Tab::Secrets, "Secrets"), (Tab::Settings, "Settings")];
                     let tab_icons = self.store.lock().unwrap().settings.tab_icons;
-                    let (paused, theme) = {
-                        let s = self.store.lock().unwrap();
-                        (s.paused, s.settings.theme)
-                    };
+                    let paused = self.store.lock().unwrap().paused;
                     // Measure first, then drop the wordmark, the tab labels and the pill's
                     // label (in that order) until everything fits on one line (#17).
                     let text_w = |ui: &egui::Ui, text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), pal.text).size().x;
@@ -38,7 +35,7 @@ impl ShelfApp {
                         wordmark: wordmark_w + sp + 20.0,
                         tabs_full: tabs_w(true, tab_icons),
                         tabs_icons: tabs_w(false, true),
-                        right: THEME_SWITCH_W + sp + 4.0 + sp,
+                        right: sp,
                         pill_label: text_w(ui, pill_text, 12.5) + 34.0,
                         pill_dot: PILL_DOT_W,
                     };
@@ -115,14 +112,9 @@ impl ShelfApp {
 
                     // Quit lives in the tray menu and on ⌘Q / Ctrl+Q (and in the shortcuts card),
                     // which leaves the bar room for the tabs.
+                    // The theme is chosen in Settings → Appearance, with its words (#45): three
+                    // bare icons here said too little and took room from the tabs.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Three-segment theme switch with a sliding thumb.
-                        if let Some(t) = theme_switch(ui, theme) {
-                            let mut s = self.store.lock().unwrap();
-                            s.settings.theme = t;
-                            s.touch();
-                        }
-                        ui.add_space(4.0);
                         let pill = saving_pill(ui, !paused, fit.pill_label);
                         // The pill is the pause button: say what a click does (and, without its
                         // label, what state it is in).
@@ -505,9 +497,6 @@ pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
 
 /// Width of a tab drawn as its icon alone.
 const TAB_ICON_W: f32 = 36.0;
-/// One segment of the Auto / Light / Dark switch.
-const THEME_SEG_W: f32 = 34.0;
-const THEME_SWITCH_W: f32 = THEME_SEG_W * 3.0 + 4.0;
 /// The saving pill without its label.
 const PILL_DOT_W: f32 = 26.0;
 
@@ -517,7 +506,7 @@ pub(crate) struct TopBarWidths {
     pub wordmark: f32,
     pub tabs_full: f32,
     pub tabs_icons: f32,
-    /// Theme switch and gaps.
+    /// Gaps on the right-hand side.
     pub right: f32,
     pub pill_label: f32,
     pub pill_dot: f32,
@@ -642,38 +631,6 @@ fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
         p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.5), th::lerp(pal.text, pal.strong, h));
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// Auto / Light / Dark switch with a sliding thumb. Returns the new choice when clicked.
-fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> {
-    use crate::theme as th;
-    let pal = th::pal(ui.ctx());
-    let opts = [(ThemeChoice::System, crate::icons::Icon::Auto), (ThemeChoice::Light, crate::icons::Icon::Sun), (ThemeChoice::Dark, crate::icons::Icon::Moon)];
-    let seg = vec2(THEME_SEG_W, 22.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(seg.x * 3.0 + 4.0, 26.0), Sense::hover());
-    let p = ui.painter().clone();
-    p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
-    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, pal.hair_strong), egui::StrokeKind::Inside);
-    let idx = opts.iter().position(|(t, _)| *t == current).unwrap_or(0) as f32;
-    let x = th::follow(ui.ctx(), egui::Id::unique("theme-thumb"), idx, 0.18);
-    let thumb = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + x * seg.x, rect.top() + 2.0), seg);
-    p.rect_filled(thumb, CornerRadius::same(11), pal.bg2);
-    p.rect_stroke(thumb, CornerRadius::same(11), Stroke::new(1.0, pal.weak), egui::StrokeKind::Inside);
-    let mut picked = None;
-    for (i, (t, label)) in opts.iter().enumerate() {
-        let r = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * seg.x, rect.top() + 2.0), seg);
-        let resp = ui.interact(r, egui::Id::unique(("theme-seg", i)), Sense::click()).on_hover_text(match t {
-            ThemeChoice::System => crate::i18n::t("Match the system"),
-            ThemeChoice::Light => crate::i18n::t("Light"),
-            ThemeChoice::Dark => crate::i18n::t("Dark"),
-        });
-        let col = if *t == current { pal.strong } else if resp.hovered() { pal.text } else { pal.weak };
-        crate::icons::paint_at(&p, *label, r.center(), 14.0, col);
-        if resp.clicked() && *t != current {
-            picked = Some(*t);
-        }
-    }
-    picked
 }
 
 pub fn window_icon() -> egui::IconData {
