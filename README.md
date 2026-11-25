@@ -29,8 +29,14 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 `[package.metadata.packager]`.
 
 - macOS: `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
-  `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). Signing
-  and notarization are described in [docs/macos-signing.md](docs/macos-signing.md).
+  `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). It signs
+  in one of three modes, and logs which: **Developer ID** when `APPLE_SIGNING_IDENTITY` is set
+  (plus notarization; for builds others use), else a **local identity** when the keychain has
+  a code-signing identity named `ClipCraft Local Signing` (or `LOCAL_SIGNING_IDENTITY`), else
+  **ad-hoc**. Use the local identity for builds you install on your own Mac: macOS then keeps
+  the Accessibility and keychain permissions across rebuilds, which an ad-hoc build loses every
+  time. It is self-signed and for local builds only. How to make one, and the Developer ID
+  setup, are in [docs/macos-signing.md](docs/macos-signing.md).
 - Windows: `cargo build --release && cargo packager --release --formats nsis` makes a
   per-user installer in `dist/` (`*-setup.exe`).
 - Linux: `cargo build --release && cargo packager --release --formats deb,appimage`
@@ -65,6 +71,9 @@ screenshot checks). These are read only with `--screenshot`:
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_PASTE_BLOCKED=1` acts as if macOS has not allowed pasting (no Accessibility
+  permission), as after choosing an item without it: the History banner, Settings → General
+  (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts.
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
   as code.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard

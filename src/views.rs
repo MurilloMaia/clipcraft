@@ -391,12 +391,26 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
                 platform::open_paste_permission_settings();
             }
         });
-        ui.label(
-            RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again."))
-                .size(12.0)
-                .color(ui.visuals().weak_text_color()),
-        );
+        paste_permission_hints(ui, &who);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+    }
+}
+
+/// The small print under "Not allowed to paste yet": restart after switching it on, and what
+/// to do when the switch already shows on. macOS keeps the switch of an earlier build of the
+/// app that it no longer matches to this one, so the old entry has to go first.
+pub fn paste_permission_hints(ui: &mut egui::Ui, who: &str) {
+    let weak = ui.visuals().weak_text_color();
+    ui.add(egui::Label::new(RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again.")).size(12.0).color(weak)).wrap());
+    if who == "ClipCraft" {
+        ui.add(
+            egui::Label::new(
+                RichText::new(crate::i18n::t("If it's already on, remove ClipCraft from the list with −, then press Ask for permission again."))
+                    .size(12.0)
+                    .color(weak),
+            )
+            .wrap(),
+        );
     }
 }
 

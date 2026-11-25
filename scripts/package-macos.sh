@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Build ClipCraft.app and ClipCraft_<version>_<arch>.dmg in dist/.
 #
-# Without credentials it makes an ad-hoc signed app and dmg (fine for this computer only:
-# macOS will warn on other Macs, and permissions reset on every build).
-# With credentials in the environment it signs with the Developer ID, notarizes and staples.
+# It signs in one of three ways (see docs/macos-signing.md), first match wins:
+#   1. Developer ID: APPLE_SIGNING_IDENTITY is set. Signs, and notarizes when the notary
+#      credentials are there too. This is what releases use.
+#   2. Local identity: a code-signing identity named LOCAL_SIGNING_IDENTITY is in the keychain.
+#      Signs with it (hardened runtime, no timestamp) and skips notarization. For builds used
+#      on this Mac only: Accessibility and keychain permissions survive rebuilds.
+#   3. Ad-hoc: neither of the above. Fine for this Mac only, and macOS forgets the
+#      permissions on every build.
 #
 # Environment (all optional):
 #   UNIVERSAL=1                  build one binary for Apple Silicon and Intel (default: this Mac only)
 #   APPLE_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"; enables signing
+#   LOCAL_SIGNING_IDENTITY       name of a self-signed code-signing identity for local builds
+#                                (default "ClipCraft Local Signing"; used without APPLE_SIGNING_IDENTITY)
 #   APPLE_CERTIFICATE            base64 of the Developer ID .p12 (CI: imported into a temporary keychain)
 #   APPLE_CERTIFICATE_PASSWORD   password of that .p12
 #   Notarization, either an App Store Connect API key:
@@ -80,17 +87,33 @@ if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
 fi
 
-SIGNED=0
+# Whether the keychain has a code-signing identity with this exact name. A self-signed one is
+# listed under "Matching identities" but not as valid, which is fine for codesign.
+has_identity() {
+  security find-identity -p codesigning 2>/dev/null | grep -F "\"$1\"" >/dev/null
+}
+
+LOCAL_IDENTITY="${LOCAL_SIGNING_IDENTITY:-ClipCraft Local Signing}"
+SIGNED=0 # 1: Developer ID (can be notarized)
+LOCAL=0  # 1: the local identity (never notarized)
 if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
   SIGNED=1
-  log "Signing with \"$APPLE_SIGNING_IDENTITY\" (hardened runtime)"
+  log "Signing mode: Developer ID \"$APPLE_SIGNING_IDENTITY\" (hardened runtime)"
   /usr/bin/xattr -cr "$APP"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/$BIN"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$APPLE_SIGNING_IDENTITY" "$APP"
+elif has_identity "$LOCAL_IDENTITY"; then
+  LOCAL=1
+  log "Signing mode: local identity \"$LOCAL_IDENTITY\" (hardened runtime, this Mac only, not notarized)"
+  /usr/bin/xattr -cr "$APP"
+  codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
+    --sign "$LOCAL_IDENTITY" "$APP/Contents/MacOS/$BIN"
+  codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
+    --sign "$LOCAL_IDENTITY" "$APP"
 else
-  log "No APPLE_SIGNING_IDENTITY: ad-hoc signing (this Mac only)"
+  log "Signing mode: ad-hoc (no APPLE_SIGNING_IDENTITY and no \"$LOCAL_IDENTITY\" identity; this Mac only, permissions reset on every build)"
   codesign --force --sign - "$APP"
 fi
 codesign --verify --strict --verbose=2 "$APP"
@@ -139,6 +162,8 @@ rm -rf "$STAGE"
 
 if [[ $SIGNED == 1 ]]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+elif [[ $LOCAL == 1 ]]; then
+  codesign --force --timestamp=none --sign "$LOCAL_IDENTITY" "$DMG"
 fi
 if [[ $NOTARIZED == 1 ]]; then
   notarize "$DMG" "$DMG"
@@ -149,4 +174,5 @@ fi
 
 log "Done"
 ls -lh "$DMG"
-echo "signed=$SIGNED notarized=$NOTARIZED"
+# signed: Developer ID; local: the local identity; both 0 means ad-hoc.
+echo "signed=$SIGNED notarized=$NOTARIZED local=$LOCAL"

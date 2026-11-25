@@ -140,6 +140,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Ask for permission", "Pedir permissão"),
     ("Open Accessibility settings", "Abrir ajustes de Acessibilidade"),
     ("After switching it on, quit ClipCraft and open it again.", "Depois de ativar, feche o ClipCraft e abra de novo."),
+    ("If it's already on, remove ClipCraft from the list with −, then press Ask for permission again.", "Se já estiver ativado, remova o ClipCraft da lista com −, depois clique em Pedir permissão de novo."),
     ("Global shortcuts are unavailable here: {}", "Atalhos globais não estão disponíveis aqui: {}"),
     ("The tray icon couldn't be created: {}", "Não foi possível criar o ícone da bandeja: {}"),
     ("Clear history?", "Limpar o histórico?"),
