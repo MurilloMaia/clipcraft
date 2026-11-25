@@ -10,6 +10,87 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-25
+
+Covers the 0.1.1 "Don't lose data", 0.2 "First impression" and 0.3 "Clarity and
+consistency" milestones. It also already includes some of the 0.4 polish work, marked
+"0.4" below.
+
+### Added
+- Undo after deleting an item from History or a snippet, from every way of deleting. (#3)
+- Revealed secrets and hidden items are masked again after 10 seconds, when the window
+  hides, or when you switch to another app. A countdown ring shows next to "Hide". (#10)
+- "Change value…" for a saved secret. It keeps the name, dates, pin and history entry. (#61)
+- A three-step welcome: your shortcut, the paste permission (macOS) and privacy. Clipy's
+  settings are offered behind "Bring my Clipy settings over". (#13)
+- The first time you close the window, a dialog says ClipCraft is still running and where
+  to find it. (#14)
+- Empty screens explain what to do next, with "Clear search" and "Show all" buttons when a
+  search finds nothing. (#19)
+- Settings → Shortcuts ends with a list of every keyboard shortcut. (#32)
+- Snippet search in the pop-up also matches the snippet text. (#33)
+- Snippet placeholders `{date}`, `{time}` and `{clipboard}` are buttons that insert at the
+  text cursor. (#48, 0.4)
+- "Reduce motion" follows the system setting on a new install. (#42, 0.4)
+- While saving is paused, the status bar says so. Click it to resume. (#51, 0.4)
+
+### Changed
+- History is one list, Pinned then Recent, so the arrow keys never land on a hidden
+  item. It stays quick with thousands of items. (#18, #65)
+- The preview has one fixed row of buttons. The main button does what Enter does
+  ("Paste", or "Copy" when auto-paste is off), then "Copy only" or "Paste", Pin, More ▾
+  and Delete. Right-click menus offer "Paste" and "Copy only". (#27, #28)
+- The pin on a History row is a real button. (#35)
+- Rows sit closer together, so more fit on screen, and titles are cut with "…" only when
+  they don't fit. (#16, #37)
+- Dates read "Today 20:37", "Yesterday 20:37" or "24 Nov 2026", in your language. (#38)
+- Temporary items show the time left next to their ring. (#39)
+- The pop-up uses the same keys as the window: ⌘P pin, ⌘⌫ delete, ⌘I show, ⌘S Save to
+  Secrets (Ctrl on Windows and Linux). Its preview opens on the right, and its footer has
+  "Open ClipCraft" instead of "Clear history…". (#31, #33)
+- Arrow keys and Enter work from the Snippets and Secrets search boxes. (#34)
+- The shortcut overlay no longer overlaps itself or covers the list. On Windows and Linux
+  it no longer appears during a slow Ctrl+C. (#32)
+- Settings use plain words and a clearer order: the shortcut comes first in General,
+  search modes are Smart / Exact words / Letters in order / Pattern, pop-up pictures are
+  Small / Medium / Large, and common "don't save" patterns are checkboxes. Your saved
+  settings keep their meaning. (#29)
+- About fits its card and names the platform in plain words, such as "macOS, Apple
+  silicon". (#30)
+- Messages look different for success, information and errors. Errors stay longer, can be
+  closed, and give the reason in plain words. (#15, #54)
+- One style for section headers, buttons, dialogs and menus on every screen. (#36)
+- "Recording" is now "Saving copies" / "Paused", and the pill works as a pause button. (#20)
+- The Clear history shortcut is Ctrl+Shift+Delete on Windows and Linux. (#11)
+- The minimum window size is 760×480, and never larger than your screen. Narrow windows
+  hide labels before anything overlaps. (#17, #64)
+- Control edges and badges have stronger contrast, and the light theme's grid is
+  quieter. (#24, #52, #53, 0.4)
+- The theme switch moved from the top bar to Settings → Appearance. (#45, 0.4)
+- The shortcut recorder shows readable key names and a "By hand ▾" button. (#49, #50, 0.4)
+- English text uses US spelling. (#44, 0.4)
+
+### Fixed
+- Typing a new History limit or "Remove items older than" value no longer deletes items
+  while you type. The value applies when you finish, and ClipCraft asks before removing
+  anything. (#1)
+- Delete and ⌘⌫ / Ctrl+Backspace in a search box edit the text instead of deleting the
+  selected item. (#2)
+- Deleting a snippet needs a second click to confirm. (#4)
+- Alt-click and Shift-paste no longer delete items unless you turn them on. A choice you
+  saved before is kept. (#5)
+- The bin icon is gone from the History search field. (#6)
+- Clear history, Restore factory settings and Save to Secrets put Cancel first, with the
+  focus, and say when something can't be undone. (#8)
+- Enter in the welcome dialog no longer brings Clipy's settings over unless you tick the
+  box. (#9)
+- Portuguese: texts that showed in English are translated, "Ignorar apps" replaces
+  "Excluir apps", and plurals and dates read correctly. (#12, #21, #22, #23, #40, #47)
+- The Snippets screen and other layouts no longer get cut off at 900×600 or in small
+  windows. (#16, #17)
+- Symbols such as ⌘, ▾ and arrows no longer draw as boxes on Linux. (#25)
+- The Linux desktop entry is listed under Utility instead of Office. (#26)
+
 ## [0.1.0] - 2026-11-24
 
 First version that can be installed without building it.
