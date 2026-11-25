@@ -14,7 +14,7 @@ dirs = "7.0.0"
 eframe = "0.37.0"
 global-hotkey = "0.10.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+keyring = "4.2"
 plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
