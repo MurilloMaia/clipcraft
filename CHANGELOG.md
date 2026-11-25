@@ -10,6 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-25
+
+### Changed
+- The local macOS build script checks that the signing certificate is trusted, and explains
+  how to fix the paste permission when it is not. (#94)
+
+### Fixed
+- On macOS, the "Open Accessibility settings" button, the release and About links, and the
+  data-folder button now open without being blocked. (#94)
+
 ## [0.4.2] - 2026-11-25
 
 ### Added
