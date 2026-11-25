@@ -10,6 +10,29 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-25
+
+Covers the 0.4 "Accessibility and polish" milestone. The rest of the 0.4 polish already
+shipped in 0.3.0, marked "0.4" there.
+
+### Added
+- Screen readers read the name of every button, tab, chip, row and switch, and say
+  whether it is on, off or selected. Hidden items are read as "Hidden item", and secrets by their name
+  only. (#41)
+- A focus ring shows which control has the keyboard focus, and Tab moves through the
+  screen in the order you see it, including a row's pin and bin. (#41)
+
+### Changed
+- Enter presses the button that has the focus. In a list, Enter still uses the selected
+  item. (#41)
+- Text has stronger contrast in the light and dark themes with every accent, including
+  weak text, pinned, temporary, error and success colors. (#41)
+- No text is smaller than 11 pt. (#41)
+- Text fields, drop-downs and the shortcut box are 32 pt high, like the buttons. (#41)
+
+### Fixed
+- The app picker fits small windows, down to 760×480. (#41)
+
 ## [0.3.0] - 2026-11-25
 
 Covers the 0.1.1 "Don't lose data", 0.2 "First impression" and 0.3 "Clarity and
