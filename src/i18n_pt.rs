@@ -188,7 +188,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Save to Secrets", "Salvar em Secrets"),
     ("Kept in {} under a name you choose. It stays until you delete it.", "Guardado no {} com o nome que você escolher. Fica até você apagar."),
     ("e.g. Bank card, Wi-Fi at home, GitHub token", "ex.: Cartão do banco, Wi-Fi de casa, token do GitHub"),
-    ("Couldn't save it: {}", "Não foi possível salvar: {}"),
+    ("Couldn't save the secret in the system vault.", "Não deu para guardar o secret no cofre do sistema."),
     ("Saved “{}” to Secrets", "“{}” salvo em Secrets"),
     ("No secrets yet. Press + New, or use “Save to Secrets” on a copied password or card.", "Nenhum secret ainda. Aperte + Novo ou use “Salvar em Secrets” numa senha ou cartão copiado."),
     ("Keep passwords, card numbers and keys safe with a name.", "Guarde senhas, cartões e chaves com segurança, com um nome."),
