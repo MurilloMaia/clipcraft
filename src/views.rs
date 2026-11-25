@@ -473,7 +473,9 @@ fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Op
     let pal = crate::theme::pal(ui.ctx());
     let sense = if openness.is_some() { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_HEADER_H), sense);
-    let hover = openness.is_some() && resp.hovered();
+    // Lit when hovered, or focused from the keyboard (Space / Enter toggles it, as egui's
+    // collapsing header did).
+    let hover = openness.is_some() && (resp.hovered() || resp.has_focus());
     let color = if hover { crate::theme::lerp(color, pal.strong, 0.5) } else { color };
     let p = ui.painter();
     let cy = rect.center().y;
@@ -499,6 +501,7 @@ fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Op
         crate::theme::fade_line(p, pos2(tr.right() + 10.0, cy), pos2(line_end, cy), crate::theme::alpha(color, 90));
     }
     if openness.is_some() {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, ui.is_enabled(), &text));
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
