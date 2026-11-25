@@ -10,21 +10,33 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-25
+
 ### Added
 - ClipCraft can tell you when a new version is out. Once a day it checks this project's
   GitHub Releases, or you can check any time with "Check for updates" in Settings → About
   or in the menu-bar / tray menu. About shows the new version with its release notes and a
   link to the release page. A small dot on Settings and a line in the tray menu point to it,
-  and there are no pop-ups. (#74)
+  and there are no pop-ups. (#74, #91)
 - The check sends one request whose User-Agent holds only the app version and the system
   name. It never sends anything you copied. Switch it off with "Check for updates
-  automatically" in Settings → Privacy & secrets. The welcome and About now say this. (#74)
+  automatically" in Settings → Privacy & secrets. The welcome and About now say this.
+  (#74, #91)
+- When ClipCraft is not allowed to paste yet, a new line explains what to do if the switch
+  in System Settings is already on: remove ClipCraft from the list with −, then press "Ask
+  for permission" again. Settings → About now has an "Ask for permission" button too. (#92)
+
+### Changed
+- Local macOS builds are now signed with a local signing identity when one is set up, so
+  macOS keeps the paste (Accessibility) permission and Keychain grants across updates.
+  Before, every rebuild looked like a new app and the permission had to be given again.
+  (#92)
 
 ### Fixed
 - Pressing Tab onto a History filter chip that is partly hidden in a narrow window now
-  scrolls the chip row so the chip is fully visible, clear of the ‹ › buttons.
+  scrolls the chip row so the chip is fully visible, clear of the ‹ › buttons. (#89)
 - A keyboard focus ring no longer shows while the window is in the background when
-  `CLIPCRAFT_TAB` happens to be set outside a `--screenshot` check.
+  `CLIPCRAFT_TAB` happens to be set outside a `--screenshot` check. (#89)
 
 ## [0.4.1] - 2026-11-25
 
