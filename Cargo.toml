@@ -49,7 +49,9 @@ block2 = "0.6"
 product-name = "ClipCraft"
 identifier = "io.github.murillomaia.clipcraft"
 publisher = "Murillo Maia"
-category = "Productivity"
+# "Utility" gives the Linux desktop entry `Categories=Utility;`. macOS keeps
+# public.app-category.productivity through packaging/macos/Info.plist, which overrides it.
+category = "Utility"
 copyright = "Copyright © 2026 Murillo Maia and the ClipCraft contributors"
 description = "Clipboard manager with history, snippets and secrets"
 out-dir = "dist"
