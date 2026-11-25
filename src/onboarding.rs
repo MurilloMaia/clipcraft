@@ -177,7 +177,8 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let mut close = false;
         let mut go = false;
-        let resp = egui::Modal::new(egui::Id::unique("factory-reset")).show(ctx, |ui| {
+        let modal_id = egui::Id::unique("factory-reset");
+        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.label(RichText::new(t("Restore factory settings")).size(18.0).strong().color(pal.strong));
             ui.add_space(6.0);
@@ -190,6 +191,8 @@ impl ShelfApp {
                         .size(12.0)
                         .color(pal.danger),
                 );
+            } else {
+                ui.label(RichText::new(t("This can't be undone.")).size(12.0).color(pal.danger));
             }
             ui.add_space(8.0);
             if th::ghost_icon(ui, Some(crate::icons::Icon::File), t("Save a backup first…"), false).clicked() {
@@ -202,18 +205,26 @@ impl ShelfApp {
                 }
             }
             ui.add_space(8.0);
+            // Typing the word is asked only for the level that deletes your own things.
             let word = t("RESET");
-            ui.label(tf("Type {} to confirm:", &[&word]));
-            ui.add(egui::TextEdit::singleline(&mut d.confirm).desired_width(160.0));
-            ui.add_space(8.0);
+            let ok = d.level != ResetLevel::Everything || d.confirm.trim().eq_ignore_ascii_case(word);
+            if d.level == ResetLevel::Everything {
+                ui.label(tf("Type {} to confirm:", &[&word]));
+                ui.add(egui::TextEdit::singleline(&mut d.confirm).desired_width(160.0));
+                ui.add_space(8.0);
+            }
+            // Cancel is the safe default (it has the focus: Enter or Space presses it).
             ui.horizontal(|ui| {
-                let ok = d.confirm.trim().eq_ignore_ascii_case(word);
-                if ui.add_enabled_ui(ok, |ui| th::ghost_icon(ui, Some(crate::icons::Icon::Trash), t("Restore"), true)).inner.clicked() && ok {
-                    go = true;
-                }
-                if crate::theme::Hint::hint(th::ghost_button(ui, t("Cancel"), false), "", "esc").clicked() {
+                let cancel = crate::theme::Hint::hint(th::ghost_button(ui, t("Cancel"), false), "", "esc");
+                crate::views::focus_once(ui, modal_id, &cancel);
+                if cancel.clicked() {
                     close = true;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled_ui(ok, |ui| th::ghost_icon(ui, Some(crate::icons::Icon::Trash), t("Restore"), true)).inner.clicked() && ok {
+                        go = true;
+                    }
+                });
             });
         });
         if resp.should_close() {
@@ -223,7 +234,9 @@ impl ShelfApp {
             self.factory_reset(ctx, d.level);
         } else if !close {
             self.reset_dialog = Some(d);
+            return;
         }
+        crate::views::forget_focus(ctx, modal_id);
     }
 
     /// Put things back as they were on first install, at the chosen level.
