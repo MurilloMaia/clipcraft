@@ -1926,7 +1926,9 @@ impl ShelfApp {
                             .sum()
                     };
                     let chip_icons = chips_w(true) <= ui.available_width();
-                    egui::ScrollArea::horizontal().id_salt("filter-chips").auto_shrink([false, true]).show(ui, |ui| {
+                    // Scrolls sideways when even without icons the chips don't fit; a fade and a
+                    // › button at the edge say so.
+                    crate::theme::hscroll_row(ui, "filter-chips", |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
                             for &(f, icon, color, n) in &chips {

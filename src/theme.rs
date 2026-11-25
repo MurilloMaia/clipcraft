@@ -305,12 +305,78 @@ pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Colo
     p.add(Shape::line(pts, Stroke::new(width, color)));
 }
 
+/// Top and bottom colours of the window background gradient.
+fn backdrop_colors(dark: bool) -> (Color32, Color32) {
+    if dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) }
+}
+
+/// A row that scrolls sideways when it doesn't fit (the History filter chips, #17), with a
+/// clear sign that it does: on each side with more to see, the row fades out under a round
+/// ‹ or › button that scrolls it by most of its width.
+pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let goto_id = ui.scope_id().with((id_salt, "goto"));
+    let mut area = egui::ScrollArea::horizontal().id_salt(id_salt).auto_shrink([false, true]);
+    if let Some(x) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(goto_id)) {
+        area = area.horizontal_scroll_offset(x);
+    }
+    let out = area.show(ui, add);
+    // (`inner_rect` can be taller than the row: it is the room the area was given.)
+    let view = Rect::from_min_size(out.inner_rect.min, vec2(out.inner_rect.width(), out.content_size.y.min(out.inner_rect.height())));
+    let max = out.content_size.x - view.width();
+    let offset = out.state.clamped_offset().x;
+    if max <= 1.0 {
+        return out.inner;
+    }
+    let ctx = ui.ctx().clone();
+    let pal = pal(&ctx);
+    let (top, bottom) = backdrop_colors(pal.dark);
+    let screen = ctx.content_rect();
+    let bg = lerp(top, bottom, ((view.center().y - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
+    let p = ui.painter().with_clip_rect(view.expand2(vec2(0.0, 2.0)));
+    let step = (view.width() * 0.7).max(80.0);
+    let mut goto = None;
+    for (right, more) in [(false, offset > 1.0), (true, offset < max - 1.0)] {
+        if !more {
+            continue;
+        }
+        // Fade: clear to the background over about 45 points, then solid under the button.
+        let d = if right { -1.0 } else { 1.0 };
+        let edge = if right { view.right() } else { view.left() };
+        let (y0, y1) = (view.top() - 2.0, view.bottom() + 2.0);
+        let mut mesh = Mesh::default();
+        for (x, col) in [(edge + 72.0 * d, alpha(bg, 0)), (edge + 48.0 * d, alpha(bg, 170)), (edge + 26.0 * d, bg), (edge, bg)] {
+            mesh.colored_vertex(pos2(x, y0), col);
+            mesh.colored_vertex(pos2(x, y1), col);
+        }
+        for k in [0, 2, 4] {
+            mesh.add_triangle(k, k + 1, k + 3);
+            mesh.add_triangle(k, k + 3, k + 2);
+        }
+        p.add(Shape::mesh(mesh));
+        let c = pos2(edge + 12.0 * d, view.center().y);
+        let rect = Rect::from_center_size(c, Vec2::splat(22.0));
+        let resp = ui.interact(rect, goto_id.with(right), Sense::click());
+        let h = anim(&ctx, resp.id.with("h"), resp.hovered(), 0.10);
+        p.circle(c, 11.0, lerp(pal.bg2, pal.bg0, 0.3 * (1.0 - h)), Stroke::new(1.0, lerp(pal.hair_strong, pal.primary, h)));
+        let col = lerp(pal.text, pal.strong, h);
+        p.line(vec![c + vec2(2.0 * d, -4.0), c + vec2(-2.0 * d, 0.0), c + vec2(2.0 * d, 4.0)], Stroke::new(1.6, col));
+        if resp.clicked() {
+            goto = Some(if right { (offset + step).min(max) } else { (offset - step).max(0.0) });
+        }
+    }
+    if let Some(x) = goto {
+        ctx.data_mut(|d| d.insert_temp(goto_id, x));
+        ctx.request_repaint();
+    }
+    out.inner
+}
+
 /// Window background: indigo gradient, two slowly drifting aurora glows and a faint moving grid.
 pub fn background(ui: &egui::Ui, rect: Rect) {
     let ctx = ui.ctx();
     let pal = pal(ctx);
     let p = ui.painter().clone();
-    let (top, bottom) = if pal.dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) };
+    let (top, bottom) = backdrop_colors(pal.dark);
     let mut mesh = Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
     mesh.colored_vertex(rect.right_top(), top);
