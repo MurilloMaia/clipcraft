@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_ranges_join_neighbours() {
+    fn fuzzy_ranges_join_neighbors() {
         assert_eq!(fuzzy("abcdef", "abd"), Some(vec![0..2, 3..4]));
     }
 }

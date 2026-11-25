@@ -94,7 +94,6 @@ pub const PT: &[(&str, &str)] = &[
     ("Stop watching the clipboard and close", "Parar de observar a área de transferência e fechar"),
     ("Click to stop saving new copies", "Clique para parar de salvar novas cópias"),
     ("Click to save new copies again", "Clique para voltar a salvar novas cópias"),
-    ("Match the system", "Igual ao sistema"),
     ("Light", "Claro"),
     ("Dark", "Escuro"),
     ("Open from any app", "Abra de qualquer app"),
