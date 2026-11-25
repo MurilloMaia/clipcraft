@@ -442,7 +442,7 @@ fn recording_pill(ui: &mut egui::Ui, on: bool) -> egui::Response {
     let h = th::anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
-    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair, pal.hair_strong, h)), egui::StrokeKind::Inside);
+    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair_strong, pal.weak, h)), egui::StrokeKind::Inside);
     let c = pos2(rect.left() + 14.0, rect.center().y);
     if on {
         // Pulse ring: 3.5 → 9px, fading out, every 1.6s.
@@ -471,12 +471,12 @@ fn theme_switch(ui: &mut egui::Ui, current: ThemeChoice) -> Option<ThemeChoice> 
     let (rect, _) = ui.allocate_exact_size(vec2(seg.x * 3.0 + 4.0, 26.0), Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
-    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, pal.hair), egui::StrokeKind::Inside);
+    p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, pal.hair_strong), egui::StrokeKind::Inside);
     let idx = opts.iter().position(|(t, _)| *t == current).unwrap_or(0) as f32;
     let x = th::follow(ui.ctx(), egui::Id::unique("theme-thumb"), idx, 0.18);
     let thumb = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + x * seg.x, rect.top() + 2.0), seg);
     p.rect_filled(thumb, CornerRadius::same(11), pal.bg2);
-    p.rect_stroke(thumb, CornerRadius::same(11), Stroke::new(1.0, pal.hair_strong), egui::StrokeKind::Inside);
+    p.rect_stroke(thumb, CornerRadius::same(11), Stroke::new(1.0, pal.weak), egui::StrokeKind::Inside);
     let mut picked = None;
     for (i, (t, label)) in opts.iter().enumerate() {
         let r = egui::Rect::from_min_size(pos2(rect.left() + 2.0 + i as f32 * seg.x, rect.top() + 2.0), seg);
@@ -543,11 +543,11 @@ pub fn setup_style(ctx: &egui::Context) {
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
         v.widgets.inactive.bg_fill = p.bg2;
         v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.hair);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.hair_strong);
         v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
         v.widgets.hovered.bg_fill = p.bg2;
         v.widgets.hovered.weak_bg_fill = hover_fill;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.hair_strong);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.weak);
         v.widgets.hovered.fg_stroke = Stroke::new(1.5, p.strong);
         v.widgets.active.bg_fill = alpha(p.primary, 40);
         v.widgets.active.weak_bg_fill = alpha(p.primary, 40);
@@ -555,7 +555,7 @@ pub fn setup_style(ctx: &egui::Context) {
         v.widgets.active.fg_stroke = Stroke::new(1.5, p.strong);
         v.widgets.open.bg_fill = p.bg2;
         v.widgets.open.weak_bg_fill = p.bg2;
-        v.widgets.open.bg_stroke = Stroke::new(1.0, p.hair_strong);
+        v.widgets.open.bg_stroke = Stroke::new(1.0, p.weak);
         v.widgets.open.fg_stroke = Stroke::new(1.0, p.strong);
     };
     let prefs = crate::theme::prefs(ctx);

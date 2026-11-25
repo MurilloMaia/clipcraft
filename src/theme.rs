@@ -13,7 +13,10 @@ pub struct Pal {
     pub bg0: Color32,
     pub bg1: Color32,
     pub bg2: Color32,
+    /// Faint hairline: dividers and container edges only (not a control's only edge).
     pub hair: Color32,
+    /// Edge of anything you can click or type in (checkbox and radio rings, fields,
+    /// dropdowns, ghost buttons, chips): at least 3:1 against bg0, bg1 and bg2.
     pub hair_strong: Color32,
     pub strong: Color32,
     pub text: Color32,
@@ -41,7 +44,7 @@ pub const DARK: Pal = Pal {
     bg1: hex(0x0B1020),
     bg2: hex(0x121A30),
     hair: hex(0x223052),
-    hair_strong: hex(0x33477A),
+    hair_strong: hex(0x5068A6),
     strong: hex(0xEAF2FF),
     text: hex(0xA9B6D3),
     weak: hex(0x7483A6),
@@ -63,7 +66,7 @@ pub const LIGHT: Pal = Pal {
     bg1: hex(0xF7F9FD),
     bg2: hex(0xFFFFFF),
     hair: hex(0xD5DCEA),
-    hair_strong: hex(0xB4C0D8),
+    hair_strong: hex(0x7B88A4),
     strong: hex(0x0D1426),
     text: hex(0x3A4660),
     weak: hex(0x6B7892),
@@ -460,7 +463,7 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
     let fill = if danger { alpha(pal.danger, (28.0 * h) as u8) } else { lerp(Color32::TRANSPARENT, Color32::from_white_alpha(if pal.dark { 10 } else { 0 }), h) };
     let fill = if !pal.dark && !danger { lerp(Color32::TRANSPARENT, alpha(pal.primary, 18), h) } else { fill };
     p.rect_filled(rect, CornerRadius::same(9), fill);
-    let border = if danger { lerp(pal.hair, alpha(pal.danger, 140), h) } else { lerp(pal.hair, pal.hair_strong, h) };
+    let border = if danger { pal.danger } else { lerp(pal.hair_strong, pal.weak, h) };
     // A keyboard-focused button (Enter or Space presses it) gets a clear ring.
     let border = if resp.has_focus() { pal.primary } else { border };
     p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(if resp.has_focus() { 1.5 } else { 1.0 }, border), StrokeKind::Inside);
@@ -499,7 +502,7 @@ pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, 
     let p = ui.painter();
     let hover_fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(8) };
     p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, 36), s));
-    p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(pal.hair, alpha(color, 160), s)), StrokeKind::Inside);
+    p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(lerp(pal.hair_strong, pal.weak, h), alpha(color, 160), s)), StrokeKind::Inside);
     let tc = lerp(lerp(pal.text, pal.strong, h), color, s);
     // Text, with the count a little weaker.
     let mut job = egui::text::LayoutJob::default();
@@ -672,5 +675,63 @@ impl Hint for Response {
 pub fn paint_hint_in(ui: &egui::Ui, rect: Rect, text: &str) {
     if ui.clip_rect().contains(rect.right_top()) {
         paint_hint(ui.ctx(), rect, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG relative luminance of an sRGB colour.
+    fn luminance(c: Color32) -> f64 {
+        let ch = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+    }
+
+    /// WCAG contrast ratio between two opaque colours (1 to 21).
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    #[test]
+    fn contrast_matches_known_values() {
+        assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast(hex(0x223052), hex(0x0B1020)) - 1.45).abs() < 0.01); // the old edge, from #24
+    }
+
+    /// #24: the edge of a control must reach 3:1 against every surface it sits on.
+    #[test]
+    fn control_edges_reach_three_to_one_in_both_themes() {
+        for pal in [DARK, LIGHT] {
+            let theme = if pal.dark { "dark" } else { "light" };
+            for (bg_name, bg) in [("bg0", pal.bg0), ("bg1", pal.bg1), ("bg2", pal.bg2)] {
+                for (edge_name, edge) in [("hair_strong", pal.hair_strong), ("weak (hover)", pal.weak)] {
+                    let r = contrast(edge, bg);
+                    assert!(r >= 3.0, "{theme}: {edge_name} on {bg_name} is {r:.2}:1");
+                }
+            }
+            // The faint hairline is for dividers and stays quieter than control edges.
+            assert!(contrast(pal.hair, pal.bg1) < contrast(pal.hair_strong, pal.bg1));
+        }
+    }
+
+    /// egui's own checkboxes, radios, text fields and dropdowns take their edge from the style.
+    #[test]
+    fn egui_widgets_use_the_strong_edge() {
+        let ctx = egui::Context::default();
+        crate::views::setup_style(&ctx);
+        for (theme, pal) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
+            let w = ctx.style_of(theme).visuals.widgets.clone();
+            for (state, stroke) in [("inactive", w.inactive.bg_stroke), ("hovered", w.hovered.bg_stroke), ("open", w.open.bg_stroke)] {
+                for bg in [pal.bg0, pal.bg1, pal.bg2] {
+                    let r = contrast(stroke.color, bg);
+                    assert!(r >= 3.0 && stroke.width >= 1.0, "{theme:?} {state}: {r:.2}:1");
+                }
+            }
+        }
     }
 }

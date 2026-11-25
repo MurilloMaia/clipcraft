@@ -1686,7 +1686,7 @@ impl ShelfApp {
                 let glow_idx = ui.painter().add(egui::Shape::Noop);
                 let frame = egui::Frame::new()
                     .fill(crate::theme::alpha(pal.bg0, 220))
-                    .stroke(Stroke::new(1.0 + 0.5 * f, crate::theme::lerp(pal.hair, pal.primary, f)))
+                    .stroke(Stroke::new(1.0 + 0.5 * f, crate::theme::lerp(pal.hair_strong, pal.primary, f)))
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::symmetric(10, 4))
                     .show(ui, |ui| {
