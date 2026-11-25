@@ -210,7 +210,118 @@ fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usiz
     });
 }
 
+/// A number field for a setting that can remove items (history limit, age limit).
+///
+/// egui's `DragValue` writes every keystroke and every drag step straight into the value,
+/// so typing "500" over "50" passes through 5, and the history would be trimmed to 5
+/// before the second digit. Here the field edits a draft kept in egui's memory, and the
+/// new value is returned only once it is committed: Enter, focus leaving the field, or
+/// the end of a drag. Returns `None` while editing and when nothing changed.
+fn committed_number<T>(ui: &mut egui::Ui, salt: &str, current: T, range: std::ops::RangeInclusive<T>, suffix: &str) -> Option<T>
+where
+    T: egui::emath::Numeric + Send + Sync,
+{
+    let key = ui.scope_id().with(("committed-number", salt));
+    let mut draft = ui.data(|d| d.get_temp::<T>(key)).unwrap_or(current);
+    let resp = ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false));
+    if resp.dragged() || resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(key, draft));
+        None
+    } else {
+        ui.data_mut(|d| d.remove::<T>(key));
+        (draft != current).then_some(draft)
+    }
+}
+
+/// A committed change to a setting that can remove history items.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Lowering {
+    /// New "History limit".
+    Limit(usize),
+    /// New "Remove items older than" (days; 0 = never).
+    Age(u32),
+}
+
+impl Lowering {
+    /// How many items this change would remove right away.
+    fn removes(self, s: &store::Store) -> usize {
+        match self {
+            Lowering::Limit(v) => s.trim_count(v),
+            Lowering::Age(d) => s.age_count(d, store::now_secs()),
+        }
+    }
+
+    fn apply(self, st: &mut store::Settings) {
+        match self {
+            Lowering::Limit(v) => st.max_history = v,
+            Lowering::Age(d) => st.max_age_days = d,
+        }
+    }
+}
+
+fn lowering_id() -> egui::Id {
+    egui::Id::unique("settings-lowering-confirm")
+}
+
 impl ShelfApp {
+    /// Apply the change, or ask first when it would remove items.
+    fn lower_or_ask(&mut self, ctx: &egui::Context, st: &mut store::Settings, change: Lowering) {
+        if change.removes(&self.store.lock().unwrap()) == 0 {
+            change.apply(st);
+        } else {
+            ctx.data_mut(|d| d.insert_temp(lowering_id(), change));
+        }
+    }
+
+    /// "This removes the N oldest items. Lower the limit?"
+    fn lowering_dialog(&mut self, ctx: &egui::Context, st: &mut store::Settings) {
+        let Some(change) = ctx.data(|d| d.get_temp::<Lowering>(lowering_id())) else { return };
+        // Counted again each frame: the history may have changed since the value was typed.
+        let n = change.removes(&self.store.lock().unwrap());
+        if n == 0 {
+            change.apply(st);
+            ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
+            return;
+        }
+        let t = crate::i18n::t;
+        let (title, body, ok) = match change {
+            Lowering::Limit(_) => (
+                t("Lower the history limit?"),
+                if n == 1 { t("This removes the oldest item. Lower the limit?").to_string() } else { crate::i18n::tf("This removes the {} oldest items. Lower the limit?", &[&n]) },
+                t("Lower the limit"),
+            ),
+            Lowering::Age(days) => (
+                t("Remove old items?"),
+                if n == 1 {
+                    crate::i18n::tf("This removes 1 item older than {} days. Continue?", &[&days])
+                } else {
+                    crate::i18n::tf("This removes {} items older than {} days. Continue?", &[&n, &days])
+                },
+                t("Remove them"),
+            ),
+        };
+        let mut done = false;
+        let resp = egui::Modal::new(egui::Id::unique("settings-lowering-modal")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(title);
+            ui.label(body);
+            ui.label(RichText::new(t("Pinned items, snippets and secrets are never removed.")).size(12.0).color(ui.visuals().weak_text_color()));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), ok, true).clicked() {
+                    change.apply(st);
+                    done = true;
+                }
+                if crate::theme::Hint::hint(ui.button(t("Cancel")), "", "esc").clicked() {
+                    done = true;
+                }
+            });
+        });
+        if done || resp.should_close() {
+            ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
+        }
+    }
+
     pub(crate) fn settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         Panel::left("settings-nav")
             .resizable(false)
@@ -326,7 +437,14 @@ impl ShelfApp {
         });
         group_end(ui);
 
-        row(ui, "History limit", |ui| number(ui, &mut st.max_history, 5..=10_000, "items"));
+        row(ui, "History limit", |ui| {
+            ui.horizontal(|ui| {
+                if let Some(v) = committed_number(ui, "max-history", st.max_history, 5..=10_000, "") {
+                    self.lower_or_ask(ui.ctx(), st, Lowering::Limit(v));
+                }
+                ui.label(crate::i18n::t("items"));
+            });
+        });
         row(ui, "Sort history by", |ui| {
             egui::ComboBox::from_id_salt("sort")
                 .selected_text(match st.sort_by {
@@ -363,11 +481,14 @@ impl ShelfApp {
             });
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::t("Remove items older than"));
-                ui.add(egui::DragValue::new(&mut st.max_age_days).range(0..=365).suffix(" days"));
+                if let Some(v) = committed_number(ui, "max-age-days", st.max_age_days, 0..=365, crate::i18n::t(" days")) {
+                    self.lower_or_ask(ui.ctx(), st, Lowering::Age(v));
+                }
             });
             note(ui, "Pinned items, snippets and secrets are never removed. 0 days = keep until the list is full.");
         });
         group_end(ui);
+        self.lowering_dialog(ui.ctx(), st);
 
         row(ui, "Window", |ui| {
             ui.checkbox(&mut st.close_to_tray, crate::i18n::t("Closing the window keeps ClipCraft running in the icon"));
@@ -1038,6 +1159,157 @@ impl ShelfApp {
             ui.checkbox(&mut st.shift_paste_deletes, crate::i18n::t("Hold ⇧ Shift to paste it and then delete it"));
             note(ui, "Works with Enter and clicks in the window (Shift with a double-click).");
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
+
+    /// Drives one number field in a headless egui context, frame by frame.
+    struct Field {
+        ctx: egui::Context,
+        /// The stored setting.
+        value: usize,
+        /// `true`: the plain egui `DragValue` the settings used before (to show the bug).
+        plain: bool,
+        rect: Rect,
+        commits: Vec<usize>,
+    }
+
+    impl Field {
+        fn new(value: usize, plain: bool) -> Self {
+            let mut f = Field { ctx: egui::Context::default(), value, plain, rect: Rect::NOTHING, commits: Vec::new() };
+            f.frame(vec![]);
+            f
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 200.0))), events, ..Default::default() };
+            let plain = self.plain;
+            let value = &mut self.value;
+            let mut rect = Rect::NOTHING;
+            let mut commit = None;
+            self.ctx
+                .run_ui(input, |ui| {
+                    rect = ui
+                        .horizontal(|ui| {
+                            if plain {
+                                ui.add(egui::DragValue::new(&mut *value).range(5..=10_000));
+                            } else {
+                                commit = committed_number(ui, "test", *value, 5..=10_000, "");
+                            }
+                        })
+                        .response
+                        .rect;
+                })
+                .drop_without_applying_deltas();
+            self.rect = rect;
+            if let Some(v) = commit {
+                self.value = v;
+                self.commits.push(v);
+            }
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerMoved(pos), Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+
+        fn click(&mut self) {
+            let c = self.rect.center();
+            self.frame(vec![Event::PointerMoved(c)]);
+            self.button(c, true);
+            self.button(c, false);
+            self.frame(vec![]); // now in text-edit mode, with the text selected
+        }
+
+        fn type_text(&mut self, s: &str) {
+            for ch in s.chars() {
+                self.frame(vec![Event::Text(ch.to_string())]);
+            }
+        }
+
+        fn enter(&mut self) {
+            let key = |pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+            self.frame(vec![key(true)]);
+            self.frame(vec![key(false)]);
+            self.frame(vec![]);
+        }
+
+        /// Press and drag to the left by `dx` points, in steps, without releasing.
+        fn drag_left(&mut self, dx: f32) -> Pos2 {
+            let mut p = self.rect.center();
+            self.frame(vec![Event::PointerMoved(p)]);
+            self.button(p, true);
+            for _ in 0..10 {
+                p.x -= dx / 10.0;
+                self.frame(vec![Event::PointerMoved(p)]);
+            }
+            p
+        }
+    }
+
+    /// The bug in #1: typing 500 over 50 passes through 5, and egui stores every step
+    /// (the settings screen then trimmed the history to it).
+    #[test]
+    fn plain_drag_value_applies_each_keystroke() {
+        let mut f = Field::new(50, true);
+        f.click();
+        f.type_text("5");
+        assert_eq!(f.value, 5, "egui applies the partial value while typing");
+        f.type_text("00");
+        assert_eq!(f.value, 500);
+    }
+
+    #[test]
+    fn typing_commits_only_on_enter() {
+        let mut f = Field::new(50, false);
+        f.click();
+        f.type_text("5");
+        assert_eq!(f.value, 50);
+        f.type_text("00");
+        assert_eq!(f.value, 50);
+        assert!(f.commits.is_empty());
+        f.enter();
+        assert_eq!(f.value, 500);
+        assert_eq!(f.commits, vec![500]);
+    }
+
+    #[test]
+    fn plain_drag_value_applies_while_dragging() {
+        let mut f = Field::new(50, true);
+        let p = f.drag_left(100.0);
+        assert!(f.value < 50, "egui changes the value mid-drag");
+        f.button(p, false);
+    }
+
+    #[test]
+    fn dragging_commits_only_on_release() {
+        let mut f = Field::new(50, false);
+        let p = f.drag_left(100.0);
+        assert_eq!(f.value, 50);
+        assert!(f.commits.is_empty());
+        f.button(p, false);
+        f.frame(vec![]);
+        assert_eq!(f.commits.len(), 1, "one commit, when the drag ends");
+        assert!(f.value < 50);
+    }
+
+    #[test]
+    fn lowering_counts_and_applies() {
+        let mut s = store::Store::empty(None);
+        for i in 0..40 {
+            s.add_text(format!("item {i}"));
+        }
+        assert_eq!(Lowering::Limit(500).removes(&s), 0);
+        assert_eq!(Lowering::Limit(2).removes(&s), 38);
+        assert_eq!(Lowering::Age(0).removes(&s), 0);
+        assert_eq!(Lowering::Age(1).removes(&s), 0); // all copied just now
+        let mut st = store::Settings::default();
+        Lowering::Limit(500).apply(&mut st);
+        Lowering::Age(7).apply(&mut st);
+        assert_eq!((st.max_history, st.max_age_days), (500, 7));
     }
 }
 

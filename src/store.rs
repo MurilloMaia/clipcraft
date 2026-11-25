@@ -499,8 +499,8 @@ impl Default for Settings {
             hotkey_secrets: String::new(),
             hotkey_clear: String::new(),
             hotkey_settings: String::new(),
-            alt_deletes: true,
-            shift_paste_deletes: true,
+            alt_deletes: false,
+            shift_paste_deletes: false,
             reduce_motion: false,
             open_mode: OpenMode::Popup,
             popup_position: PopupPosition::Cursor,
@@ -1228,6 +1228,18 @@ impl Store {
         true
     }
 
+    /// How many items `trim` would remove if the history limit were `max`
+    /// (pinned items don't count). Settings asks before lowering the limit below this.
+    pub fn trim_count(&self, max: usize) -> usize {
+        let unpinned = self.clips.iter().filter(|c| !c.pinned).count();
+        unpinned.saturating_sub(max.max(1))
+    }
+
+    /// How many items `expire` would remove for being older than `days` (0: none).
+    pub fn age_count(&self, days: u32, now: u64) -> usize {
+        self.clips.iter().filter(|c| too_old(c, days, now)).count()
+    }
+
     /// Keep the history within its size limit (pinned items don't count).
     pub fn trim(&mut self) {
         let max = self.settings.max_history.max(1);
@@ -1281,12 +1293,11 @@ impl Store {
 
     /// Remove sensitive items whose time is up, and old items if an age limit is set.
     pub fn expire(&mut self, now: u64) -> bool {
-        let max_age = self.settings.max_age_days as u64 * 86_400;
+        let days = self.settings.max_age_days;
         let mut gone = Vec::new();
         for c in &self.clips {
             let timed_out = c.expires_at.is_some_and(|t| now >= t) && !c.pinned;
-            let too_old = max_age > 0 && !c.pinned && now.saturating_sub(c.created) > max_age;
-            if timed_out || too_old {
+            if timed_out || too_old(c, days, now) {
                 gone.push((c.id, c.hash, timed_out));
             }
         }
@@ -1404,6 +1415,11 @@ fn write_json<T: Serialize>(path: &std::path::Path, value: &T) {
             let _ = std::fs::rename(&tmp, path);
         }
     }
+}
+
+/// Whether "Remove items older than `days` days" removes this item (0 days: never).
+fn too_old(c: &Clip, days: u32, now: u64) -> bool {
+    days > 0 && !c.pinned && now.saturating_sub(c.created) > days as u64 * 86_400
 }
 
 pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
@@ -1666,6 +1682,74 @@ mod tests {
         s.add_text("four".into());
         assert_eq!(s.clips.len(), 3);
         assert!(s.clips.iter().any(|c| c.text() == Some("one")));
+    }
+
+    #[test]
+    fn trim_count_matches_trim() {
+        let mut s = Store::empty(None);
+        s.settings.max_history = 100;
+        for i in 0..40 {
+            s.add_text(format!("item {i}"));
+        }
+        s.clips[5].pinned = true;
+        // 39 unpinned items: raising the limit, or keeping it, removes nothing.
+        assert_eq!(s.trim_count(500), 0);
+        assert_eq!(s.trim_count(39), 0);
+        assert_eq!(s.trim_count(10), 29);
+        // A limit of 0 is treated as 1, like `trim` does.
+        assert_eq!(s.trim_count(0), 38);
+        // Asking doesn't remove anything.
+        assert_eq!(s.clips.len(), 40);
+        s.settings.max_history = 10;
+        s.trim();
+        assert_eq!(s.clips.len(), 11); // 10 unpinned + the pinned one
+        assert!(s.clips.iter().any(|c| c.pinned));
+        assert_eq!(s.clips[0].text(), Some("item 39")); // the newest stay
+        assert_eq!(s.trim_count(10), 0);
+    }
+
+    #[test]
+    fn age_count_matches_expire() {
+        let mut s = Store::empty(None);
+        let now = now_secs();
+        for (i, days_ago) in [40u64, 10, 5, 2, 0].iter().enumerate() {
+            s.add_text(format!("item {i}"));
+            s.clips[0].created = now - days_ago * 86_400 - 60;
+        }
+        s.clips.iter_mut().find(|c| c.text() == Some("item 0")).unwrap().pinned = true;
+        assert_eq!(s.age_count(0, now), 0); // 0 days: keep everything
+        assert_eq!(s.age_count(30, now), 0); // only the pinned one is that old
+        assert_eq!(s.age_count(3, now), 2);
+        assert_eq!(s.age_count(1, now), 3);
+        assert_eq!(s.clips.len(), 5);
+        s.settings.max_age_days = 3;
+        assert!(s.expire(now));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.age_count(3, now), 0);
+    }
+
+    #[test]
+    fn delete_gestures_are_off_for_new_settings_only() {
+        // New settings, and settings files without these fields, have them off.
+        let d = Settings::default();
+        assert!(!d.alt_deletes);
+        assert!(!d.shift_paste_deletes);
+        let missing: Settings = serde_json::from_str(r#"{"max_history": 80}"#).unwrap();
+        assert_eq!(missing.max_history, 80);
+        assert!(!missing.alt_deletes);
+        assert!(!missing.shift_paste_deletes);
+        // A saved choice is kept.
+        let on: Settings = serde_json::from_str(r#"{"alt_deletes": true, "shift_paste_deletes": true}"#).unwrap();
+        assert!(on.alt_deletes && on.shift_paste_deletes);
+        // A whole file saved by an older version (both on, the old default) loads with them on.
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old["alt_deletes"] = true.into();
+        old["shift_paste_deletes"] = true.into();
+        let old: Settings = serde_json::from_value(old).unwrap();
+        assert!(old.alt_deletes && old.shift_paste_deletes);
+        // And "off" round-trips.
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert!(!back.alt_deletes && !back.shift_paste_deletes);
     }
 
     #[test]
