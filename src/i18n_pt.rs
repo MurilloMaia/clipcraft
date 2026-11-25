@@ -87,6 +87,10 @@ pub const PT: &[(&str, &str)] = &[
     // Top bar and status
     ("Saving copies", "Salvando cópias"),
     ("Paused", "Pausado"),
+    // The space bar, in a shortcut (#49).
+    ("Space", "Espaço"),
+    // The button next to a shortcut box that opens the by-hand builder (#50).
+    ("By hand ▾", "Manual ▾"),
     ("Stop watching the clipboard and close", "Parar de observar a área de transferência e fechar"),
     ("Click to stop saving new copies", "Clique para parar de salvar novas cópias"),
     ("Click to save new copies again", "Clique para voltar a salvar novas cópias"),

@@ -68,10 +68,46 @@ pub fn pretty_hotkey(s: &str) -> String {
             "ctrl" | "control" => if mac { "⌃".into() } else { "Ctrl".into() },
             "shift" => if mac { "⇧".into() } else { "Shift".into() },
             "alt" | "option" => if mac { "⌥".into() } else { "Alt".into() },
-            other => other.trim_start_matches("key").to_ascii_uppercase(),
+            _ => key_label(p.trim()),
         })
         .collect::<Vec<String>>()
         .join(if mac { "" } else { "+" })
+}
+
+/// A key as people read it (#49): "←" for "ArrowLeft", "[" for "BracketLeft", ";" for
+/// "Semicolon". Takes the global-shortcut library's name; letters come out in capitals.
+pub fn key_label(name: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    let lower = name.to_ascii_lowercase();
+    let bare = lower.strip_prefix("key").or_else(|| lower.strip_prefix("digit")).filter(|r| r.len() == 1).unwrap_or(&lower);
+    match bare {
+        "arrowleft" | "left" => "←".into(),
+        "arrowright" | "right" => "→".into(),
+        "arrowup" | "up" => "↑".into(),
+        "arrowdown" | "down" => "↓".into(),
+        "bracketleft" => "[".into(),
+        "bracketright" => "]".into(),
+        "semicolon" => ";".into(),
+        "comma" => ",".into(),
+        "period" => ".".into(),
+        "slash" => "/".into(),
+        "backslash" => "\\".into(),
+        "quote" => "'".into(),
+        "backquote" => "`".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        "space" => crate::i18n::t("Space").into(),
+        "enter" | "return" => "Enter".into(),
+        "tab" => if mac { "⇥".into() } else { "Tab".into() },
+        "backspace" => if mac { "⌫".into() } else { "Backspace".into() },
+        "delete" => if mac { "⌦".into() } else { "Delete".into() },
+        "escape" => "Esc".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        "pageup" => "Page Up".into(),
+        "pagedown" => "Page Down".into(),
+        other => other.to_ascii_uppercase(),
+    }
 }
 
 /// Whether this app may press keys in other apps (macOS: Accessibility permission).

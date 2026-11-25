@@ -930,6 +930,34 @@ mod tests {
         assert!(super::hotkey_keys("").is_empty());
     }
 
+    /// #49: keys by their symbol, not the library's name.
+    #[test]
+    fn keys_are_shown_by_their_symbol() {
+        use crate::platform::key_label;
+        assert_eq!(key_label("ArrowLeft"), "←");
+        assert_eq!(key_label("ArrowDown"), "↓");
+        assert_eq!(key_label("BracketLeft"), "[");
+        assert_eq!(key_label("Semicolon"), ";");
+        assert_eq!(key_label("Backslash"), "\\");
+        assert_eq!(key_label("KeyA"), "A");
+        assert_eq!(key_label("Digit5"), "5");
+        assert_eq!(key_label("v"), "V");
+        assert_eq!(key_label("F5"), "F5");
+        assert_eq!(key_label("PageUp"), "Page Up");
+        // Every key the by-hand builder offers has a short, readable name.
+        for k in crate::shortcuts::manual_keys() {
+            let l = key_label(&k);
+            assert!(!l.is_empty() && l.chars().count() <= 9, "{k} -> {l}");
+            assert!(!l.contains("Arrow") && !l.contains("Bracket"), "{k} -> {l}");
+        }
+        let left = super::hotkey_keys("CmdOrCtrl+Shift+ArrowLeft");
+        if cfg!(target_os = "macos") {
+            assert_eq!(left, ["⌘", "⇧", "←"]);
+        } else {
+            assert_eq!(left, ["Ctrl", "Shift", "←"]);
+        }
+    }
+
     /// One frame of a dialog with a Cancel button that should be the safe default.
     fn frame(ctx: &egui::Context, input: egui::RawInput) -> bool {
         let id = egui::Id::unique("test-dialog");
