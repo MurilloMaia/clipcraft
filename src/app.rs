@@ -130,6 +130,23 @@ pub const REVEAL_SECS: f64 = 10.0;
 /// columns and the top bar no longer fit (#17); a larger Interface size raises it in step.
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
 
+/// Room left around the smallest window, in screen points: the title bar, the menu bar or
+/// taskbar, the Dock. winit gives the monitor's whole size, not the part windows may use.
+const SCREEN_MARGIN: [f32; 2] = [40.0, 120.0];
+
+/// The smallest window, in egui points, at interface zoom `zoom` on a monitor of
+/// `monitor` points (egui points, so already divided by the zoom; `None` while unknown).
+/// It grows with the zoom (MIN_SIZE points) but never past the monitor less a margin (#64),
+/// and never below the base MIN_SIZE in screen points (the size at "Normal").
+pub fn min_inner_size(zoom: f32, monitor: Option<egui::Vec2>) -> egui::Vec2 {
+    let want = egui::vec2(MIN_SIZE[0], MIN_SIZE[1]);
+    // MIN_SIZE screen points; below "Normal" the plain MIN_SIZE points are already smaller.
+    let base = want / zoom.max(1.0);
+    let Some(m) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else { return want };
+    let usable = m - egui::vec2(SCREEN_MARGIN[0], SCREEN_MARGIN[1]) / zoom.max(0.1);
+    want.min(usable).max(base)
+}
+
 /// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
 pub fn parse_size(v: &str) -> Option<[f32; 2]> {
     let (w, h) = v.trim().split_once(['x', 'X'])?;
@@ -353,8 +370,8 @@ pub struct ShelfApp {
     pub(crate) about_disk: Option<(f64, u64)>,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: crate::shortcuts::Manual,
-    /// The Interface size the window's minimum size was last set for.
-    pub(crate) min_size_scale: Option<f32>,
+    /// The minimum window size last sent (points), see `min_inner_size`.
+    pub(crate) min_size_sent: Option<egui::Vec2>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
 }
@@ -453,7 +470,7 @@ impl ShelfApp {
             rec_alive: false,
             about_disk: None,
             manual: crate::shortcuts::Manual::default(),
-            min_size_scale: None,
+            min_size_sent: None,
             close_hint: false,
         };
         // Lets a check picture open on a given screen.
@@ -1260,11 +1277,16 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
-        } else if self.min_size_scale != Some(scale) {
+        } else {
             // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
-            // same room for the layout instead of squeezing it (sent once the zoom applies).
-            self.min_size_scale = Some(scale);
-            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(MIN_SIZE[0], MIN_SIZE[1])));
+            // same room for the layout instead of squeezing it (sent once the zoom applies),
+            // as far as the screen allows (#64). Sent again when the window changes monitor.
+            let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let min = min_inner_size(scale, monitor);
+            if self.min_size_sent != Some(min) {
+                self.min_size_sent = Some(min);
+                ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
+            }
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.icon_budget = 6;
@@ -2492,6 +2514,46 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Screen points (what the person's display shows) of a minimum given in egui points.
+    fn on_screen(zoom: f32, pts: egui::Vec2) -> egui::Vec2 {
+        pts * zoom
+    }
+
+    #[test]
+    fn min_window_grows_with_interface_size_on_a_big_screen() {
+        // 1920x1080 at 100%: the monitor is 1920x1080 screen points, divided by the zoom.
+        for zoom in [0.8, 1.0, 1.15, 1.3, 1.4] {
+            let m = egui::vec2(1920.0, 1080.0) / zoom;
+            assert_eq!(min_inner_size(zoom, Some(m)), egui::vec2(760.0, 480.0), "zoom {zoom}");
+        }
+        // Unknown monitor (first frame): as before #64.
+        assert_eq!(min_inner_size(1.3, None), egui::vec2(760.0, 480.0));
+        assert_eq!(min_inner_size(1.3, Some(egui::Vec2::ZERO)), egui::vec2(760.0, 480.0));
+    }
+
+    #[test]
+    fn min_window_fits_a_small_laptop_at_larger() {
+        // 1366x768 at 125% is 1093x614 screen points; "Larger" is zoom 1.3.
+        let zoom = 1.3;
+        let screen = egui::vec2(1366.0, 768.0) / 1.25;
+        let min = on_screen(zoom, min_inner_size(zoom, Some(screen / zoom)));
+        // Before: 988x624, taller than the screen.
+        assert!(min.x <= screen.x - 40.0 + 0.01 && min.y <= screen.y - 120.0 + 0.01, "{min:?} on {screen:?}");
+        assert!((min.x - 988.0).abs() < 0.01, "the width still fits, so it still grows: {min:?}");
+        assert!(min.y >= 480.0, "never below the base size: {min:?}");
+    }
+
+    #[test]
+    fn min_window_never_goes_below_the_base_size() {
+        // A tiny 800x500 screen at "Larger": the base 760x480 stays, even if it is tight.
+        let zoom = 1.3;
+        let min = on_screen(zoom, min_inner_size(zoom, Some(egui::vec2(800.0, 500.0) / zoom)));
+        assert!((min.x - 760.0).abs() < 0.01 && (min.y - 480.0).abs() < 0.01, "{min:?}");
+        // At "Normal" nothing changes on any screen.
+        let min = min_inner_size(1.0, Some(egui::vec2(800.0, 500.0)));
+        assert_eq!(min, egui::vec2(760.0, 480.0));
+    }
 
     fn key(k: Key, modifiers: Modifiers) -> egui::RawInput {
         egui::RawInput {
