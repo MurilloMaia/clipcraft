@@ -315,6 +315,33 @@ fn backdrop_colors(dark: bool) -> (Color32, Color32) {
     if dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) }
 }
 
+/// The bottom of a vertical scroll area fades into the window background while there is more
+/// below, so a page that scrolls says so even when its scroll handle is faint (#30).
+pub fn bottom_fade<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+    let view = out.inner_rect;
+    let below = out.content_size.y - out.state.clamped_offset().y - view.height();
+    if below <= 1.0 {
+        return;
+    }
+    let ctx = ui.ctx();
+    let pal = pal(ctx);
+    let (top, bottom) = backdrop_colors(pal.dark);
+    let screen = ctx.content_rect();
+    let bg = lerp(top, bottom, ((view.bottom() - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
+    // Shorter as the end comes near, so the last lines are never hidden under it.
+    let h = below.min(36.0);
+    // Leave the scroll handle uncovered.
+    let (x0, x1) = (view.left() - 2.0, view.right() - SCROLL_HANDLE_ROOM - 2.0);
+    let mut mesh = Mesh::default();
+    for (y, col) in [(view.bottom() - h, alpha(bg, 0)), (view.bottom(), alpha(bg, 235))] {
+        mesh.colored_vertex(pos2(x0, y), col);
+        mesh.colored_vertex(pos2(x1, y), col);
+    }
+    mesh.add_triangle(0, 1, 3);
+    mesh.add_triangle(0, 3, 2);
+    ui.painter().with_clip_rect(view.expand2(vec2(4.0, 0.0))).add(Shape::mesh(mesh));
+}
+
 /// A row that scrolls sideways when it doesn't fit (the History filter chips, #17), with a
 /// clear sign that it does: on each side with more to see, the row fades out under a round
 /// ‹ or › button that scrolls it by most of its width.

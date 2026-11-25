@@ -86,37 +86,52 @@ const LABEL_W: f32 = 200.0;
 /// Below this much room beside the label column, labels go above their controls.
 const STACK_BELOW: f32 = 340.0;
 
-/// "How it works": the exact rules for spotting sensitive text, temporary items and secrets.
+/// "How it works": three plain sentences, with the exact rules behind a second "Details"
+/// expander for those who want them.
 fn how_it_works(ui: &mut egui::Ui) {
     let weak = ui.visuals().weak_text_color();
     egui::CollapsingHeader::new(RichText::new(crate::i18n::t("How it works")).strong())
         .id_salt("privacy-how")
         .default_open(false)
         .show(ui, |ui| {
-            let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
-                ui.add_space(4.0);
-                ui.label(RichText::new(crate::i18n::t(title)).strong());
-                for l in lines {
-                    ui.add(egui::Label::new(RichText::new(format!("•  {}", crate::i18n::t(l))).size(12.5).color(weak)).wrap());
-                }
-            };
-            para(ui, "1. Spotting sensitive text (each time you copy)", &[
-                "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
-                "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
-                "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
-                "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
-                "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
-            ]);
-            para(ui, "2. Temporary items", &[
-                "They get a removal time = copy time + the time set above; a ring counts down and turns red in the last 10 seconds.",
-                "Every half second the clipboard watcher removes expired items — even while the window is hidden — and wipes the clipboard if it still holds that text.",
-                "They are never written to disk and stay hidden until you press Show; search only matches their type.",
-            ]);
-            para(ui, "3. Secrets", &[
-                "The value goes into your system's vault (Keychain / Credential Manager / Secret Service); ClipCraft keeps only the name.",
-                "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set above.",
-                "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
-            ]);
+            for line in [
+                "When you copy something that looks like a password, a card number or a key, ClipCraft hides it and deletes it after the time you set below.",
+                "These temporary items stay in memory only: they are never saved to disk.",
+                "A secret's value is kept in your system's vault, and ClipCraft shows only its name.",
+            ] {
+                ui.add(egui::Label::new(RichText::new(crate::i18n::t(line)).size(12.5)).wrap());
+                ui.add_space(2.0);
+            }
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(crate::i18n::t("Details"))
+                .id_salt("privacy-how-details")
+                .default_open(false)
+                .show(ui, |ui| {
+                    let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(crate::i18n::t(title)).strong());
+                        for l in lines {
+                            ui.add(egui::Label::new(RichText::new(format!("•  {}", crate::i18n::t(l))).size(12.5).color(weak)).wrap());
+                        }
+                    };
+                    para(ui, "1. Spotting sensitive text (each time you copy)", &[
+                        "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
+                        "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
+                        "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
+                        "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
+                        "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
+                    ]);
+                    para(ui, "2. Temporary items", &[
+                        "They get a removal time = copy time + the time set below; a ring counts down and turns red in the last 10 seconds.",
+                        "Every half second the clipboard watcher removes expired items — even while the window is hidden — and wipes the clipboard if it still holds that text.",
+                        "They are never written to disk and stay hidden until you press Show; search only matches their type.",
+                    ]);
+                    para(ui, "3. Secrets", &[
+                        "The value goes into your system's vault (Keychain / Credential Manager / Secret Service); ClipCraft keeps only the name.",
+                        "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set below.",
+                        "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
+                    ]);
+                });
         });
 }
 
@@ -170,10 +185,14 @@ fn appearance_preview(ui: &mut egui::Ui) {
         });
 }
 
-/// Small "NEW" pill for features the classic app never had.
-fn new_tag(p: &egui::Painter, left_center: egui::Pos2, pal: &crate::theme::Pal) {
+/// Small "NEW" pill for features the classic app never had. Left out when it would run past
+/// `max_right` ("Privacidade e secrets" fills the row).
+fn new_tag(p: &egui::Painter, left_center: egui::Pos2, max_right: f32, pal: &crate::theme::Pal) {
     let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(9.0), pal.on_primary);
     let r = egui::Rect::from_min_size(pos2(left_center.x, left_center.y - 7.0), vec2(g.size().x + 10.0, 14.0));
+    if r.right() > max_right {
+        return;
+    }
     p.rect_filled(r, CornerRadius::same(7), pal.secret);
     p.galley(pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, egui::Color32::WHITE);
 }
@@ -250,7 +269,7 @@ where
 pub(crate) enum Lowering {
     /// New "History limit".
     Limit(usize),
-    /// New "Remove items older than" (days; 0 = never).
+    /// New "Remove items older than" (days; 0 = off).
     Age(u32),
 }
 
@@ -266,9 +285,119 @@ impl Lowering {
     fn apply(self, st: &mut store::Settings) {
         match self {
             Lowering::Limit(v) => st.max_history = v,
-            Lowering::Age(d) => st.max_age_days = d,
+            Lowering::Age(d) => {
+                st.max_age_days = d;
+                if d > 0 {
+                    st.max_age_days_last = d;
+                }
+            }
         }
     }
+}
+
+/// Picture sizes in the pop-up list (height in points), by name instead of a pixel field.
+const PICTURE_HEIGHTS: [(u32, &str); 3] = [(28, "Small"), (40, "Medium"), (72, "Large")];
+
+/// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).
+fn search_mode_row(ui: &mut egui::Ui, st: &mut store::Settings) {
+    use store::SearchMode;
+    row(ui, "Search", |ui| {
+        note(ui, "How the search box finds things in History, Snippets and the pop-up.");
+        for (mode, label) in [
+            (SearchMode::Mixed, crate::i18n::t("Smart (recommended)")),
+            (SearchMode::Exact, crate::i18n::t("Exact words")),
+            (SearchMode::Fuzzy, crate::i18n::t("Letters in order")),
+            (SearchMode::Regex, crate::i18n::t("Pattern (for experts)")),
+        ] {
+            ui.radio_value(&mut st.search_mode, mode, label);
+        }
+        note(ui, match st.search_mode {
+            SearchMode::Exact => crate::i18n::t("Finds the words just as you type them."),
+            SearchMode::Fuzzy => crate::i18n::t("Finds the letters in order with gaps: “mtng nts” finds “meeting notes”."),
+            SearchMode::Regex => crate::i18n::t("Finds a pattern, like \\d{4} for four digits in a row."),
+            SearchMode::Mixed => crate::i18n::t("Looks for the exact words first, then for close matches."),
+        });
+    });
+}
+
+/// "Don't save 6-digit codes": the pattern it stands for in `ignore_patterns`.
+const SIX_DIGITS: &str = r"^\d{6}$";
+/// "Don't save long numbers (10 digits or more)".
+const LONG_NUMBERS: &str = r"^\d{10,}$";
+
+/// What the plain "Don't save text like this" choices find in the stored patterns.
+#[derive(Debug, Default, PartialEq)]
+struct IgnorePresets {
+    six: bool,
+    long: bool,
+    /// Words from "anything containing" patterns: `(?i)` and an escaped plain word.
+    words: Vec<String>,
+    /// Positions of every other pattern (shown under "Advanced pattern").
+    other: Vec<usize>,
+}
+
+/// The pattern for "anything containing: word" (any capitals).
+fn word_pattern(word: &str) -> String {
+    format!("(?i){}", regex::escape(word))
+}
+
+/// The word, if `pat` is exactly what `word_pattern` makes ("(?i)password" from the old
+/// Examples menu is one). Anything else is a real pattern and stays under "Advanced pattern".
+fn pattern_word(pat: &str) -> Option<String> {
+    let rest = pat.trim().strip_prefix("(?i)")?;
+    let mut word = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        word.push(if c == '\\' { chars.next()? } else { c });
+    }
+    let plain = !word.is_empty() && word.trim() == word && !word.contains(',');
+    (plain && regex::escape(&word) == rest).then_some(word)
+}
+
+fn ignore_presets(pats: &[String]) -> IgnorePresets {
+    let mut out = IgnorePresets::default();
+    for (i, p) in pats.iter().enumerate() {
+        match p.trim() {
+            SIX_DIGITS => out.six = true,
+            LONG_NUMBERS => out.long = true,
+            _ => match pattern_word(p) {
+                Some(w) if !out.words.contains(&w) => out.words.push(w),
+                Some(_) => {}
+                None => out.other.push(i),
+            },
+        }
+    }
+    out
+}
+
+/// Add or remove one exact preset pattern.
+fn set_exact(pats: &mut Vec<String>, pat: &str, on: bool) {
+    let has = pats.iter().any(|p| p.trim() == pat);
+    if on && !has {
+        pats.push(pat.to_string());
+    } else if !on {
+        pats.retain(|p| p.trim() != pat);
+    }
+}
+
+/// Make the "anything containing" patterns exactly these words (the other patterns stay).
+fn set_words(pats: &mut Vec<String>, words: &[String]) {
+    if ignore_presets(pats).words == words {
+        return;
+    }
+    pats.retain(|p| pattern_word(p).is_none());
+    pats.extend(words.iter().map(|w| word_pattern(w)));
+}
+
+/// "password, PIN ,, code" → ["password", "PIN", "code"].
+fn split_words(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in text.split(',').map(str::trim).filter(|w| !w.is_empty()) {
+        if !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
 }
 
 fn lowering_id() -> egui::Id {
@@ -365,7 +494,7 @@ impl ShelfApp {
                         crate::icons::paint_at(p, sec.icon(), pos2(rect.left() + 18.0, rect.center().y), 15.0, if on { pal.primary } else { pal.weak });
                         let tr = p.text(pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, sec.title(), egui::FontId::proportional(13.5), col);
                         if sec == Section::Privacy {
-                            new_tag(p, pos2(tr.right() + 6.0, rect.center().y), &pal);
+                            new_tag(p, pos2(tr.right() + 6.0, rect.center().y), rect.right() + 8.0, &pal);
                         }
                         if resp.clicked() {
                             self.settings_section = sec;
@@ -390,7 +519,7 @@ impl ShelfApp {
                 let title = ui.label(RichText::new(self.settings_section.title()).size(20.0).strong());
                 crate::theme::paint_hint(ui.ctx(), title.rect.expand2(vec2(40.0, 0.0)), &format!("{} {}", crate::theme::sc("⌥⌘", "↑"), crate::theme::sc("⌥⌘", "↓")));
                 ui.add_space(10.0);
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let out = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.set_max_width(ui.available_width() - crate::theme::SCROLL_HANDLE_ROOM);
                     let (mut st, before) = {
                         let s = self.store.lock().unwrap();
@@ -427,13 +556,24 @@ impl ShelfApp {
                         }
                     }
                 });
+                crate::theme::bottom_fade(ui, &out);
             });
     }
 
     fn general(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        row(ui, "Shortcut opens", |ui| {
-            note(ui, "The quick pop-up or the full window: see the Pop-up section.");
+        // The one shortcut most people want, first (#29). The others are under Shortcuts.
+        row(ui, "Open ClipCraft", |ui| {
+            self.shortcut_field(ui, st, HotAction::History);
+            if let Some(e) = &self.hotkey_error {
+                ui.colored_label(PRIVATE, e);
+            }
+            note(ui, "Works from any app. Click the box and press the keys you want.");
         });
+        row(ui, "Shortcut opens", |ui| {
+            ui.radio_value(&mut st.open_mode, store::OpenMode::Popup, crate::i18n::t("The quick pop-up"));
+            ui.radio_value(&mut st.open_mode, store::OpenMode::Window, crate::i18n::t("The full ClipCraft window"));
+        });
+        group_end(ui);
         row(ui, "Behavior", |ui| {
             let mut login = st.launch_at_login;
             if ui.checkbox(&mut login, crate::i18n::t("Start ClipCraft when I log in")).changed() {
@@ -477,6 +617,18 @@ impl ShelfApp {
                     ui.selectable_value(&mut st.sort_by, SortBy::MostUsed, crate::i18n::t("Most used"));
                 });
         });
+        row(ui, "Copying the same thing", |ui| {
+            ui.checkbox(&mut st.save_duplicates, crate::i18n::t("Save it again when it is copied again"));
+            ui.add_enabled_ui(st.save_duplicates, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(20.0);
+                    ui.checkbox(&mut st.replace_duplicate, crate::i18n::t("Replace the previous entry (move it to the top)"));
+                });
+            });
+        });
+        group_end(ui);
+
+        search_mode_row(ui, st);
         group_end(ui);
 
         row(ui, "Automatic deletion", |ui| {
@@ -498,13 +650,26 @@ impl ShelfApp {
                         ui.selectable_value(&mut st.clear_every, ClearEvery::Week, crate::i18n::t("Every week"));
                     });
             });
+            // A tick box and a number, instead of "0 days" meaning off (#29). The number stays
+            // remembered while the box is off.
+            let mut on = st.max_age_days > 0;
+            let days = if on { st.max_age_days } else { st.max_age_days_last.clamp(1, 365) };
             ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Remove items older than"));
-                if let Some(v) = committed_number(ui, "max-age-days", st.max_age_days, 0..=365, crate::i18n::t(" days")) {
-                    self.lower_or_ask(ui.ctx(), st, Lowering::Age(v));
+                if ui.checkbox(&mut on, crate::i18n::t("Remove items older than")).changed() {
+                    if on {
+                        self.lower_or_ask(ui.ctx(), st, Lowering::Age(days));
+                    } else {
+                        st.max_age_days_last = st.max_age_days;
+                        st.max_age_days = 0;
+                    }
                 }
+                ui.add_enabled_ui(on, |ui| {
+                    if let Some(v) = committed_number(ui, "max-age-days", days, 1..=365, crate::i18n::t(" days")) {
+                        self.lower_or_ask(ui.ctx(), st, Lowering::Age(v));
+                    }
+                });
             });
-            note(ui, "Pinned items, snippets and secrets are never removed. 0 days = keep until the list is full.");
+            note(ui, "Pinned items, snippets and secrets are never removed.");
         });
         group_end(ui);
         self.lowering_dialog(ui.ctx(), st);
@@ -648,11 +813,7 @@ impl ShelfApp {
     }
 
     fn popup_settings(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        use store::{Highlight, PopupPosition, SearchMode};
-        row(ui, "Shortcut opens", |ui| {
-            ui.radio_value(&mut st.open_mode, store::OpenMode::Popup, crate::i18n::t("The quick pop-up"));
-            ui.radio_value(&mut st.open_mode, store::OpenMode::Window, crate::i18n::t("The full ClipCraft window"));
-        });
+        use store::{Highlight, PopupPosition};
         row(ui, "Pop-up appears", |ui| {
             egui::ComboBox::from_id_salt("popup-pos")
                 .selected_text(match st.popup_position {
@@ -668,29 +829,9 @@ impl ShelfApp {
                     ui.selectable_value(&mut st.popup_position, PopupPosition::LastPosition, crate::i18n::t("Where it was last time"));
                 });
             note(ui, "The middle of the screen means the screen the pointer is on.");
+            note(ui, "Whether the shortcut opens the pop-up or the full window, and how search works, are set in General.");
         });
         group_end(ui);
-        row(ui, "Search", |ui| {
-            egui::ComboBox::from_id_salt("search-mode")
-                .selected_text(match st.search_mode {
-                    SearchMode::Exact => crate::i18n::t("Exact"),
-                    SearchMode::Fuzzy => crate::i18n::t("Fuzzy"),
-                    SearchMode::Regex => crate::i18n::t("Pattern (regular expression)"),
-                    SearchMode::Mixed => crate::i18n::t("Mixed"),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.search_mode, SearchMode::Exact, crate::i18n::t("Exact"));
-                    ui.selectable_value(&mut st.search_mode, SearchMode::Fuzzy, crate::i18n::t("Fuzzy"));
-                    ui.selectable_value(&mut st.search_mode, SearchMode::Regex, crate::i18n::t("Pattern (regular expression)"));
-                    ui.selectable_value(&mut st.search_mode, SearchMode::Mixed, crate::i18n::t("Mixed"));
-                });
-            note(ui, match st.search_mode {
-                SearchMode::Exact => crate::i18n::t("Finds the words as you type them."),
-                SearchMode::Fuzzy => crate::i18n::t("Finds the letters in order with gaps: “mtng nts” finds “meeting notes”."),
-                SearchMode::Regex => crate::i18n::t("Finds a pattern, like \\d{4} for four digits in a row."),
-                SearchMode::Mixed => crate::i18n::t("Tries exact words first, then a pattern, then fuzzy."),
-            });
-        });
         row(ui, "Highlight matches", |ui| {
             ui.horizontal(|ui| {
                 ui.radio_value(&mut st.highlight, Highlight::Color, crate::i18n::t("Colour"));
@@ -705,9 +846,18 @@ impl ShelfApp {
             ui.checkbox(&mut st.popup_app_icons, crate::i18n::t("The icon of the app each item came from"));
             ui.checkbox(&mut st.popup_color_swatch, crate::i18n::t("A colour swatch for colour codes like #4078FF"));
             ui.checkbox(&mut st.popup_show_footer, crate::i18n::t("Footer with Clear history and Settings"));
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Picture height in the list"));
-                ui.add(egui::DragValue::new(&mut st.popup_image_height).range(24..=120).suffix(" px"));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(crate::i18n::t("Pictures in the list"));
+                let pal = crate::theme::pal(ui.ctx());
+                for (h, label) in PICTURE_HEIGHTS {
+                    if crate::theme::chip(ui, st.popup_image_height == h, label, None, pal.primary).clicked() {
+                        st.popup_image_height = h;
+                    }
+                }
+                // A height set before the sizes had names stays as it is until another is picked.
+                if !PICTURE_HEIGHTS.iter().any(|(h, _)| *h == st.popup_image_height) {
+                    crate::theme::chip(ui, true, &crate::i18n::tf("Custom ({} px)", &[&st.popup_image_height]), None, pal.primary);
+                }
             });
         });
         row(ui, "Snippet description", |ui| {
@@ -723,15 +873,12 @@ impl ShelfApp {
             note(ui, "When you rest on a snippet that has a description, a side panel opens with it and closes again when you move on. With the preview panel on, the description is there right away.");
         });
         group_end(ui);
+        // The pop-up's keys are in the one list under Shortcuts (#32), with Enter as Paste or Copy
+        // by "Paste automatically"; written once there rather than repeated here.
         row(ui, "Keys in the pop-up", |ui| {
-            let mac = cfg!(target_os = "macos");
-            for line in [
-                if mac { crate::i18n::t("⏎ paste  ·  ⌘⏎ or ⌘-click copy only") } else { crate::i18n::t("Enter paste  ·  Ctrl+Enter or Ctrl-click copy only") },
-                if mac { crate::i18n::t("⌘1–9 pick  ·  ⇥ History / Snippets  ·  esc close") } else { crate::i18n::t("Ctrl+1–9 pick  ·  Tab History / Snippets  ·  Esc close") },
-                if mac { crate::i18n::t("⌘P pin  ·  ⌘⌫ delete  ·  ⌘I show  ·  ⌃Space preview") } else { crate::i18n::t("Ctrl+P pin  ·  Ctrl+Backspace delete  ·  Ctrl+I show  ·  Ctrl+Space preview") },
-                if mac { crate::i18n::t("⌥⌘⌫ clear history  ·  ⌘, settings") } else { crate::i18n::t("Ctrl+Shift+Delete clear history  ·  Ctrl+, settings") },
-            ] {
-                note(ui, line);
+            note(ui, "Every key of the pop-up is in the keyboard shortcuts list.");
+            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Keyboard), "Show keyboard shortcuts", false).clicked() {
+                self.settings_section = Section::Shortcuts;
             }
         });
     }
@@ -766,16 +913,11 @@ impl ShelfApp {
             note(ui, "The rest is grouped into folders. Set to 0 to group everything into folders.");
         });
         row(ui, "Items per folder", |ui| number(ui, &mut st.group_size, 5..=100, "items"));
-        row(ui, "Maximum text length", |ui| number(ui, &mut st.title_length, 10..=200, "characters"));
-        group_end(ui);
-
-        row(ui, "Copying the same thing", |ui| {
-            ui.checkbox(&mut st.save_duplicates, crate::i18n::t("Save it again when it is copied again"));
-            ui.add_enabled_ui(st.save_duplicates, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.checkbox(&mut st.replace_duplicate, crate::i18n::t("Replace the previous entry (move it to the top)"));
-                });
+        row(ui, "Item text", |ui| {
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::t("Show the first"));
+                ui.add(egui::DragValue::new(&mut st.title_length).range(10..=200));
+                ui.label(crate::i18n::t("characters of each item"));
             });
         });
         group_end(ui);
@@ -856,33 +998,37 @@ impl ShelfApp {
         note(ui, "Copies that apps mark as short-lived (like auto-generated one-time codes) are never saved.");
         group_end(ui);
         // Code: any text can be shown as code in a language, and tidied with the formatter.
-        row(ui, "Code", |ui| {
+        // Folded away: most people never need it (#29).
+        egui::CollapsingHeader::new(RichText::new(crate::i18n::t("Code")).strong()).id_salt("types-code").default_open(false).show(ui, |ui| {
             note(ui, "Any text in the history or in a snippet can be shown as code, with colours for the language you choose. Use “Show as code” on the item.");
-            ui.checkbox(&mut st.code_auto_detect, crate::i18n::t("Mark what I copy as code when it looks like code"));
-        });
-        row(ui, "Default language", |ui| {
-            let current = match st.code_default_lang {
-                Some(l) => l.name().to_string(),
-                None => crate::i18n::t("Detect automatically").to_string(),
-            };
-            egui::ComboBox::from_id_salt("code-default-lang").selected_text(current).height(260.0).show_ui(ui, |ui| {
-                ui.selectable_value(&mut st.code_default_lang, None, crate::i18n::t("Detect automatically"));
-                ui.separator();
-                for l in crate::code::Lang::ALL {
-                    ui.selectable_value(&mut st.code_default_lang, Some(l), l.name());
-                }
+            ui.add_space(4.0);
+            row(ui, "Spot code", |ui| {
+                ui.checkbox(&mut st.code_auto_detect, crate::i18n::t("Mark what I copy as code when it looks like code"));
             });
-            note(ui, "The language used when you turn a text into code. You can always pick another one on the item.");
-        });
-        row(ui, "Standard formatter", |ui| {
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Indent with"));
-                for n in [2usize, 4, 8] {
-                    ui.selectable_value(&mut st.code_indent, n, crate::i18n::tf("{} spaces", &[&n]));
-                }
+            row(ui, "Default language", |ui| {
+                let current = match st.code_default_lang {
+                    Some(l) => l.name().to_string(),
+                    None => crate::i18n::t("Detect automatically").to_string(),
+                };
+                egui::ComboBox::from_id_salt("code-default-lang").selected_text(current).height(260.0).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut st.code_default_lang, None, crate::i18n::t("Detect automatically"));
+                    ui.separator();
+                    for l in crate::code::Lang::ALL {
+                        ui.selectable_value(&mut st.code_default_lang, Some(l), l.name());
+                    }
+                });
+                note(ui, "The language used when you turn a text into code. You can always pick another one on the item.");
             });
-            ui.checkbox(&mut st.code_format_on_convert, crate::i18n::t("Format automatically when a text is turned into code"));
-            note(ui, "JSON is re-indented, SQL gets upper-case keywords and one clause per line, languages with { } are re-indented, and the others are only tidied (Python keeps its indentation).");
+            row(ui, "Tidying", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(crate::i18n::t("Indent with"));
+                    for n in [2usize, 4, 8] {
+                        ui.selectable_value(&mut st.code_indent, n, crate::i18n::tf("{} spaces", &[&n]));
+                    }
+                });
+                ui.checkbox(&mut st.code_format_on_convert, crate::i18n::t("Format automatically when a text is turned into code"));
+                note(ui, "JSON is re-indented, SQL gets upper-case keywords and one clause per line, languages with { } are re-indented, and the others are only tidied (Python keeps its indentation).");
+            });
         });
     }
 
@@ -1002,48 +1148,99 @@ impl ShelfApp {
             });
 
         });
-        // Ignore text matching patterns (regular expressions), e.g. one-time codes.
         group_end(ui);
-        ui.label(RichText::new(crate::i18n::t("Ignore text matching")).strong());
-        note(ui, "Copies that match any of these patterns are never saved. For example ^\\d{6}$ skips six-digit codes.");
-        let mut remove = None;
-        for (i, pat) in st.ignore_patterns.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let ok = regex::Regex::new(pat.trim()).is_ok();
-                let pal = crate::theme::pal(ui.ctx());
-                ui.label(RichText::new(pat).monospace().color(if ok { pal.text } else { pal.danger }));
-                if !ok {
-                    ui.label(RichText::new(crate::i18n::t("not a valid pattern")).size(11.0).color(pal.danger));
+        self.ignore_text(ui, st);
+    }
+
+    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
+    /// patterns (regular expressions) folded under "Advanced pattern". Every choice reads and
+    /// writes `ignore_patterns` itself, so settings saved before keep working as they were.
+    fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        ui.label(RichText::new(crate::i18n::t("Don't save text like this")).strong());
+        note(ui, "Wherever you copy it from.");
+        ui.add_space(2.0);
+        let found = ignore_presets(&st.ignore_patterns);
+        let mut six = found.six;
+        if ui.checkbox(&mut six, crate::i18n::t("6-digit codes, like 482913 (one-time codes)")).changed() {
+            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
+        }
+        let mut long = found.long;
+        if ui.checkbox(&mut long, crate::i18n::t("Long numbers (10 digits or more)")).changed() {
+            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
+        }
+        // "Anything containing: [words]". The words are edited as a draft and written when the
+        // field is left (or Enter), so half-typed words never become patterns.
+        let draft_id = egui::Id::unique("settings-ignore-words-draft");
+        let on_id = egui::Id::unique("settings-ignore-words-on");
+        let saved = found.words.join(", ");
+        let mut on = !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
+        let mut focus = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui.checkbox(&mut on, crate::i18n::t("Anything containing:")).changed() {
+                ui.data_mut(|d| d.insert_temp(on_id, on));
+                if on {
+                    // Words from earlier in this session come back.
+                    let draft = ui.data(|d| d.get_temp::<String>(draft_id)).unwrap_or_default();
+                    set_words(&mut st.ignore_patterns, &split_words(&draft));
+                    focus = draft.trim().is_empty();
+                } else {
+                    ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
+                    set_words(&mut st.ignore_patterns, &[]);
                 }
-                if ui.small_button("−").on_hover_text(crate::i18n::t("Remove")).clicked() {
-                    remove = Some(i);
+            }
+            let mut text = ui.data(|d| d.get_temp::<String>(draft_id)).filter(|_| on).unwrap_or_else(|| saved.clone());
+            let r = ui.add_enabled(
+                on,
+                egui::TextEdit::singleline(&mut text).hint_text(crate::i18n::t("password, PIN")).desired_width(220.0),
+            );
+            if focus {
+                r.request_focus();
+            }
+            if r.has_focus() || r.changed() {
+                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
+            }
+            if r.lost_focus() && on {
+                set_words(&mut st.ignore_patterns, &split_words(&text));
+                ui.data_mut(|d| d.remove::<String>(draft_id));
+            }
+        });
+        if on {
+            note(ui, "Separate words with commas. Capital letters don't matter.");
+        }
+        ui.add_space(4.0);
+
+        let others = found.other.len();
+        let title = if others == 0 { crate::i18n::t("Advanced pattern").to_string() } else { format!("{} ({others})", crate::i18n::t("Advanced pattern")) };
+        egui::CollapsingHeader::new(title).id_salt("ignore-advanced").default_open(false).show(ui, |ui| {
+            note(ui, "For experts: copies that match any of these regular expressions are never saved.");
+            let mut remove = None;
+            for &i in &found.other {
+                let pat = &st.ignore_patterns[i];
+                ui.horizontal(|ui| {
+                    let ok = regex::Regex::new(pat.trim()).is_ok();
+                    let pal = crate::theme::pal(ui.ctx());
+                    ui.label(RichText::new(pat).monospace().color(if ok { pal.text } else { pal.danger }));
+                    if !ok {
+                        ui.label(RichText::new(crate::i18n::t("not a valid pattern")).size(11.0).color(pal.danger));
+                    }
+                    if ui.small_button("−").on_hover_text(crate::i18n::t("Remove")).clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                st.ignore_patterns.remove(i);
+            }
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut self.pattern_new).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
+                let valid = !self.pattern_new.trim().is_empty() && regex::Regex::new(self.pattern_new.trim()).is_ok();
+                let add = ui.add_enabled(valid, egui::Button::new(crate::i18n::t("Add"))).clicked()
+                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if add {
+                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
+                    self.pattern_new.clear();
                 }
             });
-        }
-        if let Some(i) = remove {
-            st.ignore_patterns.remove(i);
-        }
-        ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut self.pattern_new).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
-            let valid = !self.pattern_new.trim().is_empty() && regex::Regex::new(self.pattern_new.trim()).is_ok();
-            let add = ui.add_enabled(valid, egui::Button::new(crate::i18n::t("Add"))).clicked()
-                || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-            if add {
-                st.ignore_patterns.push(self.pattern_new.trim().to_string());
-                self.pattern_new.clear();
-            }
-            if ui.menu_button(crate::i18n::t("Examples ▾"), |ui| {
-                for (label, pat) in [
-                    (crate::i18n::t("Six-digit codes"), r"^\d{6}$"),
-                    (crate::i18n::t("Anything with “password”"), r"(?i)password"),
-                    (crate::i18n::t("Long numbers (10+ digits)"), r"^\d{10,}$"),
-                ] {
-                    if ui.button(label).on_hover_text(pat).clicked() {
-                        self.pattern_new = pat.to_string();
-                        ui.close();
-                    }
-                }
-            }).response.clicked() {}
         });
     }
 
@@ -1076,12 +1273,8 @@ impl ShelfApp {
             ui.checkbox(&mut st.shortcut_card, crate::i18n::t("Show a strip at the bottom listing the screen's shortcuts"));
             note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
         });
-        row(ui, "Using an item", |ui| {
-            note(ui, "The same everywhere — window, pop-up, menu-bar menu, and a folder's or snippet's own shortcut:");
-            note(ui, "⏎ · double-click · a click in the pop-up or menu · ⌘1–9 · its own shortcut → copies, and pastes if “Paste automatically” is on.");
-            note(ui, "⌘⏎ · ⌘-click · the Copy button → copies only.  The Paste button → always pastes.");
-            note(ui, "A folder's shortcut opens what “Shortcut opens” says (pop-up or window), on that folder.");
-        });
+        // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up). It
+        // replaced the reference notes that used to end this section (#29).
         group_end(ui);
         crate::keys::shortcut_reference(ui, st.auto_paste);
     }
@@ -1329,6 +1522,87 @@ mod tests {
         Lowering::Limit(500).apply(&mut st);
         Lowering::Age(7).apply(&mut st);
         assert_eq!((st.max_history, st.max_age_days), (500, 7));
+        assert_eq!(st.max_age_days_last, 7, "the number is remembered for when the box is ticked again");
+        Lowering::Age(0).apply(&mut st);
+        assert_eq!((st.max_age_days, st.max_age_days_last), (0, 7));
+    }
+
+    /// A settings.json written by 0.2 (before #29), with choices that the new Settings screens
+    /// show differently: an age limit, a picture height in pixels, a search mode, patterns from
+    /// the old Examples menu and a pattern of the person's own.
+    const OLD_SETTINGS: &str = r#"{"max_history":300,"group_size":10,"title_length":80,"reorder_after_use":true,"hide_after_use":true,"auto_paste":true,"save_text":true,"save_images":true,"max_age_days":7,"detect_sensitive":true,"sensitive_action":"Expire","sensitive_ttl_secs":60,"clear_clipboard_on_expire":true,"mask_sensitive":true,"theme":"System","hotkey_history":"CmdOrCtrl+Alt+V","hotkey_snippets":"CmdOrCtrl+Shift+B","show_numbers":true,"settings_rev":2,"show_tray":true,"close_to_tray":true,"start_in_tray":false,"hide_dock_in_tray":true,"close_hint_shown":true,"tray_inline":10,"tray_show_snippets":true,"launch_at_login":false,"sort_by":"LastUsed","clear_on_quit":false,"clear_every":"Never","last_auto_clear":0,"tray_icon_style":"Clipboard","save_duplicates":false,"replace_duplicate":false,"tray_show_icons":true,"numbers_from_zero":false,"tray_number_shortcuts":true,"snippets_above_history":false,"tray_clear_item":true,"confirm_clear":true,"tray_show_images":true,"tray_image_w":100,"tray_image_h":32,"tray_color_preview":true,"confidential":"Temporary","ignore_remote":false,"excluded_apps":[],"hotkey_secrets":"","hotkey_clear":"","hotkey_settings":"","alt_deletes":false,"shift_paste_deletes":false,"reduce_motion":false,"open_mode":"Window","popup_position":"Cursor","popup_last_pos":null,"search_mode":"Fuzzy","highlight":"Color","popup_preview":true,"popup_show_search":true,"popup_show_footer":true,"popup_app_icons":true,"popup_color_swatch":true,"popup_image_height":55,"exclude_all_except":false,"ignore_patterns":["^\\d{6}$","(?i)password","\\bACME-\\d+"," ^\\d{10,}$"],"clear_system_clipboard":false,"accent":"Cyan","glow":1.0,"glass":0.5,"backdrop":"Animated","density":"Comfortable","ui_scale":1.0,"emoji_icons":false,"tab_icons":true,"mono_previews":true,"language":"System","shortcut_badges":true,"shortcut_card":true,"code_auto_detect":true,"code_default_lang":null,"code_indent":2,"code_format_on_convert":true,"popup_desc_secs":2}"#;
+
+    #[test]
+    fn old_settings_file_loads_with_every_choice_kept() {
+        let old: serde_json::Value = serde_json::from_str(OLD_SETTINGS).unwrap();
+        let st: store::Settings = serde_json::from_str(OLD_SETTINGS).expect("an old settings file still loads");
+        // Nothing lost or changed: saving it again writes back every old field as it was.
+        let again = serde_json::to_value(&st).unwrap();
+        for (k, v) in old.as_object().unwrap() {
+            assert_eq!(again.get(k), Some(v), "setting {k} changed");
+        }
+        // The one new field gets its default.
+        assert_eq!(st.max_age_days_last, 30);
+
+        // And the new screens show the same choices.
+        assert_eq!(st.max_age_days, 7, "age limit on, 7 days");
+        assert!(!PICTURE_HEIGHTS.iter().any(|(h, _)| *h == st.popup_image_height), "55 px shows as Custom, kept as it is");
+        assert_eq!(st.search_mode, store::SearchMode::Fuzzy);
+        assert_eq!((st.save_duplicates, st.replace_duplicate), (false, false));
+        assert_eq!(st.title_length, 80);
+        assert_eq!(st.open_mode, store::OpenMode::Window);
+        assert_eq!(st.hotkey_history, "CmdOrCtrl+Alt+V");
+        assert!(st.code_auto_detect && st.code_format_on_convert && st.code_indent == 2);
+        let found = ignore_presets(&st.ignore_patterns);
+        assert_eq!(found, IgnorePresets { six: true, long: true, words: vec!["password".into()], other: vec![2] });
+    }
+
+    #[test]
+    fn old_default_settings_show_age_limit_off() {
+        let mut old: serde_json::Value = serde_json::from_str(OLD_SETTINGS).unwrap();
+        old["max_age_days"] = 0.into();
+        old["popup_image_height"] = 40.into();
+        let st: store::Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(st.max_age_days, 0, "0 days was off, and stays off");
+        assert!(PICTURE_HEIGHTS.contains(&(40, "Medium")));
+    }
+
+    #[test]
+    fn ignore_choices_only_touch_their_own_patterns() {
+        let mut pats: Vec<String> = serde_json::from_value::<store::Settings>(serde_json::from_str(OLD_SETTINGS).unwrap()).unwrap().ignore_patterns;
+        let before = pats.clone();
+        // Writing the same words back changes nothing at all.
+        set_words(&mut pats, &["password".to_string()]);
+        assert_eq!(pats, before);
+        set_exact(&mut pats, SIX_DIGITS, true);
+        assert_eq!(pats, before, "already there: not added twice");
+
+        set_exact(&mut pats, SIX_DIGITS, false);
+        set_exact(&mut pats, LONG_NUMBERS, false);
+        assert_eq!(pats, vec!["(?i)password".to_string(), r"\bACME-\d+".to_string()]);
+        set_words(&mut pats, &split_words("password, PIN code , a.b,"));
+        assert_eq!(ignore_presets(&pats).words, vec!["password", "PIN code", "a.b"]);
+        assert!(pats.contains(&r"\bACME-\d+".to_string()), "the person's own pattern stays");
+        // The word patterns match the words anywhere, in any capitals, and only literally.
+        let rx: Vec<regex::Regex> = pats.iter().map(|p| regex::Regex::new(p).unwrap()).collect();
+        assert!(rx.iter().any(|r| r.is_match("my PASSWORD is")));
+        assert!(rx.iter().any(|r| r.is_match("pin code: 1")));
+        assert!(!rx.iter().any(|r| r.is_match("axb")), "the dot is a dot");
+        set_words(&mut pats, &[]);
+        assert_eq!(pats, vec![r"\bACME-\d+".to_string()]);
+        set_exact(&mut pats, SIX_DIGITS, true);
+        assert!(ignore_presets(&pats).six);
+    }
+
+    #[test]
+    fn only_plain_words_count_as_words() {
+        assert_eq!(pattern_word("(?i)password").as_deref(), Some("password"));
+        assert_eq!(pattern_word(r"(?i)a\.b").as_deref(), Some("a.b"));
+        assert_eq!(pattern_word(r"(?i)\d+"), None);
+        assert_eq!(pattern_word("(?i)pass.*word"), None);
+        assert_eq!(pattern_word("password"), None);
+        assert_eq!(pattern_word("(?i)"), None);
+        assert_eq!(split_words(" a ,, b, a "), vec!["a", "b"]);
     }
 }
 

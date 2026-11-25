@@ -57,7 +57,7 @@ impl Sensitive {
             Sensitive::Card => crate::i18n::t("Card number"),
             Sensitive::Password => crate::i18n::t("Password"),
             Sensitive::SecretKey => crate::i18n::t("Secret key"),
-            Sensitive::Manual => crate::i18n::t("Temporary"),
+            Sensitive::Manual => crate::i18n::tc("item", "Temporary"),
         }
     }
 }
@@ -350,7 +350,11 @@ pub struct Settings {
     pub auto_paste: bool,
     pub save_text: bool,
     pub save_images: bool,
+    /// Remove unpinned items older than this many days (0: off).
     pub max_age_days: u32,
+    /// The number shown beside "Remove items older than" while that is off, offered again when
+    /// it is ticked. Added in 0.3: older settings files get the default.
+    pub max_age_days_last: u32,
     pub detect_sensitive: bool,
     pub sensitive_action: SensitiveAction,
     pub sensitive_ttl_secs: u32,
@@ -462,6 +466,7 @@ impl Default for Settings {
             save_text: true,
             save_images: true,
             max_age_days: 0,
+            max_age_days_last: 30,
             detect_sensitive: true,
             sensitive_action: SensitiveAction::Expire,
             sensitive_ttl_secs: 60,
@@ -835,6 +840,30 @@ impl Store {
             }
         }
         Ok(v)
+    }
+
+    /// Write a new value for an existing secret ("Change value…", #61). The name, dates, use
+    /// count and its history entry (with its pin) stay as they are: only the value in the vault
+    /// and its fingerprint change. Nothing changes if the vault refuses the new value.
+    pub fn change_secret_value(&mut self, id: u64, value: &str) -> Result<(), String> {
+        if !self.secrets.iter().any(|x| x.id == id) {
+            return Err("this secret no longer exists".into());
+        }
+        if value.is_empty() {
+            return Err("the new value is empty".into());
+        }
+        self.vault.set(id, value)?;
+        if self.fp_key.is_none() {
+            self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
+        }
+        let fp = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
+            m.fp = fp;
+        }
+        // Plain copies of the new value in the history now show as this secret.
+        self.absorb_plain_copies();
+        self.touch();
+        Ok(())
     }
 
     pub fn delete_secret(&mut self, id: u64) -> Result<(), String> {
@@ -1851,6 +1880,50 @@ mod tests {
         s.delete_secret(id).unwrap();
         assert!(s.secrets.is_empty());
         assert!(s.vault.get(id).is_err());
+    }
+
+    #[test]
+    fn change_secret_value_keeps_name_pin_and_history_entry() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("Wi-Fi at home", "old-pass-1").unwrap();
+        s.use_secret(id).unwrap();
+        s.set_secret_pinned(id, true);
+        let (created, uses) = (s.secrets[0].created, s.secrets[0].uses);
+        let entry = s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id);
+        let old_fp = s.secrets[0].fp;
+
+        s.change_secret_value(id, "new-pass-2").unwrap();
+        assert_eq!(s.vault.get(id).unwrap(), "new-pass-2");
+        assert_eq!(s.secrets.len(), 1);
+        assert_eq!(s.secrets[0].id, id);
+        assert_eq!(s.secrets[0].name, "Wi-Fi at home");
+        assert_eq!((s.secrets[0].created, s.secrets[0].uses), (created, uses));
+        assert_ne!(s.secrets[0].fp, old_fp, "the fingerprint follows the new value");
+        assert!(s.secret_pinned(id), "the pin in the history stays");
+        assert_eq!(s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id), entry, "same history entry");
+        // Copies of the new value are recognised as this secret; the old value no longer is.
+        assert_eq!(s.secret_for_text("new-pass-2"), Some(id));
+        assert_eq!(s.secret_for_text("old-pass-1"), None);
+    }
+
+    #[test]
+    fn change_secret_value_absorbs_plain_copies_of_the_new_value() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("Token", "first").unwrap();
+        s.add_text("ghp_second_value_123".into());
+        s.change_secret_value(id, "ghp_second_value_123").unwrap();
+        assert!(s.clips.iter().all(|c| c.text() != Some("ghp_second_value_123")));
+        assert_eq!(s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(), 1);
+    }
+
+    #[test]
+    fn change_secret_value_refuses_unknown_or_empty() {
+        let mut s = Store::empty(None);
+        let id = s.add_secret("PIN", "1234").unwrap();
+        assert!(s.change_secret_value(id + 100, "x").is_err());
+        assert!(s.vault.get(id + 100).is_err(), "nothing written for an unknown id");
+        assert!(s.change_secret_value(id, "").is_err());
+        assert_eq!(s.vault.get(id).unwrap(), "1234");
     }
 
     #[test]

@@ -157,7 +157,7 @@ impl ShelfApp {
                                 match crate::importer::read_snippets_file(&path) {
                                     Ok(found) => {
                                         let (f, n) = crate::importer::add_folders(&mut self.store.lock().unwrap(), found);
-                                        toast = Some((ToastKind::Success, tf("Added {} folders with {} snippets.", &[&f, &n]), None));
+                                        toast = Some((ToastKind::Success, crate::importer::added_message(f, n), None));
                                     }
                                     Err(e) => toast = Some((ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e))),
                                 }
