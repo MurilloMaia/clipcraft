@@ -768,6 +768,12 @@ impl ShelfApp {
         if std::env::var("CLIPCRAFT_OPEN_PICKER").is_ok() {
             app.open_app_picker();
         }
+        // Check pictures only: pasting blocked by macOS, as after choosing an item without the
+        // Accessibility permission (the History banner, Settings → General and About).
+        if screenshot.is_some() && std::env::var_os("CLIPCRAFT_PASTE_BLOCKED").is_some() {
+            platform::force_paste_blocked();
+            app.paste_blocked = true;
+        }
         app.settings_section = crate::settings_ui::Section::from_name(
             std::env::var("CLIPCRAFT_START_TAB").ok().as_deref().and_then(|t| t.strip_prefix("settings:")).unwrap_or(""),
         );

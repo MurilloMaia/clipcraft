@@ -124,8 +124,19 @@ pub fn key_label(name: &str) -> String {
     }
 }
 
+/// Check pictures only (`--screenshot` with CLIPCRAFT_PASTE_BLOCKED=1): act as if macOS has
+/// not allowed pasting, so the "Not allowed to paste yet" texts can be rendered.
+static FORCE_NO_PASTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn force_paste_blocked() {
+    FORCE_NO_PASTE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether this app may press keys in other apps (macOS: Accessibility permission).
 pub fn can_paste() -> bool {
+    if FORCE_NO_PASTE.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     #[cfg(target_os = "macos")]
     {
         unsafe { AXIsProcessTrusted() }

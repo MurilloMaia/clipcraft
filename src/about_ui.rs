@@ -311,8 +311,19 @@ impl ShelfApp {
             } else {
                 tf("Not allowed to paste yet: switch on “{}” under Privacy & Security → Accessibility.", &[&who])
             };
-            if status(ui, Some(ok), &text, (!ok).then_some("Open Accessibility settings")) {
-                crate::platform::open_paste_permission_settings();
+            status(ui, Some(ok), &text, None);
+            if !ok {
+                ui.indent("paste-permission", |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if th::ghost_button(ui, "Ask for permission", false).clicked() {
+                            crate::platform::ask_paste_permission();
+                        }
+                        if th::ghost_button(ui, "Open Accessibility settings", false).clicked() {
+                            crate::platform::open_paste_permission_settings();
+                        }
+                    });
+                    crate::views::paste_permission_hints(ui, &who);
+                });
             }
         }
         match (&self.tray_error, st.show_tray, self.tray.is_some()) {
