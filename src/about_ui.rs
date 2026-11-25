@@ -195,7 +195,7 @@ impl ShelfApp {
         }
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            if let Some(r) = newer.as_ref().filter(|r| !r.url.is_empty()) {
+            if let Some(r) = newer.as_ref().filter(|r| crate::update::is_release_page(&r.url)) {
                 if th::ghost_icon(ui, Some(Icon::Expand), "Open the release page", false).on_hover_text(&r.url).clicked() {
                     crate::platform::open_url(&r.url);
                 }

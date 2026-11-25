@@ -70,8 +70,14 @@ exact headers against a local fake server (`checks_a_local_fake_feed`).
 ## TLS
 
 The requests are made with [ureq](https://crates.io/crates/ureq). On macOS and Windows it
-uses the system's TLS (Security.framework, SChannel). On Linux it uses rustls with the
-Mozilla root certificates. None of the three platforms needs OpenSSL.
+uses the system's TLS (Security.framework, SChannel). On Linux it uses rustls. On all three,
+certificates are always verified, against the Mozilla root list built into the app, and a
+redirect may never leave https. None of the three platforms needs OpenSSL. Like most
+programs, the check honours the `HTTPS_PROXY` / `ALL_PROXY` environment variables when
+they are set.
+
+"Open the release page" opens only `https://github.com/MurilloMaia/clipcraft/releases/…`
+links. Any other link in the answer is dropped.
 
 ## Checking it by hand
 

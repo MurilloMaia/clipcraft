@@ -21,6 +21,16 @@ use std::time::Duration;
 /// Where the latest published release is read from. One place, so it can move later.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest";
 
+/// The only pages "Open the release page" ever opens: this repository's, on github.com.
+const RELEASE_PAGES: &str = "https://github.com/MurilloMaia/clipcraft/releases/";
+
+/// Is `url` one of this repository's release pages (https, github.com)? Anything else, even
+/// from GitHub's answer or a hand-edited settings.json, is never opened.
+pub fn is_release_page(url: &str) -> bool {
+    url.strip_prefix(RELEASE_PAGES)
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains(['\\', '@', ' ']) && !rest.contains(".."))
+}
+
 /// The longest one check may take, from connecting to the last byte.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -180,8 +190,8 @@ pub fn decide(body: &[u8], current: &str) -> Outcome {
     if !is_newer(&v.to_string(), current) {
         return Outcome::UpToDate;
     }
-    // Only a web page is ever opened from here.
-    let url = r.html_url.filter(|u| u.starts_with("https://")).unwrap_or_default();
+    // Only this repository's release page is ever opened from here.
+    let url = r.html_url.filter(|u| is_release_page(u)).unwrap_or_default();
     Outcome::Available(Release { version: v.to_string(), url, notes: shorten(r.body.as_deref().unwrap_or(""), MAX_NOTES) })
 }
 
@@ -204,6 +214,8 @@ pub fn fetch(url: &str, timeout: Duration) -> Fetched {
         .http_status_as_error(false)
         .user_agent(user_agent())
         .max_redirects(3)
+        // A redirect may never leave https (the tests' fake feed is plain http on 127.0.0.1).
+        .https_only(url.starts_with("https://"))
         .tls_config(tls.build())
         .build()
         .into();
@@ -414,11 +426,22 @@ mod tests {
         v["prerelease"] = true.into();
         assert_eq!(decide(v.to_string().as_bytes(), "0.4.1"), Outcome::UpToDate);
         assert!(matches!(decide(v.to_string().as_bytes(), "0.5.0-beta.1"), Outcome::Available(_)));
-        // A link that isn't a web page is dropped; the version still shows.
+        // A link that isn't this repository's release page is dropped; the version still shows.
         v["prerelease"] = false.into();
-        v["html_url"] = "file:///etc/passwd".into();
-        let Outcome::Available(r) = decide(v.to_string().as_bytes(), "0.4.1") else { panic!() };
-        assert_eq!(r.url, "");
+        for bad in [
+            "file:///etc/passwd",
+            "http://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0",
+            "https://evil.example/MurilloMaia/clipcraft/releases/tag/v0.5.0",
+            "https://github.com.evil.example/MurilloMaia/clipcraft/releases/tag/v0.5.0",
+            "https://github.com/someone-else/clipcraft/releases/tag/v0.5.0",
+            "https://github.com/MurilloMaia/clipcraft/releases/",
+            "https://github.com/MurilloMaia/clipcraft/releases/../../../x",
+        ] {
+            v["html_url"] = bad.into();
+            let Outcome::Available(r) = decide(v.to_string().as_bytes(), "0.4.1") else { panic!() };
+            assert_eq!(r.url, "", "{bad}");
+        }
+        assert!(is_release_page("https://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0"));
         // Very long notes are shortened.
         v["body"] = "line\n".repeat(5000).into();
         let Outcome::Available(r) = decide(v.to_string().as_bytes(), "0.4.1") else { panic!() };
@@ -561,6 +584,19 @@ mod tests {
         assert_eq!(check(&url, "0.4.1", QUICK), Outcome::Failed(Failure::BadData));
         let (url, _) = fake_feed(Some("garbage that is not HTTP\r\n\r\n".into()));
         assert!(matches!(check(&url, "0.4.1", QUICK), Outcome::Failed(_)));
+    }
+
+    #[test]
+    fn huge_answers_are_refused() {
+        // More than MAX_BODY: refused, not read into memory.
+        let notes = "x".repeat(2 * MAX_BODY as usize);
+        let body = serde_json::json!({"tag_name": "v99.0.0", "body": notes}).to_string();
+        let (url, _) = fake_feed(Some(http("200 OK", &body)));
+        assert_eq!(check(&url, "0.4.1", QUICK), Outcome::Failed(Failure::BadData));
+        // Just under the limit, one long line with no line breaks: kept, shortened.
+        let body = serde_json::json!({"tag_name": "v99.0.0", "body": "é".repeat(400_000)}).to_string();
+        let Outcome::Available(r) = decide(body.as_bytes(), "0.4.1") else { panic!() };
+        assert!(r.notes.chars().count() <= MAX_NOTES + 2);
     }
 
     #[test]
