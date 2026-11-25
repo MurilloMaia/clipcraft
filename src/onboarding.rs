@@ -230,7 +230,7 @@ impl ShelfApp {
                 match importer::read_snippets_file(&path) {
                     Ok(folders) => {
                         let (f, n) = importer::add_folders(&mut self.store.lock().unwrap(), folders);
-                        w.message = Some(Ok(tf("Added {} folders with {} snippets.", &[&f, &n])));
+                        w.message = Some(Ok(importer::added_message(f, n)));
                     }
                     Err(e) => w.message = Some(Err(e)),
                 }

@@ -426,7 +426,13 @@ pub fn ago(t: u64) -> String {
         10..=59 => crate::i18n::tf("{}s ago", &[&d]),
         60..=3599 => crate::i18n::tf("{} min ago", &[&(d / 60)]),
         3600..=86_399 => crate::i18n::tf("{} h ago", &[&(d / 3600)]),
-        _ => crate::i18n::tf("{} d ago", &[&(d / 86_400)]),
+        // Short in English for the History row ("3 d ago"); Portuguese needs "há 1 dia" / "há 3
+        // dias", so one day has its own entry (#40).
+        _ => {
+            let n = d / 86_400;
+            let template = if n == 1 { crate::i18n::tc("one", "{} d ago") } else { crate::i18n::t("{} d ago") };
+            template.replacen("{}", &n.to_string(), 1)
+        }
     }
 }
 
@@ -883,6 +889,20 @@ pub fn add_demo_items(s: &mut Store, n: usize) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn days_ago_in_both_languages() {
+        use crate::i18n::{Language, set_language};
+        let now = crate::store::now_secs();
+        set_language(Language::English);
+        assert_eq!(super::ago(now - 86_400 - 5), "1 d ago");
+        assert_eq!(super::ago(now - 3 * 86_400 - 5), "3 d ago");
+        set_language(Language::Portuguese);
+        assert_eq!(super::ago(now - 86_400 - 5), "há 1 dia");
+        assert_eq!(super::ago(now - 3 * 86_400 - 5), "há 3 dias");
+        assert_eq!(super::ago(now - 32), "há 32 s");
+        set_language(Language::English);
+    }
     use eframe::egui;
 
     /// #39: the time beside a temporary item's ring, up to the hour the setting allows.

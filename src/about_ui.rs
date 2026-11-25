@@ -63,6 +63,9 @@ fn tile(ui: &mut egui::Ui, icon: Icon, color: Color32, number: String, label: &s
 }
 
 /// One "is it working?" line. Returns true if its action button was clicked.
+///
+/// The text wraps beside its icon, and the action button sits on its own line under the text
+/// at normal size, so a long line never pushes the card wider than the window (#30).
 fn status(ui: &mut egui::Ui, ok: Option<bool>, text: &str, action: Option<&str>) -> bool {
     let pal = th::pal(ui.ctx());
     let (icon, color) = match ok {
@@ -71,16 +74,40 @@ fn status(ui: &mut egui::Ui, ok: Option<bool>, text: &str, action: Option<&str>)
         None => (Icon::Info, pal.weak),
     };
     let mut clicked = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_top(|ui| {
         crate::icons::show(ui, icon, 14.0, color);
-        ui.add(egui::Label::new(RichText::new(text).color(pal.text)).wrap());
-        if let Some(a) = action {
-            if ui.small_button(t(a)).clicked() {
-                clicked = true;
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(RichText::new(text).color(pal.text)).wrap());
+            if let Some(a) = action {
+                ui.add_space(2.0);
+                if th::ghost_button(ui, a, false).clicked() {
+                    clicked = true;
+                }
+                ui.add_space(2.0);
             }
-        }
+        });
     });
     clicked
+}
+
+/// "macOS, Apple silicon" instead of "macOS (aarch64)": the system and the kind of processor
+/// in plain words. "Copy support details" still gives the exact names.
+fn platform_label(os: &str, arch: &str) -> String {
+    let os_name = match os {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    };
+    let chip = match (os, arch) {
+        ("macos", "aarch64") => "Apple silicon",
+        ("macos", "x86_64") => "Intel",
+        (_, "x86_64") => t("64-bit Intel or AMD"),
+        (_, "x86") => t("32-bit Intel or AMD"),
+        (_, "aarch64") => t("64-bit ARM"),
+        (_, other) => other,
+    };
+    format!("{os_name}, {chip}")
 }
 
 fn heading(ui: &mut egui::Ui, text: &str) {
@@ -131,17 +158,8 @@ impl ShelfApp {
             crate::icons::paint_at(ui.painter(), Icon::Clipboard, r.center(), 24.0, pal.on_primary);
             ui.vertical(|ui| {
                 ui.label(RichText::new("ClipCraft").size(22.0).strong().color(pal.strong));
-                let os = match std::env::consts::OS {
-                    "macos" => "macOS",
-                    "windows" => "Windows",
-                    "linux" => "Linux",
-                    other => other,
-                };
-                ui.label(
-                    RichText::new(tf("Version {} · {} ({})", &[&env!("CARGO_PKG_VERSION"), &os, &std::env::consts::ARCH]))
-                        .size(12.0)
-                        .color(pal.weak),
-                );
+                let os = platform_label(std::env::consts::OS, std::env::consts::ARCH);
+                ui.label(RichText::new(tf("Version {} · {}", &[&env!("CARGO_PKG_VERSION"), &os])).size(12.0).color(pal.weak));
             });
         });
         ui.add_space(4.0);
@@ -231,7 +249,7 @@ impl ShelfApp {
             Some(dir) => {
                 let how = if in_db { t("a database (it can't be corrupted by a sudden shutdown)") } else { t("a plain file") };
                 status(ui, Some(true), &tf("History is saved in {} — {} on disk.", &[&how, &human_size(disk)]), None);
-                ui.label(RichText::new(dir.display().to_string()).monospace().size(11.0).color(pal.weak));
+                ui.add(egui::Label::new(RichText::new(dir.display().to_string()).monospace().size(11.0).color(pal.weak)).wrap());
             }
             None => {
                 status(ui, None, t("Sample data only: nothing is saved."), None);
@@ -271,7 +289,7 @@ impl ShelfApp {
         ] {
             ui.horizontal(|ui| {
                 crate::icons::show(ui, icon, 14.0, pal.primary);
-                ui.label(RichText::new(t(line)).size(12.5).color(pal.text));
+                ui.add(egui::Label::new(RichText::new(t(line)).size(12.5).color(pal.text)).wrap());
             });
         }
 
@@ -338,6 +356,17 @@ impl ShelfApp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn platform_in_plain_words() {
+        use super::platform_label;
+        assert_eq!(platform_label("macos", "aarch64"), "macOS, Apple silicon");
+        assert_eq!(platform_label("macos", "x86_64"), "macOS, Intel");
+        assert_eq!(platform_label("windows", "x86_64"), "Windows, 64-bit Intel or AMD");
+        assert_eq!(platform_label("windows", "aarch64"), "Windows, 64-bit ARM");
+        assert_eq!(platform_label("linux", "x86_64"), "Linux, 64-bit Intel or AMD");
+        assert_eq!(platform_label("freebsd", "riscv64"), "freebsd, riscv64");
+    }
+
     #[test]
     fn sizes_read_well() {
         assert_eq!(super::human_size(512), "512 B");
