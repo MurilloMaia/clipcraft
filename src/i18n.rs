@@ -92,4 +92,16 @@ mod tests {
         set_language(Language::English);
         assert_eq!(t("History"), "History");
     }
+
+    /// The table becomes a map, so a repeated English text silently keeps only the last
+    /// translation (#12: "Saved" was both a date label and a folder name).
+    #[test]
+    fn no_english_text_is_translated_twice() {
+        let mut seen = std::collections::HashSet::new();
+        let dups: Vec<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).filter(|en| !seen.insert(*en)).collect();
+        assert!(dups.is_empty(), "translated more than once: {dups:?}");
+        let pt = |en: &str| crate::i18n_pt::PT.iter().find(|(e, _)| *e == en).map(|(_, p)| *p);
+        assert_eq!(pt("Saved on"), Some("Salvo em"));
+        assert_eq!(pt("Saved"), Some("Salvos"));
+    }
 }

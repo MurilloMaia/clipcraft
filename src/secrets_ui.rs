@@ -305,7 +305,7 @@ impl ShelfApp {
                 ui.add_space(10.0);
                 ui.separator();
                 egui::Grid::new("secret-info").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-                    ui.label(RichText::new(crate::i18n::t("Saved")).color(weak));
+                    ui.label(RichText::new(crate::i18n::t("Saved on")).color(weak));
                     ui.label(store::local_time(meta.created));
                     ui.end_row();
                     ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
@@ -387,7 +387,7 @@ impl ShelfApp {
         ui.separator();
         egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
             if let Some(m) = &meta {
-                ui.label(RichText::new(crate::i18n::t("Saved")).color(weak));
+                ui.label(RichText::new(crate::i18n::t("Saved on")).color(weak));
                 ui.label(store::local_time(m.created));
                 ui.end_row();
                 ui.label(RichText::new(crate::i18n::t("Used")).color(weak));
