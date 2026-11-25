@@ -11,6 +11,7 @@ mod i18n;
 mod i18n_pt;
 mod icons;
 mod importer;
+mod keys;
 mod monitor;
 mod onboarding;
 mod platform;

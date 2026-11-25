@@ -1,0 +1,379 @@
+//! The keyboard shortcuts, written down once: the strip shown while ⌘ (Ctrl) is held, and the
+//! full list in Settings → Shortcuts (#32). Also the arrow keys for the lists outside History
+//! (#34).
+
+use crate::theme::{self as th, sc};
+use eframe::egui::{self, FontId, Key, Modifiers, RichText, Sense, pos2, vec2};
+
+/// The screens that have shortcuts of their own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyScreen {
+    /// Everywhere in the full window.
+    Window,
+    History,
+    Snippets,
+    Secrets,
+    Settings,
+    Popup,
+}
+
+impl KeyScreen {
+    pub const ALL: [KeyScreen; 6] =
+        [KeyScreen::Window, KeyScreen::History, KeyScreen::Snippets, KeyScreen::Secrets, KeyScreen::Settings, KeyScreen::Popup];
+
+    fn title(self) -> &'static str {
+        let t = crate::i18n::t;
+        match self {
+            KeyScreen::Window => t("Everywhere in the window"),
+            KeyScreen::History => t("History"),
+            KeyScreen::Snippets => "Snippets",
+            KeyScreen::Secrets => "Secrets",
+            KeyScreen::Settings => t("Settings"),
+            KeyScreen::Popup => t("Quick pop-up"),
+        }
+    }
+}
+
+/// The shortcuts of one screen: (keys as shown on this computer, what they do). Enter is
+/// "Paste" or "Copy", as on the main button, by the "Paste automatically" setting (#27).
+pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)> {
+    let t = crate::i18n::t;
+    let enter = t(crate::app::enter_label(auto_paste));
+    let quick = if auto_paste { t("Paste item 1–9") } else { t("Copy item 1–9") };
+    match screen {
+        KeyScreen::Window => vec![
+            (sc("⌥⌘", "← →"), t("Previous / next tab")),
+            (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
+            (sc("⌘", ","), t("Settings")),
+            (sc("⌥⌘", "P"), t("Pause or resume saving")),
+            (crate::app::clear_keys_label(), t("Clear history…")),
+            (sc("⌘", "Q"), t("Quit ClipCraft")),
+        ],
+        KeyScreen::History => vec![
+            (sc("⌘", "F"), t("Search")),
+            ("↑ ↓".to_string(), t("Move")),
+            ("⏎".to_string(), enter),
+            (sc("⌘", "⏎"), t("Copy only")),
+            (sc("⌘", "1–9"), quick),
+            (sc("⌘", "P"), t("Pin / unpin")),
+            (sc("⌘", "I"), t("Show / hide hidden text")),
+            (sc("⌘", "S"), t("Save to Secrets…")),
+            (sc("⇧⌘", "S"), t("Add to snippets")),
+            (sc("⌘", "T"), t("Make temporary / keep")),
+            (sc("⌘", "E"), t("Code / plain text")),
+            (sc("⇧⌘", "F"), t("Format code")),
+            (sc("⌘", "O"), t("Open in Secrets")),
+            (sc("⌘", "⌫"), t("Delete")),
+            (sc("⌘", "Z"), t("Undo delete")),
+            ("esc".to_string(), t("Clear the search, or hide")),
+        ],
+        KeyScreen::Snippets => vec![
+            ("↑ ↓".to_string(), t("Move")),
+            ("← →".to_string(), t("Folders")),
+            ("⏎".to_string(), enter),
+            (sc("⌘", "⏎"), t("Copy only")),
+            (sc("⌘", "1–9"), quick),
+            (sc("⌘", "N"), t("New snippet")),
+            (sc("⇧⌘", "N"), t("New folder")),
+            (sc("⌘", "E"), t("Code / plain text")),
+            (sc("⇧⌘", "F"), t("Format code")),
+            (sc("⌘", "⌫"), t("Delete snippet")),
+        ],
+        KeyScreen::Secrets => vec![
+            ("↑ ↓".to_string(), t("Move")),
+            ("⏎".to_string(), enter),
+            (sc("⌘", "⏎"), t("Copy only")),
+            (sc("⌘", "1–9"), quick),
+            (sc("⌘", "N"), t("New secret")),
+            (sc("⌘", "I"), t("Show / hide")),
+            (sc("⌘", "P"), t("Pin in history")),
+            (sc("⌘", "⌫"), t("Delete")),
+        ],
+        KeyScreen::Settings => vec![(sc("⌥⌘", "↑ ↓"), t("Previous / next section"))],
+        // The same keys as in the window (#31).
+        KeyScreen::Popup => vec![
+            ("⏎".to_string(), enter),
+            (sc("⌘", "⏎"), t("Copy only")),
+            (sc("⌘", "1–9"), quick),
+            ("⇥".to_string(), t("History / Snippets")),
+            (sc("⌘", "P"), t("Pin / unpin")),
+            (sc("⌘", "I"), t("Show / hide hidden text")),
+            (sc("⌘", "S"), t("Save to Secrets…")),
+            (sc("⌘", "⌫"), t("Delete")),
+            (sc("⌃", "Space"), t("Preview panel")),
+            (crate::app::clear_keys_label(), t("Clear history…")),
+            (sc("⌘", ","), t("Settings")),
+            ("esc".to_string(), t("Close")),
+        ],
+    }
+}
+
+/// The lines for the strip: the screen's own first, then the ones that work everywhere.
+pub fn strip_lines(tab: crate::app::Tab, popup: bool, auto_paste: bool) -> Vec<(String, &'static str)> {
+    if popup {
+        return lines(KeyScreen::Popup, auto_paste);
+    }
+    let own = match tab {
+        crate::app::Tab::History => KeyScreen::History,
+        crate::app::Tab::Snippets => KeyScreen::Snippets,
+        crate::app::Tab::Secrets => KeyScreen::Secrets,
+        crate::app::Tab::Settings => KeyScreen::Settings,
+    };
+    let mut out = lines(own, auto_paste);
+    out.extend(lines(KeyScreen::Window, auto_paste));
+    out
+}
+
+/// How many columns of at least `min_col` points fit in `width` (one to four).
+pub fn columns(width: f32, min_col: f32) -> usize {
+    ((width / min_col).floor() as usize).clamp(1, 4)
+}
+
+pub const STRIP_ROW_H: f32 = 18.0;
+
+/// The minimum width of one column of the strip.
+pub const STRIP_MIN_COL: f32 = 210.0;
+
+/// How tall the strip's list is: every row when they fit in `max_h`, else as many whole rows
+/// as fit (at least two), and the rest scrolls. The list it documents keeps the room (#32).
+pub fn strip_body_height(lines: usize, width: f32, max_h: f32) -> f32 {
+    let rows = lines.div_ceil(columns(width, STRIP_MIN_COL));
+    let fit = ((max_h / STRIP_ROW_H).floor() as usize).max(2);
+    rows.min(fit) as f32 * STRIP_ROW_H
+}
+
+/// The shortcuts in columns, filled top to bottom. Each column's keys get the room they need,
+/// and a description that doesn't fit what is left ends in "…": nothing is drawn over anything.
+pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_col: f32) {
+    if lines.is_empty() {
+        return;
+    }
+    let pal = th::pal(ui.ctx());
+    let w = ui.available_width();
+    let cols = columns(w, min_col);
+    let col_w = w / cols as f32;
+    let rows = lines.len().div_ceil(cols);
+    let (rect, _) = ui.allocate_exact_size(vec2(w, rows as f32 * STRIP_ROW_H), Sense::hover());
+    let painter = ui.painter_at(rect);
+    // Proportional letters for the keys too: in the mono font "⌘O" looks like "⌘0".
+    let key_font = FontId::proportional(12.0);
+    for (c, chunk) in lines.chunks(rows).enumerate() {
+        let x = rect.left() + c as f32 * col_w;
+        let keys: Vec<_> = chunk.iter().map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.primary)).collect();
+        let key_w = keys.iter().map(|g| g.size().x).fold(0.0, f32::max) + 10.0;
+        for (r, ((_, what), key)) in chunk.iter().zip(keys).enumerate() {
+            let y = rect.top() + (r as f32 + 0.5) * STRIP_ROW_H;
+            painter.galley(pos2(x, y - key.size().y / 2.0), key, pal.primary);
+            let mut job = egui::text::LayoutJob::simple_singleline(what.to_string(), FontId::proportional(12.0), pal.text);
+            job.wrap.max_width = (col_w - key_w - 12.0).max(10.0);
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            job.wrap.overflow_character = Some('…');
+            let g = ui.fonts_mut(|f| f.layout_job(job));
+            painter.galley(pos2(x + key_w, y - g.size().y / 2.0), g, pal.text);
+        }
+    }
+}
+
+/// The full list for Settings → Shortcuts: every screen, read-only.
+pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
+    let pal = th::pal(ui.ctx());
+    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(14.0).strong().color(pal.strong));
+    ui.add(
+        egui::Label::new(
+            RichText::new(crate::i18n::t("Every shortcut inside ClipCraft. The shortcuts above work from any app; these work while ClipCraft is in front."))
+                .size(12.0)
+                .color(pal.weak),
+        )
+        .wrap(),
+    );
+    ui.add_space(6.0);
+    for screen in KeyScreen::ALL {
+        ui.add_space(4.0);
+        ui.label(RichText::new(screen.title()).size(12.5).strong().color(pal.text));
+        egui::Grid::new(("shortcut-reference", screen as u8)).num_columns(2).spacing([16.0, 3.0]).striped(true).show(ui, |ui| {
+            for (keys, what) in lines(screen, auto_paste) {
+                ui.label(RichText::new(keys).size(12.0).color(pal.primary));
+                ui.add(egui::Label::new(RichText::new(what).size(12.0).color(pal.text)).wrap());
+                ui.end_row();
+            }
+        });
+    }
+}
+
+/// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
+/// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
+/// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
+pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> crate::app::ListKeys {
+    let text_focused = ctx.text_edit_focused();
+    let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
+    if text_focused && !search_focused {
+        return crate::app::ListKeys::default();
+    }
+    let delete = crate::app::list_may_take_edit_keys(text_focused, search_focused, search);
+    let keys = ctx.input_mut(|i| {
+        let mut k = crate::app::ListKeys {
+            up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
+            down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
+            left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
+            right: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowRight),
+            enter: i.consume_key(Modifiers::NONE, Key::Enter),
+            copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
+            quick: None,
+            new_folder: i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::N),
+            new: false,
+            delete: delete && i.consume_key(Modifiers::COMMAND, Key::Backspace),
+            show: i.consume_key(Modifiers::COMMAND, Key::I),
+            pin: i.consume_key(Modifiers::COMMAND, Key::P),
+        };
+        k.new = i.consume_key(Modifiers::COMMAND, Key::N);
+        let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+        for (n, key) in digits.iter().enumerate() {
+            if i.consume_key(Modifiers::COMMAND, *key) {
+                k.quick = Some(n);
+            }
+        }
+        k
+    });
+    if search_focused && (keys.up || keys.down) {
+        keep_focus(ctx);
+    }
+    keys
+}
+
+/// ↑ ↓ in a one-line text field also ask egui to move the focus to the widget above or below.
+/// When the list took the arrow, the search box keeps the focus, so typing goes on there.
+pub fn keep_focus(ctx: &egui::Context) {
+    ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key, modifiers: Modifiers) -> egui::RawInput {
+        egui::RawInput {
+            events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            ..Default::default()
+        }
+    }
+
+    /// One Snippets / Secrets frame: the keys are read first, then the search box and another
+    /// text field (a snippet's title, say) are drawn; `focus` picks which one has the focus.
+    fn list_frame(ctx: &egui::Context, input: egui::RawInput, search: &mut String, other: &mut String, focus_search: bool) -> crate::app::ListKeys {
+        let id = egui::Id::unique("test-list-search");
+        let mut keys = crate::app::ListKeys::default();
+        let mut out = ctx.run_ui(input, |ui| {
+            keys = take_list_keys(ui.ctx(), Some(id), search);
+            let s = ui.add(egui::TextEdit::singleline(search).id(id));
+            let o = ui.add(egui::TextEdit::singleline(other));
+            if focus_search { s.request_focus() } else { o.request_focus() }
+        });
+        out.textures_delta.clear();
+        keys
+    }
+
+    #[test]
+    fn a_focused_search_box_counts_as_a_text_field() {
+        // #34 reproduced: the old check ("any text field focused → no list keys") is true while
+        // the search box has the focus, so ↓ and Enter did nothing after typing a query.
+        let ctx = egui::Context::default();
+        let (mut search, mut other) = ("gh".to_string(), String::new());
+        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, true);
+        assert!(ctx.text_edit_focused());
+    }
+
+    #[test]
+    fn arrows_and_enter_reach_the_list_from_its_search_box() {
+        let ctx = egui::Context::default();
+        let (mut search, mut other) = ("gh".to_string(), String::new());
+        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, true);
+        assert!(list_frame(&ctx, press(Key::ArrowDown, Modifiers::NONE), &mut search, &mut other, true).down);
+        assert!(list_frame(&ctx, press(Key::ArrowUp, Modifiers::NONE), &mut search, &mut other, true).up);
+        assert!(list_frame(&ctx, press(Key::Enter, Modifiers::NONE), &mut search, &mut other, true).enter);
+        assert!(list_frame(&ctx, press(Key::Enter, Modifiers::COMMAND), &mut search, &mut other, true).copy_only);
+        // ← → move the text cursor, and ⌘⌫ edits the text that is there.
+        assert!(!list_frame(&ctx, press(Key::ArrowLeft, Modifiers::NONE), &mut search, &mut other, true).left);
+        assert!(!list_frame(&ctx, press(Key::Backspace, Modifiers::COMMAND), &mut search, &mut other, true).delete);
+        assert_ne!(search, "gh", "⌘⌫ never reached the search box");
+        // Enter left the focus in the box.
+        assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("test-list-search"))));
+    }
+
+    #[test]
+    fn other_text_fields_keep_their_keys() {
+        let ctx = egui::Context::default();
+        let (mut search, mut other) = (String::new(), "Title".to_string());
+        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, false);
+        let k = list_frame(&ctx, press(Key::ArrowDown, Modifiers::NONE), &mut search, &mut other, false);
+        assert!(!k.down && !k.enter && !k.delete);
+        let k = list_frame(&ctx, press(Key::Enter, Modifiers::NONE), &mut search, &mut other, false);
+        assert!(!k.enter);
+    }
+
+    #[test]
+    fn without_a_text_field_every_key_goes_to_the_list() {
+        let ctx = egui::Context::default();
+        let mut k = crate::app::ListKeys::default();
+        let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| k = take_list_keys(ui.ctx(), None, ""));
+        out.textures_delta.clear();
+        assert!(k.left);
+    }
+
+    #[test]
+    fn every_screen_lists_its_shortcuts_once() {
+        for screen in KeyScreen::ALL {
+            let l = lines(screen, true);
+            assert!(!l.is_empty());
+            let mut keys: Vec<&str> = l.iter().map(|(k, _)| k.as_str()).collect();
+            keys.sort();
+            let n = keys.len();
+            keys.dedup();
+            assert_eq!(keys.len(), n, "{screen:?} lists a key twice");
+        }
+    }
+
+    #[test]
+    fn window_and_popup_share_the_item_keys() {
+        // #31: one set of keys for the same actions.
+        let popup = lines(KeyScreen::Popup, true);
+        let history = lines(KeyScreen::History, true);
+        for what in ["Pin / unpin", "Delete", "Show / hide hidden text", "Save to Secrets…", "Copy only", "Paste item 1–9", "Paste"] {
+            let key = |l: &[(String, &str)]| l.iter().find(|(_, w)| *w == crate::i18n::t(what)).map(|(k, _)| k.clone());
+            assert_eq!(key(&popup), key(&history), "{what}");
+            assert!(key(&popup).is_some(), "{what} missing from the pop-up");
+        }
+    }
+
+    #[test]
+    fn enter_follows_the_paste_setting() {
+        // #27's wording: "Paste" or "Copy", never "Use".
+        for (auto, enter, quick) in [(true, "Paste", "Paste item 1–9"), (false, "Copy", "Copy item 1–9")] {
+            for screen in [KeyScreen::History, KeyScreen::Snippets, KeyScreen::Secrets, KeyScreen::Popup] {
+                let l = lines(screen, auto);
+                assert!(l.iter().any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)), "{screen:?}");
+                assert!(l.iter().any(|(_, w)| *w == crate::i18n::t(quick)), "{screen:?}");
+                assert!(l.iter().all(|(_, w)| !w.starts_with("Use")), "{screen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn strip_columns_fit_the_width() {
+        assert_eq!(columns(900.0, 210.0), 4);
+        assert_eq!(columns(760.0, 210.0), 3);
+        assert_eq!(columns(392.0, 210.0), 1);
+        assert_eq!(columns(5000.0, 210.0), 4);
+    }
+
+    #[test]
+    fn the_strip_leaves_the_list_its_room() {
+        // History at 900 × 600: 22 lines in four columns, all shown.
+        let n = strip_lines(crate::app::Tab::History, false, true).len();
+        assert_eq!(strip_body_height(n, 872.0, 180.0), (n.div_ceil(4)) as f32 * STRIP_ROW_H);
+        // A short window: whole rows up to the cap, the rest scrolls.
+        let h = strip_body_height(n, 600.0, 100.0);
+        assert!(h <= 100.0 && h % STRIP_ROW_H == 0.0);
+        assert_eq!(strip_body_height(n, 600.0, 10.0), 2.0 * STRIP_ROW_H);
+    }
+}
