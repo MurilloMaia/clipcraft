@@ -714,8 +714,9 @@ impl ShelfApp {
                     app.sel_snippet = Some(sn.id);
                 }
             }
-            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp or secret.
-            let kind = std::env::var("CLIPCRAFT_SELECT").unwrap_or_default();
+            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp or secret
+            // (check pictures only: read with --screenshot alone).
+            let kind = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok()).unwrap_or_default();
             let found = s.clips.iter().find(|c| match kind.as_str() {
                 "text" => c.text().is_some() && c.sensitive.is_none() && c.lang.is_none(),
                 "image" => c.is_image(),

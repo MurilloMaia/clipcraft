@@ -55,6 +55,8 @@ screenshot checks). These are read only with `--screenshot`:
   `1.15`, `1.3`).
 - `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.
   `10000`, the largest history limit), to check a long History.
+- `CLIPCRAFT_SELECT=text|image|temp|secret` opens History on the first item of that kind
+  (plain text, a picture, a temporary item, a secret).
 
 ## Data
 
