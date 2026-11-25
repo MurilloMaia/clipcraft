@@ -7,6 +7,7 @@ Tracked on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [m
 2. Then the first impression for people who don't program: onboarding, broken layout, errors that look like success, half-done Portuguese.
 3. Then consistency across screens.
 4. Then fine accessibility and polish.
+5. Updates come after 0.4, because they depend on deciding where releases are published (#73) and on signing the apps (#55, #56).
 
 Within each version, the table is in the suggested order of work. **Effort:** S = a few hours, M = about a day, L = several days. ✋ = found by reading the code: reproduce it by hand first, close it if it doesn't reproduce.
 
@@ -90,6 +91,16 @@ Screen readers, focus, contrast and the low-priority findings.
 | R51 | [#52](https://github.com/MurilloMaia/clipcraft/issues/52) Light theme: background grid too strong behind text | L9 | visual | S |  |
 | R52 | [#53](https://github.com/MurilloMaia/clipcraft/issues/53) "Secret" badge has low contrast in the light theme | L10 | visual, a11y | S |  |
 | R53 | [#54](https://github.com/MurilloMaia/clipcraft/issues/54) Vault errors show raw English system text | L12 | i18n | S |  |
+
+## 0.5 Updates
+
+Tell people when a new version is out, and help them install it.
+
+| | Issue | From review | Labels | Effort | |
+|---|---|---|---|---|---|
+| R57 | [#73](https://github.com/MurilloMaia/clipcraft/issues/73) Decide where update information and downloads are published (the repo is private) | — | distribution, needs-decision | S |  |
+| R58 | [#74](https://github.com/MurilloMaia/clipcraft/issues/74) Check for a new version: once a day and on demand, quiet indicator, no personal data | — | ux, privacy | M |  |
+| R59 | [#75](https://github.com/MurilloMaia/clipcraft/issues/75) Download and install an update: verify SHA-256, hand off per platform, "Restart to update" (needs #55 on macOS) | — | ux, distribution | L |  |
 
 ## Outside the versions: needs the owner
 
