@@ -740,7 +740,6 @@ pub fn setup_style(ctx: &egui::Context) {
     ctx.style_mut_of(egui::Theme::Light, |s| apply(s, &light));
 }
 
-/// Sample history for pictures taken by checks (never the person's real clipboard).
 /// Nothing at all (no history, snippets or secrets), for pictures of the empty states.
 pub fn empty_demo_store() -> Store {
     let mut s = Store::empty(None);
@@ -748,6 +747,7 @@ pub fn empty_demo_store() -> Store {
     s
 }
 
+/// Sample history for pictures taken by checks (never the person's real clipboard).
 pub fn demo_store() -> Store {
     let mut s = Store::empty(None);
     s.settings.theme = ThemeChoice::Dark;

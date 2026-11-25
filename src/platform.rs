@@ -266,11 +266,10 @@ pub fn system_reduces_motion() -> Option<bool> {
     }
     #[cfg(target_os = "linux")]
     {
-        let gnome = std::process::Command::new("gsettings")
-            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()
+        let mut cmd = std::process::Command::new("gsettings");
+        cmd.args(["get", "org.gnome.desktop.interface", "enable-animations"]);
+        // This runs on the UI thread (factory reset), so don't wait long for an answer.
+        let gnome = output_within(&mut cmd, std::time::Duration::from_millis(500))
             .filter(|o| o.status.success())
             .and_then(|o| gnome_animations_reduce(&String::from_utf8_lossy(&o.stdout)));
         let kde = || {
@@ -281,6 +280,26 @@ pub fn system_reduces_motion() -> Option<bool> {
     }
     #[allow(unreachable_code)]
     None
+}
+
+/// Run `cmd` and collect its (short) output, or give up and stop it after `limit`. None when the
+/// command is missing, fails to start or takes too long.
+#[cfg(target_os = "linux")]
+fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> Option<std::process::Output> {
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 /// `gsettings get org.gnome.desktop.interface enable-animations` prints "true" or "false".
