@@ -445,7 +445,7 @@ fn brace_delta(line: &str, lang: Lang) -> (i32, i32) {
     let mut seen_other = false;
     for (tok, r) in tokenize(line, lang) {
         if tok == Tok::Punct {
-            // Neighbouring punctuation comes as one piece ("){"), so look at each character.
+            // Neighboring punctuation comes as one piece ("){"), so look at each character.
             for ch in line[r].chars() {
                 match ch {
                     '{' | '[' | '(' => {

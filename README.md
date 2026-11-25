@@ -65,6 +65,8 @@ screenshot checks). These are read only with `--screenshot`:
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
+  as code.
 
 ## Data
 

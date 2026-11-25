@@ -421,6 +421,66 @@ fn preview_row_fit(ui: &egui::Ui, auto_paste: bool) -> RowFit {
     RowFit::for_room(ui.available_width(), main, second, more)
 }
 
+/// What was pressed in a preview's row of buttons.
+#[derive(Default)]
+pub(crate) struct RowPress {
+    pub how: Option<How>,
+    pub pin: bool,
+    pub delete: bool,
+}
+
+/// The preview's one fixed row of buttons (#28), the same for every History item, secrets
+/// included: the use buttons, Pin, "More ▾" and Delete at the right end. In a narrow panel
+/// Delete, then the second use button, move into "More". `more` adds the item's own actions
+/// to the menu; `delete` is what Delete is called (its tooltip and its line in "More").
+pub(crate) fn preview_row(ui: &mut egui::Ui, auto_paste: bool, pinned: bool, delete: &str, more: impl FnOnce(&mut egui::Ui)) -> RowPress {
+    use crate::icons::Icon;
+    use crate::theme::{Hint, sc};
+    let t = crate::i18n::t;
+    let mut press = RowPress::default();
+    let fit = preview_row_fit(ui, auto_paste);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = PREVIEW_GAP;
+        press.how = use_buttons_in(ui, auto_paste, fit >= RowFit::NoDelete);
+        let pin_tip = if pinned { t("Unpin") } else { t("Pin") };
+        if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).clicked() {
+            press.pin = true;
+        }
+        let button = crate::theme::ghost_button(ui, "More ▾", false).on_hover_text(t("More actions"));
+        egui::Popup::menu(&button)
+            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_min_width(200.0);
+                if fit == RowFit::Tight {
+                    let (label, second) = second_use(auto_paste);
+                    let keys = if auto_paste { sc("⌘", "⏎") } else { String::new() };
+                    if ui.add(egui::Button::new(t(label)).shortcut_text(keys)).clicked() {
+                        press.how = Some(second);
+                        ui.close();
+                    }
+                    ui.separator();
+                }
+                more(ui);
+                if fit < RowFit::All {
+                    ui.separator();
+                    if ui.add(egui::Button::new(RichText::new(t(delete)).color(crate::theme::pal(ui.ctx()).danger)).shortcut_text(sc("⌘", "⌫"))).clicked() {
+                        press.delete = true;
+                        ui.close();
+                    }
+                }
+            });
+        if fit == RowFit::All {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t(delete)).clicked() {
+                    press.delete = true;
+                }
+            });
+        }
+    });
+    press
+}
+
 /// A small icon button drawn in a History row, ending at `right` (#35). Returns its response
 /// and where the next thing to its left ends.
 fn row_icon_button(
@@ -708,7 +768,7 @@ impl ShelfApp {
             app.sel_folder = s.folders.first().map(|f| f.id);
             app.sel_snippet = s.folders.first().and_then(|f| f.snippets.first()).map(|s| s.id);
             // For check pictures: start on the first item shown as code.
-            if std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
+            if screenshot.is_some() && std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
                 if let Some(c) = s.clips.iter().find(|c| c.lang.is_some()) {
                     app.selected = Some(c.id);
                 }
@@ -1908,6 +1968,9 @@ impl ShelfApp {
             .max_size(preview_max)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
             .show(ui, |ui| {
+                // What doesn't fit scrolls here, instead of making the panel (and its divider
+                // line) taller than the room above the shortcuts strip.
+                egui::ScrollArea::vertical().id_salt("preview-panel").auto_shrink([false, false]).show(ui, |ui| {
                 let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
                 match sel {
                     Some(c) => self.preview(ui, ctx, &c, &settings),
@@ -1919,6 +1982,7 @@ impl ShelfApp {
                         });
                     }
                 }
+                });
             });
 
         egui::CentralPanel::default()
@@ -2091,10 +2155,12 @@ impl ShelfApp {
                 };
                 let pal = crate::theme::pal(ctx);
                 virtual_list(ui, "history-list", &heights, reveal, |ui, i| match rows[i] {
-                    ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
+                    ListRow::Pinned(n) => {
+                        crate::views::section_header(ui, "PINNED", pal.pinned, Some(n));
+                    },
                     ListRow::Recent(n) => {
                         ui.add_space(6.0);
-                        crate::views::section_header(ui, "R E C E N T", pal.weak, n);
+                        crate::views::section_header(ui, "RECENT", pal.weak, Some(n));
                     }
                     ListRow::Item { id, num } => {
                         let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { return };
@@ -2521,31 +2587,15 @@ impl ShelfApp {
             ui.add_space(6.0);
         }
 
-        // One row, the same for every item: the buttons never move. In a narrow panel Delete,
-        // then the second use button, move into "More".
-        let mut delete = false;
-        let fit = preview_row_fit(ui, st.auto_paste);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = PREVIEW_GAP;
-            if let Some(how) = use_buttons_in(ui, st.auto_paste, fit >= RowFit::NoDelete) {
-                self.pick(ctx, Pick::Clip(c.id), how);
-            }
-            let pin_tip = if c.pinned { t("Unpin") } else { t("Pin") };
-            if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).clicked() {
-                self.toggle_pin(c.id);
-            }
-            if self.more_menu(ui, ctx, c, fit, st.auto_paste) {
-                delete = true;
-            }
-            if fit == RowFit::All {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t("Delete")).clicked() {
-                        delete = true;
-                    }
-                });
-            }
-        });
-        if delete {
+        // One row, the same for every item: the buttons never move.
+        let press = self.more_menu(ui, ctx, c, st.auto_paste);
+        if let Some(how) = press.how {
+            self.pick(ctx, Pick::Clip(c.id), how);
+        }
+        if press.pin {
+            self.toggle_pin(c.id);
+        }
+        if press.delete {
             self.delete_from_list(ctx, c.id);
             return;
         }
@@ -2661,9 +2711,8 @@ impl ShelfApp {
         });
     }
 
-    /// "More ▾" in the preview (#28): the actions used less often, and what didn't fit in the
-    /// row (`fit`). Returns true when Delete was chosen in it.
-    fn more_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, fit: RowFit, auto_paste: bool) -> bool {
+    /// The preview's row (#28) with "More ▾" holding the actions used less often.
+    fn more_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, auto_paste: bool) -> RowPress {
         use crate::theme::sc;
         let t = crate::i18n::t;
         let text = c.text().is_some();
@@ -2672,23 +2721,8 @@ impl ShelfApp {
         let mut temporary = false;
         let mut lang = None;
         let mut target: Option<Option<u64>> = None;
-        let mut how = None;
-        let mut delete = false;
-        let button = crate::theme::ghost_button(ui, "More ▾", false).on_hover_text(t("More actions"));
-        egui::Popup::menu(&button)
-            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-            ui.set_min_width(200.0);
-            if fit == RowFit::Tight {
-                let (label, second) = second_use(auto_paste);
-                let keys = if auto_paste { sc("⌘", "⏎") } else { String::new() };
-                if ui.add(egui::Button::new(t(label)).shortcut_text(keys)).clicked() {
-                    how = Some(second);
-                    ui.close();
-                }
-                ui.separator();
-            }
+        let store = self.store.clone();
+        let press = preview_row(ui, auto_paste, c.pinned, "Delete", |ui| {
             if text {
                 if ui.add(egui::Button::new(t("Save to Secrets…")).shortcut_text(sc("⌘", "S"))).on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
                     secrets = true;
@@ -2712,7 +2746,7 @@ impl ShelfApp {
                     }
                     ui.separator();
                     if ui.button(t("New folder…")).clicked() {
-                        let mut s = self.store.lock().unwrap();
+                        let mut s = store.lock().unwrap();
                         let id = s.new_id();
                         s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
                         s.touch();
@@ -2727,17 +2761,7 @@ impl ShelfApp {
                         .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                 }
             }
-            if fit < RowFit::All {
-                ui.separator();
-                if ui.add(egui::Button::new(RichText::new(t("Delete")).color(crate::theme::pal(ui.ctx()).danger)).shortcut_text(sc("⌘", "⌫"))).clicked() {
-                    delete = true;
-                    ui.close();
-                }
-            }
         });
-        if let Some(how) = how {
-            self.pick(ctx, Pick::Clip(c.id), how);
-        }
         if secrets {
             self.save_clip_to_secrets(c.id);
         }
@@ -2750,7 +2774,7 @@ impl ShelfApp {
         if let Some(choice) = lang {
             self.apply_lang_choice(ctx, c.id, choice);
         }
-        delete
+        press
     }
 
     /// The languages to show a text item as: "Plain text", "Detect automatically", then each
@@ -2788,8 +2812,8 @@ impl ShelfApp {
 }
 
 /// A label in the details grid: weak, in an 88-point column, right-aligned against its value
-/// (the spec's details grid, #46).
-fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+/// (the spec's details grid, #46). Also used by the secret preview.
+pub(crate) fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     let h = ui.spacing().interact_size.y;
     ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
         ui.set_min_width(DETAIL_LABEL_W);

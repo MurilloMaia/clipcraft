@@ -226,9 +226,9 @@ impl ShelfApp {
         }
         let pal = crate::theme::pal(ctx);
         let wipes_clipboard = self.store.lock().unwrap().settings.clear_system_clipboard;
-        let resp = egui::Modal::new(modal_id).show(ctx, |ui| {
+        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(470.0);
-            ui.heading(crate::i18n::t("Clear history?"));
+            crate::theme::dialog_title(ui, crate::i18n::t("Clear history?"));
             ui.label(crate::i18n::t("This removes what you copied. Pinned items can stay."));
             if wipes_clipboard {
                 ui.label(crate::i18n::t("What is on the system clipboard now is cleared too."));
@@ -370,10 +370,10 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
         };
         ui.colored_label(PRIVATE, msg);
         ui.horizontal_wrapped(|ui| {
-            if ui.button(crate::i18n::t("Ask for permission")).clicked() {
+            if crate::theme::ghost_button(ui, "Ask for permission", false).clicked() {
                 platform::ask_paste_permission();
             }
-            if ui.button(crate::i18n::t("Open Accessibility settings")).clicked() {
+            if crate::theme::ghost_button(ui, "Open Accessibility settings", false).clicked() {
                 platform::open_paste_permission_settings();
             }
         });
@@ -455,15 +455,70 @@ pub fn short_dur(s: u64) -> String {
     }
 }
 
-/// History section header: caps label in its color and a hairline fading to the right.
-pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: usize) {
-    let text = crate::i18n::t(text);
+/// Height of a section header (the spec's 28 points).
+pub const SECTION_HEADER_H: f32 = 28.0;
+
+/// The one section header of the app (#36), for every list and folding part: the label in
+/// capitals with a little letter spacing, in its color (PINNED in amber, the rest weak), a
+/// hairline that fades out to the right, and the count at the right when there is one.
+/// The text goes through `t` and is shown in capitals.
+pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Option<usize>) -> egui::Response {
+    paint_section_header(ui, text, color, count, None)
+}
+
+/// The same header with a chevron that turns as it opens (`openness` from 0 shut to 1
+/// open); it is clickable.
+fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Option<usize>, openness: Option<f32>) -> egui::Response {
+    let text = crate::i18n::t(text).to_uppercase();
     let pal = crate::theme::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+    let sense = if openness.is_some() { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_HEADER_H), sense);
+    // Lit when hovered, or focused from the keyboard (Space / Enter toggles it, as egui's
+    // collapsing header did).
+    let hover = openness.is_some() && (resp.hovered() || resp.has_focus());
+    let color = if hover { crate::theme::lerp(color, pal.strong, 0.5) } else { color };
     let p = ui.painter();
-    let tr = p.text(pos2(rect.left() + 6.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(10.5), color);
-    let ct = p.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), egui::FontId::monospace(10.5), pal.weak);
-    crate::theme::fade_line(p, pos2(tr.right() + 10.0, rect.center().y), pos2(ct.left() - 10.0, rect.center().y), crate::theme::alpha(color, 90));
+    let cy = rect.center().y;
+    let mut left = rect.left() + 6.0;
+    if let Some(t) = openness {
+        // ▸ turning to ▾ (0 to 90 degrees).
+        let c = pos2(left + 4.0, cy);
+        let a = t * std::f32::consts::FRAC_PI_2;
+        let rot = |x: f32, y: f32| c + vec2(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
+        p.add(egui::Shape::convex_polygon(vec![rot(-2.5, -4.0), rot(3.5, 0.0), rot(-2.5, 4.0)], color, Stroke::NONE));
+        left += 16.0;
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&text, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(10.5), color, extra_letter_spacing: 1.2, ..Default::default() });
+    let galley = p.layout_job(job);
+    let tr = egui::Rect::from_min_size(pos2(left, cy - galley.size().y / 2.0), galley.size());
+    p.galley(tr.min, galley, color);
+    let line_end = match count {
+        Some(n) => p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, n.to_string(), egui::FontId::monospace(10.5), pal.weak).left() - 10.0,
+        None => rect.right() - 8.0,
+    };
+    if line_end > tr.right() + 20.0 {
+        crate::theme::fade_line(p, pos2(tr.right() + 10.0, cy), pos2(line_end, cy), crate::theme::alpha(color, 90));
+    }
+    if openness.is_some() {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, ui.is_enabled(), &text));
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// A part that folds away under a section header with a chevron (#36), in place of egui's
+/// own collapsing header. The open state is kept under `id_salt`.
+pub fn fold_section<R>(ui: &mut egui::Ui, id_salt: &str, text: &str, count: Option<usize>, default_open: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
+    let openness = state.openness(ui.ctx());
+    let weak = crate::theme::pal(ui.ctx()).weak;
+    if paint_section_header(ui, text, weak, count, Some(openness)).clicked() {
+        state.toggle(ui);
+    }
+    state.show_body_unindented(ui, add).map(|r| r.inner)
 }
 
 /// How long a text is: "196 characters · 20 words · 9 lines" (the singular for 1).
@@ -477,11 +532,6 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
         parts.push(tn(text.lines().count().max(1), "{} line", "{} lines"));
     }
     parts.join(" · ")
-}
-
-pub fn section_label(ui: &mut egui::Ui, text: &str) {
-    let text = crate::i18n::t(text);
-    ui.label(RichText::new(text).size(11.0).strong().color(ui.visuals().weak_text_color()));
 }
 
 /// A small tinted tag. The text is shown as given (it can be a folder's or a language's name),
@@ -700,11 +750,13 @@ pub fn setup_style(ctx: &egui::Context) {
     let apply = |s: &mut egui::Style, p: &Pal| {
         let v = &mut s.visuals;
         v.panel_fill = p.bg1;
-        v.window_fill = p.bg1;
+        // Menus, drop-downs and tooltips sit raised above the panels (#36); dialogs use
+        // `theme::dialog`.
+        v.window_fill = p.bg2;
         v.faint_bg_color = p.bg2;
         v.extreme_bg_color = p.bg0;
         v.code_bg_color = p.bg0;
-        v.window_stroke = Stroke::new(1.0, p.hair);
+        v.window_stroke = Stroke::new(1.0, p.hair_strong);
         v.hyperlink_color = p.primary;
         v.text_cursor.stroke = Stroke::new(2.0, p.primary);
         v.selection.bg_fill = alpha(p.primary, if p.dark { 70 } else { 60 });
@@ -972,6 +1024,37 @@ mod tests {
         });
         out.textures_delta.clear();
         cancelled
+    }
+
+    /// #36: one header for every section, 28 points high, and a folding part that shows its
+    /// body only when open (and opens on a click on its header).
+    #[test]
+    fn section_header_and_fold() {
+        let ctx = egui::Context::default();
+        let run = |ctx: &egui::Context, input: egui::RawInput| {
+            let mut out = (0.0, None, None, egui::Rect::NOTHING);
+            let mut full = ctx.run_ui(input, |ui| {
+                out.0 = super::section_header(ui, "PINNED", egui::Color32::WHITE, Some(2)).rect.height();
+                let top = ui.cursor().top();
+                out.1 = super::fold_section(ui, "closed", "Code", None, false, |_| 1);
+                out.2 = super::fold_section(ui, "open", "Details", None, true, |_| 2);
+                out.3 = egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), egui::vec2(ui.available_width(), super::SECTION_HEADER_H));
+            });
+            full.textures_delta.clear();
+            out
+        };
+        let (h, closed, open, header) = run(&ctx, egui::RawInput::default());
+        assert_eq!(h, super::SECTION_HEADER_H);
+        assert_eq!(closed, None);
+        assert_eq!(open, Some(2));
+        // A click on the closed part's header opens it.
+        let at = header.center();
+        let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(&ctx, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() });
+        run(&ctx, egui::RawInput { events: vec![click(true)], ..Default::default() });
+        run(&ctx, egui::RawInput { events: vec![click(false)], ..Default::default() });
+        let (_, closed, _, _) = run(&ctx, egui::RawInput::default());
+        assert_eq!(closed, Some(1));
     }
 
     #[test]
