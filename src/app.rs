@@ -69,6 +69,34 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
     Some(ids[next])
 }
 
+/// One line of the History list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListRow {
+    /// "PINNED" header with its count.
+    Pinned(usize),
+    /// "RECENT" header (only under pinned items) with its count.
+    Recent(usize),
+    /// An item and the number shown beside it (⌘1–9 use the first nine).
+    Item { id: u64, num: usize },
+}
+
+/// The History list drawn from `order` (pinned items first, as in `visible`): one continuous
+/// list, so every item the arrow keys reach is on screen and numbers match positions.
+pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
+    let pinned = pinned.min(order.len());
+    let mut rows = Vec::with_capacity(order.len() + 2);
+    if pinned > 0 {
+        rows.push(ListRow::Pinned(pinned));
+    }
+    for (i, id) in order.iter().enumerate() {
+        if i == pinned && pinned > 0 {
+            rows.push(ListRow::Recent(order.len() - pinned));
+        }
+        rows.push(ListRow::Item { id: *id, num: i + 1 });
+    }
+    rows
+}
+
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
 
@@ -1758,45 +1786,24 @@ impl ShelfApp {
                 }
 
                 let mut clicked: Option<(u64, bool)> = None;
-                let mut num = 0usize;
+                let rows = history_rows(&self.visible, pinned.len());
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if !pinned.is_empty() {
-                        crate::views::section_header(ui, "P I N N E D", crate::theme::pal(ctx).pinned, pinned.len());
-                        for c in &pinned {
-                            num += 1;
-                            if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                clicked = Some(a);
+                    // One continuous list: every item the arrow keys can reach is drawn.
+                    // (Folders of "Items per folder" are for the menu-bar/tray menu only.)
+                    let pal = crate::theme::pal(ctx);
+                    for r in &rows {
+                        match *r {
+                            ListRow::Pinned(n) => crate::views::section_header(ui, "P I N N E D", pal.pinned, n),
+                            ListRow::Recent(n) => {
+                                ui.add_space(6.0);
+                                crate::views::section_header(ui, "R E C E N T", pal.weak, n);
                             }
-                        }
-                        ui.add_space(6.0);
-                    }
-                    let grouped = query.is_empty() && self.filter == Filter::All && rest.len() > settings.group_size;
-                    if !grouped {
-                        if !pinned.is_empty() {
-                            crate::views::section_header(ui, "R E C E N T", crate::theme::pal(ctx).weak, rest.len());
-                        }
-                        for c in &rest {
-                            num += 1;
-                            if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                clicked = Some(a);
+                            ListRow::Item { id, num } => {
+                                let Some(c) = shown.iter().find(|c| c.id == id) else { continue };
+                                if let Some(a) = self.row(ui, ctx, c, num, &settings) {
+                                    clicked = Some(a);
+                                }
                             }
-                        }
-                    } else {
-                        let g = settings.group_size.max(1);
-                        for (gi, chunk) in rest.chunks(g).enumerate() {
-                            let from = gi * g + 1;
-                            let to = from + chunk.len() - 1;
-                            egui::CollapsingHeader::new(RichText::new(crate::i18n::tf("Recent {} – {}", &[&from, &to])).size(12.0).strong())
-                                .id_salt(("group", gi))
-                                .default_open(gi == 0)
-                                .show(ui, |ui| {
-                                    for c in chunk {
-                                        num += 1;
-                                        if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                                            clicked = Some(a);
-                                        }
-                                    }
-                                });
                         }
                     }
                 });
@@ -2422,6 +2429,28 @@ mod tests {
             assert!(!(m.alt && m.command && k == Key::Backspace));
             assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
         }
+    }
+
+    /// #18: with more items than "Items per folder", ↓ used to walk into a folded group whose
+    /// rows were not drawn. Every step now lands on a drawn row, numbered by its position.
+    #[test]
+    fn every_item_the_arrows_reach_is_drawn() {
+        let order: Vec<u64> = (1..=18).collect(); // 2 pinned, 16 recent (default folder size 10)
+        let rows = history_rows(&order, 2);
+        let drawn: Vec<(u64, usize)> =
+            rows.iter().filter_map(|r| if let ListRow::Item { id, num } = r { Some((*id, *num)) } else { None }).collect();
+        assert_eq!(drawn.len(), order.len());
+        let mut sel = None;
+        for i in 0..order.len() {
+            sel = step(&order, sel, 1);
+            let (_, num) = drawn.iter().find(|(id, _)| Some(*id) == sel).expect("selection is on a drawn row");
+            assert_eq!(*num, i + 1);
+        }
+        assert_eq!(rows[0], ListRow::Pinned(2));
+        assert_eq!(rows[3], ListRow::Recent(16));
+        assert_eq!(rows.len(), 20, "no folder headers in the window's list");
+        // No pinned items: no headers at all.
+        assert!(history_rows(&order, 0).iter().all(|r| matches!(r, ListRow::Item { .. })));
     }
 
     #[test]
