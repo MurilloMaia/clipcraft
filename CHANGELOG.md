@@ -10,6 +10,12 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Fixed
+- Pressing Tab onto a History filter chip that is partly hidden in a narrow window now
+  scrolls the chip row so the chip is fully visible, clear of the ‹ › buttons.
+- A keyboard focus ring no longer shows while the window is in the background when
+  `CLIPCRAFT_TAB` happens to be set outside a `--screenshot` check.
+
 ## [0.4.1] - 2026-11-25
 
 ### Security

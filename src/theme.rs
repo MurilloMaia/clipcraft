@@ -410,13 +410,22 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         return out.inner;
     }
     let ctx = ui.ctx().clone();
+    let mut goto = None;
+    // Tab onto a chip that is partly or wholly hidden scrolls it clear of the fades and the
+    // ‹ › buttons (#67 added them; the row did not follow the keyboard focus before).
+    let content = Rect::from_min_size(view.min - vec2(offset, 0.0), vec2(out.content_size.x, view.height()));
+    let focused = ctx.memory(|m| m.focused()).filter(|id| *id != goto_id.with(false) && *id != goto_id.with(true));
+    if let Some(r) = focused.and_then(|id| ctx.read_response(id)) {
+        if r.gained_focus() && r.layer_id == ui.layer_id() && content.expand(1.0).contains_rect(r.rect) {
+            goto = reveal_offset(offset, max, (view.left(), view.right()), (r.rect.left(), r.rect.right()));
+        }
+    }
     let pal = pal(&ctx);
     let (top, bottom) = backdrop_colors(pal.dark);
     let screen = ctx.content_rect();
     let bg = lerp(top, bottom, ((view.center().y - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
     let p = ui.painter().with_clip_rect(view.expand2(vec2(0.0, 2.0)));
     let step = (view.width() * 0.7).max(80.0);
-    let mut goto = None;
     for (right, more) in [(false, offset > 1.0), (true, offset < max - 1.0)] {
         if !more {
             continue;
@@ -456,6 +465,24 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         ctx.request_repaint();
     }
     out.inner
+}
+
+/// Room kept free at each end of a scrolling row for its fade and ‹ › button.
+const HSCROLL_EDGE: f32 = 48.0;
+
+/// The offset that shows all of `item` (left, right, on screen) in a row whose `view` (left,
+/// right) is scrolled by `offset` of at most `max`, clear of the edge buttons; None when it
+/// already is. Where the row stops (offset 0 or `max`) there is no button, so no room is kept.
+fn reveal_offset(offset: f32, max: f32, view: (f32, f32), item: (f32, f32)) -> Option<f32> {
+    let (lo, hi) = (view.0 + HSCROLL_EDGE, view.1 - HSCROLL_EDGE);
+    let to = if item.0 < lo {
+        (offset - (lo - item.0)).max(0.0)
+    } else if item.1 > hi {
+        (offset + (item.1 - hi)).min(max)
+    } else {
+        return None;
+    };
+    ((to - offset).abs() > 0.5).then_some(to)
 }
 
 /// Window background: indigo gradient, two slowly drifting aurora glows and a faint moving grid.
@@ -599,11 +626,26 @@ pub fn focus_ring(p: &egui::Painter, resp: &Response, rect: Rect, radius: u8) {
     }
 }
 
+/// Set once at start: check pictures (`--screenshot` with CLIPCRAFT_TAB) draw the ring of the
+/// control that holds the focus although their window, never active, has no keyboard focus.
+static FORCE_FOCUS_RING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Should the focus ring be drawn in a window that is not active? Only for a check picture
+/// that pressed Tab: a normal run must not show a ring while the window is in the background.
+pub fn forces_focus_ring(screenshot: bool, tab_var: Option<&std::ffi::OsStr>) -> bool {
+    screenshot && tab_var.is_some()
+}
+
+/// Called once by the app at start, with what `forces_focus_ring` says.
+pub fn set_force_focus_ring(on: bool) {
+    FORCE_FOCUS_RING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Does this control have the keyboard focus? (`has_focus` is false while the window is in
-/// the background; check pictures, which never take the focus, show it with CLIPCRAFT_TAB.)
+/// the background; check pictures, which never take the focus, show it with
+/// `--screenshot` and CLIPCRAFT_TAB.)
 pub fn shows_focus(resp: &Response) -> bool {
-    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let forced = *FORCE.get_or_init(|| std::env::var_os("CLIPCRAFT_TAB").is_some());
+    let forced = FORCE_FOCUS_RING.load(std::sync::atomic::Ordering::Relaxed);
     resp.has_focus() || (forced && resp.ctx.memory(|m| m.has_focus(resp.id)))
 }
 
@@ -1185,6 +1227,32 @@ mod tests {
     }
 
     #[test]
+    fn reveal_offset_keeps_the_item_clear_of_the_edges() {
+        let view = (0.0, 300.0);
+        // Already clear: nothing to do.
+        assert_eq!(reveal_offset(100.0, 500.0, view, (60.0, 120.0)), None);
+        // Cut off on the right: scroll just far enough to clear the › button.
+        assert_eq!(reveal_offset(0.0, 500.0, view, (230.0, 290.0)), Some(38.0));
+        // Under the ‹ button: scroll back.
+        assert_eq!(reveal_offset(200.0, 500.0, view, (10.0, 70.0)), Some(162.0));
+        // Never past the ends of the row.
+        assert_eq!(reveal_offset(20.0, 500.0, view, (-20.0, 40.0)), Some(0.0));
+        assert_eq!(reveal_offset(480.0, 500.0, view, (290.0, 340.0)), Some(500.0));
+        assert_eq!(reveal_offset(0.0, 500.0, view, (0.0, 40.0)), None);
+    }
+
+    /// From the #79 review: the ring is drawn without the window's focus only in a check
+    /// picture that pressed Tab, never in a normal run that has CLIPCRAFT_TAB set.
+    #[test]
+    fn focus_ring_is_forced_only_for_check_pictures() {
+        let three = std::ffi::OsStr::new("3");
+        assert!(forces_focus_ring(true, Some(three)));
+        assert!(!forces_focus_ring(false, Some(three)));
+        assert!(!forces_focus_ring(true, None));
+        assert!(!forces_focus_ring(false, None));
+    }
+
+    #[test]
     fn contrast_matches_known_values() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
         assert!((contrast(hex(0x223052), hex(0x0B1020)) - 1.45).abs() < 0.01); // the old edge, from #24
@@ -1207,9 +1275,11 @@ mod tests {
     }
 
     /// #41: every text color reaches 4.5:1 on every surface text sits on, in both themes and
-    /// with every accent: the panels, the window backdrop (top and bottom), a hovered row and a
-    /// selected row. The review measured the light secondary text at 3.96 to 4.21:1 and the
-    /// light amber, orange and green at 3.2 to 3.8:1.
+    /// with every accent: the panels, the window backdrop (top and bottom), a selected row and
+    /// each kind of hovered row (History and Snippets rows, the lists in the side panels, the
+    /// pop-up's menu, egui's own menus and drop-downs) on what it sits on. The review measured
+    /// the light secondary text at 3.96 to 4.21:1 and the light amber, orange and green at 3.2
+    /// to 3.8:1.
     #[test]
     fn text_colors_reach_four_and_a_half_to_one_in_both_themes() {
         let mut low = Vec::new();
@@ -1218,15 +1288,33 @@ mod tests {
                 let pal = palette_for(dark, &Prefs { accent, ..Prefs::default() });
                 let theme = if dark { "dark" } else { "light" };
                 let (top, bottom) = backdrop_colors(dark);
-                let surfaces = [
-                    ("bg0", pal.bg0),
-                    ("bg1", pal.bg1),
-                    ("bg2", pal.bg2),
-                    ("backdrop top", top),
-                    ("backdrop bottom", bottom),
-                    ("selected row", over(alpha(pal.primary, 22), pal.bg1)),
-                    ("selected pop-up row", over(alpha(pal.primary, 30), pal.bg1)),
+                // A side panel (Settings, Secrets, Snippets folders): bg1, see-through by up to
+                // the most glass Settings → Appearance allows (`panel_fill_ctx`).
+                let glass_panel = alpha(pal.bg1, if dark { 255 - 60 } else { 255 - 40 });
+                let panels = [("panel", pal.bg1), ("glass panel at top", over(glass_panel, top)), ("glass panel at bottom", over(glass_panel, bottom))];
+                // The hover fills as the code paints them.
+                let list_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 14) };
+                let egui_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 18) };
+                let mut surfaces = vec![
+                    ("bg0".to_string(), pal.bg0),
+                    ("bg1".to_string(), pal.bg1),
+                    ("bg2".to_string(), pal.bg2),
+                    ("backdrop top".to_string(), top),
+                    ("backdrop bottom".to_string(), bottom),
+                    ("selected row".to_string(), over(alpha(pal.primary, 22), pal.bg1)),
+                    ("selected pop-up row".to_string(), over(alpha(pal.primary, 30), pal.bg1)),
+                    // A hovered History or Snippets row is filled with bg2 (its glow is outside).
+                    ("hovered History or Snippets row".to_string(), pal.bg2),
+                    // The pop-up's "Open ClipCraft" and "Settings…" menu, on the pop-up's bg1.
+                    ("hovered pop-up menu item".to_string(), over(alpha(pal.primary, 26), pal.bg1)),
+                    // egui's own menus (window fill bg2) and drop-downs in a panel (bg1).
+                    ("hovered egui item on bg1".to_string(), over(egui_hover, pal.bg1)),
+                    ("hovered egui item on bg2".to_string(), over(egui_hover, pal.bg2)),
                 ];
+                // `nav_item` (Settings sections, Secrets) and the Snippets folders.
+                for (panel_name, panel) in panels {
+                    surfaces.push((format!("hovered list item on {panel_name}"), over(list_hover, panel)));
+                }
                 let texts = [
                     ("strong", pal.strong),
                     ("text", pal.text),
@@ -1238,7 +1326,8 @@ mod tests {
                     ("danger", pal.danger),
                     ("success", pal.success),
                 ];
-                for (bg_name, bg) in surfaces {
+                for (bg_name, bg) in &surfaces {
+                    let bg = *bg;
                     for (name, col) in texts {
                         let r = contrast(col, bg);
                         if r < 4.5 {
@@ -1440,5 +1529,58 @@ mod a11y_tests {
             order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
         }
         assert_eq!(order, ids, "Tab follows the layout");
+    }
+
+    /// From the #79 review: at 760 points wide, Tab onto a filter chip that the row cut off
+    /// left it hidden. Now the row scrolls until the focused chip is whole and clear of the
+    /// fade and the ‹ › buttons, and back again for Shift+Tab.
+    #[test]
+    fn tab_onto_a_hidden_chip_scrolls_it_into_view() {
+        let ctx = context();
+        // The chips' rects and the row's, as the last frame laid them out.
+        let laid = std::cell::RefCell::new((Vec::<egui::Rect>::new(), egui::Rect::NOTHING));
+        let draw = |ui: &mut egui::Ui| {
+            let pal = super::pal(ui.ctx());
+            let mut chips = Vec::new();
+            let view = ui
+                .allocate_ui(egui::vec2(300.0, 40.0), |ui| {
+                    super::hscroll_row(ui, "test-reveal", |ui| {
+                        ui.horizontal(|ui| {
+                            for i in 0..10 {
+                                chips.push(super::chip(ui, false, &format!("Chip {i}"), None, pal.primary).rect);
+                            }
+                        })
+                    });
+                    ui.min_rect()
+                })
+                .inner;
+            *laid.borrow_mut() = (chips, view);
+        };
+        frame(&ctx, input(vec![]), &draw);
+        let shift_tab = || {
+            input(vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::SHIFT }])
+        };
+        let check = |press: egui::RawInput, want: usize| {
+            frame(&ctx, press, &draw);
+            for _ in 0..3 {
+                frame(&ctx, input(vec![]), &draw);
+            }
+            let (chips, view) = laid.borrow().clone();
+            let r = chips[want];
+            let edge = super::HSCROLL_EDGE;
+            let at_start = chips[0].left() >= view.left() - 0.5;
+            let at_end = chips[chips.len() - 1].right() <= view.right() + 0.5;
+            let lo = if at_start { view.left() } else { view.left() + edge };
+            let hi = if at_end { view.right() } else { view.right() - edge };
+            assert!(r.left() >= lo - 0.5 && r.right() <= hi + 0.5, "chip {want} at {r:?} is not clear inside {lo}..{hi}");
+        };
+        for i in 0..10 {
+            check(tab(), i);
+        }
+        // The › button comes after the chips, then the ‹ one; Shift+Tab walks back.
+        frame(&ctx, shift_tab(), &draw);
+        for i in (0..9).rev() {
+            check(shift_tab(), i);
+        }
     }
 }
