@@ -188,6 +188,59 @@ mod tests {
         assert!(loaded.iter().all(|c| c.sensitive.is_none()));
     }
 
+    /// A history.db as written by earlier versions (rusqlite 0.42, schema below frozen as it
+    /// was) must still open with every item, in order, and keep accepting changes.
+    #[test]
+    fn opens_a_database_from_an_earlier_version() {
+        let path = fresh_db("earlier-version");
+        let mut s = Store::empty(None);
+        s.settings.max_history = 1000;
+        for i in 0..20 {
+            s.add_text(format!("old note {i}"));
+        }
+        s.add_text("ünïcödé ✓ and 'quotes'".into());
+        {
+            // Written by hand with the original schema, not through HistoryDb, so a later change
+            // to HistoryDb::open can't hide an incompatibility.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+            )
+            .unwrap();
+            let n = s.clips.len() as i64;
+            for (i, c) in s.clips.iter().enumerate() {
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)",
+                    params![c.id as i64, n - i as i64, serde_json::to_string(c).unwrap(), c.text()],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO meta (key, value) VALUES ('next_id', ?1)", params![s.next_id.to_string()]).unwrap();
+        }
+
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert!(!db.is_empty());
+        let (loaded, next_id) = db.load().unwrap();
+        let want: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
+        let got: Vec<&str> = loaded.iter().filter_map(|c| c.text()).collect();
+        assert_eq!(got, want);
+        assert_eq!(got[0], "ünïcödé ✓ and 'quotes'");
+        assert_eq!(next_id, s.next_id);
+        // Nothing to rewrite after loading, and a new copy writes just one row.
+        assert_eq!(db.sync(&loaded, next_id).unwrap(), 0);
+        let mut s2 = s;
+        s2.add_text("new after upgrade".into());
+        assert_eq!(db.sync(&s2.clips, s2.next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (again, _) = db.load().unwrap();
+        assert_eq!(again.len(), 22);
+        assert_eq!(again[0].text(), Some("new after upgrade"));
+    }
+
     #[test]
     fn old_history_json_moves_into_the_database() {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
