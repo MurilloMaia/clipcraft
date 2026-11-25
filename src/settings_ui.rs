@@ -1082,17 +1082,8 @@ impl ShelfApp {
             note(ui, "⌘⏎ · ⌘-click · the Copy button → copies only.  The Paste button → always pastes.");
             note(ui, "A folder's shortcut opens what “Shortcut opens” says (pop-up or window), on that folder.");
         });
-        row(ui, "Tabs", |ui| {
-            note(ui, &format!(
-                "{} / {}  ·  {}",
-                crate::theme::sc("⌥⌘", "←"),
-                crate::theme::sc("⌥⌘", "→"),
-                crate::theme::sc("⌥⌘", "1–4")
-            ));
-        });
-        row(ui, "In the window", |ui| {
-            note(ui, "↑ ↓ move · Enter use · ⌘/Ctrl+1–9 quick pick · ⌘/Ctrl+P pin · Delete remove · ⌘/Ctrl+F search · Esc hide");
-        });
+        group_end(ui);
+        crate::keys::shortcut_reference(ui, st.auto_paste);
     }
 
     fn privacy(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, st: &mut store::Settings) {

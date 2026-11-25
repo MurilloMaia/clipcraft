@@ -16,6 +16,11 @@ pub struct SecretDraft {
     pub focus: bool,
 }
 
+/// The Secrets search box ("Find by name").
+pub(crate) fn secret_search_id() -> egui::Id {
+    egui::Id::unique("secret-search")
+}
+
 impl ShelfApp {
     pub(crate) fn open_secret_dialog(&mut self, from_clip: Option<u64>, name: &str, value: &str) {
         self.secret_dialog = Some(SecretDraft {
@@ -197,6 +202,7 @@ impl ShelfApp {
                 });
                 ui.add(
                     egui::TextEdit::singleline(&mut self.secret_search)
+                        .id(secret_search_id())
                         .hint_text(crate::i18n::t("Find by name"))
                         .desired_width(f32::INFINITY),
                 );

@@ -544,8 +544,6 @@ pub struct ShelfApp {
     pub(crate) applied_accent: Option<crate::theme::Accent>,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
-    /// When ⌘ (Ctrl) started being held, for the shortcuts card.
-    pub(crate) cmd_since: Option<f64>,
     /// Snippets screen: showing every folder at once, and its search text.
     pub(crate) snip_all: bool,
     pub(crate) snip_search: String,
@@ -658,7 +656,6 @@ impl ShelfApp {
             applied_accent: None,
             welcome: None,
             reset_dialog: None,
-            cmd_since: None,
             snip_all: false,
             snip_search: String::new(),
             popup_folder: None,
@@ -1504,6 +1501,7 @@ impl eframe::App for ShelfApp {
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.icon_budget = 6;
         crate::theme::set_dialog_open(&ctx, self.dialog_open());
+        crate::theme::track_hold(&ctx);
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         if self.popup.is_some() {
@@ -1594,35 +1592,18 @@ impl ShelfApp {
         false
     }
 
-    /// Arrow keys for the lists outside History (ignored while typing in a text field).
+    /// Keys for the lists outside History: none while a dialog is open or another text field is
+    /// being edited; from the screen's search box the arrows and Enter still work (#34).
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
-        if self.recording.is_some() || ctx.text_edit_focused() || self.confirm_clear || self.secret_dialog.is_some() || self.app_picker.is_some() {
+        if self.recording.is_some() || self.confirm_clear || self.secret_dialog.is_some() || self.app_picker.is_some() {
             return ListKeys::default();
         }
-        ctx.input_mut(|i| {
-            let mut k = ListKeys {
-                up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                left: i.consume_key(Modifiers::NONE, Key::ArrowLeft),
-                right: i.consume_key(Modifiers::NONE, Key::ArrowRight),
-                enter: i.consume_key(Modifiers::NONE, Key::Enter),
-                copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
-                quick: None,
-                new_folder: i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::N),
-                new: false,
-                delete: i.consume_key(Modifiers::COMMAND, Key::Backspace),
-                show: i.consume_key(Modifiers::COMMAND, Key::I),
-                pin: i.consume_key(Modifiers::COMMAND, Key::P),
-            };
-            k.new = i.consume_key(Modifiers::COMMAND, Key::N);
-            let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
-            for (n, key) in digits.iter().enumerate() {
-                if i.consume_key(Modifiers::COMMAND, *key) {
-                    k.quick = Some(n);
-                }
-            }
-            k
-        })
+        let (id, search) = match self.tab {
+            Tab::Snippets => (Some(crate::snippets_ui::snippet_search_id()), self.snip_search.as_str()),
+            Tab::Secrets => (Some(crate::secrets_ui::secret_search_id()), self.secret_search.as_str()),
+            _ => (None, ""),
+        };
+        crate::keys::take_list_keys(ctx, id, search)
     }
 
     /// Shortcuts that work on every screen of the window.
@@ -1697,116 +1678,52 @@ impl ShelfApp {
             || self.close_hint
     }
 
-    /// The shortcuts for the screen in view.
-    fn shortcut_lines(&self, popup: bool) -> Vec<(String, &'static str)> {
-        use crate::theme::sc;
-        let t = crate::i18n::t;
-        // Enter is "Paste" or "Copy", as on the main button (#27).
-        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
-        let enter = t(enter_label(auto_paste));
-        let quick = if auto_paste { t("Paste item 1–9") } else { t("Copy item 1–9") };
-        if popup {
-            return vec![
-                ("⏎".to_string(), enter),
-                (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "1–9"), quick),
-                ("⇥".to_string(), t("History / Snippets")),
-                (sc("⌥", "P"), t("Pin / unpin")),
-                (sc("⌥", "⌫"), t("Delete")),
-                (sc("⌃", "Space"), t("Preview panel")),
-                (clear_keys_label(), t("Clear history…")),
-                (sc("⌘", ","), t("Settings")),
-                ("esc".to_string(), t("Close")),
-            ];
-        }
-        let mut lines: Vec<(String, &'static str)> = vec![
-            (format!("{} / {}", sc("⌥⌘", "←"), sc("⌥⌘", "→")), t("Previous / next tab")),
-            (sc("⌥⌘", "1–4"), t("Go to History, Snippets, Secrets, Settings")),
-            (sc("⌘", ","), t("Settings")),
-            (sc("⌥⌘", "P"), t("Pause or resume saving copies")),
-            (clear_keys_label(), t("Clear history…")),
-            (sc("⌘", "Q"), t("Quit ClipCraft")),
-        ];
-        match self.tab {
-            Tab::History => lines.extend([
-                (sc("⌘", "F"), t("Search")),
-                (sc("⌘", "1–9"), quick),
-                ("⏎".to_string(), enter),
-                (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "P"), t("Pin / unpin")),
-                (sc("⌘", "I"), t("Show / hide hidden text")),
-                (sc("⌘", "S"), t("Save to Secrets…")),
-                (sc("⇧⌘", "S"), t("Add to snippets")),
-                (sc("⌘", "T"), t("Make temporary / keep")),
-                (sc("⌘", "E"), t("Code / plain text")),
-                (sc("⇧⌘", "F"), t("Format code")),
-                (sc("⌘", "O"), t("Open in Secrets")),
-                (sc("⌘", "⌫"), t("Delete")),
-            ]),
-            Tab::Snippets => lines.extend([
-                ("↑ ↓ / ← →".to_string(), t("Snippets / folders")),
-                ("⏎".to_string(), enter),
-                (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "1–9"), quick),
-                (sc("⌘", "N"), t("New snippet")),
-                (sc("⇧⌘", "N"), t("New folder")),
-                (sc("⌘", "E"), t("Code / plain text")),
-                (sc("⇧⌘", "F"), t("Format code")),
-                (sc("⌘", "⌫"), t("Delete snippet")),
-            ]),
-            Tab::Secrets => lines.extend([
-                ("↑ ↓".to_string(), t("Move")),
-                ("⏎".to_string(), enter),
-                (sc("⌘", "⏎"), t("Copy only")),
-                (sc("⌘", "N"), t("New secret")),
-                (sc("⌘", "I"), t("Show / hide")),
-                (sc("⌘", "P"), t("Pin in history")),
-                (sc("⌘", "⌫"), t("Delete")),
-            ]),
-            Tab::Settings => lines.push((format!("{} / {}", sc("⌥⌘", "↑"), sc("⌥⌘", "↓")), t("Previous / next section"))),
-        }
-        lines
-    }
-
     /// Hold ⌘ (Ctrl) for a moment to see the shortcuts for this screen. It is a strip docked at
     /// the bottom that pushes the content up — it never floats over other windows or dialogs —
-    /// and it can be switched off in Settings → Shortcuts.
+    /// and it can be switched off in Settings → Shortcuts. It takes at most a quarter of the
+    /// window (scrolling past that), and Settings → Shortcuts has the full list (#32).
     pub(crate) fn shortcut_card(&mut self, ui: &mut egui::Ui, popup: bool) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let wanted = crate::theme::hint_prefs(&ctx).1 && crate::theme::command_held(&ctx) && !self.dialog_open() && self.recording.is_none();
         if !wanted {
-            self.cmd_since = None;
             return;
         }
-        let since = *self.cmd_since.get_or_insert(now);
-        if now - since < 0.6 && !crate::theme::hints_forced() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            return;
+        if !crate::theme::hints_forced() {
+            match crate::theme::hold(&ctx).strip_in(now) {
+                None => return,
+                Some(left) if left > 0.0 => {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(0.1)));
+                    return;
+                }
+                Some(_) => {}
+            }
         }
-        let lines = self.shortcut_lines(popup);
+        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
+        let lines = crate::keys::strip_lines(self.tab, popup, auto_paste);
         let pal = crate::theme::pal(&ctx);
+        let body_h = crate::keys::strip_body_height(lines.len(), ui.max_rect().width() - 28.0, ui.max_rect().height() * 0.25);
         Panel::bottom(if popup { "shortcut-card-popup" } else { "shortcut-card" })
             .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(pal.bg2)
                     .stroke(Stroke::new(1.0, crate::theme::alpha(pal.primary, 90)))
-                    .inner_margin(Margin::symmetric(14, 8)),
+                    .inner_margin(Margin::symmetric(14, 6)),
             )
             .show(ui, |ui| {
-                ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(12.0).strong().color(pal.strong));
-                ui.add_space(2.0);
-                let col_w = if popup { 250.0_f32 } else { 280.0_f32 }.min(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 2.0);
-                    for (keys, what) in &lines {
-                        let (r, _) = ui.allocate_exact_size(vec2(col_w - 8.0, 18.0), Sense::hover());
-                        let p = ui.painter();
-                        p.text(pos2(r.left(), r.center().y), Align2::LEFT_CENTER, keys, FontId::monospace(11.5), pal.primary);
-                        p.with_clip_rect(r).text(pos2(r.left() + 96.0, r.center().y), Align2::LEFT_CENTER, *what, FontId::proportional(12.0), pal.text);
-                    }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(12.0).strong().color(pal.strong));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(crate::i18n::t("Full list: Settings → Shortcuts")).size(11.0).color(pal.weak)).truncate());
+                    });
                 });
+                egui::ScrollArea::vertical()
+                    .id_salt("shortcut-card-scroll")
+                    .min_scrolled_height(body_h)
+                    .max_height(body_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| crate::keys::shortcut_grid(ui, &lines, crate::keys::STRIP_MIN_COL));
             });
     }
 
@@ -1884,6 +1801,9 @@ impl ShelfApp {
         }
         if up || down {
             self.scroll_to_sel = true;
+            if ctx.memory(|m| m.has_focus(history_search_id())) {
+                crate::keys::keep_focus(ctx); // typing goes on in the search box
+            }
         }
         let pos = self.selected.and_then(|s| self.visible.iter().position(|v| *v == s));
         if down && !self.visible.is_empty() {
