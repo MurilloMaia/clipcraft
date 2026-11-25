@@ -27,7 +27,7 @@ fn ico_bytes(sizes: &[u32]) -> Vec<u8> {
     for (n, data) in &images {
         let dim = if *n >= 256 { 0 } else { *n as u8 };
         out.extend_from_slice(&[dim, dim, 0, 0]);
-        out.extend_from_slice(&1u16.to_le_bytes()); // colour planes
+        out.extend_from_slice(&1u16.to_le_bytes()); // color planes
         out.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
         out.extend_from_slice(&offset.to_le_bytes());

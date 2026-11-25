@@ -83,9 +83,10 @@ Licensed under either of the [MIT License](LICENSE-MIT) or the
 Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
 They keep their own licenses, not the ones above:
 
-- `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera.
-  Bitstream Vera licence; DejaVu changes are in the public domain. See
-  [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt).
+- `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera, with
+  glyphs from Arev by Tavmjong Bah. Bitstream Vera and Arev licenses; DejaVu changes are in
+  the public domain. See [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt) (DejaVu's own
+  LICENSE file).
 - `symbols-noto2.ttf`, `symbols-notomath.ttf`, `symbols-notoemoji.ttf`: Noto Sans Symbols 2,
   Noto Sans Math and Noto Emoji, by Google. SIL Open Font License 1.1. See
   [LICENSE-Noto.txt](assets/fonts/LICENSE-Noto.txt).
