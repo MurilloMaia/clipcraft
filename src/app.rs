@@ -2606,7 +2606,7 @@ impl ShelfApp {
         egui::Grid::new("details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if let ClipData::Image { width, height } = &c.data {
                 // Pictures can be renamed; the default name is "Picture W × H".
-                ui.label(RichText::new(t("Name")).color(weak));
+                detail_label(ui, t("Name"), weak);
                 let mut name = c.name.clone().unwrap_or_default();
                 let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY));
                 if r.changed() {
@@ -2614,22 +2614,22 @@ impl ShelfApp {
                 }
                 ui.end_row();
             }
-            ui.label(RichText::new(t("Copied")).color(weak));
+            detail_label(ui, t("Copied"), weak);
             ui.label(store::shown_date(c.created));
             ui.end_row();
-            ui.label(RichText::new(t("Used")).color(weak));
+            detail_label(ui, t("Used"), weak);
             ui.label(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) });
             ui.end_row();
             match &c.data {
                 // While the text is hidden its size would describe it (#39).
                 ClipData::Text(_) if masked => {}
                 ClipData::Text(text) => {
-                    ui.label(RichText::new(t("Size")).color(weak));
+                    detail_label(ui, t("Size"), weak);
                     ui.label(crate::views::text_size(text, true));
                     ui.end_row();
                 }
                 ClipData::Image { width, height } => {
-                    ui.label(RichText::new(t("Size")).color(weak));
+                    detail_label(ui, t("Size"), weak);
                     ui.label(crate::i18n::tf("{} × {} pixels", &[width, height]));
                     ui.end_row();
                 }
@@ -2763,6 +2763,19 @@ impl ShelfApp {
     }
 
 }
+
+/// A label in the details grid: weak, in an 88-point column, right-aligned against its value
+/// (the spec's details grid, #46).
+fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let h = ui.spacing().interact_size.y;
+    ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
+        ui.set_min_width(DETAIL_LABEL_W);
+        ui.label(RichText::new(text).size(11.5).color(color));
+    });
+}
+
+/// Width of the details grid's label column (points).
+const DETAIL_LABEL_W: f32 = 88.0;
 
 #[cfg(test)]
 mod tests {
