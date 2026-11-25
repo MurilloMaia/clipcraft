@@ -311,6 +311,8 @@ impl ShelfApp {
                 );
                 if self.set_clipboard_text(&details) {
                     self.toast(ctx, t("Support details copied"));
+                } else {
+                    self.clipboard_error(ctx);
                 }
             }
             if th::ghost_icon(ui, Some(Icon::Keyboard), "Keyboard shortcuts", false).clicked() {

@@ -43,6 +43,7 @@ pub enum Icon {
     Stack,
     Bookmark,
     Code,
+    Warning,
 }
 
 impl Icon {
@@ -84,6 +85,7 @@ impl Icon {
             Icon::History => "🕘",
             Icon::Key => "🔑",
             Icon::Bookmark => "🔖",
+            Icon::Warning => "⚠",
         }
     }
 }
@@ -332,6 +334,11 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
             line(&[(13.4, 8.0), (13.4, 10.0)]);
         }
         Icon::Bookmark => closed(&[(4.0, 2.0), (12.0, 2.0), (12.0, 14.0), (8.0, 10.6), (4.0, 14.0)]),
+        Icon::Warning => {
+            closed(&[(8.0, 1.8), (14.6, 13.6), (1.4, 13.6)]);
+            line(&[(8.0, 6.0), (8.0, 9.6)]);
+            dot(8.0, 11.7, 0.9);
+        }
     }
 }
 

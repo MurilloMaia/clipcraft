@@ -367,6 +367,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     pub start_in_tray: bool,
     pub hide_dock_in_tray: bool,
+    /// "ClipCraft is still running" was shown the first time the window was closed.
+    pub close_hint_shown: bool,
     pub tray_inline: usize,
     pub tray_show_snippets: bool,
     // General
@@ -474,6 +476,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_in_tray: false,
             hide_dock_in_tray: true,
+            close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,
             sort_by: SortBy::LastUsed,

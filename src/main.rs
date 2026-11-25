@@ -22,6 +22,7 @@ mod shortcuts;
 mod snippets_ui;
 mod store;
 mod theme;
+mod toast;
 mod tray;
 mod undo;
 mod views;

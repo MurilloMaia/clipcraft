@@ -507,8 +507,16 @@ impl ShelfApp {
         self.lowering_dialog(ui.ctx(), st);
 
         row(ui, "Window", |ui| {
-            ui.checkbox(&mut st.close_to_tray, crate::i18n::t("Closing the window keeps ClipCraft running in the icon"));
-            ui.checkbox(&mut st.start_in_tray, crate::i18n::t("Start hidden in the icon"));
+            let mac = cfg!(target_os = "macos");
+            ui.checkbox(
+                &mut st.close_to_tray,
+                if mac {
+                    crate::i18n::t("Keep ClipCraft running in the menu bar when I close the window")
+                } else {
+                    crate::i18n::t("Keep ClipCraft running in the tray when I close the window")
+                },
+            );
+            ui.checkbox(&mut st.start_in_tray, if mac { crate::i18n::t("Start hidden in the menu bar") } else { crate::i18n::t("Start hidden in the tray") });
             if cfg!(target_os = "macos") {
                 ui.checkbox(&mut st.hide_dock_in_tray, crate::i18n::t("Hide the Dock icon while hidden"));
             }
