@@ -732,7 +732,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "tray-icon",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "winit",
  "x11rb 0.14.0",
 ]
