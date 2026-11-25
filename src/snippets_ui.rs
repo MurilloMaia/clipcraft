@@ -342,8 +342,13 @@ impl ShelfApp {
                                 }
                                 // Placeholders: each button puts its placeholder where the cursor
                                 // was (at the end if the text was never clicked), #48.
+                                // Rows as tall as the small buttons, so a placeholder that wraps
+                                // in a narrow panel sits right under the others.
+                                // (Set before the row starts: it takes its height from them.)
+                                let spacing = ui.spacing().clone();
+                                ui.spacing_mut().interact_size.y = 18.0;
+                                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
                                     ui.label(RichText::new(t("Insert:")).size(12.0).color(pal.weak));
                                     for (ph, tip) in [
                                         ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
@@ -363,6 +368,7 @@ impl ShelfApp {
                                         }
                                     }
                                 });
+                                *ui.spacing_mut() = spacing;
                             }
                         }
                         ui.add_space(8.0);
