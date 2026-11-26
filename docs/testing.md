@@ -1,0 +1,101 @@
+# Screenshots and test hooks
+
+ClipCraft can draw any screen, dialog or state into a PNG and exit, without taking focus and
+without touching your real data. Use this to check a UI change, compare before and after, or
+make pictures for a pull request.
+
+```bash
+cargo build
+CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
+  target/debug/clipcraft --screenshot /tmp/history.png
+```
+
+- `--screenshot <file.png>` renders the window with sample data, saves the PNG and exits.
+  Without it, the app starts normally and stays open.
+- `CLIPCRAFT_DATA_DIR=<folder>` points the app at another data folder. Always set it to a
+  fresh temporary folder for test runs, so your own history, snippets and settings are never
+  read or changed. The tests do this already. Unlike the variables below, this one also works
+  without `--screenshot`.
+- A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
+  in the system keychain) and never checks for updates.
+
+The README pictures in [docs/images/](images/) were made this way at `CLIPCRAFT_SIZE=1100x680`.
+
+The variables below are read only together with `--screenshot`.
+
+## Window and look
+
+- `CLIPCRAFT_SIZE=WxH` opens the window at that size in points (e.g. `760x480`; the
+  minimum window size still applies).
+- `CLIPCRAFT_THEME=system|light|dark|midnight|sepia|forest|high-contrast` picks the theme
+  card (the sample data is dark otherwise).
+- `CLIPCRAFT_ACCENT=cyan|blue|violet|emerald|amber|rose` picks the accent (Light and Dark).
+- `CLIPCRAFT_FX=on|off` turns glow, glass panels and the grid on or off.
+- `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
+- `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
+  `1.15`, `1.3`).
+- `CLIPCRAFT_LANG=pt` shows the interface in Portuguese.
+- `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
+  of the app.
+
+## Which screen and which state
+
+- `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
+  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `advanced`,
+  `about`).
+- `CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets` opens History on that filter.
+- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
+- `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
+  kind.
+- `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
+  as code.
+- `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.
+  `10000`, the largest history limit), to check a long History.
+- `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
+  states.
+- `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
+  permission), as after choosing an item without it: the History banner, Settings → General
+  (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
+  the banner opened by "Fix…").
+- `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
+  couldn't be created" banner.
+- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
+- `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
+- `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
+  focus ring.
+
+## Dialogs, pop-overs, the pop-up and the welcome
+
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value`
+  opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
+  "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
+  "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
+  saved value?" question).
+- `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
+  `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
+- `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
+- `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut` opens the Folder pop-over
+  (recording its shortcut), or "Type the shortcut" in Settings → Shortcuts.
+- `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet|delete-secret` opens that in-place
+  question.
+- `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
+- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
+  snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
+  its picture size.
+- `CLIPCRAFT_OPEN_WELCOME=1` opens the welcome, and `CLIPCRAFT_WELCOME_PAGE=1|2|3` picks the
+  page.
+- `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
+  Settings → About and the quiet indicators (the dot on Settings and beside About), with no
+  network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
+  nothing published yet (404), or a check still running. Use it with
+  `CLIPCRAFT_START_TAB=settings:about`.
+
+## Linux
+
+- `CLIPCRAFT_TEST_X11_FRONT=<WM_CLASS>` runs the `reads_the_active_window` test against a
+  real X server, expecting that window class in front (CI does this under Xvfb with an
+  `xterm`). Without it, that test returns at once and checks nothing.
+
+To render Linux screenshots on a Mac, run the build inside Docker under `xvfb-run`; see
+[CONTRIBUTING.md](../CONTRIBUTING.md#linux-check-in-docker).

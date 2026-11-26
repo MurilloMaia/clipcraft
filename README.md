@@ -1,179 +1,299 @@
+<div align="center">
+
+<img src="assets/icons/png/128.png" width="96" height="96" alt="ClipCraft icon">
+
 # ClipCraft
 
-A clipboard manager for macOS, Windows and Linux, written in Rust with eframe/egui.
+**A private, keyboard-first clipboard manager for macOS, Windows and Linux.**
 
-- Searchable clipboard history (stored locally in SQLite)
-- Snippets in folders, each with its own shortcut and an optional description
-- Secrets kept in the system keychain / credential store, never in the history file
-- Temporary items that delete themselves
-- Quick pop-up from any app (⌘⇧V on macOS), menu-bar / tray icon, global shortcuts
-- Text shown as code with a formatter
-- Interface in English and Portuguese
+Searchable history, snippets with their own shortcuts, and secrets kept in your system's
+keychain. Everything stays on your computer.
 
-## Look
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![Rust 2024 edition](https://img.shields.io/badge/rust-2024%20edition-orange.svg?logo=rust)](https://www.rust-lang.org)
+[![Platforms: macOS | Windows | Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)](#install)
+[![Built with egui](https://img.shields.io/badge/UI-egui-5b8def.svg)](https://github.com/emilk/egui)
+<!-- Turn on once GitHub Actions is enabled again:
+[![CI](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml/badge.svg)](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml)
+-->
 
-Since 0.6 the interface is the "Slate" design: a sidebar on the left (History and its
-filters, Snippets and its folders, Secrets, the Settings sections), the list in the middle, a
-detail panel on the right and a status bar at the bottom. Below 860 points wide, the sidebar
-becomes an icon rail. There are six colour themes (Light, Dark, Midnight, Sepia, Forest, High
-contrast) and a System card that follows the computer, plus six accent colours for Light and
-Dark. Every pair of colours reaches WCAG AA, and a test checks this. The design, its frames
-and its contrast tables are in [docs/wireframes/](docs/wireframes/README.md); for example
-[History](docs/wireframes/png/01-history/01-01-history-text.png) and
-[the six themes](docs/wireframes/png/11-themes/11-07-popups-all-themes.png). The
-implementation spec is [docs/specs/slate.md](docs/specs/slate.md), and the check that nothing
-was lost is [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
+[Features](#features) ·
+[Privacy](#privacy) ·
+[Install](#install) ·
+[Usage](#usage) ·
+[Build from source](#build-from-source) ·
+[Contributing](#contributing)
 
-## Status
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png">
+  <img src="docs/images/history-light.png" width="880" alt="ClipCraft's History screen: a sidebar with filters, the list of copied items, and a detail panel for the selected item">
+</picture>
 
-See [CHANGELOG.md](CHANGELOG.md) for versions. Built and used day to day on macOS (Apple Silicon). Windows and Linux
-builds are checked by CI only.
+</div>
 
-## Building
+## Why ClipCraft?
+
+Classic clipboard managers keep everything you copy, passwords and card numbers included.
+ClipCraft spots sensitive text and lets it delete itself, keeps named secrets in
+the operating system's own vault, and never sends anything you copy anywhere. It is a native
+app written in Rust with [egui](https://github.com/emilk/egui): a single binary, no web view, no
+account and no server.
+
+## Features
+
+- **Searchable history.** Text, pictures, links and colours, stored locally in SQLite. Search
+  by exact words, fuzzy letters ("mtng" finds "meeting") or a pattern. Pin what you keep
+  reaching for. It keeps 50 items by default and up to 10,000.
+- **Quick pop-up from any app.** Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd>
+  (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux), type a few letters,
+  press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
+- **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
+  its own global shortcut and a description, and snippets can fill in `{date}`, `{time}` and
+  `{clipboard}`. Import and export them, or bring them over from
+  [Clipy](https://github.com/Clipy/Clipy) on macOS.
+- **Secrets.** Save any item under a name. The value goes to the macOS Keychain, Windows
+  Credential Manager or Linux Secret Service; History shows only 🔒 and the name.
+- **Temporary items.** Passwords, card numbers and API keys are spotted as you copy them and
+  removed after 60 seconds (from 10 s to 1 h), with an optional wipe of the clipboard.
+- **Code.** Text that looks like code is shown with its language (Python, Rust, SQL, shell
+  and more) and can be formatted.
+- **Menu-bar and tray menu** with recent items and snippets, launch at login, and per-app
+  exclusions ("never save what I copy in this app").
+- **Keyboard first.** Almost every action has a key, and holding <kbd>⌘</kbd> / <kbd>Ctrl</kbd>
+  shows them on screen.
+- **Looks at home.** Six colour themes (Light, Dark, Midnight, Sepia, Forest, High contrast)
+  plus one that follows your system, six accent colours, three densities and four interface
+  sizes. Every colour pair meets WCAG AA contrast, and a test checks it.
+- **Accessible.** Screen-reader names and a visible focus ring on every hand-drawn control,
+  and a
+  reduce-motion setting that starts from your system's choice.
+- **English and Portuguese (Brazil).** It follows your system language, or you can pick one.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/popup.png" alt="The quick pop-up, with a temporary card number selected and masked"></td>
+    <td width="50%"><img src="docs/images/snippets.png" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with its own shortcut"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The quick pop-up opens at the mouse pointer, in any app.</sub></td>
+    <td align="center"><sub>Snippets in folders, each with its own shortcut.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/appearance.png" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and six accent colours"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Settings → Appearance: seven theme cards and six accent colours.</sub></td>
+  </tr>
+</table>
+
+## Privacy
+
+ClipCraft holds everything you copy, so it is built to keep that to itself.
+
+- **Local only.** History, snippets and settings are files in your own data folder (see
+  [Data and configuration](#data-and-configuration)). There is no account, no sync, no
+  analytics and no crash reporting.
+- **Secrets stay in your system's vault.** A saved secret's value is written only to the
+  macOS Keychain, Windows Credential Manager or Linux Secret Service. ClipCraft's own files keep
+  its name, dates, use count and a keyed fingerprint, so a later copy of the same value can be
+  shown as 🔒 instead of in plain text. Starting ClipCraft never opens the vault.
+- **Sensitive text is spotted for you.** Card numbers (checked with the Luhn rule), private
+  keys and API tokens (`ghp_`, `sk-`, `AKIA`, JWTs and others), and password-like words are
+  hidden and, by default, become temporary. Temporary items are never written to disk. You can
+  choose to skip them completely or keep them hidden instead. On macOS, copies that password
+  managers mark as confidential or short-lived are handled too.
+- **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
+  apps, add your own ignore patterns, clear the history on a schedule or when you quit.
+- **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
+  Releases whether a newer version exists. The request carries only the app version and the
+  name of your operating system, never anything you copied (GitHub sees your IP address, as
+  with any web request). Switch it off in Settings →
+  Privacy & secrets. The details are in [docs/updates.md](docs/updates.md).
+
+How detection, temporary items and secrets work, step by step:
+[design/privacy-logic.md](design/privacy-logic.md). To report a security problem, see
+[SECURITY.md](SECURITY.md).
+
+## Install
+
+> [!IMPORTANT]
+> ClipCraft is young (version 0.6) and no installers have been published yet. Until the first
+> release appears on the [Releases page](https://github.com/MurilloMaia/clipcraft/releases),
+> [build it from source](#build-from-source).
+>
+> The macOS and Windows installers are **not code-signed yet** ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
+> will warn you the first time you open them. The steps below show how to get past that
+> warning. Only do it for files you downloaded from this repository's Releases page.
+
+### macOS
+
+Requires macOS 11 Big Sur or later, on Apple Silicon or Intel.
+
+1. Download `ClipCraft_<version>_universal.dmg` (Apple Silicon and Intel) and drag **ClipCraft** to **Applications**.
+2. Open it. macOS says it "cannot be checked for malicious software". Click **Done**, then go
+   to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to
+   ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose **Open**.)
+3. To let ClipCraft paste for you, allow it under **System Settings → Privacy & Security →
+   Accessibility** when it asks. Without this, choosing an item copies it and you paste it
+   yourself with <kbd>⌘</kbd><kbd>V</kbd>.
+
+Because the build is not signed with a Developer ID, macOS may ask for the Accessibility and
+keychain permissions again after an update.
+
+### Windows
+
+Download the `…-setup.exe` installer and run it. It installs for your user only and
+needs no administrator rights. If Microsoft Defender SmartScreen shows "Windows protected your
+PC", click **More info**, then **Run anyway**.
+
+### Linux
+
+Download the `.deb` (Debian, Ubuntu and derivatives) or the `.AppImage` (anything else):
 
 ```bash
+sudo apt install ./clipcraft_<version>_<arch>.deb
+# or
+chmod +x clipcraft_<version>_<arch>.AppImage && ./clipcraft_<version>_<arch>.AppImage
+```
+
+ClipCraft runs on X11 and Wayland. On Wayland, apps cannot see which window is in front, so
+excluding apps and showing where a copy came from work only in an X11 session, and the
+global shortcuts, which go through X11, may not work in every Wayland desktop. The tray icon
+uses StatusNotifierItem, which KDE shows out of the box. GNOME needs the AppIndicator
+extension.
+
+## Usage
+
+ClipCraft lives in the menu bar (macOS) or the system tray (Windows and Linux) and saves
+what you copy from then on. Closing the window keeps it running there. A short welcome sets up the shortcut and, on macOS, the
+permission to paste.
+
+| Shortcut | What it does |
+| --- | --- |
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the pop-up, from any app |
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd> | Open the pop-up on Snippets, from any app |
+| <kbd>Enter</kbd> or double-click | Paste the selected item (or copy only, if "Paste automatically" is off) |
+| <kbd>⌘</kbd><kbd>Enter</kbd> / <kbd>Ctrl</kbd><kbd>Enter</kbd> | Copy without pasting |
+| <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> | Paste item 1 to 9 |
+| <kbd>⌘</kbd><kbd>F</kbd> / <kbd>Ctrl</kbd><kbd>F</kbd> | Search |
+| <kbd>⌘</kbd><kbd>P</kbd> / <kbd>Ctrl</kbd><kbd>P</kbd> | Pin or unpin |
+| <kbd>⌘</kbd><kbd>S</kbd> / <kbd>Ctrl</kbd><kbd>S</kbd> | Save to Secrets |
+| <kbd>⌘</kbd><kbd>T</kbd> / <kbd>Ctrl</kbd><kbd>T</kbd> | Make temporary, or keep |
+| <kbd>⌘</kbd><kbd>⌫</kbd> / <kbd>Ctrl</kbd><kbd>Backspace</kbd> | Delete (<kbd>⌘</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Z</kbd> undoes it) |
+| <kbd>⌘</kbd><kbd>,</kbd> / <kbd>Ctrl</kbd><kbd>,</kbd> | Settings |
+
+Every global shortcut can be changed, and Secrets, Clear history and Settings can get one
+too, in Settings → Shortcuts. That page also lists every key on every screen. Hold
+<kbd>⌘</kbd> (<kbd>Ctrl</kbd>) anywhere in the app to see them as badges.
+
+## Data and configuration
+
+All settings are in the app (Settings). Your data lives in a `ClipCraft` folder in your
+system's data directory:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/ClipCraft` |
+| Windows | `%APPDATA%\ClipCraft` |
+| Linux | `$XDG_DATA_HOME/ClipCraft` (usually `~/.local/share/ClipCraft`) |
+
+| File | What it holds |
+| --- | --- |
+| `history.db` | The history (SQLite) |
+| `images/` | Pictures from the history |
+| `snippets.json` | Snippet folders and snippets |
+| `settings.json` | Your settings |
+| `secrets.json` | Secret names, dates and fingerprints only, never the values |
+| `fingerprint.key` | The random key for those fingerprints, readable only by you |
+
+Secret values are in the system keychain under the service name `ClipCraft`. Settings →
+Privacy & secrets shows the folder and can export or clear the history; Settings → Advanced →
+"Restore factory settings…" resets as much as you choose.
+
+`CLIPCRAFT_DATA_DIR=<folder>` makes ClipCraft use another folder. It is meant for testing and
+development.
+
+## Build from source
+
+You need a recent stable [Rust](https://rustup.rs) (the 2024 edition; egui 0.37 needs Rust
+1.95 or newer) and a C compiler (SQLite is built in).
+
+```bash
+git clone https://github.com/MurilloMaia/clipcraft.git
+cd clipcraft
 cargo build --release
 cargo test
 ```
 
-## Packaging
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`). To make a real
+  `ClipCraft.app` that keeps its permissions across rebuilds, use `scripts/package-macos.sh`.
+- **Windows:** the MSVC build tools (Visual Studio "Desktop development with C++").
+- **Linux:** the development packages listed in
+  [CONTRIBUTING.md](CONTRIBUTING.md#linux).
 
-Installers are made with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager)
-(`cargo install cargo-packager --locked`); its settings are in `Cargo.toml` under
-`[package.metadata.packager]`.
+Installers (`.dmg`, `-setup.exe`, `.deb`, `.AppImage`), signing and the release process are
+described in [docs/packaging.md](docs/packaging.md).
 
-- macOS: `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
-  `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). It signs
-  in one of three modes, and logs which: **Developer ID** when `APPLE_SIGNING_IDENTITY` is set
-  (plus notarization; for builds others use), else a **local identity** when the keychain has
-  a code-signing identity named `ClipCraft Local Signing` (or `LOCAL_SIGNING_IDENTITY`), else
-  **ad-hoc**. Use the local identity for builds you install on your own Mac: macOS then keeps
-  the Accessibility and keychain permissions across rebuilds, which an ad-hoc build loses every
-  time. It is self-signed and for local builds only, and must be **trusted for code signing**
-  once (`security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem`,
-  with `cert.pem` from `security find-certificate -c "ClipCraft Local Signing" -p > cert.pem`):
-  macOS privacy permissions (TCC) only accept a trusted certificate, so without it
-  Accessibility is still refused. The script warns and reports `local=1 trusted=0` when this is
-  missing. If pasting is refused after the switch from ad-hoc builds: trust the certificate,
-  run `tccutil reset Accessibility io.github.murillomaia.clipcraft`, quit and reopen
-  ClipCraft, press "Ask for permission" in the app, then quit and reopen it again. If it is
-  still refused later, remove ClipCraft from Accessibility with − and press "Ask for
-  permission" again. How to make the identity, troubleshooting, and the Developer ID
-  setup are in [docs/macos-signing.md](docs/macos-signing.md).
-- Windows: `cargo build --release && cargo packager --release --formats nsis` makes a
-  per-user installer in `dist/` (`*-setup.exe`).
-- Linux: `cargo build --release && cargo packager --release --formats deb,appimage`
-  (build libraries: see `.github/workflows/ci.yml`).
-- CI (`.github/workflows/ci.yml`) builds and tests on all three systems and keeps unsigned
-  installers from `main` as workflow artifacts.
-- Releases: the version lives only in `Cargo.toml`. Update `CHANGELOG.md`, then push a tag
-  `v<version>`; `.github/workflows/release.yml` builds every installer and attaches them to a
-  draft GitHub release.
-- The app icon is drawn in `src/app_icon.rs`; `scripts/make-icons.sh` regenerates
-  `assets/icons/` from it.
+## Project status and roadmap
 
-`--screenshot <file.png>` renders the window with sample data, saves the PNG and exits
-without taking focus. For tests, `CLIPCRAFT_DATA_DIR` points the app at a throw-away data
-folder (other `CLIPCRAFT_*` variables, such as `CLIPCRAFT_START_TAB`, drive the
-screenshot checks). These are read only with `--screenshot`:
+ClipCraft is developed and used every day on macOS (Apple Silicon). Windows and Linux are
+supported and covered by the same test suite, but see less daily use, so reports from those
+systems are especially welcome.
 
-Window and look:
+- What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+- What comes next: [design/roadmap.md](design/roadmap.md), the
+  [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the
+  [issues](https://github.com/MurilloMaia/clipcraft/issues). Next up are in-app updates and
+  signed builds for macOS and Windows.
+- The design: the "Slate" interface, its 104 frames and contrast tables are in
+  [docs/wireframes/](docs/wireframes/README.md); the implementation spec is
+  [docs/specs/slate.md](docs/specs/slate.md).
 
-- `CLIPCRAFT_SIZE=WxH` opens the window at that size in points (e.g. `760x480`; the
-  minimum window size still applies).
-- `CLIPCRAFT_THEME=system|light|dark|midnight|sepia|forest|high-contrast` picks the theme
-  card (the sample data is dark otherwise).
-- `CLIPCRAFT_ACCENT=cyan|blue|violet|emerald|amber|rose` picks the accent (Light and Dark).
-- `CLIPCRAFT_FX=on|off` turns glow, glass panels and the grid on or off.
-- `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
-- `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
-  `1.15`, `1.3`).
-- `CLIPCRAFT_LANG=pt` shows the interface in Portuguese.
-- `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
-  of the app.
+## Contributing
 
-Which screen and which state:
+Contributions are welcome: bug reports, translations, fixes and features. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks a pull request must
+pass, and how to render screenshots of any screen without touching your own data
+([docs/testing.md](docs/testing.md)). Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
-- `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
-  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `advanced`,
-  `about`).
-- `CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets` opens History on that filter.
-- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
-- `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
-  kind.
-- `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
-  as code.
-- `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.
-  `10000`, the largest history limit), to check a long History.
-- `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
-  states.
-- `CLIPCRAFT_PAUSED=1` starts with saving paused.
-- `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
-  permission), as after choosing an item without it: the History banner, Settings → General
-  (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
-  the banner opened by "Fix…").
-- `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
-  couldn't be created" banner.
-- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
-- `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
-- `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
-  focus ring.
+## Security
 
-Dialogs, pop-overs, the pop-up and the welcome:
-
-- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value`
-  opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
-  "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
-  "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
-  saved value?" question).
-- `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
-  `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
-- `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
-- `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut` opens the Folder pop-over
-  (recording its shortcut), or "Type the shortcut" in Settings → Shortcuts.
-- `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet|delete-secret` opens that in-place
-  question.
-- `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
-- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
-  snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
-  its picture size.
-- `CLIPCRAFT_OPEN_WELCOME=1` opens the welcome, and `CLIPCRAFT_WELCOME_PAGE=1|2|3` picks the
-  page.
-- `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
-  Settings → About and the quiet indicators (the dot on Settings and beside About), with no
-  network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
-  nothing published yet (404), or a check still running. Use it with
-  `CLIPCRAFT_START_TAB=settings:about`. The app never checks for updates during a
-  `--screenshot` run.
-
-## Data
-
-History, snippets and settings live in a `ClipCraft` folder in the user's data
-directory (`~/Library/Application Support/ClipCraft` on macOS). Secrets live in the
-system keychain under the service name `ClipCraft`.
-
-## Updates
-
-Once a day, ClipCraft sends one HTTPS request to this repository's GitHub Releases to see
-whether a newer version is out. It sends no personal data. You can switch this off in
-Settings → Privacy & secrets. See [docs/updates.md](docs/updates.md).
+Please do not report security problems in public issues. See [SECURITY.md](SECURITY.md) for
+how to report them privately.
 
 ## License
 
-Licensed under either of the [MIT License](LICENSE-MIT) or the
-[Apache License, Version 2.0](LICENSE-APACHE), at your option.
+ClipCraft is licensed under either of
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
+in ClipCraft by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
+without any additional terms or conditions.
+
+## Acknowledgements
+
+ClipCraft stands on [egui and eframe](https://github.com/emilk/egui),
+[rusqlite](https://github.com/rusqlite/rusqlite), [keyring](https://crates.io/crates/keyring),
+[arboard](https://github.com/1Password/arboard), [global-hotkey and tray-icon](https://github.com/tauri-apps),
+[cargo-packager](https://github.com/crabnebula-dev/cargo-packager) and the other crates in
+[Cargo.toml](Cargo.toml). Thanks also to [Clipy](https://github.com/Clipy/Clipy), the macOS
+clipboard manager whose settings and snippets ClipCraft can import.
 
 ### Bundled fonts
 
 `assets/fonts/` holds subsets of third-party fonts built into the app: Inter, the interface
-font, on every system (made by `scripts/make-inter-fonts.sh`), and small symbol subsets on Linux
-and Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
-They keep their own licenses, not the ones above:
+font, on every system (made by `scripts/make-inter-fonts.sh`), and small symbol subsets on
+Linux and Windows so that symbols such as ⌘ ↑ ✕ draw there (made by
+`scripts/make-symbol-fonts.sh`). They keep their own licenses, not the ones above:
 
 - `inter-regular.otf`, `inter-medium.otf`, `inter-semibold.otf`: Inter, by The Inter Project
-  Authors ("Inter" is a trademark of Rasmus Andersson), cut down to Latin and the symbols the app
-  uses. SIL Open Font License 1.1. See [LICENSE-Inter.txt](assets/fonts/LICENSE-Inter.txt).
-
+  Authors ("Inter" is a trademark of Rasmus Andersson), cut down to Latin and the symbols the
+  app uses. SIL Open Font License 1.1. See [LICENSE-Inter.txt](assets/fonts/LICENSE-Inter.txt).
 - `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera, with
   glyphs from Arev by Tavmjong Bah. Bitstream Vera and Arev licenses; DejaVu changes are in
   the public domain. See [LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt) (DejaVu's own
