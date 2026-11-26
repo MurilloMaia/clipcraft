@@ -55,8 +55,8 @@ Legend for "Where": a frame name such as `01-01-history-text`, or a part of ever
 
 | Feature today | Where | Change |
 |---|---|---|
-| Folders list with count, "All snippets", New folder (`⇧⌘N`), each folder's shortcut shown | Sidebar, under Snippets (`02-01-snippets-text`) | The folder column becomes sub-items of Snippets in the sidebar. The count of a folder is the number of rows in its list; the sidebar shows the folder's shortcut instead |
-| Folder header: rename, delete folder (asks again in place: "Delete folder" + Cancel), shortcut to open this folder (record, "By hand ▾", remove), "In the menu and pop-up" switch | `02-01-snippets-text`, `02-05-snippets-folder-edit` | Same |
+| Folders list with count, "All snippets", New folder (`⇧⌘N`), each folder's shortcut shown | Sidebar, under Snippets (`02-01-snippets-text`, Portuguese in `02-06-snippets-pt`); in the narrow window a pop-up button above the list, whose menu lists the folders (`02-08-snippets-narrow-760x480`, `02-09-snippets-narrow-pt`) | The folder column becomes sub-items of Snippets in the sidebar. Each folder shows its snippet count on the right and its shortcut on a second line (today it shows one or the other) |
+| Folder header: rename, delete folder (asks again in place: "Delete folder" + Cancel), shortcut to open this folder (record, "By hand ▾", remove), "In the menu and pop-up" switch | `02-01-snippets-text`; recording and the already-used error in `02-05-snippets-folder-edit`; the delete question in `02-07-snippets-delete-folder` | Same |
 | Snippet list: New snippet (`⌘N`), Search snippets ("Search all folders"), number, kind, title, first line, shortcut, language badge, picture snippets | `02-01`, `02-03-snippets-all-search` | Same |
 | Editor: Paste, Copy only, Delete (asks again in place), Title, Shortcut to paste this snippet, Description (shown in the pop-up), Folder (move), Show as (code language), Format, text box, Insert: date / time / clipboard placeholders | `02-01-snippets-text`, `02-02-snippets-code-description` | Same |
 | Import… (ClipCraft .json or Clipy .xml), Export… | Foot of the snippet list in `02-01-snippets-text` | Moved from the folder column to the list |
@@ -85,7 +85,7 @@ frame shows the whole section; in the app the content scrolls.
 | Section and its settings | Where |
 |---|---|
 | **General**: Open ClipCraft shortcut (record / By hand ▾ / remove); Shortcut opens (pop-up or full window); Search (Smart, Exact words, Letters in order, Pattern); Start when I log in; Paste automatically (+ the not-allowed-to-paste help and buttons); Hide the window after choosing; History limit (with "Lower the history limit?"); Sort history by; Automatic deletion: clear when ClipCraft quits, clear periodically (hour/day/week), remove items older than N days (with "Remove old items?"); Window: keep running when closed, start hidden, hide the Dock icon | `04-01-general`, `04-12-general-pt`, dialogs `07-07-lower-history-limit`, `07-08-remove-old-items` |
-| **Appearance**: live preview; Language (Match system / English / Português); Theme (Match system / Light / Dark); Accent colour (Cyan, Blue, Violet, Emerald, Amber, Rose); Glow (Off/Soft/Normal/Strong); Glass panels; Background (Moving grid / Still grid / Plain); Density (Compact/Comfortable/Spacious); Interface size (Small/Normal/Large/Larger); Icons (Line / Emoji); monospace previews; Reduce motion. **New:** Colour theme (Default, Midnight, Sepia, Forest, High contrast) | `04-02-appearance`; the themes in `11-01-history-light` to `11-06-history-high-contrast`, `11-07-popups-all-themes`, `11-08-components-all-themes` |
+| **Appearance**: live preview; Language (Match system / English / Português); Theme (Match system / Light / Dark); Accent colour (Cyan, Blue, Violet, Emerald, Amber, Rose; `00-05-accents`); Glow (Off/Soft/Normal/Strong), Glass panels and Background (Moving grid / Still grid / Plain), all three working in Light and Dark as today (`11-09-history-light-effects`, `11-10-history-dark-effects`, `11-03-history-midnight`); Density (Compact/Comfortable/Spacious); Interface size (Small/Normal/Large/Larger); Icons (Line / Emoji); monospace previews; Reduce motion. **New:** Colour theme (Default, Midnight, Sepia, Forest, High contrast) | `04-02-appearance`; the themes in `11-01-history-light` to `11-06-history-high-contrast`, `11-07-popups-all-themes`, `11-08-components-all-themes` |
 | **Pop-up**: Pop-up appears (pointer / under the icon / middle / last place); Highlight matches; Show: preview panel, search field, app icons, colour swatches, footer; Pictures in the list (Small/Medium/Large/Custom); Snippet description delay; "Keys in the pop-up" reference | `04-03-popup` |
 | **Menu bar / Tray menu**: show the icon; icon style (Clipboard / Stack / Bookmark); items at the top level; items per folder; item text length; copying the same thing (save again / replace previous); show icons; number the items; start at 0; number keys as shortcuts; show snippet folders; snippets above the history; clear-history item; ask before clearing; show pictures (width × height); colour swatches | `04-04-menu-bar` |
 | **Types**: save text; save pictures; Marked confidential (keep as temporary / don't save / save like anything else); other Apple devices; short-lived note; Code: spot code, default language, formatter indent, format automatically | `04-05-types` |
@@ -93,7 +93,7 @@ frame shows the whole section; in the app the content scrolls.
 | **Shortcuts**: global shortcuts (Open history, Snippets, Secrets, Clear history, Open settings), each with record / By hand ▾ / remove; snippet shortcut note; Discover them (badges, strip); "Using an item" rules; full keyboard reference | `04-07-shortcuts`, `07-10-shortcut-by-hand` |
 | **Privacy & secrets**: intro; How it works (three parts); Temporary items delete after N s; also wipe the clipboard; Passwords, cards, keys: spot automatically, make temporary / don't record / keep hidden, hide until Show; Secrets count and Manage secrets…; Check for updates automatically; Your data: Export history… | `04-08-privacy` |
 | **Advanced**: Bring over from Clipy (Import settings and snippets…); Restore factory settings…; Also clear the system clipboard; Skip one copy note; hold ⌥ to delete, hold ⇧ to paste and delete | `04-09-advanced`, `07-02-restore-factory`, `07-03-restore-everything-confirm` |
-| **About**: version, system; Updates (available with notes, up to date, checking, failed, nothing published, automatic checks off; Open the release page; Check for updates); Your library right now (counts, % full, most used); Is everything working? (saving, paste permission with Ask for permission, tray icon, global shortcuts, vault, storage, login item); Your privacy; Beyond a classic clipboard manager; Handy (Open the data folder, Copy support details, Show the welcome again); Credits | `04-10-about`, `04-11-about-update-states` |
+| **About**: version, system; Updates (available with notes, up to date, checking, failed, nothing published, automatic checks off; Open the release page; Check for updates); Your library right now (counts, % full, "{} copies kept since {}.", most used); Is everything working? (saving, paste permission with Ask for permission, tray icon, global shortcuts, vault, storage, login item); Your privacy; Beyond a classic clipboard manager; Handy (Open the data folder, Copy support details, Show the welcome again); Credits | `04-10-about`, `04-11-about-update-states` |
 
 ## 6. Quick pop-up
 
@@ -117,6 +117,7 @@ frame shows the whole section; in the app the content scrolls.
 |---|---|
 | Welcome: language, three steps (Copy as you always do + shortcut with Change; Let ClipCraft paste for you + permission buttons; Private by default + update note), Start using ClipCraft, Skip | `06-01-welcome`, `06-03-welcome-pt` |
 | "Bring my Clipy settings over": found settings list, Use these N settings, Import snippets file…, history can't be brought over | `06-02-welcome-clipy` |
+| The two other outcomes: "Clipy's settings weren't found on this computer." and "Clipy's settings file was found, but none of its settings matched ours." | `06-05-welcome-clipy-not-found`, `06-06-welcome-clipy-no-match` |
 | Restore factory settings: three levels, Save a backup first…, type RESET for "Everything" | `07-02-restore-factory`, `07-03-restore-everything-confirm` |
 | "Show the welcome again" | `04-10-about` |
 
@@ -134,7 +135,7 @@ frame shows the whole section; in the app the content scrolls.
 | Build the shortcut by hand (⌃ ⌥ ⇧ ⌘ + key, Use this shortcut) | `07-10-shortcut-by-hand` |
 | Welcome to ClipCraft | `06-01-welcome` |
 | ClipCraft is still running | `06-04-still-running` |
-| In-place confirmations (no dialog): delete folder, delete snippet, delete secret for good | `02-05-snippets-folder-edit`, `03-03-secrets-delete-confirm` |
+| In-place confirmations (no dialog): delete folder, delete snippet, delete secret for good | `02-07-snippets-delete-folder`, `02-05-snippets-folder-edit`, `03-03-secrets-delete-confirm` |
 
 ## 9. Messages (toasts)
 
@@ -188,7 +189,7 @@ On Windows and Linux `⌘` reads `Ctrl`, `⌥` reads `Alt`, `⇧` reads `Shift`,
 | Screen-reader names for every button, tab, chip, row and switch, with state; hidden items read "Hidden item"; secrets by name only | Annotations in the `.figcraft` file (category "Accessible name"); shown in `12-01-screen-reader-names` |
 | Focus ring and Tab order in reading order, including a row's pin and bin | `01-13-history-keyboard-focus`, `12-02-focus-order-and-targets` |
 | Enter presses the focused button; in a list Enter uses the selected item | Note in `12-02` |
-| Contrast AA in every theme and accent | Tables in `README.md`, checked by `tools/tokens.py` |
+| Contrast AA in every theme and accent | Six themes and six accents (Light and Dark) checked by `tools/tokens.py`; tables in `README.md` and `CONTRAST.md`; accents shown in `00-05-accents` |
 | Text at least 11 pt, controls at least 32 pt | `00-02-type-space-radius`, `12-02` |
 | Interface size 0.9 / 1.0 / 1.15 / 1.3, density, reduce motion | `04-02-appearance` |
 | English and Portuguese | `01-15-history-pt`, `01-16-history-narrow-pt`, `02-06-snippets-pt`, `03-05-secrets-pt`, `04-12-general-pt`, `05-07-popup-pt`, `06-03-welcome-pt`, `07-11-dialogs-pt` |
@@ -210,10 +211,10 @@ On Windows and Linux `⌘` reads `Ctrl`, `⌥` reads `Alt`, `⇧` reads `Shift`,
 
 | Item | Decision |
 |---|---|
-| Accent colour, Glow, Glass panels, Background (grid) come from the current "Cryo Console" look | Kept as settings in `04-02-appearance`. In the new design the accent overrides `accent/*` in the Default colour theme only; the four optional colour themes bring their own accent. Glow, glass and the moving grid are drawn only in the Midnight theme; elsewhere the three controls are shown but disabled with a note. This needs the owner's decision. |
+| Accent colour, Glow, Glass panels, Background (grid) come from the current "Cryo Console" look | All four are kept and work as today. The six accents apply to the Default colour theme in Light and Dark (`00-05-accents`); the four optional colour themes bring their own accent. Glow, glass and the grid work in Light, Dark, Midnight, Sepia and Forest (`04-02-appearance`, `11-09-history-light-effects`, `11-10-history-dark-effects`, `11-03-history-midnight`); only the new High contrast theme draws none of them. Most frames are drawn with the effects off for clarity. Which defaults to ship is the owner's decision. |
 | Theme switch in the top bar (in the old design spec, not in today's build) | Stays in Settings → Appearance, as in today's build |
 | "Link" and "file" item kinds | The app stores links as plain text and does not store files. Links get a link glyph in the row (`01-01-history-text`), nothing else. No file kind is designed. |
-| The count beside each snippet folder | The sidebar shows the folder's shortcut where the count was; the count is not shown for folders (the Snippets tab shows the total). Easy to add back if wanted. |
+| The count beside each snippet folder | Kept: the sidebar shows the count and, on a second line, the shortcut. Two lines were chosen because "Todos os snippets" plus a count plus "Ctrl+Shift+B" does not fit on one line at 208 pt. |
 | "Hold ⌥ to delete / ⇧ to paste and delete" while choosing | Kept as settings (`04-09-advanced`) and in the shortcut list; no frame shows the modifier being held. |
 | Emoji icon set (Settings → Icons → Emoji) | Kept as a setting; only the line icons are drawn (`00-04-icons`). |
-| Per-system wording of "Using an item" in Settings → Shortcuts | `10-04-window-kde` still shows ⌘ symbols in those three sentences; the app's own per-system strings should be used there. |
+| About → Credits names the "Cryo Console" design today | The frame says "The look is the “Slate” design." The app string would change with the redesign. |

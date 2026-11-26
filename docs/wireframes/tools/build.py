@@ -8,7 +8,7 @@ import sys
 
 import lib
 from lib import F, Tx, Ic, El, Inst, sp, hline, vline, L, LP, K, cmd, emit, component
-from tokens import T, THEMES, ratio
+from tokens import T, THEMES, ratio, ACCENTS, accent_value
 import ui
 from ui import *
 
@@ -27,6 +27,11 @@ def setup():
     cmd("variable.createCollection", name="Theme", modes=THEMES)
     for k, v in T.items():
         cmd("variable.create", collection="Theme", name=k, type="color", values=dict(zip(THEMES, v)))
+    amodes = [f"{a} {m}" for a in ACCENTS for m in ("Light", "Dark")]
+    cmd("variable.createCollection", name="Accent", modes=amodes)
+    for key in ("accent/fill", "accent/on-fill", "accent/text", "bg/selected", "focus/ring"):
+        cmd("variable.create", collection="Accent", name="accent-set/" + key.split("/")[1], type="color",
+            values={f"{a} {m}": accent_value(key, a, m) for a in ACCENTS for m in ("Light", "Dark")})
     cmd("variable.createCollection", name="Metrics", modes=["Default"])
     for k, v in {"space/1": 4, "space/2": 8, "space/3": 12, "space/4": 16, "space/6": 24, "radius/badge": 4,
                  "radius/control": 6, "radius/card": 8, "radius/dialog": 12, "size/control": 32, "size/row": 40,
@@ -126,6 +131,31 @@ def design_system():
     ui.board("00-03-components", F(specimens("Light"), specimens("Dark"), d="h", gap=24), est=(1500, 1500))
     ui.board("00-04-icons", card("Line icons, 16 pt, 1.5 pt stroke (each has an emoji twin for Icons → Emoji)",
                                  *[F(Ic(n, "text/primary"), Tx(n, 11, "text/tertiary"), d="v", gap=6, w=76, cross="center") for n in lib.ICONS], d="h", w=880, gap=10), est=(1000, 600))
+    accent_board()
+
+
+def accent_board():
+    """The six accents of Settings → Appearance, in Light and Dark, with their contrast."""
+    def cardfor(a, m):
+        v = lambda k: accent_value(k, a, m)
+        r = lambda fg, bg: f"{ratio(v(fg), v(bg)):.1f}"
+        num = lambda label, val: F(Tx(label, 11, "text/tertiary", w="fill"), Tx(val, 11, "text/primary", mono=True), d="h", w="fill")
+        return F(F(El(14, "accent-set/fill"), Tx(a, 14, "text/primary", "Semi Bold"), d="h", gap=8, cross="center"),
+                 F(F(Tx(L("Paste"), 13, "accent-set/on-fill", "Medium"), d="h", pad=[0, 12, 0, 12], h=32, r=6, fill="accent-set/fill", cross="center"),
+                   Tx(L("Change"), 13, "accent-set/text", "Medium", deco="underline"),
+                   F(El(14, "accent-set/on-fill"), d="h", pad=3, w=36, h=20, r=10, fill="accent-set/fill", main="max", cross="center"),
+                   F(Ic("check", "accent-set/on-fill", sw=2), d="h", w=18, h=18, r=4, fill="accent-set/fill", main="center", cross="center"), d="h", gap=10, cross="center"),
+                 F(F(w=3, h=20, r=2, fill="accent-set/fill"), Tx("Meeting notes", 13, "text/primary", "Medium", w="fill", lines=1), Tx("32s", 11, "text/tertiary"), d="h", gap=8, pad=[0, 10, 0, 4], h=36, w="fill", r=6,
+                   fill="accent-set/selected", cross="center"),
+                 F(Tx("Wi-Fi at home", 13, "text/primary", w="fill"), d="h", pad=[0, 10, 0, 10], h=32, w="fill", r=6, fill="bg/surface", stroke="accent-set/ring", sw=2, cross="center"),
+                 F(Tx("NEW", 11, "accent-set/on-fill", "Medium"), Tx("py", 11, "accent-set/text", "Medium", mono=True), d="h", gap=8, cross="center"),
+                 hline(), num("fill", v("accent/fill")), num("text on fill", v("accent/on-fill")), num("accent text", v("accent/text")), num("selected row", v("bg/selected")),
+                 hline(), num("text on fill", r("accent/on-fill", "accent/fill") + " : 1"), num("accent text on window", r("accent/text", "bg/window") + " : 1"), num("accent text on selected", r("accent/text", "bg/selected") + " : 1"),
+                 num("tertiary text on selected", r("text/tertiary", "bg/selected") + " : 1"), num("focus ring on window", r("focus/ring", "bg/window") + " : 1"), num("fill on sidebar", r("accent/fill", "bg/sidebar") + " : 1"),
+                 name=f"Accent/{a} {m}", d="v", gap=10, pad=16, w=236, fill="bg/window", stroke="border/subtle", r=10, mode=m, amode=f"{a} {m}")
+    rows = [F(Tx(m, 14, "text/primary", "Semi Bold"), F(*[cardfor(a, m) for a in ACCENTS], d="h", gap=12), d="v", gap=10) for m in ("Light", "Dark")]
+    ui.board("00-05-accents", F(Tx("Accent colours (Settings → Appearance → Accent color). They apply to the Default colour theme, in Light and in Dark. Text needs 4.5 : 1, controls 3 : 1.", 13, "text/primary", w=1400, lh=18),
+                                *rows, d="v", gap=18), est=(1700, 1200), cross="min")
 
 
 # ---------------------------------------------------------------- 01 history
@@ -235,7 +265,7 @@ def detail(kind="text", hints=False, w=340, more=None):
                 F(btn(L("Open in Secrets"), icon="external", key="⌘O" if hints else None), btn(L("Remove from history"), raw=True), d="h", gap=8, w="fill", wrap=True),
                 kv([(L("Saved on"), today), (L("Used"), L("not yet")), (L("Stored in"), L("your macOS Keychain") if lib.OS == "mac" else L("Windows Credential Manager") if lib.OS == "win" else L("your system keyring (Secret Service)"))]),
                 note_text(L("The secret itself stays saved in Secrets") + ". " + L("When you copy a secret it never enters the history."))]
-    return F(*body, more, name="Detail panel", d="v", gap=12, pad=16, w=w, h="fill", fill="bg/surface", stroke="border/subtle", sides="l", clip=True)
+    return F(*body, more, name="Detail panel", d="v", gap=12, pad=16, w=w, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l", clip=True)
 
 
 def history(sel=4, kind="text", **kw):

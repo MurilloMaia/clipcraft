@@ -33,13 +33,28 @@ _pt.update({
 })
 
 
+_OSX = [("⌘ (Ctrl on Windows and Linux)", "Ctrl"), ("⌘ (Ctrl no Windows e no Linux)", "Ctrl"), ("⌘/Ctrl", "Ctrl"), ("⌘ / Ctrl", "Ctrl"), ("⌥ Option / Alt", "Alt"), ("⇧ Shift", "Shift"),
+        ("⌃, ⌥ or ⌘", "Ctrl, Alt or Win"), ("⌘-click", "Ctrl-click"), ("⌥⌘⌫", "Ctrl+Alt+Backspace"), ("⌥⌘", "Ctrl+Alt+"), ("⇧⌘", "Ctrl+Shift+"), ("⌘⏎", "Ctrl+Enter"), ("⌘⌫", "Ctrl+Backspace"),
+        ("⌃Space", "Ctrl+Space"), ("⌘", "Ctrl+"), ("⌃", "Ctrl+"), ("⌥", "Alt+"), ("⇧", "Shift+"), ("⏎", "Enter"), ("⌫", "Backspace"), ("⇥", "Tab"), ("Ctrl+ ", "Ctrl "), ("Ctrl+,", "Ctrl+,")]
+WARN = []
+
+
+def osx(s):
+    """Prose with Mac key symbols, as shown on Windows and Linux (the app does this with theme::sc)."""
+    if OS == "mac":
+        return s
+    for a, b in _OSX:
+        s = s.replace(a, b)
+    return s
+
+
 def L(s, *a):
     """Translate (Portuguese frames use the app's own table) and fill {} slots."""
     if LANG == "pt":
         s = _pt.get(s, s)
     for x in a:
         s = s.replace("{}", str(x), 1)
-    return s
+    return osx(s)
 
 
 def LP(prefix, *a):
@@ -94,7 +109,7 @@ SHADOWS = {
 
 def F(*kids, name=None, d=None, gap=0, pad=0, w=None, h=None, fill=None, stroke=None, sw=1, sides=None, r=0,
       main=None, cross=None, clip=False, shadow=None, at=None, op=None, mode=None, note=None, kind="frame",
-      dash=None, wrap=False):
+      dash=None, wrap=False, glow=False, amode=None):
     """A frame. d='h'|'v' turns on auto layout. w/h: number, 'fill', or None (hug with auto layout)."""
     p = {"fill": col(fill)}
     if d:
@@ -129,7 +144,9 @@ def F(*kids, name=None, d=None, gap=0, pad=0, w=None, h=None, fill=None, stroke=
         p["effects"] = SHADOWS[shadow]
     if op is not None:
         p["opacity"] = op
-    n = {"k": kind, "name": name, "p": p, "c": _flat(kids), "mode": mode, "note": note}
+    n = {"k": kind, "name": name, "p": p, "c": _flat(kids), "mode": mode, "note": note, "amode": amode}
+    if glow and not shadow:
+        n["glow"] = True
     if isinstance(w, (int, float)):
         n["w"] = w
     if isinstance(h, (int, float)):
@@ -153,7 +170,9 @@ def Tx(text, size=13, c="text/primary", wt="Regular", w=None, mono=False, lines=
         p["textDecoration"] = deco
     if op is not None:
         p["opacity"] = op
-    n = {"k": "text", "text": str(text), "p": p, "name": name, "note": note, "style": style}
+    n = {"k": "text", "text": str(text).replace("▾", "⌄"), "p": p, "name": name, "note": note, "style": style}
+    if OS != "mac" and any(ch in n["text"] for ch in "⌘⌥⇧⌃⏎⌫⇥"):
+        WARN.append(n["text"][:80])
     if w == "fill":
         p["sizingH"] = "fill"
         p["textAutoResize"] = "truncate" if lines == 1 else "height"
@@ -293,7 +312,13 @@ def emit(n, parent=None, x=None, y=None):
         prm["text"] = n["text"]
     if k == "vector":
         prm["path"] = n["path"]
+    if n.get("glow"):
+        prm["props"]["effects"] = [{"type": "dropShadow", "color": "#00000000", "offset": [0, 0], "radius": 14, "spread": 1}]
     CMDS.append({"command": "node.create", "as": ref, "params": prm})
+    if n.get("glow"):
+        CMDS.append({"command": "variable.bind", "params": {"ids": [{"$ref": ref}], "field": "effects/0/color", "variable": "fx/glow"}})
+    if n.get("amode"):
+        CMDS.append({"command": "variable.setMode", "params": {"ids": [{"$ref": ref}], "collection": "Accent", "mode": n["amode"]}})
     if n.get("mode"):
         CMDS.append({"command": "variable.setMode", "params": {"ids": [{"$ref": ref}], "collection": "Theme", "mode": n["mode"]}})
     if n.get("note"):

@@ -13,10 +13,22 @@ BTN = {  # kind: (fill, stroke, text)
 }
 
 
+FX = [False]   # Glow, Glass panels and Background grid switched on (Settings → Appearance)
+
+
 def focus(n):
-    """The keyboard focus ring: 2 px, outside the control, in focus/ring."""
+    """The keyboard focus ring: 2 px, outside the control, in focus/ring (with the glow when Glow is on)."""
     n["p"].update(stroke=col("focus/ring"), strokeWeight=2, strokeAlign="outside")
+    if FX[0] and "effects" not in n["p"]:
+        n["glow"] = True
     return n
+
+
+def grid(w, h, step=32):
+    """Background → Still grid / Moving grid: 1 pt lines every 32 pt, every fourth one stronger."""
+    lines = [F(name="grid line", w=1, h=h, fill="fx/grid-major" if i % 4 == 0 else "fx/grid", at=(i * step, 0)) for i in range(1, int(w // step) + 1)]
+    lines += [F(name="grid line", w=w, h=1, fill="fx/grid-major" if i % 4 == 0 else "fx/grid", at=(0, i * step)) for i in range(1, int(h // step) + 1)]
+    return F(*lines, name="Background grid", w=w, h=h, at=(0, 0))
 
 
 def hint(keys, at=None):
@@ -26,14 +38,14 @@ def hint(keys, at=None):
 
 
 def btn(label, kind="secondary", icon=None, key=None, w=None, note=None, raw=False, chev=False, disabled=False):
-    if not (icon or key or w or raw or chev or disabled) and kind in SIMPLE_BTN and lib.COMP:
+    if not (icon or key or w or raw or chev or disabled or (FX[0] and kind == "primary")) and kind in SIMPLE_BTN and lib.COMP:
         return Inst(SIMPLE_BTN[kind], note=note, Label=label)
     fill, stroke, tc = BTN[kind]
     t = Tx(label, 13, tc, "Medium", name="Label")
     est = 7.0 * len(label) + 24 + (22 if icon else 0)
     n = F(Ic(icon, tc) if icon else None, t, Ic("chev-d", tc) if chev else None, hint(key, at=(est - 12, -10)) if key else None,
           name="Button/" + kind, d="h", gap=6, pad=[0, 12, 0, 12], h=32, w=w, r=6, fill=fill, stroke=stroke,
-          main="center", cross="center", note=note, op=0.45 if disabled else None)
+          main="center", cross="center", note=note, op=0.45 if disabled else None, glow=FX[0] and kind == "primary")
     n["label"] = t
     return n
 
@@ -146,7 +158,7 @@ def row(idx, kind, title, time="", sel=False, pinned=False, lang=None, foc=False
         swatch=None, ring=None, h=40, note=None, app=None, c=None, sub=None):
     tc = c or ("kind/secret" if kind == "secret" else "text/primary")
     n = F(
-        F(name="Selection bar", w=3, h=20, r=2, fill="accent/fill" if sel else None),
+        F(name="Selection bar", w=3, h=20, r=2, fill="accent/fill" if sel else None, glow=FX[0] and sel),
         (hint(key) if key else Tx(str(idx), 11, "text/tertiary", mono=True, w=16, align="right")) if idx is not None else None,
         app,
         tile(kind, swatch=swatch),
@@ -276,17 +288,19 @@ SECTIONS = [("General", "gear"), ("Appearance", "palette"), ("Pop-up", "popup"),
             ("Exclude apps", "ban"), ("Shortcuts", "keyboard"), ("Privacy & secrets", "shield"), ("Advanced", "settings"), ("About", "info")]
 FILTERS = [("All", 18, "text/tertiary"), ("Text", 14, "text/tertiary"), ("Images", 1, "text/tertiary"), ("Pinned", 2, "kind/pinned"),
            ("Temporary", 2, "kind/temporary"), ("Secrets", 3, "kind/secret")]
-FOLDERS = [("All snippets", "⌘⇧B"), ("Replies", "⌘⌥R"), ("Stamps", "")]
+FOLDERS = [("All snippets", 6, "⌘⇧B"), ("Replies", 4, "⌘⌥R"), ("Stamps", 2, "")]
 
 
-def subitem(label, right=None, sel=False, dotc=None, icon=None, new=False, dot=False, key=None, kind="item", foc=False):
+def subitem(label, right=None, sel=False, dotc=None, icon=None, new=False, dot=False, key=None, kind="item", foc=False, second=None):
+    """A sidebar sub-item. `second` is a second line (a folder's shortcut): the item is then 44 pt tall."""
+    name = Tx(label, 12, "text/primary" if sel else "text/secondary", "Medium" if sel else "Regular", w="fill", lines=1)
     n = F(El(6, dotc) if dotc else None, Ic(icon, "accent/text" if sel else "text/tertiary") if icon else None,
-          Tx(label, 12, "text/primary" if sel else "text/secondary", "Medium" if sel else "Regular", w="fill", lines=1),
+          F(name, Tx(second, 11, "accent/text", "Medium", w="fill", lines=1), d="v", gap=1, w="fill") if second else name,
           El(6, "accent/fill") if dot or new else None,
           hint(key) if key else (Tx(str(right), 11, "text/tertiary") if right not in (None, "") else None),
-          name="Sub-item/" + label, d="h", gap=8, pad=[0, 10, 0, 36 if not icon else 12], w="fill", h=32, r=6,
+          name="Sub-item/" + label, d="h", gap=8, pad=[0, 10, 0, 36 if not icon else 12], w="fill", h=44 if second else 32, r=6,
           fill="bg/hover" if sel else None, cross="center",
-          note=f"{label}, {kind}, {'selected' if sel else 'not selected'}" + (", new" if new else "") + (", a new version is available" if dot else ""))
+          note=f"{label}, {kind}, " + (f"{right} snippets, " if kind == "folder" else "") + (f"shortcut {second}, " if second else "") + f"{'selected' if sel else 'not selected'}" + (", new" if new else "") + (", a new version is available" if dot else ""))
     return focus(n) if foc else n
 
 
@@ -302,7 +316,7 @@ def sidebar(tab, paused=False, update=False, rail=False, hints=False, h="fill", 
             fl = FILTERS[:1] if empty else FILTERS
             nav += [subitem(L(lab2), 0 if empty else n2, i2 == sub, dotc=c, kind="filter", foc=foc_sub == i2) for i2, (lab2, n2, c) in enumerate(fl)]
         if t == "snippets" and not empty:
-            nav += [subitem(L(lab2), K(k2) if k2 else None, i2 == sub, icon="menu" if i2 == 0 else "folder", kind="folder") for i2, (lab2, k2) in enumerate(FOLDERS)]
+            nav += [subitem(L(lab2), n2, i2 == sub, icon="menu" if i2 == 0 else "folder", kind="folder", second=K(k2) if k2 else None) for i2, (lab2, n2, k2) in enumerate(FOLDERS)]
         if t == "snippets":
             nav.append(subitem(L("New folder"), None, False, icon="plus", key="⇧⌘N" if hints else None, kind="button"))
     setn = nav_item("settings", L("Settings"), sel=tab == "settings", dot=update and tab != "settings", rail=rail, key="⌘," if hints else None,
@@ -323,7 +337,7 @@ def sidebar(tab, paused=False, update=False, rail=False, hints=False, h="fill", 
            hint("⌥⌘P", at=(96, -10)) if hints else None, toggle(not paused), name="Saving switch", d="h", gap=8, pad=[0, 8, 0, 10], h=40,
            w="fill", r=8, fill="bg/window", stroke="border/subtle", cross="center", note=swnote)
     return F(F(logo(), Tx("ClipCraft", 14, "text/primary", "Semi Bold"), d="h", gap=8, pad=[0, 0, 0, 6], h=32, cross="center"),
-             *nav, sp(1, "fill"), sw, name="Sidebar", d="v", gap=2, pad=10, w=208, h=h, fill="bg/sidebar",
+             *nav, sp(1, "fill"), sw, name="Sidebar", d="v", gap=2, pad=10, w=208, h=h, fill="fx/glass-sidebar" if FX[0] else "bg/sidebar",
              stroke="border/subtle", sides="r")
 
 
@@ -346,9 +360,14 @@ def app(tab, *main, paused=False, update=False, rail=False, hints=False, msg=Non
     """The app's own area (below the system title bar): sidebar | main, then the status bar."""
     if empty:
         counts = (0, 0, 0, 0)
-    return F(F(sidebar(tab, paused, update, rail, hints, sub=sub, empty=empty, foc_sub=foc_sub, h="fill" if h else None), *main, d="h", w="fill", h="fill" if h else None, clip=bool(h)), strip,
+    return F(grid(w, h) if FX[0] and h else None, F(sidebar(tab, paused, update, rail, hints, sub=sub, empty=empty, foc_sub=foc_sub, h="fill" if h else None), *main, d="h", w="fill", h="fill" if h else None, clip=bool(h)), strip,
              statusbar(msg, compact=rail, counts=counts, hints_on=hints), *(overlay or []), name="App", d="v", w=w, h=h,
              fill="bg/window", clip=True)
+
+
+def surface():
+    """Fill of the detail panels: translucent when Glass panels is on."""
+    return "fx/glass-surface" if FX[0] else "bg/surface"
 
 
 def scrim(w=900, h=600):

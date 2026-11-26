@@ -121,7 +121,9 @@ def themes_page():
     plan = [("Light", 4, "text"), ("Dark", 5, "code"), ("Midnight", 3, "secret"), ("Sepia", 7, "image"), ("Forest", 8, "temp"), ("High contrast", 4, "text")]
     for i, (th, sel, kind) in enumerate(plan, 1):
         base = "base theme" if i <= 2 else "optional colour theme"
+        ui.FX[0] = th == "Midnight"   # Midnight is today's look: drawn with glow, glass and grid on
         ui.screen(f"11-{i:02d}-history-{th.lower().replace(' ', '-')}", history(sel, kind), mode=th)
+        ui.FX[0] = False
     ui.board("11-07-popups-all-themes", F(*[F(Tx(th, 12, "text/primary", "Medium"), pages_c.popup(preview=False, sel=4, h=420), d="v", gap=10, pad=24, fill="desktop", mode=th) for th in THEMES], d="h", gap=0, w=1284, wrap=True),
              est=(1400, 1100), pad=0)
 
@@ -133,6 +135,10 @@ def themes_page():
                  F(row(1, "secret", "GitHub token", "10 min", pinned=True, masked=True), row(2, "text", "Meeting notes: move the launch review", "32s", sel=True), row(3, "temp", "Card number •••• 1111", ring="40s"), d="v", gap=2, w="fill"),
                  toast("undo", L("Deleted"), L("Undo"), "⌘Z"), pages_c.d_clear(), d="v", gap=14, pad=20, w=520, fill="bg/window", stroke="border/subtle", mode=th)
 
+    ui.FX[0] = True
+    ui.screen("11-09-history-light-effects", ui.app("history", list_col(*hist_rows(4, foc=6)), detail("text")), mode="Light")
+    ui.screen("11-10-history-dark-effects", ui.app("history", list_col(*hist_rows(4, foc=6)), detail("text")), mode="Dark")
+    ui.FX[0] = False
     kits = [kit(th) for th in THEMES]
     for k in kits:
         k["c"][-1]["w"] = 470

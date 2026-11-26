@@ -8,10 +8,10 @@ This folder is a proposal only. No app code changes with it.
 
 | File | What it is |
 |---|---|
-| [`clipcraft-slate.figcraft`](clipcraft-slate.figcraft) | The FigCraft document: 14 pages, 87 frames, 51 variables (6 theme modes), 17 styles, 11 components, about 2 050 accessible-name annotations |
+| [`clipcraft-slate.figcraft`](clipcraft-slate.figcraft) | The FigCraft document: 14 pages, 95 frames, 61 variables (39 colours in 6 theme modes, 5 accent colours in 12 accent modes, 17 sizes), 17 styles, 11 components, about 2 250 accessible-name annotations |
 | `png/` | One PNG per frame at 1.5×, exported by FigCraft, in a folder per page |
 | [`FEATURES.md`](FEATURES.md) | The feature inventory, each feature mapped to its frame |
-| [`CONTRAST.md`](CONTRAST.md) | Contrast ratio of all 88 checked colour pairs in the six themes |
+| [`CONTRAST.md`](CONTRAST.md) | Contrast ratio of all 88 checked colour pairs in the six themes, and of the 26 accent pairs for the six accents in Light and Dark |
 | `tools/` | The scripts that build the document with FigCraft commands, and the contrast check |
 
 ## Why change
@@ -34,26 +34,38 @@ every desktop system knows. State is always shown by shape or text as well as co
 |---|---|---|
 | Top bar with four tabs | Left sidebar (208 pt), an icon rail (52 pt) in a narrow window | A sidebar is native on all three systems and leaves the full height to lists |
 | History filter chips above the list | Filters are sub-items of History in the sidebar, with counts | They fit in Portuguese; the list gains a row. In the narrow window they are one "All ▾" button |
-| Snippets: folders column + list + editor (three columns) | Folders are sub-items of Snippets in the sidebar; list + editor | Two columns instead of three |
+| Snippets: folders column + list + editor (three columns) | Folders are sub-items of Snippets in the sidebar, each with its snippet count and, on a second line, its shortcut; list + editor | Two columns instead of three. Today a folder shows its shortcut or its count; now it shows both |
 | Settings: its own section list beside the content | The ten sections are sub-items of Settings in the sidebar | One navigation pattern for the whole app |
 | "Saving copies" pill in the top bar | A labelled switch at the foot of the sidebar | A switch says on / off without colour |
 | "NEW" badge in the settings list | A dot in the sidebar and the "NEW" badge beside the section title | The badge did not fit beside "Privacidade e secrets" |
 | Preview actions: Paste, Copy only, Pin, More ▾, Delete | Same order; More is an icon button "More actions" | Fits in 340 pt in both languages |
 | Shortcut badges inline | Badges sit on the corner of each control | Buttons keep their width while ⌘ / Ctrl is held |
-| Glow, glass, moving grid everywhere | Drawn only in the optional Midnight theme | See "Open question" below |
+| Glow, glass, moving grid | Kept, and working in Light, Dark, Midnight, Sepia and Forest. The frames are drawn with them off, except `04-02-appearance`, `11-03-history-midnight`, `11-09-history-light-effects` and `11-10-history-dark-effects` | See "Effects" below |
 | Light and dark themes with six accents | Light and dark, six accents, plus four optional colour themes | The owner asked for optional colour themes |
 | Chips 26 pt, some controls under 32 pt | Every control is at least 32 pt, rows 40 pt, text never under 11 pt | Kept and tightened from 0.4.0 |
 
 What did not change: the three-part History screen (list, detail), every action and shortcut,
 the status bar, the pop-up's structure, every dialog's wording, the tray menu's order.
 
-### Open question for the owner
+### Effects: glow, glass panels, background grid
 
-Accent colour, Glow, Glass panels and Background (moving grid) belong to the current look.
-The proposal keeps all four settings. The accent works in the Default colour theme. Glow, glass
-and the grid are drawn only in Midnight (which is the current dark look, kept as a theme); in
-the other themes the three controls stay but have no effect. If you would rather keep them
-working everywhere, the tokens allow it: they are effects on top of the palette.
+The three settings of today's look are kept and keep working in both base themes, as in
+`src/theme.rs` today, and in Midnight, Sepia and Forest. Only the new High contrast theme draws
+none of them (its effect tokens are fully transparent or opaque).
+
+| Setting | What it draws in Slate | Token |
+|---|---|---|
+| Glow (Off / Soft / Normal / Strong) | A soft light in the accent colour around the selected row's bar, the primary button and the keyboard focus ring. The setting scales its alpha | `fx/glow` |
+| Glass panels (slider) | The sidebar and the detail panel become slightly see-through, so the grid shows through them | `fx/glass-sidebar`, `fx/glass-surface` |
+| Background (Moving grid / Still grid / Plain) | 1 pt lines every 32 pt behind the content, every fourth one stronger | `fx/grid`, `fx/grid-major` |
+
+Text on a glass panel sits on a colour between the panel's own colour and the window colour.
+Both ends are checked pairs, so the contrast stays between the two checked values. The grid
+lines are at 4 % and 9 % alpha; they are not counted in the contrast numbers.
+
+Most frames are drawn with the effects off, so the structure is easy to read. Which defaults
+to ship (today: glow Normal, glass half, moving grid) is the owner's call; the design works
+with either.
 
 ## Design tokens
 
@@ -101,6 +113,11 @@ Forest and High contrast are optional (Settings → Appearance → Colour theme)
 | `code/comment` | `#566070` | `#9DA6B5` | `#93A1C2` | `#5F5340` | `#9DB3A7` | `#D6D6D6` |
 | `overlay/scrim` | `#14181F66` | `#00000099` | `#00000099` | `#2B231766` | `#00000099` | `#000000B3` |
 | `shadow/color` | `#14181F2E` | `#00000073` | `#00000080` | `#2B23172E` | `#00000073` | `#00000000` |
+| `fx/glow` | `#1F5FD047` | `#7DB0FF73` | `#22E4FF73` | `#9A4B1247` | `#5FD9A373` | `#00000000` |
+| `fx/grid` | `#14181F0A` | `#FFFFFF0A` | `#FFFFFF0A` | `#2B23170A` | `#FFFFFF0A` | `#00000000` |
+| `fx/grid-major` | `#14181F17` | `#FFFFFF17` | `#FFFFFF17` | `#2B231717` | `#FFFFFF17` | `#00000000` |
+| `fx/glass-sidebar` | `#ECEEF2EB` | `#111317E1` | `#070A12E1` | `#EADFCBEB` | `#0B1310E1` | `#000000FF` |
+| `fx/glass-surface` | `#FFFFFFEB` | `#1E2128E1` | `#121A30E1` | `#FBF6EAEB` | `#17241EE1` | `#0A0A0AFF` |
 | `desktop` | `#C9D2E0` | `#0A0B0E` | `#04060C` | `#D6C7A8` | `#070C0A` | `#1A1A1A` |
 
 `desktop` is only the backdrop of the frames, not part of the app.
@@ -140,9 +157,34 @@ A selection of pairs (all of them are in [CONTRAST.md](CONTRAST.md)):
 | `focus/ring` on `bg/selected` | 4.7 | 6.2 | 8.2 | 5.3 | 7.7 | 9.1 |
 | `accent/fill` on `bg/sidebar` | 5.0 | 8.4 | 12.8 | 4.7 | 10.7 | 14.9 |
 
-Not covered by the numbers: the six accent swatches in Appearance (they are samples, each has
-a name and a selection ring), disabled buttons (45 % opacity, exempt), and the system's own
-tray bars and title-bar buttons.
+Not covered by the numbers: disabled buttons (45 % opacity, exempt), the grid lines, and the
+system's own tray bars and title-bar buttons.
+
+### Accents
+
+The app's six accents (`Accent::ALL` in `src/theme.rs`: Cyan, Blue, Violet, Emerald, Amber,
+Rose) apply to the Default colour theme, in Light and in Dark. Each has four values per mode:
+the fill, the text on the fill, the accent text (also the focus ring in Dark; in Light the
+ring is the fill), and the selected-row tint. The fills are the app's own values, unchanged.
+The other three are derived from the fill. `tools/tokens.py` runs the 26 pairs that involve an
+accent token or the selected tint for every accent in both modes: all 312 pass, so no fill had
+to be changed. In Dark the selected tint is the window colour mixed with a little of the accent (Cyan 20 %,
+Violet 24 %, Emerald 18 %, Amber 20 %, Rose 26 %): the strongest mix, in 2 % steps, at which
+weak text on a selected row stays at 4.5:1. Frame:
+`00-05-accents`. Full table in [CONTRAST.md](CONTRAST.md).
+
+| Token | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `accent/fill` | `#006BA1` | `#22E4FF` | `#1F5FD0` | `#7DB0FF` | `#6247EB` | `#B59CFF` | `#0B7449` | `#3DF5A0` | `#8B5B00` | `#FFC24A` | `#BF285D` | `#FF7AA8` |
+| `accent/on-fill` | `#FFFFFF` | `#041B1F` | `#FFFFFF` | `#0B1626` | `#FFFFFF` | `#16131F` | `#FFFFFF` | `#071D13` | `#FFFFFF` | `#1F1709` | `#FFFFFF` | `#1F0F14` |
+| `accent/text` | `#006091` | `#3DE7FF` | `#1B55BD` | `#8CBBFF` | `#5840D4` | `#BEA8FF` | `#0A6842` | `#54F6AB` | `#7D5200` | `#FFC960` | `#AC2454` | `#FF8AB2` |
+| `bg/selected` | `#DBEAF2` | `#18414A` | `#DCE8FB` | `#1F3558` | `#E9E5FC` | `#3C3853` | `#DDECE6` | `#1D4035` | `#EFE8DB` | `#453A26` | `#F6E1E8` | `#533141` |
+
+| Lowest ratio | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| text pairs (need 4.5) | 5.12 | 4.52 | 5.10 | 5.01 | 5.13 | 4.54 | 5.17 | 4.66 | 5.18 | 4.54 | 5.06 | 4.54 |
+| control / non-text pairs (need 3.0) | 3.42 | 3.02 | 3.41 | 3.35 | 3.43 | 3.04 | 3.45 | 3.11 | 3.46 | 3.03 | 3.38 | 3.04 |
+
 
 ### Type, space, shape
 
@@ -207,14 +249,16 @@ each system's menu style. They are not pixel copies of the system menus.
   and a word; kinds have an icon; errors have an icon and text.
 - **Portuguese.** The Portuguese frames use the app's own strings from `src/i18n_pt.rs`.
   Words new to this design ("Colour theme" and the theme names) have a Portuguese form in
-  `tools/lib.py` that would need adding to the table.
+  `tools/lib.py` that would need adding to the table. The About credits line now names the
+  "Slate" design instead of "Cryo Console"; that string needs changing in the app too.
 
 ## Mapping to egui and `src/theme.rs`
 
 | Design | egui / code |
 |---|---|
 | Colour tokens | Fields of `theme::Palette`. Today it is built from `dark: bool` and `Accent`; add `ColorTheme { Default, Midnight, Sepia, Forest, HighContrast }` to `ThemeLook` and build the palette from (theme choice, colour theme, accent). The token table above is the data. |
-| `accent/fill`, `accent/text`, `accent/on-fill` | `Accent::colors()` already returns two colours per mode; the third is the text colour on the fill |
+| `accent/fill`, `accent/text`, `accent/on-fill`, `bg/selected` | `Accent::colors()` already returns two colours per mode; add the text on the fill and the selected tint from the accent table (`ACCENTS` in `tools/tokens.py`) |
+| `fx/glow`, `fx/grid`, `fx/glass-*` | `pal.glow`, `grid_alpha()`, `panel_fill_ctx()` in `theme.rs`, unchanged in principle; new alphas |
 | Sidebar | `egui::SidePanel::left` at 208 pt, 52 pt when the window is under about 820 pt wide. Replaces the top `TopBottomPanel` tabs. Items are custom-painted rows like today's settings nav |
 | Sub-items | History: the `Filter` enum (the `chip_shown` rule stays). Snippets: the folder list. Settings: `settings_ui::Section::ALL` |
 | List rows | Already custom-painted (`allocate_exact_size` + painter); only colours and metrics change |
@@ -246,8 +290,9 @@ each system's menu style. They are not pixel copies of the system menus.
 6. **High contrast.** Every control needs its border drawn (white, 1 pt), also the ones that
    are borderless in other themes. Shadows are off.
 7. **Hairlines** must be snapped to physical pixels at 1.15× and 1.3×.
-8. **Midnight's effects.** If glow, glass and the grid stay limited to one theme, their code
-   paths need a switch; today they are always on.
+8. **Effects on flat surfaces.** Glow, glass and the grid stay, but the glow now sits on fewer
+   things (selection bar, primary button, focus ring) and the grid must stay faint under
+   opaque cards. The per-theme alphas in the `fx/*` tokens need tuning on a real screen.
 9. **Native title bar colour.** egui does not paint it, so in Sepia or Forest the title bar
    keeps the system's light or dark colour. The frames show it tinted; expect the system colour.
 10. **Theme preview cards** in Appearance each need a small palette of their own, not the
@@ -256,7 +301,7 @@ each system's menu style. They are not pixel copies of the system menus.
 ## How the file was made
 
 Every layer was created by a FigCraft command. `tools/main.py` writes a script of about
-22 000 commands (`node.create`, `instance.create`, `variable.*`, `style.*`,
+25 500 commands (`node.create`, `instance.create`, `variable.*`, `style.*`,
 `annotation.add`), and `figcraft-cli run` executes it in a headless FigCraft session and
 saves the `.figcraft` file. `figcraft-cli export` renders the PNGs. The result was opened and
 checked through the FigCraft MCP tools (`open_file`, `inspect_document`, `screenshot`).
@@ -278,6 +323,7 @@ content scrolls.
 - The frames are static. Hover, press and motion are not drawn; the timings of
   `design/fable-design.md` can stay.
 - Emoji icons (Settings → Icons → Emoji) are kept as a setting but not drawn.
+- The four optional colour themes use their own accent; the six accents are defined for Light and Dark only.
 - The code colours are a small sample (keyword, string, number, comment), not all 21 languages.
 - Tray menus and title bars are approximations of each system.
 
@@ -291,6 +337,7 @@ content scrolls.
 | [`00-02-type-space-radius`](png/00-design-system/00-02-type-space-radius.png) | Type scale, spacing, radii, heights, font fallbacks |
 | [`00-03-components`](png/00-design-system/00-03-components.png) | Components in light and dark: buttons, fields, choices, chips, badges, keycaps, navigation, rows, menu, toasts, dialog, focus ring |
 | [`00-04-icons`](png/00-design-system/00-04-icons.png) | The line-icon set |
+| [`00-05-accents`](png/00-design-system/00-05-accents.png) | The six accents in Light and Dark, with their values and contrast |
 
 ### 01 History
 
@@ -321,8 +368,11 @@ content scrolls.
 | [`02-02-snippets-code-description`](png/02-snippets/02-02-snippets-code-description.png) | A code snippet with a description |
 | [`02-03-snippets-all-search`](png/02-snippets/02-03-snippets-all-search.png) | All snippets, searching every folder |
 | [`02-04-snippets-empty`](png/02-snippets/02-04-snippets-empty.png) | No folders yet |
-| [`02-05-snippets-folder-edit`](png/02-snippets/02-05-snippets-folder-edit.png) | Recording a folder shortcut (with the already-used error) and the in-place delete question |
+| [`02-05-snippets-folder-edit`](png/02-snippets/02-05-snippets-folder-edit.png) | Recording a folder shortcut (with the already-used error) and the in-place delete-snippet question |
 | [`02-06-snippets-pt`](png/02-snippets/02-06-snippets-pt.png) | Snippets in Portuguese |
+| [`02-07-snippets-delete-folder`](png/02-snippets/02-07-snippets-delete-folder.png) | Delete folder, asked in place (Cancel + Delete folder) |
+| [`02-08-snippets-narrow-760x480`](png/02-snippets/02-08-snippets-narrow-760x480.png) | Snippets in the narrow window: folders as a pop-up button, its menu open with counts and shortcuts |
+| [`02-09-snippets-narrow-pt`](png/02-snippets/02-09-snippets-narrow-pt.png) | Narrow Snippets in Portuguese |
 
 ### 03 Secrets
 
@@ -339,7 +389,7 @@ content scrolls.
 | Frame | What it shows |
 |---|---|
 | [`04-01-general`](png/04-settings/04-01-general.png) | Settings → General |
-| [`04-02-appearance`](png/04-settings/04-02-appearance.png) | Settings → Appearance, with the new colour themes |
+| [`04-02-appearance`](png/04-settings/04-02-appearance.png) | Settings → Appearance, with the new colour themes; drawn with glow, glass and grid on |
 | [`04-03-popup`](png/04-settings/04-03-popup.png) | Settings → Pop-up |
 | [`04-04-menu-bar`](png/04-settings/04-04-menu-bar.png) | Settings → Menu bar (Tray menu on Windows and Linux) |
 | [`04-05-types`](png/04-settings/04-05-types.png) | Settings → Types |
@@ -372,6 +422,8 @@ content scrolls.
 | [`06-02-welcome-clipy`](png/06-welcome/06-02-welcome-clipy.png) | Welcome with the Clipy import open |
 | [`06-03-welcome-pt`](png/06-welcome/06-03-welcome-pt.png) | Welcome in Portuguese |
 | [`06-04-still-running`](png/06-welcome/06-04-still-running.png) | “ClipCraft is still running” hint |
+| [`06-05-welcome-clipy-not-found`](png/06-welcome/06-05-welcome-clipy-not-found.png) | Welcome: Clipy's settings weren't found |
+| [`06-06-welcome-clipy-no-match`](png/06-welcome/06-06-welcome-clipy-no-match.png) | Welcome: Clipy's settings file found, but nothing matched |
 
 ### 07 Dialogs
 
@@ -421,12 +473,14 @@ content scrolls.
 |---|---|
 | [`11-01-history-light`](png/11-themes/11-01-history-light.png) | Light (base) |
 | [`11-02-history-dark`](png/11-themes/11-02-history-dark.png) | Dark (base) |
-| [`11-03-history-midnight`](png/11-themes/11-03-history-midnight.png) | Midnight (optional) |
+| [`11-03-history-midnight`](png/11-themes/11-03-history-midnight.png) | Midnight (optional), with glow, glass and grid on |
 | [`11-04-history-sepia`](png/11-themes/11-04-history-sepia.png) | Sepia (optional) |
 | [`11-05-history-forest`](png/11-themes/11-05-history-forest.png) | Forest (optional) |
 | [`11-06-history-high-contrast`](png/11-themes/11-06-history-high-contrast.png) | High contrast (optional) |
 | [`11-07-popups-all-themes`](png/11-themes/11-07-popups-all-themes.png) | The pop-up in all six themes |
 | [`11-08-components-all-themes`](png/11-themes/11-08-components-all-themes.png) | Buttons, choices, badges, rows, toast and dialog in all six themes |
+| [`11-09-history-light-effects`](png/11-themes/11-09-history-light-effects.png) | Light with Glow, Glass panels and the grid on |
+| [`11-10-history-dark-effects`](png/11-themes/11-10-history-dark-effects.png) | Dark with Glow, Glass panels and the grid on |
 
 ### 12 Accessibility
 

@@ -29,3 +29,5 @@ if __name__ == "__main__":
         cmd("annotation.add", id={"$ref": ref}, label=label, category="Accessible name")
     json.dump(lib.CMDS, open(out, "w"), ensure_ascii=False)
     print(len(lib.CMDS), "commands,", len(lib.NOTES), "annotations")
+    for w in sorted(set(lib.WARN)):
+        print("WARNING: Mac key symbol in a Windows / Linux frame:", w, file=sys.stderr)

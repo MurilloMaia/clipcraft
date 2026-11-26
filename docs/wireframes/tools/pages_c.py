@@ -127,7 +127,15 @@ def welcome(clipy=False, blocked=True):
         step(3, L("Private by default"), note_text(L("Passwords and card numbers you copy are spotted, hidden, and removed after {} s.", 60), "text/secondary", 12),
              note_text(LP("ClipCraft checks for updates once a day, sending"), "text/secondary", 12)),
     ]
-    if clipy:
+    if clipy in ("notfound", "nomatch"):
+        msg = L("Clipy's settings weren't found on this computer.") if clipy == "notfound" else L("Clipy's settings file was found, but none of its settings matched ours.")
+        cl = F(F(Ic("chev-d", "text/secondary"), Tx(L("Bring my Clipy settings over"), 12, "text/primary", "Semi Bold"), d="h", gap=6, cross="center"),
+               F(Ic("info", "text/tertiary"), Tx(msg, 12, "text/secondary", w="fill", lh=17), d="h", gap=8, w="fill"),
+               note_text(L("Snippets: in Clipy, open Edit Snippets and use Export, then pick that file here.")),
+               F(btn(L("Import snippets file…"), icon="import"), d="h"),
+               note_text(L("Clipy's history can't be brought over: it keeps it in its own database.")),
+               d="v", gap=8, pad=12, w="fill", r=8, fill="bg/window", stroke="border/subtle")
+    elif clipy:
         found = ["Items to remember: 30", "Move used items to the top", "Paste automatically", "Show pictures in the menu", "Clear history menu item", "Ask before clearing", "Color swatches", "Replace the previous entry", "Show the menu-bar icon"]
         cl = F(F(Ic("chev-d", "text/secondary"), Tx(L("Bring my Clipy settings over"), 12, "text/primary", "Semi Bold"), d="h", gap=6, cross="center"),
                F(*[F(Ic("check", "state/success"), Tx(L(s.split(":")[0]) + (":" + s.split(":")[1] if ":" in s else ""), 12, "text/secondary"), d="h", gap=6, w=220, cross="center") for s in found], d="h", gap=4, wrap=True, w="fill"),
@@ -147,6 +155,8 @@ def welcome_page():
     ui.screen("06-01-welcome", over(history(4, "text", h=640), welcome(), 20, h=640), est=(980, 800))
     ui.screen("06-02-welcome-clipy", over(history(4, "text", h=760), welcome(clipy=True, blocked=False), 20, h=760), est=(980, 920))
     ui.screen("06-03-welcome-pt", over(pt(history, 4, "text", h=680), pt(welcome), 20, h=680), est=(980, 840))
+    ui.screen("06-05-welcome-clipy-not-found", over(history(4, "text", h=700), welcome(clipy="notfound", blocked=False), 20, h=700), est=(980, 860))
+    ui.screen("06-06-welcome-clipy-no-match", over(history(4, "text", h=700), welcome(clipy="nomatch", blocked=False), 20, h=700), est=(980, 860))
     where = L("Find it in the menu bar, or press {} in any app.", K("⌘⇧V"))
     ui.screen("06-04-still-running", over(history(4, "text"), dialog(L("ClipCraft is still running"), note_text(where, "text/primary", 13),
               note_text(L("It keeps saving what you copy. To change this, see Settings → General → Window."), "text/secondary", 12), buttons=[btn(L("Got it"), "primary")], w=420, icon="info"), 200))
@@ -238,7 +248,7 @@ def dialogs_page():
 # ---------------------------------------------------------------- toasts
 def toasts_page():
     ui.new_page("08 Toasts")
-    col = lambda title, sub, *ts: F(Tx(title, 14, "text/primary", "Semi Bold"), note_text(sub, w=250), *ts, d="v", gap=10, w=270 if title != "Undo" else 440)
+    col = lambda title, sub, *ts: F(Tx(title, 14, "text/primary", "Semi Bold"), note_text(sub, w=250), *ts, d="v", gap=10, w={"Error": 430, "Undo": 440}.get(title, 270))
     sheet = F(
         col("Success", "A tick in the success colour. Leaves after 1.6 s.", toast("success", L("Copied")), toast("success", L("Pasted")), toast("success", L("Saved “{}” to Secrets", "Bank card")), toast("success", L("Formatted")),
             toast("success", L("Added to “{}”", "Replies")), toast("success", L("Backup saved"))),

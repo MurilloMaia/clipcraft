@@ -66,8 +66,16 @@ def general():
 
 
 def appearance():
+    ui.FX[0] = True
+    try:
+        return appearance_()
+    finally:
+        ui.FX[0] = False
+
+
+def appearance_():
     preview = F(row(1, "text", L("Meeting notes: launch review on Thursday"), sel=True), row(2, "secret", "Bank card", masked=True), row(3, "temp", L("Password") + " — •••••••• " + L("({} characters)", 13)),
-                F(btn(L("Copy"), "primary"), btn(L("Pin"), icon="pin"), btn(L("Delete"), "danger", icon="trash"), d="h", gap=8, pad=[6, 0, 0, 10]), name="Live preview", d="v", gap=2, pad=12, w="fill", r=8, fill="bg/window", stroke="border/subtle")
+                F(btn(L("Copy"), "primary"), btn(L("Pin"), icon="pin"), btn(L("Delete"), "danger", icon="trash"), d="h", gap=8, pad=[6, 0, 0, 10]), name="Live preview", d="v", gap=2, pad=12, w="fill", r=8, fill=None, stroke="border/control")
 
     def tcard(name, mode, on=False):
         c = F(F(F(w=40, h=6, r=3, fill="text/primary"), F(w=28, h=6, r=3, fill="text/tertiary"), F(w=22, h=10, r=3, fill="accent/fill"), d="v", gap=4, pad=8, w="fill", h=48, r=5, fill="bg/window", stroke="border/subtle"),
@@ -75,7 +83,8 @@ def appearance():
               note=f"{name}, colour theme, {'selected' if on else 'not selected'}")
         return ui.focus(c) if on else c
 
-    accents = [("Cyan", "#006BA1"), ("Blue", "#1F5FD0"), ("Violet", "#6247EB"), ("Emerald", "#0B7449"), ("Amber", "#8B5B00"), ("Rose", "#BF285D")]
+    from tokens import ACCENTS
+    accents = [(n, v["Light"][0]) for n, v in ACCENTS.items()]
     acc = [F(El(20, c), d="h", w=32, h=32, r=16, stroke="focus/ring" if n == "Blue" else None, sw=2, main="center", cross="center", note=f"{n}, accent colour, {'selected' if n == 'Blue' else 'not selected'}") for n, c in accents]
     return settings(1, "Appearance",
         preview,
@@ -84,11 +93,11 @@ def appearance():
               srow(L("Theme"), seg([L("Match system"), L("Light"), L("Dark")], 1), sub="Light and dark are the two base themes."),
               srow(L("Color theme"), tcard("Default", "Light", True), tcard("Midnight", "Midnight"), tcard("Sepia", "Sepia"), tcard("Forest", "Forest"), tcard("High contrast", "High contrast"),
                    sub="New. Optional colour themes. Default follows Theme (light or dark); the other four bring their own colours and accent."),
-              srow(L("Accent color"), *acc, sub="Used by the Default colour theme: Cyan, Blue, Violet, Emerald, Amber, Rose.")),
+              srow(L("Accent color"), *acc, sub="Cyan, Blue, Violet, Emerald, Amber, Rose. Used by the Default colour theme, in Light and in Dark; each one passes AA (see 00-05-accents).")),
         group("Effects", srow(L("Glow"), seg([L("Off"), L("Soft"), L("Normal"), L("Strong")], 2), sub=L("The light around focused and selected things.")),
               srow(L("Glass panels"), slider(0.5), sub=L("How much the background shows through the side panels.")),
-              srow(L("Background"), seg([L("Moving grid"), L("Still grid"), L("Plain")], 2)),
-              note_text("Glow, glass and the grid are drawn in the Midnight colour theme; in the other themes these three stay as set but have no effect.")),
+              srow(L("Background"), seg([L("Moving grid"), L("Still grid"), L("Plain")], 1)),
+              note_text("These three work as today in Light and Dark, and in Midnight, Sepia and Forest. High contrast draws none of them. This frame is drawn with all three on: the glow on the selected row, the Copy button and the focus ring, the glass sidebar, and the grid behind the cards.")),
         group("Layout", srow(L("Density"), seg([L("Compact"), L("Comfortable"), L("Spacious")], 1), sub=L("How tall the rows in lists are.")),
               srow(L("Interface size"), seg([L("Small"), L("Normal"), L("Large"), L("Larger")], 1), sub=L("Makes text and controls bigger or smaller everywhere.")),
               srow(L("Icons"), seg([L("Line icons"), L("Emoji")], 0), sub=L("Icons on the History / Snippets / Secrets / Settings tabs")),
@@ -238,7 +247,9 @@ def about(state="available"):
           note_text(LP("Everything you copy, ready to paste again"), "text/secondary", 12), d="v", gap=4, w="fill"), d="h", gap=14, w="fill"),
         group(L("UPDATES").capitalize(), *upd(state)),
         group("Your library right now", F(*[F(Tx(str(n), 16, "text/primary", "Semi Bold"), Tx(l, 11, "text/tertiary", lines=1), d="v", gap=2, pad=10, w=150, r=6, fill="bg/window", stroke="border/subtle") for n, l in stats], d="h", gap=8, w="fill", wrap=True),
-              note_text(L("History is {}% full ({} of {} items; pinned ones don't count).", 32, 16, 50) + "  " + L("Most used: “{}” ({} times).", "Order #48213…", 4), "text/secondary")),
+              note_text(L("History is {}% full ({} of {} items; pinned ones don't count).", 32, 16, 50), "text/secondary"),
+              note_text(L("{} copies kept since {}.", 42, L("date|{} {} {}", 3, L("month|Nov").split("|")[-1], 2026).split("|")[-1]), "text/secondary"),
+              note_text(L("Most used: “{}” ({} times).", "Order #48213…", 4), "text/secondary")),
         group("Is everything working?", status(True, L("Watching the clipboard: new copies are saved.")), status(True, L("Allowed to paste into other apps.")), status(True, L("The menu-bar / tray icon is showing.")),
               status(True, L("{} global shortcuts are active.", 2)), status(True, L("Secrets are kept in {}.", vault())),
               status(True, L("History is saved in {} — {} on disk.", L("a database (it can't be corrupted by a sudden shutdown)"), "148 KB")), status(True, L("ClipCraft doesn't start by itself when you log in."))),
@@ -248,7 +259,7 @@ def about(state="available"):
               "Snippets that hold text or pictures, with a shortcut per folder and per snippet", "Shortcuts for everything: hold ⌘ / Ctrl to see them", "Themes, accent colors, density and interface size", "The same app on macOS, Windows and Linux, in English and Portuguese")]),
         group("Handy", F(btn(L("Open the data folder"), icon="folder"), btn(L("Copy support details"), icon="copy"), btn(L("Show the welcome again")), d="h", gap=8, wrap=True, w="fill"),
               note_text(L("Version, system and settings summary — never what you copied"))),
-        group("Credits", note_text(LP("Inspired by the open-source clipboard managers"), "text/secondary", 12)),
+        group("Credits", note_text("Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Slate” design.", "text/secondary", 12)),
         update=True)
 
 

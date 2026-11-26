@@ -79,7 +79,7 @@ def history_page():
                                 (L("Nothing in {}", L("Images")), "A filter with no items and no search: one button, Show all."),
                                 (L("No matches."), "The pop-up and the tray menu use the short form."))], d="v", gap=10)
     ui.board("01-08-history-no-match", window(ui.app("history", list_col(nomatch, q="invoice 2031", foc_search=True),
-             F(empty("text", L("Nothing selected"), L("Pick an item to see it here.")), d="v", w=340, h="fill", fill="bg/surface", stroke="border/subtle", sides="l"), sub=3)),
+             F(empty("text", L("Nothing selected"), L("Pick an item to see it here.")), d="v", w=340, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l"), sub=3)),
              variants, d="h", est=(1300, 760), cross="min")
 
     ui.screen("01-09-history-empty", ui.app("history", F(empty("app", L("Nothing copied yet"), L("Copy anything. Then press this shortcut in any app to get it back:"), keys("⌘⇧V")), d="v", w="fill", h="fill"), empty=True))
@@ -149,7 +149,7 @@ def snippet_list(sel=1, mode="folder", q=""):
              name="Snippet list", d="v", gap=10, pad=12, w="fill", h="fill")
 
 
-def snippet_editor(code=False, confirm=False):
+def snippet_editor(code=False, confirm=False, w=340):
     ins = F(Tx(L("Insert:"), 12, "text/secondary"), *[F(Tx(t, 12, "accent/text", "Medium", mono=True), d="h", pad=[0, 8, 0, 8], h=32, r=6, stroke="border/control", fill="bg/surface", cross="center", note=n)
             for t, n in (("{date}", L("Today's date when the snippet is pasted, like 2026-11-25")), ("{time}", L("The time when the snippet is pasted, like 14:05")), ("{clipboard}", L("What is on the clipboard when the snippet is pasted")))],
             d="h", gap=6, w="fill", cross="center")
@@ -157,7 +157,7 @@ def snippet_editor(code=False, confirm=False):
         text = content_box(*[Tx(l, 12, c, mono=True) for l, c in (("{", "text/primary"), ('  "name": "clipcraft",', "code/string"), ('  "version": 1,', "code/number"), ('  "tags": ["clipboard", "snippets"],', "code/string"), ('  "enabled": true', "code/keyword"), ("}", "text/primary"))], h="fill")
         desc = field("Starting settings file for a new project. Change the name and the tags before using it.", h=52, lines=2)
     else:
-        text = field("Thanks for getting in touch!\nI'll get back to you soon.", h="fill", lines=4, mono=True)
+        text = field("Thanks for getting in touch!\nI'll get back to you soon.", h="fill" if w >= 340 else 64, lines=4, mono=True)
         desc = field(ph=L("Optional — what this snippet is for"), h=52, lines=2)
     dele = [icon_btn("trash", "danger", note=L("Delete snippet"))] if confirm else [btn(L("Delete"), "danger", icon="trash")]
     ask = F(Tx(L("Delete snippet") + "?  " + L("This can't be undone."), 12, "text/primary", w="fill", lh=17), btn(L("Cancel")), btn(L("Delete snippet"), "danger-fill"), d="h", gap=8, pad=8, w="fill", r=8,
@@ -167,12 +167,23 @@ def snippet_editor(code=False, confirm=False):
              lab(L("Title"), field("Sample config" if code else "Thanks")),
              lab(L("Shortcut to paste this snippet"), recorder(None)),
              lab(L("Description"), desc, L("In the quick pop-up it opens beside the list after you rest on the snippet for a moment.")),
-             F(lab(L("Folder"), select("Replies", w="fill")), lab(L("Show as"), select("JSON" if code else L("Plain text"), w="fill")), icon_btn("code", note=L("Format")), d="h", gap=8, w="fill", cross="max"),
-             text, ins, name="Snippet editor", d="v", gap=10, pad=16, w=340, h="fill", fill="bg/surface", stroke="border/subtle", sides="l", clip=True)
+             F(lab(L("Folder"), select("Replies", w="fill")), None if w < 340 else lab(L("Show as"), select("JSON" if code else L("Plain text"), w="fill")), None if w < 340 else icon_btn("code", note=L("Format")), d="h", gap=8, w="fill", cross="max"),
+             F(lab(L("Show as"), select(L("Plain text"), w="fill")), icon_btn("code", note=L("Format")), d="h", gap=8, w="fill", cross="max") if w < 340 else None,
+             text, ins, name="Snippet editor", d="v", gap=10, pad=16, w=w, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l", clip=True)
 
 
 def snippets(sel=1, mode="folder", code=False, sub=1, **kw):
     return ui.app("snippets", snippet_list(sel, mode), snippet_editor(code), sub=sub, **kw)
+
+
+def narrow_snippets():
+    """760×480: the sidebar is a rail, so the folders are a pop-up button above the list (its menu is open here)."""
+    fsel = F(Ic("folder", "text/secondary"), Tx("Replies", 13, "text/primary", "Medium", w="fill", lines=1), Tx("4", 11, "text/tertiary"), Tx(K("⌘⌥R"), 11, "accent/text", "Medium"), Ic("chev-d", "text/secondary"),
+             name="Folder select", d="h", gap=8, pad=[0, 8, 0, 10], h=32, w="fill", r=6, fill="bg/surface", stroke="border/control", cross="center", note=L("Folder") + ", pop-up button, Replies, 4 snippets, shortcut " + K("⌘⌥R"))
+    col = F(F(fsel, d="h", pad=[12, 12, 0, 12], w="fill"), snippet_list(1, "folder"), d="v", w="fill", h="fill", clip=True)
+    m = menu([(L("All snippets"), "6     " + K("⌘⇧B"), "menu"), ("Replies", "4     " + K("⌘⌥R"), "folder sel"), ("Stamps", "2", "folder"), "sep", (L("New folder"), K("⇧⌘N"), "plus")], w=330)
+    m["p"]["absolute"], m["x"], m["y"] = True, 64, 48
+    return ui.app("snippets", col, snippet_editor(w=300), rail=True, w=760, h=480, overlay=[m])
 
 
 def snippets_page():
@@ -182,9 +193,12 @@ def snippets_page():
     ui.screen("02-03-snippets-all-search", snippets(1, "all", sub=0))
     ui.screen("02-04-snippets-empty", ui.app("snippets", F(empty("snippets", L("Make a folder to start."), L("Snippets that hold text or pictures, with a shortcut per folder and per snippet"),
               F(btn(L("New folder"), "primary", icon="plus"), btn(L("Import…"), icon="import"), d="h", gap=8)), d="v", w="fill", h="fill"),
-              F(empty("text", L("No snippets here yet"), L("Make one, or use “Add to snippets” on a history item.")), d="v", w=340, h="fill", fill="bg/surface", stroke="border/subtle", sides="l"), empty=True))
+              F(empty("text", L("No snippets here yet"), L("Make one, or use “Add to snippets” on a history item.")), d="v", w=340, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l"), empty=True))
     ui.screen("02-05-snippets-folder-edit", ui.app("snippets", snippet_list(1, "record"), snippet_editor(confirm=True), sub=1))
     ui.screen("02-06-snippets-pt", pt(snippets))
+    ui.screen("02-07-snippets-delete-folder", snippets(mode="confirm"))
+    ui.board("02-08-snippets-narrow-760x480", window(narrow_snippets(), w=760), est=(840, 640))
+    ui.board("02-09-snippets-narrow-pt", window(pt(narrow_snippets), w=760), est=(840, 640))
 
 
 # ---------------------------------------------------------------- 03 secrets
@@ -201,16 +215,18 @@ def secrets(sel=1, shown=False, confirm=False, **kw):
             F(*rows, d="v", gap=2, w="fill", h="fill"), note_text(L("They are stored in {}, not in ClipCraft's files.", vault())), name="Secret list", d="v", gap=8, pad=12, w="fill", h="fill")
     value = F(Tx("correct-horse-battery" if shown else "••••••••••••", 13, mono=True, w="fill", lines=1),
               F(Tx(L("({} characters)", 21), 11, "text/tertiary"), sp(), btn(L("Hide") if shown else L("Show"), icon="eye-off" if shown else "eye"), d="h", gap=8, w="fill", cross="center"), d="v", gap=6, w="fill")
-    dele = [btn(L("Cancel")), btn(L("Delete for good"), "danger-fill")] if confirm else [btn(L("Delete"), "danger", icon="trash")]
+    dele = [icon_btn("trash", "danger", note=L("Delete"))] if confirm else [btn(L("Delete"), "danger", icon="trash")]
+    ask = F(Tx(L("This can't be undone."), 12, "text/primary", w="fill", lh=17), btn(L("Cancel")), btn(L("Delete for good"), "danger-fill"), d="h", gap=8, pad=8, w="fill", r=8,
+            fill="state/danger-bg", stroke="state/danger", cross="center", note=L("Delete for good") + ", confirmation") if confirm else None
     det = F(F(tile("secret"), Tx(SECRETS[sel - 1], 16, "text/primary", "Semi Bold", w="fill", lines=1), badge("Secret", "secret"), d="h", gap=8, w="fill", cross="center"),
             F(btn(L("Paste"), "primary"), btn(L("Copy only")), icon_btn("pin", note=L("Pin in history")), sp(), d="h", gap=8, w="fill"),
             lab(L("Name"), field(SECRETS[sel - 1])),
             lab("Secret", content_box(value), L("Hidden again in {} s", 8) if shown else None),
             F(btn(L("Change value…"), icon="edit", note=L("Save a new value under the same name")), sp(), *dele, d="h", gap=8, w="fill"),
-            banner("danger", L("This can't be undone.")) if confirm else None,
+            ask,
             hline(), kv([(L("Saved on"), L("Today {}", "10:18")), (L("Used"), L("not yet")), (L("Stored in"), vault())]),
             note_text(L("When you copy a secret it never enters the history, and it is wiped from the clipboard after {} (set in Settings).", "1m 00s") if "{}" in L("When you copy a secret it never enters the history, and it is wiped from the clipboard after {} (set in Settings).") else L("When you copy a secret it never enters the history.")),
-            name="Secret detail", d="v", gap=12, pad=16, w=340, h="fill", fill="bg/surface", stroke="border/subtle", sides="l", clip=True)
+            name="Secret detail", d="v", gap=12, pad=16, w=340, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l", clip=True)
     return ui.app("secrets", lst, det, **kw)
 
 
