@@ -10,6 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-26
+
+ClipCraft has a new look, "Slate". When you open it, the first thing you will notice is a
+sidebar on the left where the tabs at the top used to be, and a new set of six colour themes.
+Your accent colour, glow, glass panels and background are kept, and so are all your saved
+settings, history, snippets and secrets. Nothing needs to be set up again.
+
+The version number goes from 0.4.4 to 0.6.0. Version 0.5 (updates) is not finished yet and
+will come later.
+
 ### Changed
 - **A new look: "Slate".** Every screen, dialog, menu and message has been redrawn, and
   everything that was there before is still there. (#102–#110)
@@ -39,9 +49,10 @@ the installers and attaches them to a draft release on GitHub for review.
   - Dialog buttons follow each system's order. Text is never smaller than 11 points, and click
     targets are never smaller than 32 points. Every hand-drawn control has a screen-reader name
     and a visible focus ring.
-- Existing settings files load unchanged. The only new setting is the colour theme. New
-  installs start with Blue, no glow, solid panels and a plain background; your own choices are
-  kept.
+- Your settings file loads unchanged, so your theme (Light, Dark or System), accent colour,
+  glow, glass panels, background and every other choice stay as they were. Your history,
+  snippets and secrets are not changed. The only new setting is the colour theme. New installs
+  start with Blue, no glow, solid panels and a plain background.
 
 ### Fixed
 - Importing a snippets file from a folder's ··· pop-over now adds the snippets to that
@@ -55,7 +66,7 @@ the installers and attaches them to a draft release on GitHub for review.
   includes the picture, and a full backup's snippets and folders can be imported too.
   Export files from earlier versions still import. (#120)
 - With ⌘ held long enough to show the shortcut strip, a ⌘-click on a row under the strip now
-  reaches the row instead of the strip.
+  reaches the row instead of the strip. (#122)
 
 ## [0.4.4] - 2026-11-26
 
