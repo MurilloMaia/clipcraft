@@ -863,4 +863,11 @@ pub const PT: &[(&str, &str)] = &[
     ("Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.", "Uma vez por dia o ClipCraft pergunta ao GitHub se há uma versão mais nova. Ele envia apenas a versão dele e o nome do seu sistema, nunca o que você copia. “Procurar atualizações”, em Sobre e no menu, continua funcionando quando isto está desligado."),
     ("ClipCraft checks for updates once a day, sending only its version and your system's name. You can turn this off in Settings → Privacy & secrets.", "O ClipCraft procura atualizações uma vez por dia, enviando apenas a versão dele e o nome do seu sistema. Você pode desligar isso em Configurações → Privacidade e secrets."),
     ("Automatic update checks are off. You can turn them on in Settings → Privacy & secrets.", "A busca automática de atualizações está desligada. Você pode ligá-la em Configurações → Privacidade e secrets."),
+    // Slate P1
+    ("System", "Sistema"),
+    ("Midnight", "Meia-noite"),
+    ("Sepia", "Sépia"),
+    ("Forest", "Floresta"),
+    ("High contrast", "Alto contraste"),
+    ("This theme has its own accent.", "Este tema tem sua própria cor."),
 ];

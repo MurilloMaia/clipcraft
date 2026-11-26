@@ -1,90 +1,383 @@
-//! "Cryo Console" look (design spec in design/fable-design.md): deep indigo layers, thin
-//! hairlines, one cyan signal color, glass panels, glows that mean state, and small animations.
+//! The "Slate" look (docs/specs/slate.md): design tokens, the six colour themes and six accents,
+//! the theme engine (`palette_for`), egui's own style (`apply_style`), motion and the
+//! accessibility helpers. Every colour value equals `docs/wireframes/tools/tokens.py`, and a test
+//! checks that it does (`contrast_tests::rust_tokens_equal_tokens_py`).
+//!
+//! Phase 1 of the redesign: the screens still have their earlier ("Cryo") shapes, drawn in the
+//! Slate colours through the legacy `Pal` fields (`bg0`, `primary`, …), which later phases remove.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
     StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
 };
 
-/// Color tokens for the current theme.
-#[derive(Clone, Copy)]
-pub struct Pal {
-    pub dark: bool,
-    pub bg0: Color32,
-    pub bg1: Color32,
-    pub bg2: Color32,
-    /// Faint hairline: dividers and container edges only (not a control's only edge).
-    pub hair: Color32,
-    /// Edge of anything you can click or type in (checkbox and radio rings, fields,
-    /// dropdowns, ghost buttons, chips): at least 3:1 against bg0, bg1 and bg2.
-    pub hair_strong: Color32,
-    pub strong: Color32,
-    pub text: Color32,
-    pub weak: Color32,
-    pub primary: Color32,
-    pub primary_deep: Color32,
-    pub on_primary: Color32,
-    pub secret: Color32,
-    pub secret_text: Color32,
-    pub pinned: Color32,
-    pub temp: Color32,
-    pub danger: Color32,
-    pub success: Color32,
-    /// Glows are softer in the light theme.
-    pub glow: f32,
+// ------------------------------------------------------------------ colour themes
+
+/// Settings → Appearance → Theme, beside `store::ThemeChoice` (System / Light / Dark). Stored as
+/// `color_theme` in settings.json (new in 0.6; older files lack it and get `Default`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize)]
+pub enum ColorTheme {
+    /// The Light and Dark themes (and System), with the chosen accent.
+    #[default]
+    Default,
+    Midnight,
+    Sepia,
+    Forest,
+    HighContrast,
 }
 
+impl ColorTheme {
+    /// None: follows `ThemeChoice` (System / Light / Dark). Some(dark): the theme's fixed base.
+    pub fn base_dark(self) -> Option<bool> {
+        match self {
+            ColorTheme::Default => None,
+            ColorTheme::Sepia => Some(false),
+            ColorTheme::Midnight | ColorTheme::Forest | ColorTheme::HighContrast => Some(true),
+        }
+    }
+
+    /// The optional themes bring their own accent; the accent picker applies to Default only.
+    pub fn own_accent(self) -> bool {
+        self != ColorTheme::Default
+    }
+
+    /// Glow, glass panels and the background grid: drawn in every theme but High contrast.
+    pub fn draws_effects(self) -> bool {
+        self != ColorTheme::HighContrast
+    }
+
+    /// The name stored in settings.json.
+    fn from_stored(s: &str) -> Option<ColorTheme> {
+        match s {
+            "Default" => Some(ColorTheme::Default),
+            "Midnight" => Some(ColorTheme::Midnight),
+            "Sepia" => Some(ColorTheme::Sepia),
+            "Forest" => Some(ColorTheme::Forest),
+            "HighContrast" => Some(ColorTheme::HighContrast),
+            _ => None,
+        }
+    }
+}
+
+/// `color_theme` as read from settings.json: an unknown name (a theme of a later version) or a
+/// value of the wrong type reads as `Default` instead of failing, because one field that fails
+/// to read makes `Store::load` drop the whole file back to the defaults (spec §3.3).
+pub fn lenient_color_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ColorTheme, D::Error> {
+    use serde::Deserialize as _;
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().and_then(ColorTheme::from_stored).unwrap_or_default())
+}
+
+// ------------------------------------------------------------------ palettes
+
+/// Colour tokens of the current theme (spec §2.5): one field per token of
+/// `docs/wireframes/tools/tokens.py`, then the legacy names the screens of 0.4 still use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pal {
+    /// The theme's base is dark (Dark, Midnight, Forest, High contrast).
+    pub dark: bool,
+    pub theme: ColorTheme,
+    /// `bg/window`
+    pub window: Color32,
+    /// `bg/sidebar`
+    pub sidebar: Color32,
+    /// `bg/surface`
+    pub surface: Color32,
+    /// `bg/raised`: menus, dialogs, tooltips.
+    pub raised: Color32,
+    /// `bg/hover`
+    pub hover: Color32,
+    /// `bg/selected`: an opaque fill, so glass and the grid never lower a selected row's contrast.
+    pub selected: Color32,
+    /// `border/subtle`: dividers and container edges only.
+    pub border_subtle: Color32,
+    /// `border/control`: the edge of anything you can click or type in (3:1 on every surface).
+    pub border_control: Color32,
+    /// `text/primary`
+    pub text_primary: Color32,
+    /// `text/secondary`
+    pub text_secondary: Color32,
+    /// `text/tertiary`
+    pub text_tertiary: Color32,
+    /// `accent/fill`
+    pub accent_fill: Color32,
+    /// `accent/on-fill`
+    pub accent_on_fill: Color32,
+    /// `accent/text`
+    pub accent_text: Color32,
+    /// `focus/ring`: keyboard focus and nothing else.
+    pub focus_ring: Color32,
+    /// `kind/pinned`
+    pub pinned: Color32,
+    /// `kind/pinned-bg`
+    pub pinned_bg: Color32,
+    /// `kind/temporary`
+    pub temporary: Color32,
+    /// `kind/temporary-bg`
+    pub temporary_bg: Color32,
+    /// `kind/secret`
+    pub secret: Color32,
+    /// `kind/secret-bg`
+    pub secret_bg: Color32,
+    /// `state/danger`
+    pub danger: Color32,
+    /// `state/danger-bg`
+    pub danger_bg: Color32,
+    /// `state/danger-fill`
+    pub danger_fill: Color32,
+    /// `state/on-danger`
+    pub on_danger: Color32,
+    /// `state/success`
+    pub success: Color32,
+    /// `state/success-bg`
+    pub success_bg: Color32,
+    /// `code/keyword`
+    pub code_keyword: Color32,
+    /// `code/string`
+    pub code_string: Color32,
+    /// `code/number`
+    pub code_number: Color32,
+    /// `code/comment`
+    pub code_comment: Color32,
+    /// `overlay/scrim`: behind dialogs.
+    pub scrim: Color32,
+    /// `shadow/color`
+    pub shadow: Color32,
+    /// `fx/glow`: at the theme's glow alpha, before `glow` scales it (`glow_color`).
+    pub fx_glow: Color32,
+    /// `fx/grid`
+    pub fx_grid: Color32,
+    /// `fx/grid-major`
+    pub fx_grid_major: Color32,
+    /// `fx/glass-sidebar`: the sidebar at "Clear" glass (`glass_fill`).
+    pub fx_glass_sidebar: Color32,
+    /// `fx/glass-surface`: a panel at "Clear" glass (`glass_fill`).
+    pub fx_glass_surface: Color32,
+    /// Settings → Appearance → Glow (0, 0.6, 1.0, 1.5); 0 in a theme that draws no effects.
+    pub glow: f32,
+    /// Legacy alias of `window`, removed in phase 9.
+    pub bg0: Color32,
+    /// Legacy alias of `surface`, removed in phase 9.
+    pub bg1: Color32,
+    /// Legacy alias of `raised`, removed in phase 9.
+    pub bg2: Color32,
+    /// Legacy alias of `border_subtle`, removed in phase 9.
+    pub hair: Color32,
+    /// Legacy alias of `border_control`, removed in phase 9.
+    pub hair_strong: Color32,
+    /// Legacy alias of `text_primary`, removed in phase 9.
+    pub strong: Color32,
+    /// Legacy alias of `text_secondary`, removed in phase 9.
+    pub text: Color32,
+    /// Legacy alias of `text_tertiary`, removed in phase 9.
+    pub weak: Color32,
+    /// Legacy alias of `accent_fill`, removed in phase 9.
+    pub primary: Color32,
+    /// Legacy alias of `accent_fill` (there is no "deep" accent any more), removed in phase 9.
+    pub primary_deep: Color32,
+    /// Legacy alias of `accent_on_fill`, removed in phase 9.
+    pub on_primary: Color32,
+    /// Legacy alias of `secret`, removed in phase 9.
+    pub secret_text: Color32,
+    /// Legacy alias of `temporary`, removed in phase 9.
+    pub temp: Color32,
+}
+
+/// Opaque `0xRRGGBB`.
 const fn hex(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-pub const DARK: Pal = Pal {
-    dark: true,
-    bg0: hex(0x070A12),
-    bg1: hex(0x0B1020),
-    bg2: hex(0x121A30),
-    hair: hex(0x223052),
-    hair_strong: hex(0x5068A6),
-    strong: hex(0xEAF2FF),
-    text: hex(0xA9B6D3),
-    weak: hex(0x828FAF),
-    primary: hex(0x22E4FF),
-    primary_deep: hex(0x0AA3FF),
-    on_primary: hex(0x04121C),
-    secret: hex(0x9B7BFF),
-    secret_text: hex(0xC9BBFF),
-    pinned: hex(0xFFC24A),
-    temp: hex(0xFF8A3D),
-    danger: hex(0xFF4D6A),
-    success: hex(0x3DF5A0),
-    glow: 1.0,
-};
+/// `0xRRGGBBAA`, unmultiplied (as `#RRGGBBAA` in tokens.py), never a premultiplied literal.
+const fn hexa(v: u32) -> Color32 {
+    Color32::from_rgba_unmultiplied_const((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
 
-pub const LIGHT: Pal = Pal {
-    dark: false,
-    bg0: hex(0xEEF2F9),
-    bg1: hex(0xF7F9FD),
-    bg2: hex(0xFFFFFF),
-    hair: hex(0xD5DCEA),
-    hair_strong: hex(0x7B88A4),
-    strong: hex(0x0D1426),
-    text: hex(0x3A4660),
-    weak: hex(0x5B667C),
-    primary: hex(0x006BA1),
-    primary_deep: hex(0x004EAB),
-    on_primary: hex(0xFFFFFF),
-    secret: hex(0x6A4DFF),
-    secret_text: hex(0x5236E0),
-    pinned: hex(0x8B5B00),
-    temp: hex(0xA74B0C),
-    danger: hex(0xC12846),
-    success: hex(0x0B7449),
-    glow: 0.4,
-};
+/// How many colour tokens a theme has (the `T` table of tokens.py without its `desktop` row,
+/// which is the wireframes' backdrop only).
+const N_TOKENS: usize = 38;
+
+// The six themes, token by token in the order of `T` in docs/wireframes/tools/tokens.py
+// (`Pal::tokens` names them). Hex is `0xRRGGBBAA`.
+const LIGHT_HEX: [u32; N_TOKENS] = [
+    0xF6F7F9FF, 0xECEEF2FF, 0xFFFFFFFF, 0xFFFFFFFF, 0xE4E7ECFF, 0xDCE8FBFF, 0xDADEE5FF, 0x737C8BFF,
+    0x14181FFF, 0x414956FF, 0x566070FF, 0x1F5FD0FF, 0xFFFFFFFF, 0x1B55BDFF, 0x1F5FD0FF, 0x7D5200FF,
+    0xFBF0D9FF, 0x9A430AFF, 0xFCE9DCFF, 0x5B3FD6FF, 0xECE8FCFF, 0xB4233CFF, 0xFBE6EAFF, 0xB4233CFF,
+    0xFFFFFFFF, 0x0B6E45FF, 0xDFF3EAFF, 0x8A2DA8FF, 0x0B6E45FF, 0x9A430AFF, 0x566070FF, 0x14181F66,
+    0x14181F2E, 0x1F5FD047, 0x14181F0A, 0x14181F17, 0xECEEF2EB, 0xFFFFFFEB,
+];
+const DARK_HEX: [u32; N_TOKENS] = [
+    0x16181DFF, 0x111317FF, 0x1E2128FF, 0x262A33FF, 0x2A2E38FF, 0x293346FF, 0x2D323CFF, 0x7C8698FF,
+    0xF1F3F7FF, 0xC2C8D2FF, 0x9DA6B5FF, 0x7DB0FFFF, 0x0B1626FF, 0x8CBBFFFF, 0x8CBBFFFF, 0xF2BE5CFF,
+    0x3A2F14FF, 0xFF9D5CFF, 0x40281AFF, 0xB7A4FFFF, 0x2B2550FF, 0xFF8093FF, 0x45202AFF, 0xFF6B6BFF,
+    0x2A0A10FF, 0x5FD9A3FF, 0x17382BFF, 0xD69CFFFF, 0x7BD8A8FF, 0xFFAE78FF, 0x9DA6B5FF, 0x00000099,
+    0x00000073, 0x7DB0FF73, 0xFFFFFF0A, 0xFFFFFF17, 0x111317E1, 0x1E2128E1,
+];
+const MIDNIGHT_HEX: [u32; N_TOKENS] = [
+    0x0B1020FF, 0x070A12FF, 0x121A30FF, 0x1A2440FF, 0x1C2747FF, 0x10334BFF, 0x223052FF, 0x6C82B5FF,
+    0xEAF2FFFF, 0xB4C0DCFF, 0x93A1C2FF, 0x56BFD8FF, 0x04121CFF, 0x7AD7ECFF, 0x7AD7ECFF, 0xFFC24AFF,
+    0x3A2D10FF, 0xFF9A57FF, 0x3F2414FF, 0xB59CFFFF, 0x261F52FF, 0xFF7A90FF, 0x451C28FF, 0xFF6B6BFF,
+    0x2A0A10FF, 0x3DF5A0FF, 0x0E3A2AFF, 0xC9A2FFFF, 0x5BEFB0FF, 0xFFB070FF, 0x93A1C2FF, 0x00000099,
+    0x00000080, 0x56BFD873, 0xFFFFFF0A, 0xFFFFFF17, 0x070A12E1, 0x121A30E1,
+];
+const SEPIA_HEX: [u32; N_TOKENS] = [
+    0xF4ECDDFF, 0xEADFCBFF, 0xFBF6EAFF, 0xFFFBF2FF, 0xE6DAC3FF, 0xE8D09BFF, 0xD9CBB0FF, 0x786A4FFF,
+    0x2B2317FF, 0x4D4232FF, 0x5A4E3BFF, 0x9A4B12FF, 0xFFFFFFFF, 0x8A4210FF, 0x8A4210FF, 0x734D00FF,
+    0xF6EBCFFF, 0x873A0AFF, 0xF6DCC6FF, 0x6B3F5AFF, 0xECDCD8FF, 0x9C2136FF, 0xF5D9D6FF, 0x9C2136FF,
+    0xFFFFFFFF, 0x275C27FF, 0xDCE8CCFF, 0x8A2D8AFF, 0x275C27FF, 0x873A0AFF, 0x5A4E3BFF, 0x2B231766,
+    0x2B23172E, 0x9A4B1247, 0x2B23170A, 0x2B231717, 0xEADFCBEB, 0xFBF6EAEB,
+];
+const FOREST_HEX: [u32; N_TOKENS] = [
+    0x101A16FF, 0x0B1310FF, 0x17241EFF, 0x1E2F27FF, 0x1F2F26FF, 0x173A2CFF, 0x263A30FF, 0x7A9C8BFF,
+    0xECF5EFFF, 0xBFD0C6FF, 0x9DB3A7FF, 0x5FD9A3FF, 0x06231AFF, 0x6FE0AEFF, 0x6FE0AEFF, 0xF2C45CFF,
+    0x3A3415FF, 0xFFA366FF, 0x3D2A1BFF, 0xC0AEFFFF, 0x2A2C4AFF, 0xFF8A8AFF, 0x44221FFF, 0xFF6B6BFF,
+    0x2A0A0AFF, 0x7BE0A0FF, 0x1A3C2AFF, 0xD6A8FFFF, 0x9BE0A0FF, 0xFFB680FF, 0x9DB3A7FF, 0x00000099,
+    0x00000073, 0x5FD9A373, 0xFFFFFF0A, 0xFFFFFF17, 0x0B1310E1, 0x17241EE1,
+];
+const HIGH_CONTRAST_HEX: [u32; N_TOKENS] = [
+    0x000000FF, 0x000000FF, 0x0A0A0AFF, 0x141414FF, 0x262626FF, 0x00306BFF, 0x5C5C5CFF, 0xFFFFFFFF,
+    0xFFFFFFFF, 0xF0F0F0FF, 0xD6D6D6FF, 0xFFD60AFF, 0x000000FF, 0xFFD60AFF, 0xFFD60AFF, 0xFFC83DFF,
+    0x3D2E00FF, 0xFFA057FF, 0x401E00FF, 0xC9B8FFFF, 0x1F1250FF, 0xFF8A9AFF, 0x4A0012FF, 0xFF8A9AFF,
+    0x000000FF, 0x5CF0A8FF, 0x003D22FF, 0xE0B0FFFF, 0x7DF0B0FF, 0xFFB070FF, 0xD6D6D6FF, 0x000000B3,
+    0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x000000FF, 0x0A0A0AFF,
+];
+
+/// A theme's palette from its row of tokens.
+const fn make(dark: bool, theme: ColorTheme, c: &[u32; N_TOKENS]) -> Pal {
+    Pal {
+        dark,
+        theme,
+        window: hexa(c[0]),
+        sidebar: hexa(c[1]),
+        surface: hexa(c[2]),
+        raised: hexa(c[3]),
+        hover: hexa(c[4]),
+        selected: hexa(c[5]),
+        border_subtle: hexa(c[6]),
+        border_control: hexa(c[7]),
+        text_primary: hexa(c[8]),
+        text_secondary: hexa(c[9]),
+        text_tertiary: hexa(c[10]),
+        accent_fill: hexa(c[11]),
+        accent_on_fill: hexa(c[12]),
+        accent_text: hexa(c[13]),
+        focus_ring: hexa(c[14]),
+        pinned: hexa(c[15]),
+        pinned_bg: hexa(c[16]),
+        temporary: hexa(c[17]),
+        temporary_bg: hexa(c[18]),
+        secret: hexa(c[19]),
+        secret_bg: hexa(c[20]),
+        danger: hexa(c[21]),
+        danger_bg: hexa(c[22]),
+        danger_fill: hexa(c[23]),
+        on_danger: hexa(c[24]),
+        success: hexa(c[25]),
+        success_bg: hexa(c[26]),
+        code_keyword: hexa(c[27]),
+        code_string: hexa(c[28]),
+        code_number: hexa(c[29]),
+        code_comment: hexa(c[30]),
+        scrim: hexa(c[31]),
+        shadow: hexa(c[32]),
+        fx_glow: hexa(c[33]),
+        fx_grid: hexa(c[34]),
+        fx_grid_major: hexa(c[35]),
+        fx_glass_sidebar: hexa(c[36]),
+        fx_glass_surface: hexa(c[37]),
+        // High contrast draws no glow whatever the setting says (`palette_for`).
+        glow: if matches!(theme, ColorTheme::HighContrast) { 0.0 } else { 1.0 },
+        bg0: hexa(c[0]),
+        bg1: hexa(c[2]),
+        bg2: hexa(c[3]),
+        hair: hexa(c[6]),
+        hair_strong: hexa(c[7]),
+        strong: hexa(c[8]),
+        text: hexa(c[9]),
+        weak: hexa(c[10]),
+        primary: hexa(c[11]),
+        primary_deep: hexa(c[11]),
+        on_primary: hexa(c[12]),
+        secret_text: hexa(c[19]),
+        temp: hexa(c[17]),
+    }
+}
+
+pub const LIGHT: Pal = make(false, ColorTheme::Default, &LIGHT_HEX);
+pub const DARK: Pal = make(true, ColorTheme::Default, &DARK_HEX);
+pub const MIDNIGHT: Pal = make(true, ColorTheme::Midnight, &MIDNIGHT_HEX);
+pub const SEPIA: Pal = make(false, ColorTheme::Sepia, &SEPIA_HEX);
+pub const FOREST: Pal = make(true, ColorTheme::Forest, &FOREST_HEX);
+pub const HIGH_CONTRAST: Pal = make(true, ColorTheme::HighContrast, &HIGH_CONTRAST_HEX);
+
+impl Pal {
+    /// Every colour token with its name in tokens.py, in the order of its `T` table.
+    #[cfg(test)]
+    pub fn tokens(&self) -> [(&'static str, Color32); N_TOKENS] {
+        [
+            ("bg/window", self.window),
+            ("bg/sidebar", self.sidebar),
+            ("bg/surface", self.surface),
+            ("bg/raised", self.raised),
+            ("bg/hover", self.hover),
+            ("bg/selected", self.selected),
+            ("border/subtle", self.border_subtle),
+            ("border/control", self.border_control),
+            ("text/primary", self.text_primary),
+            ("text/secondary", self.text_secondary),
+            ("text/tertiary", self.text_tertiary),
+            ("accent/fill", self.accent_fill),
+            ("accent/on-fill", self.accent_on_fill),
+            ("accent/text", self.accent_text),
+            ("focus/ring", self.focus_ring),
+            ("kind/pinned", self.pinned),
+            ("kind/pinned-bg", self.pinned_bg),
+            ("kind/temporary", self.temporary),
+            ("kind/temporary-bg", self.temporary_bg),
+            ("kind/secret", self.secret),
+            ("kind/secret-bg", self.secret_bg),
+            ("state/danger", self.danger),
+            ("state/danger-bg", self.danger_bg),
+            ("state/danger-fill", self.danger_fill),
+            ("state/on-danger", self.on_danger),
+            ("state/success", self.success),
+            ("state/success-bg", self.success_bg),
+            ("code/keyword", self.code_keyword),
+            ("code/string", self.code_string),
+            ("code/number", self.code_number),
+            ("code/comment", self.code_comment),
+            ("overlay/scrim", self.scrim),
+            ("shadow/color", self.shadow),
+            ("fx/glow", self.fx_glow),
+            ("fx/grid", self.fx_grid),
+            ("fx/grid-major", self.fx_grid_major),
+            ("fx/glass-sidebar", self.fx_glass_sidebar),
+            ("fx/glass-surface", self.fx_glass_surface),
+        ]
+    }
+
+    /// Fill the legacy names from the tokens again (after an accent replaced some of them).
+    fn relink(mut self) -> Pal {
+        self.bg0 = self.window;
+        self.bg1 = self.surface;
+        self.bg2 = self.raised;
+        self.hair = self.border_subtle;
+        self.hair_strong = self.border_control;
+        self.strong = self.text_primary;
+        self.text = self.text_secondary;
+        self.weak = self.text_tertiary;
+        self.primary = self.accent_fill;
+        self.primary_deep = self.accent_fill;
+        self.on_primary = self.accent_on_fill;
+        self.secret_text = self.secret;
+        self.temp = self.temporary;
+        self
+    }
+}
 
 // ------------------------------------------------------------------ appearance preferences
 
-/// Accent colors offered in Settings → Appearance.
+/// Accent colors offered in Settings → Appearance (for the Default colour theme only).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Accent {
     Cyan,
@@ -93,6 +386,15 @@ pub enum Accent {
     Emerald,
     Amber,
     Rose,
+}
+
+/// An accent's colours in the Light or the Dark theme (spec §2.6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AccentTokens {
+    pub fill: Color32,
+    pub on_fill: Color32,
+    pub text: Color32,
+    pub selected: Color32,
 }
 
 impl Accent {
@@ -109,32 +411,34 @@ impl Accent {
         }
     }
 
-    /// (bright, deep) for the dark theme, then for the light theme.
-    pub fn colors(self, dark: bool) -> (Color32, Color32) {
-        match (self, dark) {
-            (Accent::Cyan, true) => (hex(0x22E4FF), hex(0x0AA3FF)),
-            (Accent::Cyan, false) => (hex(0x006BA1), hex(0x004EAB)),
-            (Accent::Blue, true) => (hex(0x6E9BFF), hex(0x5073FF)),
-            (Accent::Blue, false) => (hex(0x2E59E5), hex(0x1E3FC0)),
-            (Accent::Violet, true) => (hex(0xB59CFF), hex(0x8264FF)),
-            (Accent::Violet, false) => (hex(0x6247EB), hex(0x4F35D9)),
-            (Accent::Emerald, true) => (hex(0x3DF5A0), hex(0x10C77E)),
-            (Accent::Emerald, false) => (hex(0x0B7449), hex(0x085A38)),
-            (Accent::Amber, true) => (hex(0xFFC24A), hex(0xFF9A1F)),
-            (Accent::Amber, false) => (hex(0x8B5B00), hex(0x744700)),
-            (Accent::Rose, true) => (hex(0xFF7AA8), hex(0xFF3D6E)),
-            (Accent::Rose, false) => (hex(0xBF285D), hex(0xB21E52)),
-        }
+    /// Fill, text on the fill, accent text and the selected-row fill, as `ACCENTS` in tokens.py.
+    /// Blue is Slate's own: its two sets equal the Light and Dark themes' columns.
+    pub fn tokens(self, dark: bool) -> AccentTokens {
+        let [fill, on_fill, text, selected] = match (self, dark) {
+            (Accent::Cyan, false) => [0x006BA1, 0xFFFFFF, 0x006091, 0xDBEAF2],
+            (Accent::Cyan, true) => [0x22E4FF, 0x041B1F, 0x3DE7FF, 0x183941],
+            (Accent::Blue, false) => [0x1F5FD0, 0xFFFFFF, 0x1B55BD, 0xDCE8FB],
+            (Accent::Blue, true) => [0x7DB0FF, 0x0B1626, 0x8CBBFF, 0x293346],
+            (Accent::Violet, false) => [0x6247EB, 0xFFFFFF, 0x5840D4, 0xE9E5FC],
+            (Accent::Violet, true) => [0xB59CFF, 0x16131F, 0xBEA8FF, 0x333046],
+            (Accent::Emerald, false) => [0x0B7449, 0xFFFFFF, 0x0A6842, 0xDDECE6],
+            (Accent::Emerald, true) => [0x3DF5A0, 0x071D13, 0x54F6AB, 0x1B372F],
+            (Accent::Amber, false) => [0x8B5B00, 0xFFFFFF, 0x7D5200, 0xEFE8DB],
+            (Accent::Amber, true) => [0xFFC24A, 0x1F1709, 0xFFC960, 0x3B3324],
+            (Accent::Rose, false) => [0xBF285D, 0xFFFFFF, 0xAC2454, 0xF6E1E8],
+            (Accent::Rose, true) => [0xFF7AA8, 0x1F0F14, 0xFF8AB2, 0x452C39],
+        };
+        AccentTokens { fill: hex(fill), on_fill: hex(on_fill), text: hex(text), selected: hex(selected) }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Backdrop {
-    /// Gradient, drifting glows and a slowly moving grid.
+    /// The background grid, drifting slowly.
     Animated,
-    /// The same, standing still.
+    /// The grid, standing still.
     Still,
-    /// Just the gradient.
+    /// The window colour only.
     Plain,
 }
 
@@ -148,6 +452,7 @@ pub enum Density {
 /// Appearance choices, handed to the drawing code once per frame.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Prefs {
+    pub color: ColorTheme,
     pub accent: Accent,
     /// 0 = no glow, 1 = as designed, up to 1.5.
     pub glow: f32,
@@ -158,8 +463,9 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
+    /// As a new install (`store::Settings::default`).
     fn default() -> Self {
-        Self { accent: Accent::Cyan, glow: 1.0, glass: 0.5, backdrop: Backdrop::Animated, density: Density::Comfortable }
+        Self { color: ColorTheme::Default, accent: Accent::Blue, glow: 0.0, glass: 0.0, backdrop: Backdrop::Plain, density: Density::Comfortable }
     }
 }
 
@@ -185,18 +491,118 @@ pub fn density_factor(d: Density) -> f32 {
     }
 }
 
-/// The palette for a theme with the chosen accent and glow.
+/// The one function that builds a palette: the drawing code, egui's style and the tests all
+/// call it (spec §2.7). `dark` is the base egui is showing; the optional themes ignore it (and
+/// the accent), since their base and accent are their own.
 pub fn palette_for(dark: bool, p: &Prefs) -> Pal {
-    let mut pal = if dark { DARK } else { LIGHT };
-    let (a, b) = p.accent.colors(dark);
-    pal.primary = a;
-    pal.primary_deep = b;
-    pal.glow *= p.glow;
-    pal
+    let mut pal = match p.color {
+        ColorTheme::Default => {
+            let mut pal = if dark { DARK } else { LIGHT };
+            let a = p.accent.tokens(dark);
+            pal.accent_fill = a.fill;
+            pal.accent_on_fill = a.on_fill;
+            pal.accent_text = a.text;
+            pal.selected = a.selected;
+            pal.focus_ring = if dark { a.text } else { a.fill };
+            // The accent's fill at the theme's own glow alpha.
+            pal.fx_glow = Color32::from_rgba_unmultiplied(a.fill.r(), a.fill.g(), a.fill.b(), pal.fx_glow.a());
+            pal
+        }
+        ColorTheme::Midnight => MIDNIGHT,
+        ColorTheme::Sepia => SEPIA,
+        ColorTheme::Forest => FOREST,
+        ColorTheme::HighContrast => HIGH_CONTRAST,
+    };
+    pal.glow = if pal.theme.draws_effects() { p.glow.max(0.0) } else { 0.0 };
+    pal.relink()
 }
 
 pub fn pal(ctx: &egui::Context) -> Pal {
     palette_for(ctx.theme() == egui::Theme::Dark, &prefs(ctx))
+}
+
+/// `fx_glow` with its alpha scaled by the Glow setting (transparent when the theme draws no
+/// effects or Glow is off).
+pub fn glow_color(pal: &Pal) -> Color32 {
+    if !pal.theme.draws_effects() || pal.glow <= 0.0 {
+        return Color32::TRANSPARENT;
+    }
+    let [r, g, b, a] = pal.fx_glow.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * pal.glow).round().min(255.0) as u8)
+}
+
+/// The two panels that can be see-through (Settings → Appearance → Glass panels).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Panel {
+    Sidebar,
+    Surface,
+}
+
+/// A panel's fill for a glass amount from 0 ("Solid": opaque) to 1 ("Clear": the alpha of
+/// `fx/glass-*`). High contrast's glass tokens are opaque, so its panels always are.
+pub fn glass_fill(pal: &Pal, panel: Panel, glass: f32) -> Color32 {
+    let (base, clear) = match panel {
+        Panel::Sidebar => (pal.sidebar, pal.fx_glass_sidebar),
+        Panel::Surface => (pal.surface, pal.fx_glass_surface),
+    };
+    let glass = glass.clamp(0.0, 1.0);
+    let a = (255.0 + (clear.a() as f32 - 255.0) * glass).round() as u8;
+    Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), a)
+}
+
+/// A background grid line (`major`: every fourth). Transparent in High contrast.
+pub fn grid_line(pal: &Pal, major: bool) -> Color32 {
+    if major { pal.fx_grid_major } else { pal.fx_grid }
+}
+
+/// The size tokens of spec §2 that phase 1 needs; the rest come with the components (phase 2),
+/// which are the first to draw with the type scale.
+#[allow(dead_code)]
+pub mod tok {
+    /// The type scale (spec §2.2): (size, line height) in points.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Step {
+        Title,
+        Heading,
+        Body,
+        Label,
+        Caption,
+        Mono,
+    }
+
+    impl Step {
+        pub const ALL: [Step; 6] = [Step::Title, Step::Heading, Step::Body, Step::Label, Step::Caption, Step::Mono];
+
+        pub fn size(self) -> f32 {
+            match self {
+                Step::Title => 20.0,
+                Step::Heading => 15.0,
+                Step::Body => 13.0,
+                Step::Label | Step::Mono => 12.0,
+                Step::Caption => 11.0,
+            }
+        }
+
+        pub fn line_height(self) -> f32 {
+            match self {
+                Step::Title => 28.0,
+                Step::Heading => 20.0,
+                Step::Body | Step::Mono => 18.0,
+                Step::Label => 16.0,
+                Step::Caption => 14.0,
+            }
+        }
+    }
+
+    /// `ELEV_POPOVER` (menus, toasts, dialogs, pop-overs): offset and blur.
+    pub const ELEV_POPOVER: ([i8; 2], u8) = ([0, 8], 24);
+    /// `ELEV_CARD`: offset and blur.
+    pub const ELEV_CARD: ([i8; 2], u8) = ([0, 1], 2);
+}
+
+/// A shadow of the theme's `shadow` colour (none in High contrast, whose shadow is transparent).
+pub fn shadow(pal: &Pal, elev: ([i8; 2], u8)) -> Shadow {
+    Shadow { offset: elev.0, blur: elev.1, spread: 0, color: pal.shadow }
 }
 
 pub fn alpha(c: Color32, a: u8) -> Color32 {
@@ -238,48 +644,21 @@ pub(crate) fn readable_on(col: Color32, bg: Color32, pal: &Pal) -> Color32 {
     out
 }
 
-/// Alpha of the background grid's lines (`major`: every 4th line). Fainter in the light
-/// theme, where dark lines on a pale page show more and sat behind the list's text (#52).
-pub(crate) fn grid_alpha(dark: bool, major: bool) -> u8 {
-    match (dark, major) {
-        (true, true) => 9,
-        (true, false) => 5,
-        (false, true) => 6,
-        (false, false) => 3,
-    }
-}
-
-/// A background grid line's color: white on the dark backdrop, black on the light one.
-pub(crate) fn grid_line(dark: bool, major: bool) -> Color32 {
-    let a = grid_alpha(dark, major);
-    if dark { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a) }
-}
-
-/// Tint of a selected list row: the accent at this alpha.
+/// Tint of a chosen list item still drawn as a tint (the Snippets folders until phase 5): the
+/// accent at this alpha. Legacy, removed in phase 9.
 pub const SELECTED_TINT: u8 = 22;
 /// Fill of a hovered list item (`nav_item`, the Settings sections, the Snippets folders),
-/// `h` being how far the hover has faded in (0 to 1).
+/// `h` being how far the hover has faded in (0 to 1): the opaque `hover` token, faded in.
 pub fn list_hover_fill(pal: &Pal, h: f32) -> Color32 {
-    let h = h.clamp(0.0, 1.0);
-    if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) }
+    alpha(pal.hover, (255.0 * h.clamp(0.0, 1.0)) as u8)
 }
 
-/// Fill of a hovered egui widget: menu items, drop-down entries.
-pub fn egui_hover_fill(pal: &Pal) -> Color32 {
-    if pal.dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 18) }
-}
-
-/// How much deeper a selected History row's tint gets while the mouse button is held on it.
-/// More than this and its text drops below 4.5:1 (it was 18 before #90).
-pub const PRESSED_TINT: u8 = 8;
-
-/// Fills of a selected History or Snippets row, bottom first: an opaque bg1 base (faded in
-/// with `sel`), so the row's text does not depend on the backdrop, grid and glows that show
-/// through the see-through list (#90), then the accent tint, deeper while `pressed`.
+/// Fills of a selected History or Snippets row, bottom first: the opaque `selected` token
+/// (faded in with `sel`), so the row's text does not depend on the glass, grid and glows behind
+/// the list (#90); at 0.8 opacity while `pressed`. (Two layers, as the rows still paint them.)
 pub fn selected_row_fills(pal: &Pal, sel: f32, pressed: bool) -> [Color32; 2] {
-    let sel = sel.clamp(0.0, 1.0);
-    let tint = (SELECTED_TINT as f32 * sel) as u8 + if pressed { PRESSED_TINT } else { 0 };
-    [alpha(pal.bg1, (255.0 * sel) as u8), alpha(pal.primary, tint)]
+    let sel = sel.clamp(0.0, 1.0) * if pressed { 0.8 } else { 1.0 };
+    [alpha(pal.selected, (255.0 * sel).round() as u8), Color32::TRANSPARENT]
 }
 
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -389,19 +768,10 @@ pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Colo
     p.add(Shape::line(pts, Stroke::new(width, color)));
 }
 
-/// Top and bottom colors of the window background gradient.
-fn backdrop_colors(dark: bool) -> (Color32, Color32) {
-    if dark { (hex(0x070A12), hex(0x0A0F1E)) } else { (hex(0xEEF2F9), hex(0xE6ECF7)) }
-}
-
 /// The bottom of a vertical scroll area fades into the window background while there is more
 /// below, so a page that scrolls says so even when its scroll handle is faint (#30).
 pub fn bottom_fade<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
-    let ctx = ui.ctx();
-    let (top, bottom) = backdrop_colors(pal(ctx).dark);
-    let screen = ctx.content_rect();
-    let bg = lerp(top, bottom, ((out.inner_rect.bottom() - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
-    bottom_fade_to(ui, out, bg);
+    bottom_fade_to(ui, out, pal(ui.ctx()).window);
 }
 
 /// `bottom_fade` into a given background (a list on a plain panel, like the pop-up's).
@@ -454,9 +824,7 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         }
     }
     let pal = pal(&ctx);
-    let (top, bottom) = backdrop_colors(pal.dark);
-    let screen = ctx.content_rect();
-    let bg = lerp(top, bottom, ((view.center().y - screen.top()) / screen.height().max(1.0)).clamp(0.0, 1.0));
+    let bg = pal.window;
     let p = ui.painter().with_clip_rect(view.expand2(vec2(0.0, 2.0)));
     let step = (view.width() * 0.7).max(80.0);
     for (right, more) in [(false, offset > 1.0), (true, offset < max - 1.0)] {
@@ -518,39 +886,25 @@ fn reveal_offset(offset: f32, max: f32, view: (f32, f32), item: (f32, f32)) -> O
     ((to - offset).abs() > 0.5).then_some(to)
 }
 
-/// Window background: indigo gradient, two slowly drifting aurora glows and a faint moving grid.
+/// Window background: the `window` colour, then (unless Background is Plain or the theme draws
+/// no effects) a faint 1-point grid every 32 points, every fourth line major, drifting 4 points a
+/// second when the background moves.
 pub fn background(ui: &egui::Ui, rect: Rect) {
     let ctx = ui.ctx();
     let pal = pal(ctx);
     let p = ui.painter().clone();
-    let (top, bottom) = backdrop_colors(pal.dark);
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    p.add(Shape::mesh(mesh));
+    p.rect_filled(rect, CornerRadius::ZERO, pal.window);
 
     let backdrop = prefs(ctx).backdrop;
-    if backdrop == Backdrop::Plain {
+    if backdrop == Backdrop::Plain || !pal.theme.draws_effects() {
         return;
     }
     let t = if backdrop == Backdrop::Still { 0.0 } else { time(ctx) as f32 };
-    let tau = std::f32::consts::TAU;
-    let (w, h) = (rect.width(), rect.height());
-    let drift = |px: f32, py: f32| vec2((t * tau / px).sin(), (t * tau / py).cos()) * 40.0;
-    let a1 = rect.min + vec2(0.2 * w, 0.15 * h) + drift(60.0, 47.0);
-    let a2 = rect.min + vec2(0.85 * w, 0.9 * h) + drift(71.0, 53.0);
-    let k = pal.glow;
-    glow(&p, Rect::from_center_size(a1, Vec2::splat(2.0)), 0, alpha(pal.primary, (14.0 * k * 1.6) as u8), 220, 60, [0, 0]);
-    glow(&p, Rect::from_center_size(a2, Vec2::splat(2.0)), 0, alpha(pal.secret, (12.0 * k * 1.6) as u8), 220, 60, [0, 0]);
 
     // Grid: 1px lines every 32px, every 4th a little brighter, drifting 4px/s.
     let step = 32.0;
     let off = (t * 4.0) % step;
-    let line_col = |i: i32| grid_line(pal.dark, i % 4 == 0);
+    let line_col = |i: i32| grid_line(&pal, i % 4 == 0);
     let ppp = ctx.pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp + 0.5 / ppp;
     let mut i = 0;
@@ -575,54 +929,135 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     }
 }
 
-/// Panel fill with the chosen glass amount (Settings → Appearance).
+/// A side panel's fill with the chosen glass amount (Settings → Appearance): `glass_fill` of
+/// the surface. Legacy name, removed in phase 9.
 pub fn panel_fill_ctx(ctx: &egui::Context) -> Color32 {
-    let p = pal(ctx);
-    let glass = prefs(ctx).glass.clamp(0.0, 1.0);
-    let a = (255.0 - glass * if p.dark { 60.0 } else { 40.0 }) as u8;
-    alpha(p.bg1, a)
+    glass_fill(&pal(ctx), Panel::Surface, prefs(ctx).glass)
 }
 
-/// A glass card: translucent fill, hairline border, top highlight, soft elevation.
+/// A settings card (until phase 6 takes the cards away): the surface with the chosen glass, a
+/// subtle edge and the card elevation.
 pub fn glass_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let pal = pal(ui.ctx());
-    let shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if pal.dark { 110 } else { 26 }) };
-    let fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_white_alpha(200) };
-    let r = egui::Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, if pal.dark { Color32::from_white_alpha(20) } else { pal.hair }))
+    egui::Frame::new()
+        .fill(glass_fill(&pal, Panel::Surface, prefs(ui.ctx()).glass))
+        .stroke(Stroke::new(1.0, pal.border_subtle))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(egui::Margin::same(16))
-        .shadow(shadow)
+        .shadow(shadow(&pal, tok::ELEV_CARD))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
         });
-    let top = r.response.rect;
-    ui.painter().line_segment(
-        [pos2(top.left() + 14.0, top.top() + 0.5), pos2(top.right() - 14.0, top.top() + 0.5)],
-        Stroke::new(1.0, if pal.dark { Color32::from_white_alpha(28) } else { Color32::WHITE }),
-    );
 }
 
-/// Every dialog of the app (#36): egui's `Modal` in the app's look, a raised card with a
-/// strong hairline, the card radius, the panel padding and the card shadow over a dimmed
-/// window.
+/// Every dialog of the app (#36): egui's `Modal` in the app's look, a `raised` card with a
+/// subtle edge, the popover elevation and the `scrim` over the window.
 pub fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
     let pal = pal(ctx);
     let frame = egui::Frame::new()
-        .fill(if pal.dark { pal.bg1 } else { pal.bg2 })
-        .stroke(Stroke::new(1.0, pal.hair_strong))
+        .fill(pal.raised)
+        .stroke(Stroke::new(1.0, pal.border_subtle))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(egui::Margin::same(20))
-        .shadow(Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if pal.dark { 110 } else { 26 }) });
-    egui::Modal::new(id).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 70 }))
+        .shadow(shadow(&pal, tok::ELEV_POPOVER));
+    egui::Modal::new(id).frame(frame).backdrop_color(pal.scrim)
 }
 
 /// A dialog's title: 18 points, strong.
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());
     ui.label(RichText::new(text).size(18.0).strong().color(pal.strong));
+}
+
+// ------------------------------------------------------------------ egui's own style
+
+/// egui's own widgets in the Slate tokens (spec §2.7; was `views::setup_style`). egui keeps two
+/// styles, Dark and Light: the slot of the active theme's base gets `palette_for` of the current
+/// prefs, the other slot the Default theme's palette for that base. Call it again whenever the
+/// colour theme or the accent changes.
+pub fn apply_style(ctx: &egui::Context) {
+    ctx.all_styles_mut(|s| {
+        s.spacing.item_spacing = vec2(8.0, 6.0);
+        s.spacing.button_padding = vec2(12.0, 6.0);
+        s.spacing.interact_size.y = 26.0;
+        // No text under 11 points anywhere (#41), egui's own small text included.
+        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(tok::Step::Caption.size()));
+        s.spacing.menu_margin = egui::Margin::same(8);
+        // A thin scroll handle stays visible, so a cut-off panel shows that it scrolls.
+        s.spacing.scroll.dormant_handle_opacity = 0.5;
+        s.visuals.window_corner_radius = CornerRadius::same(14);
+        s.visuals.menu_corner_radius = CornerRadius::same(10);
+        for w in [
+            &mut s.visuals.widgets.inactive,
+            &mut s.visuals.widgets.hovered,
+            &mut s.visuals.widgets.active,
+            &mut s.visuals.widgets.noninteractive,
+            &mut s.visuals.widgets.open,
+        ] {
+            w.corner_radius = CornerRadius::same(9);
+            w.expansion = 0.0;
+        }
+    });
+    let prefs = prefs(ctx);
+    let (dark, light) = style_palettes(&prefs);
+    ctx.style_mut_of(egui::Theme::Dark, |s| style_from(s, &dark));
+    ctx.style_mut_of(egui::Theme::Light, |s| style_from(s, &light));
+}
+
+/// The palettes of egui's (Dark, Light) style slots for these prefs.
+fn style_palettes(p: &Prefs) -> (Pal, Pal) {
+    let default = Prefs { color: ColorTheme::Default, ..*p };
+    match p.color.base_dark() {
+        None => (palette_for(true, p), palette_for(false, p)),
+        Some(true) => (palette_for(true, p), palette_for(false, &default)),
+        Some(false) => (palette_for(true, &default), palette_for(false, p)),
+    }
+}
+
+fn style_from(s: &mut egui::Style, p: &Pal) {
+    let v = &mut s.visuals;
+    v.dark_mode = p.dark;
+    v.panel_fill = p.window;
+    // Menus, drop-downs and tooltips sit raised above the panels (#36); dialogs use `dialog`.
+    v.window_fill = p.raised;
+    v.faint_bg_color = p.surface;
+    // Text edits.
+    v.extreme_bg_color = p.surface;
+    v.code_bg_color = p.window;
+    v.window_stroke = Stroke::new(1.0, p.border_subtle);
+    v.hyperlink_color = p.accent_text;
+    // Secondary text in the tertiary token, which reaches 4.5:1 (#41); egui's own is the normal
+    // text made see-through.
+    v.weak_text_color = Some(p.text_tertiary);
+    v.text_cursor.stroke = Stroke::new(2.0, p.accent_fill);
+    v.selection.bg_fill = p.selected;
+    v.selection.stroke = Stroke::new(1.0, p.accent_text);
+    v.warn_fg_color = p.temporary;
+    v.error_fg_color = p.danger;
+    v.popup_shadow = shadow(p, tok::ELEV_POPOVER);
+    v.window_shadow = v.popup_shadow;
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = p.surface;
+    w.noninteractive.weak_bg_fill = p.surface;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, p.border_subtle);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, p.text_secondary);
+    w.inactive.bg_fill = p.surface;
+    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    w.inactive.bg_stroke = Stroke::new(1.0, p.border_control);
+    w.inactive.fg_stroke = Stroke::new(1.0, p.text_secondary);
+    w.hovered.bg_fill = p.hover;
+    w.hovered.weak_bg_fill = p.hover;
+    w.hovered.bg_stroke = Stroke::new(1.0, p.text_tertiary);
+    w.hovered.fg_stroke = Stroke::new(1.5, p.text_primary);
+    w.active.bg_fill = p.selected;
+    w.active.weak_bg_fill = p.selected;
+    w.active.bg_stroke = Stroke::new(1.5, p.focus_ring);
+    w.active.fg_stroke = Stroke::new(1.5, p.text_primary);
+    w.open.bg_fill = p.raised;
+    w.open.weak_bg_fill = p.raised;
+    w.open.bg_stroke = Stroke::new(1.0, p.text_tertiary);
+    w.open.fg_stroke = Stroke::new(1.0, p.text_primary);
 }
 
 // ------------------------------------------------------------------ accessibility
@@ -780,8 +1215,7 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
     let p = ui.painter();
-    let fill = if danger { alpha(pal.danger, (28.0 * h) as u8) } else { lerp(Color32::TRANSPARENT, Color32::from_white_alpha(if pal.dark { 10 } else { 0 }), h) };
-    let fill = if !pal.dark && !danger { lerp(Color32::TRANSPARENT, alpha(pal.primary, 18), h) } else { fill };
+    let fill = if danger { alpha(pal.danger_bg, (255.0 * h) as u8) } else { list_hover_fill(&pal, h) };
     p.rect_filled(rect, CornerRadius::same(9), fill);
     let border = if danger { pal.danger } else { lerp(pal.hair_strong, pal.weak, h) };
     // A keyboard-focused button (Enter or Space presses it) gets a clear ring.
@@ -806,8 +1240,7 @@ const CHIP_TINT: u8 = 36;
 /// A chosen chip's text: its color, moved toward the strongest text just far enough to reach
 /// 4.5:1 on its tint over any surface the chip can sit on (#41).
 pub(crate) fn chip_text(color: Color32, pal: &Pal) -> Color32 {
-    let (top, bottom) = backdrop_colors(pal.dark);
-    let worst = |c: Color32| [pal.bg0, pal.bg1, pal.bg2, top, bottom].iter().map(|bg| contrast(c, over(alpha(color, CHIP_TINT), *bg))).fold(f64::MAX, f64::min);
+    let worst = |c: Color32| [pal.window, pal.sidebar, pal.surface, pal.raised].iter().map(|bg| contrast(c, over(alpha(color, CHIP_TINT), *bg))).fold(f64::MAX, f64::min);
     (0..=20).map(|i| lerp(color, pal.strong, i as f32 / 20.0)).find(|c| worst(*c) >= 4.5).unwrap_or(pal.strong)
 }
 
@@ -833,7 +1266,7 @@ pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, 
     let press = resp.is_pointer_button_down_on();
     let r = if press { rect.shrink2(rect.size() * 0.02) } else { rect };
     let p = ui.painter();
-    let hover_fill = if pal.dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(8) };
+    let hover_fill = pal.hover;
     p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, CHIP_TINT), s));
     p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(lerp(pal.hair_strong, pal.weak, h), alpha(color, 160), s)), StrokeKind::Inside);
     let tc = lerp(lerp(pal.text, pal.strong, h), chip_text(color, &pal), s);
@@ -876,7 +1309,7 @@ pub fn keycap(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());
     let g = ui.painter().layout_no_wrap(text.to_string(), FontId::monospace(11.0), pal.text);
     let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 10.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), if pal.dark { Color32::from_white_alpha(6) } else { Color32::WHITE });
+    ui.painter().rect_filled(rect, CornerRadius::same(5), pal.hover);
     ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, pal.hair), StrokeKind::Inside);
     ui.painter().galley(rect.center() - g.size() / 2.0, g, pal.text);
 }
@@ -904,9 +1337,9 @@ pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &st
     let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
     let p = ui.painter();
     if on {
-        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, SELECTED_TINT));
+        p.rect_filled(rect, CornerRadius::same(9), pal.selected);
         let bar = Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
-        glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
+        glow(p, bar, 2, glow_color(&pal), 18, 1, [0, 0]);
         p.rect_filled(bar, CornerRadius::same(2), pal.primary);
     } else if h > 0.0 {
         p.rect_filled(rect, CornerRadius::same(9), list_hover_fill(&pal, h));
@@ -1227,35 +1660,6 @@ mod tests {
     }
 
 
-    /// #53: the item badges (Secret, Pinned, Temporary, Hidden) reach 4.5:1 for their text in
-    /// both themes, on every surface the preview can sit on.
-    #[test]
-    fn badge_text_reaches_four_and_a_half_to_one() {
-        use crate::app::{PIN, PRIVATE, SECRET};
-        for pal in [DARK, LIGHT] {
-            let theme = if pal.dark { "dark" } else { "light" };
-            for (name, col) in [("Secret", SECRET), ("Pinned", PIN), ("Temporary", PRIVATE)] {
-                for bg in [pal.bg0, pal.bg1, pal.bg2] {
-                    let fill = over(crate::views::badge_fill(col), bg);
-                    let text = crate::views::badge_text(col, fill, &pal);
-                    let r = contrast(text, fill);
-                    assert!(r >= 4.5, "{theme}: {name} badge text is {r:.2}:1");
-                }
-            }
-        }
-        // As the review measured it: the plain violet on its own tint in light was below 4.5:1.
-        let fill = over(crate::views::badge_fill(SECRET), LIGHT.bg1);
-        assert!(contrast(SECRET, fill) < 4.5);
-    }
-
-    /// #52: the light grid is fainter than it was, and no louder than the dark one.
-    #[test]
-    fn light_grid_is_fainter() {
-        assert!(grid_alpha(false, true) < 10 && grid_alpha(false, false) < 6);
-        assert!(grid_alpha(false, true) <= grid_alpha(true, true));
-        assert!(grid_alpha(false, false) <= grid_alpha(true, false));
-    }
-
     #[test]
     fn reveal_offset_keeps_the_item_clear_of_the_edges() {
         let view = (0.0, 300.0);
@@ -1287,158 +1691,393 @@ mod tests {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
         assert!((contrast(hex(0x223052), hex(0x0B1020)) - 1.45).abs() < 0.01); // the old edge, from #24
     }
+}
 
-    /// #24: the edge of a control must reach 3:1 against every surface it sits on.
-    #[test]
-    fn control_edges_reach_three_to_one_in_both_themes() {
-        for pal in [DARK, LIGHT] {
-            let theme = if pal.dark { "dark" } else { "light" };
-            for (bg_name, bg) in [("bg0", pal.bg0), ("bg1", pal.bg1), ("bg2", pal.bg2)] {
-                for (edge_name, edge) in [("hair_strong", pal.hair_strong), ("weak (hover)", pal.weak)] {
-                    let r = contrast(edge, bg);
-                    assert!(r >= 3.0, "{theme}: {edge_name} on {bg_name} is {r:.2}:1");
-                }
-            }
-            // The faint hairline is for dividers and stays quieter than control edges.
-            assert!(contrast(pal.hair, pal.bg1) < contrast(pal.hair_strong, pal.bg1));
-        }
-    }
+/// WCAG contrast over every palette the app can show (spec §7.3): the six theme cards (Light,
+/// Dark, Midnight, Sepia, Forest, High contrast) × the six accents, each built by `palette_for`,
+/// the call the app makes. Successor of the 0.4 tests `control_edges_reach_three_to_one_in_both_themes`,
+/// `text_colors_reach_four_and_a_half_to_one_in_both_themes`, `light_grid_is_fainter`,
+/// `egui_weak_text_is_the_weak_color`, `egui_widgets_use_the_strong_edge` and
+/// `badge_text_reaches_four_and_a_half_to_one`.
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
 
-    /// #41: every text color reaches 4.5:1 on every surface text sits on, in both themes and
-    /// with every accent: the panels, the window backdrop (top and bottom), a selected row and
-    /// each kind of hovered row (History and Snippets rows, the lists in the side panels, the
-    /// pop-up's menu, egui's own menus and drop-downs) on what it sits on. The review measured
-    /// the light secondary text at 3.96 to 4.21:1 and the light amber, orange and green at 3.2
-    /// to 3.8:1.
-    #[test]
-    fn text_colors_reach_four_and_a_half_to_one_in_both_themes() {
-        let mut low = Vec::new();
-        for dark in [true, false] {
+    const TEXT: f64 = 4.5;
+    const UI: f64 = 3.0;
+    /// Headroom on the selected row, where the eye is (critique M1).
+    const HEAD_TEXT: f64 = 5.0;
+    const HEAD_UI: f64 = 3.3;
+    /// Same-hue fills told apart by lightness (critique M15).
+    const DISTINCT: f64 = 1.08;
+
+    /// The six theme cards as (name, base dark, colour theme).
+    const CARDS: [(&str, bool, ColorTheme); 6] = [
+        ("Light", false, ColorTheme::Default),
+        ("Dark", true, ColorTheme::Default),
+        ("Midnight", true, ColorTheme::Midnight),
+        ("Sepia", false, ColorTheme::Sepia),
+        ("Forest", true, ColorTheme::Forest),
+        ("High contrast", true, ColorTheme::HighContrast),
+    ];
+
+    /// All 36 (label, prefs, palette), as the app builds them.
+    fn palettes() -> Vec<(String, Prefs, Pal)> {
+        let mut out = Vec::new();
+        for (name, dark, color) in CARDS {
             for accent in Accent::ALL {
-                let pal = palette_for(dark, &Prefs { accent, ..Prefs::default() });
-                let theme = if dark { "dark" } else { "light" };
-                let (top, bottom) = backdrop_colors(dark);
-                // A side panel (Settings, Secrets, Snippets folders): bg1, see-through by up to
-                // the most glass Settings → Appearance allows (`panel_fill_ctx`).
-                let glass_panel = alpha(pal.bg1, if dark { 255 - 60 } else { 255 - 40 });
-                let panels = [("panel", pal.bg1), ("glass panel at top", over(glass_panel, top)), ("glass panel at bottom", over(glass_panel, bottom))];
-                // The hover fills, from the same functions the drawing code uses.
-                let list_hover = list_hover_fill(&pal, 1.0);
-                let egui_hover = egui_hover_fill(&pal);
-                let mut surfaces = vec![
-                    ("bg0".to_string(), pal.bg0),
-                    ("bg1".to_string(), pal.bg1),
-                    ("bg2".to_string(), pal.bg2),
-                    ("backdrop top".to_string(), top),
-                    ("backdrop bottom".to_string(), bottom),
-                    ("selected pop-up row".to_string(), over(alpha(pal.primary, 30), pal.bg1)),
-                    // A hovered History or Snippets row is filled with bg2 (its glow is outside).
-                    ("hovered History or Snippets row".to_string(), pal.bg2),
-                    // The pop-up's "Open ClipCraft" and "Settings…" menu, on the pop-up's bg1.
-                    ("hovered pop-up menu item".to_string(), over(alpha(pal.primary, 26), pal.bg1)),
-                    // egui's own menus (window fill bg2) and drop-downs in a panel (bg1).
-                    ("hovered egui item on bg1".to_string(), over(egui_hover, pal.bg1)),
-                    ("hovered egui item on bg2".to_string(), over(egui_hover, pal.bg2)),
-                ];
-                // `nav_item` (Settings sections, Secrets) and the Snippets folders.
-                for (panel_name, panel) in panels {
-                    surfaces.push((format!("hovered list item on {panel_name}"), over(list_hover, panel)));
-                    surfaces.push((format!("chosen list item on {panel_name}"), over(alpha(pal.primary, SELECTED_TINT), panel)));
+                let p = Prefs { color, accent, ..Prefs::default() };
+                out.push((format!("{name} + {accent:?}"), p, palette_for(dark, &p)));
+            }
+        }
+        out
+    }
+
+    /// `pairs` that fall below their target, as "theme + accent: fg on bg is r:1 (needs n)".
+    fn low(label: &str, pairs: &[(&str, Color32, &str, Color32, f64)]) -> Vec<String> {
+        pairs
+            .iter()
+            .filter_map(|(f, fg, b, bg, need)| {
+                let r = contrast(*fg, *bg);
+                (r < *need).then(|| format!("{label}: {f} on {b} is {r:.2}:1 (needs {need})"))
+            })
+            .collect()
+    }
+
+    fn texts(p: &Pal) -> [(&'static str, Color32); 4] {
+        [("text/primary", p.text_primary), ("text/secondary", p.text_secondary), ("text/tertiary", p.text_tertiary), ("accent/text", p.accent_text)]
+    }
+
+    fn kinds(p: &Pal) -> [(&'static str, Color32); 5] {
+        [("kind/pinned", p.pinned), ("kind/temporary", p.temporary), ("kind/secret", p.secret), ("state/danger", p.danger), ("state/success", p.success)]
+    }
+
+    fn surfaces(p: &Pal) -> [(&'static str, Color32); 4] {
+        [("bg/window", p.window), ("bg/sidebar", p.sidebar), ("bg/surface", p.surface), ("bg/raised", p.raised)]
+    }
+
+    /// A fill with another colour at 10 % over it (a primary or danger-fill button's hover).
+    fn hover_over(fill: Color32, on: Color32) -> Color32 {
+        over(alpha(on, 26), fill)
+    }
+
+    /// 1. The token pairs of tokens.py (and the button hover fills it leaves out).
+    #[test]
+    fn token_pairs_reach_aa_in_every_theme_and_accent() {
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            let mut pairs = Vec::new();
+            let mut bgs = surfaces(&p).to_vec();
+            bgs.push(("bg/hover", p.hover));
+            bgs.push(("bg/selected", p.selected));
+            for (f, fg) in texts(&p) {
+                for (b, bg) in &bgs {
+                    let need = if (f, *b) == ("text/tertiary", "bg/selected") { HEAD_TEXT } else { TEXT };
+                    pairs.push((f, fg, *b, *bg, need));
                 }
-                // A selected History or Snippets row (#90): the list is see-through, so the row
-                // can sit on any point of the backdrop, the gradient's top or bottom with or
-                // without a grid line across it, or (while it fades from hovered to selected)
-                // on the hovered row's bg2. Its fills as `selected_row_fills` gives them.
-                let mut backdrop = Vec::new();
-                for (end, c) in [("top", top), ("bottom", bottom)] {
-                    backdrop.push((format!("backdrop {end}"), c));
-                    for major in [false, true] {
-                        let line = if major { "major grid line" } else { "grid line" };
-                        backdrop.push((format!("{line} at backdrop {end}"), over(grid_line(dark, major), c)));
-                    }
-                    backdrop.push((format!("hovered row at backdrop {end}"), pal.bg2));
+            }
+            for (f, fg) in kinds(&p) {
+                for (b, bg) in surfaces(&p).into_iter().chain([("bg/selected", p.selected)]) {
+                    pairs.push((f, fg, b, bg, TEXT));
                 }
-                for (state, pressed) in [("selected", false), ("pressed selected", true)] {
-                    let [base, tint] = selected_row_fills(&pal, 1.0, pressed);
-                    for (under, c) in &backdrop {
-                        surfaces.push((format!("{state} row on {under}"), over(tint, over(base, *c))));
-                    }
+            }
+            pairs.extend([
+                ("accent/on-fill", p.accent_on_fill, "accent/fill", p.accent_fill, TEXT),
+                ("accent/on-fill", p.accent_on_fill, "primary button hover", hover_over(p.accent_fill, p.accent_on_fill), TEXT),
+                ("state/on-danger", p.on_danger, "state/danger-fill", p.danger_fill, TEXT),
+                ("state/on-danger", p.on_danger, "danger button hover", hover_over(p.danger_fill, p.on_danger), TEXT),
+                ("kind/pinned", p.pinned, "kind/pinned-bg", p.pinned_bg, TEXT),
+                ("kind/temporary", p.temporary, "kind/temporary-bg", p.temporary_bg, TEXT),
+                ("kind/secret", p.secret, "kind/secret-bg", p.secret_bg, TEXT),
+                ("state/danger", p.danger, "state/danger-bg", p.danger_bg, TEXT),
+                ("state/success", p.success, "state/success-bg", p.success_bg, TEXT),
+                ("text/primary", p.text_primary, "kind/pinned-bg", p.pinned_bg, TEXT),
+                ("text/primary", p.text_primary, "kind/temporary-bg", p.temporary_bg, TEXT),
+                ("text/primary", p.text_primary, "kind/secret-bg", p.secret_bg, TEXT),
+                ("text/primary", p.text_primary, "state/danger-bg", p.danger_bg, TEXT),
+                ("text/primary", p.text_primary, "state/success-bg", p.success_bg, TEXT),
+                ("bg/surface", p.surface, "text/primary (shortcut badge)", p.text_primary, TEXT),
+                ("focus/ring", p.focus_ring, "bg/selected", p.selected, UI),
+                ("accent/fill", p.accent_fill, "bg/selected", p.selected, UI),
+                ("border/control", p.border_control, "bg/selected", p.selected, HEAD_UI),
+                ("border/control", p.border_control, "bg/hover", p.hover, UI),
+            ]);
+            for (f, fg) in [("code/keyword", p.code_keyword), ("code/string", p.code_string), ("code/number", p.code_number), ("code/comment", p.code_comment)] {
+                pairs.push((f, fg, "bg/surface", p.surface, TEXT));
+                pairs.push((f, fg, "bg/window", p.window, TEXT));
+            }
+            for (b, bg) in surfaces(&p) {
+                for (f, fg) in [("border/control", p.border_control), ("focus/ring", p.focus_ring), ("accent/fill", p.accent_fill), ("state/danger-fill", p.danger_fill)] {
+                    pairs.push((f, fg, b, bg, UI));
                 }
-                let texts = [
-                    ("strong", pal.strong),
-                    ("text", pal.text),
-                    ("weak", pal.weak),
-                    ("primary", pal.primary),
-                    ("secret text", pal.secret_text),
-                    ("pinned", pal.pinned),
-                    ("temporary", pal.temp),
-                    ("danger", pal.danger),
-                    ("success", pal.success),
-                ];
-                for (bg_name, bg) in &surfaces {
-                    let bg = *bg;
-                    for (name, col) in texts {
-                        let r = contrast(col, bg);
-                        if r < 4.5 {
-                            low.push(format!("{theme} ({accent:?}): {name} text on {bg_name} is {r:.2}:1"));
-                        }
-                    }
+            }
+            bad.extend(low(&label, &pairs));
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// 2. Glass at "Clear", composited over the worst thing behind it (a major grid line).
+    #[test]
+    fn text_on_clear_glass_reaches_aa() {
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            let behind = over(grid_line(&p, true), p.window);
+            let mut pairs = Vec::new();
+            for (panel_name, panel) in [("glass sidebar", Panel::Sidebar), ("glass surface", Panel::Surface)] {
+                let bg = over(glass_fill(&p, panel, 1.0), behind);
+                for (f, fg) in texts(&p) {
+                    pairs.push((f, fg, panel_name, bg, TEXT));
                 }
-                // A chosen chip's text, in its own color on its own tint.
-                for (name, col) in [("primary", pal.primary), ("pinned", pal.pinned), ("temporary", pal.temp), ("secret", pal.secret)] {
-                    let text = chip_text(col, &pal);
-                    for (bg_name, bg) in [("bg0", pal.bg0), ("bg1", pal.bg1), ("bg2", pal.bg2), ("backdrop top", top), ("backdrop bottom", bottom)] {
-                        let r = contrast(text, over(alpha(col, CHIP_TINT), bg));
-                        if r < 4.5 {
-                            low.push(format!("{theme} ({accent:?}): chosen {name} chip text on {bg_name} is {r:.2}:1"));
-                        }
-                    }
-                }
-                // Text on a primary button.
-                for c in [pal.primary, pal.primary_deep] {
-                    let r = contrast(pal.on_primary, c);
-                    if r < 4.5 {
-                        low.push(format!("{theme} ({accent:?}): button text is {r:.2}:1"));
+                pairs.push(("border/control", p.border_control, panel_name, bg, UI));
+            }
+            bad.extend(low(&label, &pairs));
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// 3. Unselected rows sit on the window with the grid behind them.
+    #[test]
+    fn text_over_the_grid_reaches_aa() {
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            let bg = over(grid_line(&p, true), p.window);
+            let mut pairs: Vec<_> = texts(&p).into_iter().chain(kinds(&p)).map(|(f, fg)| (f, fg, "major grid line on bg/window", bg, TEXT)).collect();
+            pairs.push(("border/control", p.border_control, "major grid line on bg/window", bg, UI));
+            bad.extend(low(&label, &pairs));
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// 4. Same-hue fills are told apart by lightness too.
+    #[test]
+    fn same_hue_fills_differ_in_lightness() {
+        for (label, _, p) in palettes() {
+            let mut pairs = Vec::new();
+            if matches!(p.theme, ColorTheme::Sepia | ColorTheme::Forest | ColorTheme::Midnight) {
+                pairs.push(("bg/selected", p.selected, "bg/hover", p.hover, DISTINCT));
+            }
+            if p.theme == ColorTheme::Sepia {
+                pairs.push(("kind/pinned-bg", p.pinned_bg, "bg/selected", p.selected, DISTINCT));
+                pairs.push(("kind/pinned-bg", p.pinned_bg, "bg/hover", p.hover, DISTINCT));
+            }
+            let bad = low(&label, &pairs);
+            assert!(bad.is_empty(), "{}", bad.join("\n"));
+        }
+    }
+
+    /// 5. High contrast draws no glow, grid, glass or shadow, whatever the settings say.
+    #[test]
+    fn high_contrast_draws_no_effects() {
+        for accent in Accent::ALL {
+            for glow in [0.0, 0.6, 1.0, 1.5] {
+                for glass in [0.0, 0.5, 1.0] {
+                    for backdrop in [Backdrop::Animated, Backdrop::Still, Backdrop::Plain] {
+                        let prefs = Prefs { color: ColorTheme::HighContrast, accent, glow, glass, backdrop, density: Density::Comfortable };
+                        let p = palette_for(true, &prefs);
+                        assert_eq!(glow_color(&p).a(), 0);
+                        assert_eq!((grid_line(&p, false).a(), grid_line(&p, true).a()), (0, 0));
+                        assert_eq!(glass_fill(&p, Panel::Sidebar, glass).a(), 255);
+                        assert_eq!(glass_fill(&p, Panel::Surface, glass).a(), 255);
+                        assert_eq!(p.shadow.a(), 0);
+                        assert_eq!(p.glow, 0.0);
                     }
                 }
             }
         }
-        assert!(low.is_empty(), "{}", low.join("\n"));
-        // As #90 measured a selected row before its opaque base: the light Rose accent's tint
-        // straight over the backdrop's bottom, and deeper while pressed (alpha 22 + 18).
-        let rose = palette_for(false, &Prefs { accent: Accent::Rose, ..Prefs::default() });
-        let (_, light_bottom) = backdrop_colors(false);
-        assert!(contrast(rose.weak, over(alpha(rose.primary, 22), light_bottom)) < 4.3);
-        assert!(contrast(rose.weak, over(alpha(rose.primary, 40), rose.bg1)) < 4.5);
-        // As the review measured it, before this change.
-        assert!(contrast(hex(0x6B7892), LIGHT.bg0) < 4.0);
-        assert!(contrast(hex(0xB97A00), LIGHT.bg2) < 3.6);
-    }
-
-    /// egui's own secondary text (notes under settings) uses the weak color.
-    #[test]
-    fn egui_weak_text_is_the_weak_color() {
-        let ctx = egui::Context::default();
-        crate::views::setup_style(&ctx);
-        for (theme, pal) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
-            assert_eq!(ctx.style_of(theme).visuals.weak_text_color(), pal.weak, "{theme:?}");
+        // The background is the window colour and nothing else (no grid lines).
+        for backdrop in [Backdrop::Animated, Backdrop::Still] {
+            let ctx = egui::Context::default();
+            set_prefs(&ctx, Prefs { color: ColorTheme::HighContrast, glow: 1.5, glass: 1.0, backdrop, ..Prefs::default() });
+            ctx.set_theme(egui::ThemePreference::Dark);
+            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| background(ui, ui.max_rect()));
+            out.textures_delta.clear();
+            assert_eq!(out.shapes.len(), 1, "{backdrop:?}: only the window fill");
+            // While the other themes draw their grid.
+            set_prefs(&ctx, Prefs { color: ColorTheme::Midnight, backdrop, ..Prefs::default() });
+            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| background(ui, ui.max_rect()));
+            out.textures_delta.clear();
+            assert!(out.shapes.len() > 10, "{backdrop:?}: Midnight draws the grid");
         }
     }
 
-    /// egui's own checkboxes, radios, text fields and dropdowns take their edge from the style.
+    /// 6. The optional themes ignore the accent: all six give the same palette.
     #[test]
-    fn egui_widgets_use_the_strong_edge() {
-        let ctx = egui::Context::default();
-        crate::views::setup_style(&ctx);
-        for (theme, pal) in [(egui::Theme::Dark, DARK), (egui::Theme::Light, LIGHT)] {
-            let w = ctx.style_of(theme).visuals.widgets.clone();
+    fn optional_themes_ignore_the_accent() {
+        for (name, dark, color) in CARDS.into_iter().filter(|c| c.2 != ColorTheme::Default) {
+            let first = palette_for(dark, &Prefs { color, accent: Accent::Cyan, ..Prefs::default() });
+            for accent in Accent::ALL {
+                for base in [true, false] {
+                    assert_eq!(palette_for(base, &Prefs { color, accent, ..Prefs::default() }), first, "{name} + {accent:?}");
+                }
+            }
+            assert_eq!(first.dark, color.base_dark().unwrap(), "{name}: its own base");
+        }
+        // The Default theme does take it.
+        let p = |accent| palette_for(false, &Prefs { accent, ..Prefs::default() });
+        assert_ne!(p(Accent::Cyan).accent_fill, p(Accent::Rose).accent_fill);
+    }
+
+    /// 7. egui's own style after `apply_style`, in every theme and accent: secondary text in the
+    /// tertiary token, and control edges at 3:1 on the window, surface and raised fills.
+    #[test]
+    fn egui_style_uses_the_tokens() {
+        for (label, prefs, p) in palettes() {
+            let ctx = egui::Context::default();
+            set_prefs(&ctx, prefs);
+            apply_style(&ctx);
+            let slot = if p.dark { egui::Theme::Dark } else { egui::Theme::Light };
+            let style = ctx.style_of(slot);
+            assert_eq!(style.visuals.weak_text_color(), p.text_tertiary, "{label}");
+            assert_eq!(style.visuals.panel_fill, p.window, "{label}");
+            let w = &style.visuals.widgets;
             for (state, stroke) in [("inactive", w.inactive.bg_stroke), ("hovered", w.hovered.bg_stroke), ("open", w.open.bg_stroke)] {
-                for bg in [pal.bg0, pal.bg1, pal.bg2] {
+                for (b, bg) in [("window", p.window), ("surface", p.surface), ("raised", p.raised)] {
                     let r = contrast(stroke.color, bg);
-                    assert!(r >= 3.0 && stroke.width >= 1.0, "{theme:?} {state}: {r:.2}:1");
+                    assert!(r >= UI && stroke.width >= 1.0, "{label} {state} edge on {b}: {r:.2}:1");
+                }
+            }
+            // The other slot holds the Default theme of the other base.
+            let other = if p.dark { egui::Theme::Light } else { egui::Theme::Dark };
+            let want = palette_for(!p.dark, &Prefs { color: ColorTheme::Default, ..prefs });
+            assert_eq!(ctx.style_of(other).visuals.panel_fill, want.window, "{label}: other slot");
+        }
+    }
+
+    /// #53, against the Slate tokens: an item badge (Secret, Pinned, Temporary, Hidden) keeps its
+    /// text at 4.5:1 on every surface, with the palette's kind colours and with the fixed colours
+    /// History still passes until phase 4.
+    #[test]
+    fn badge_text_reaches_four_and_a_half_to_one() {
+        use crate::app::{PIN, PRIVATE, SECRET};
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            for (name, col) in [("secret", p.secret), ("pinned", p.pinned), ("temporary", p.temporary), ("SECRET", SECRET), ("PIN", PIN), ("PRIVATE", PRIVATE)] {
+                for (b, bg) in surfaces(&p) {
+                    let fill = over(crate::views::badge_fill(col), bg);
+                    let r = contrast(crate::views::badge_text(col, fill, &p), fill);
+                    if r < TEXT {
+                        bad.push(format!("{label}: {name} badge on {b} is {r:.2}:1"));
+                    }
                 }
             }
         }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+        // As the review measured it: the plain violet on its own tint in light was below 4.5:1.
+        let fill = over(crate::views::badge_fill(SECRET), LIGHT.surface);
+        assert!(contrast(SECRET, fill) < 4.5);
+    }
+
+    /// `palette_for`'s rules (spec §2.7).
+    #[test]
+    fn palette_for_follows_the_rules() {
+        // Blue is Slate's own accent: Light + Blue and Dark + Blue are the themes exactly.
+        let blue = |dark| palette_for(dark, &Prefs { accent: Accent::Blue, glow: 1.0, ..Prefs::default() });
+        assert_eq!(blue(false), LIGHT);
+        assert_eq!(blue(true), DARK);
+        // An accent overwrites exactly its tokens; the focus ring is its fill in Light, its
+        // text in Dark; the glow is its fill at the theme's glow alpha.
+        for accent in Accent::ALL {
+            for dark in [false, true] {
+                let p = palette_for(dark, &Prefs { accent, ..Prefs::default() });
+                let a = accent.tokens(dark);
+                assert_eq!((p.accent_fill, p.accent_on_fill, p.accent_text, p.selected), (a.fill, a.on_fill, a.text, a.selected));
+                assert_eq!(p.focus_ring, if dark { a.text } else { a.fill });
+                let base = if dark { DARK } else { LIGHT };
+                assert_eq!(p.fx_glow, Color32::from_rgba_unmultiplied(a.fill.r(), a.fill.g(), a.fill.b(), base.fx_glow.a()));
+                assert_eq!((p.window, p.text_primary, p.danger), (base.window, base.text_primary, base.danger));
+                // The legacy names follow the tokens.
+                assert_eq!((p.primary, p.primary_deep, p.on_primary, p.bg1, p.weak), (p.accent_fill, p.accent_fill, p.accent_on_fill, p.surface, p.text_tertiary));
+            }
+        }
+        // Glow scales the glow token's alpha (clamped), and Off draws none.
+        for (color, dark) in [(ColorTheme::Default, false), (ColorTheme::Default, true), (ColorTheme::Sepia, false), (ColorTheme::Forest, true)] {
+            let at = |glow| glow_color(&palette_for(dark, &Prefs { color, glow, ..Prefs::default() })).a();
+            let a = palette_for(dark, &Prefs { color, ..Prefs::default() }).fx_glow.a();
+            assert_eq!(at(0.0), 0);
+            assert_eq!(at(1.0), a);
+            assert_eq!(at(1.5), (a as f32 * 1.5).round().min(255.0) as u8);
+            assert!(at(0.6) < at(1.0));
+        }
+        // Glass: 0 is solid, 1 the token's alpha, opaque base colour either way.
+        let p = palette_for(false, &Prefs::default());
+        assert_eq!(glass_fill(&p, Panel::Surface, 0.0), p.surface);
+        assert_eq!(glass_fill(&p, Panel::Sidebar, 1.0).a(), p.fx_glass_sidebar.a());
+    }
+
+    /// No text under 11 points (spec §2.2, #41).
+    #[test]
+    fn type_scale_is_eleven_points_or_more() {
+        for s in tok::Step::ALL {
+            assert!(s.size() >= 11.0 && s.line_height() > s.size(), "{s:?}");
+        }
+        let ctx = egui::Context::default();
+        apply_style(&ctx);
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            assert!(ctx.style_of(theme).text_styles[&egui::TextStyle::Small].size >= 11.0);
+        }
+    }
+
+    /// 8. The Rust tokens are the design's: every value of `T` and `ACCENTS` in
+    /// docs/wireframes/tools/tokens.py equals the palette `palette_for` gives. Change a colour
+    /// in both files in the same PR (and run `python3 docs/wireframes/tools/tokens.py`).
+    #[test]
+    fn rust_tokens_equal_tokens_py() {
+        let py = include_str!("../docs/wireframes/tools/tokens.py");
+        let parse = |h: &str| {
+            let h = h.trim().trim_matches('"').trim_start_matches('#');
+            let v = u32::from_str_radix(h, 16).unwrap_or_else(|_| panic!("bad colour {h}"));
+            if h.len() == 6 { hexa(v << 8 | 0xFF) } else { hexa(v) }
+        };
+        let list = |s: &str| s.split(',').filter(|x| !x.trim().is_empty()).map(parse).collect::<Vec<_>>();
+        // The T table: `"bg/window": ["#F6F7F9", …],` between `T = {` and the closing `}`.
+        let t_start = py.find("\nT = {").expect("tokens.py has a T table");
+        let t_block = &py[t_start..t_start + py[t_start..].find("\n}").unwrap()];
+        let row = regex::Regex::new(r#""([a-z/-]+)":\s*\[([^\]]*)\]"#).unwrap();
+        let mut t = std::collections::HashMap::new();
+        for c in row.captures_iter(t_block) {
+            t.insert(c[1].to_string(), list(&c[2]));
+        }
+        assert_eq!(t.len(), N_TOKENS + 1, "every token (and `desktop`) was read");
+        // The six themes, in the column order of `THEMES`.
+        let themes = [LIGHT, DARK, MIDNIGHT, SEPIA, FOREST, HIGH_CONTRAST];
+        for (i, pal) in themes.iter().enumerate() {
+            for (name, c) in pal.tokens() {
+                let want = t.get(name).unwrap_or_else(|| panic!("{name} is not in tokens.py"))[i];
+                assert_eq!(c, want, "{:?} {name}", pal.theme);
+            }
+            // And `palette_for` gives the constant for each card.
+            let (_, dark, color) = CARDS[i];
+            assert_eq!(palette_for(dark, &Prefs { color, accent: Accent::Blue, glow: 1.0, ..Prefs::default() }), *pal);
+        }
+        // ACCENTS: `"Cyan": {"Light": [fill, on-fill, text, selected], "Dark": […]},`.
+        let acc = regex::Regex::new(r#""(\w+)":\s*\{"Light":\s*\[([^\]]*)\],\s*"Dark":\s*\[([^\]]*)\]\}"#).unwrap();
+        let mut seen = 0;
+        for c in acc.captures_iter(py) {
+            let accent = Accent::ALL.into_iter().find(|a| format!("{a:?}") == c[1]).unwrap_or_else(|| panic!("unknown accent {}", &c[1]));
+            for (dark, col) in [(false, 2), (true, 3)] {
+                let v = list(&c[col]);
+                let a = accent.tokens(dark);
+                assert_eq!([a.fill, a.on_fill, a.text, a.selected], [v[0], v[1], v[2], v[3]], "{accent:?} dark={dark}");
+                // `accent_value()` of tokens.py for every token of the Default theme.
+                let pal = palette_for(dark, &Prefs { accent, glow: 1.0, ..Prefs::default() });
+                let col_i = if dark { 1 } else { 0 };
+                for (name, got) in pal.tokens() {
+                    let want = match name {
+                        "accent/fill" => v[0],
+                        "accent/on-fill" => v[1],
+                        "accent/text" => v[2],
+                        "bg/selected" => v[3],
+                        "focus/ring" if accent == Accent::Blue => t["focus/ring"][col_i],
+                        "focus/ring" => if dark { v[2] } else { v[0] },
+                        "fx/glow" => Color32::from_rgba_unmultiplied(v[0].r(), v[0].g(), v[0].b(), t["fx/glow"][col_i].a()),
+                        _ => t[name][col_i],
+                    };
+                    assert_eq!(got, want, "{accent:?} dark={dark} {name}");
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, Accent::ALL.len(), "every accent was read");
     }
 }
 
@@ -1469,7 +2108,7 @@ pub(crate) mod a11y_check {
     /// A context with AccessKit on, as eframe makes it when a screen reader asks.
     pub fn context() -> egui::Context {
         let ctx = egui::Context::default();
-        crate::views::setup_style(&ctx);
+        super::apply_style(&ctx);
         ctx.enable_accesskit();
         ctx
     }

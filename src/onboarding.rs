@@ -412,7 +412,7 @@ impl ShelfApp {
         }
         i18n::set_language(Language::System);
         self.applied_theme = None;
-        self.applied_accent = None;
+        self.applied_look = None;
         self.apply_hotkeys();
         self.settings_section = crate::settings_ui::Section::General;
         self.toast(ctx, t("Factory settings restored"));

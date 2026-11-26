@@ -483,6 +483,20 @@ pub fn front_app_support() -> FrontAppSupport {
     FrontAppSupport::Available
 }
 
+/// Is this an X11 session (Linux outside Wayland)? There winit writes the "dark" theme hint for
+/// a window handed back to the system theme, so the title bar is given the resolved base instead
+/// (spec §5.2).
+pub fn x11_session() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let session = std::env::var("XDG_SESSION_TYPE").ok();
+        let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+        return !session_is_wayland(session.as_deref(), wayland.as_deref());
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
 /// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
 /// answer would only cover the older apps that run through XWayland, so it is not used at all.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
