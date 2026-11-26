@@ -11,10 +11,10 @@
 //!   are switched off, so a combination already in use can be recorded again.
 //! * **Any mix of modifiers** (⌃ ⌥ ⇧ ⌘ in any combination) plus a key; function keys can be
 //!   used alone.
-//! * **By hand.** If another program already owns a combination, its key press never reaches
-//!   this app; the ▾ button next to each box builds the shortcut from tick boxes instead.
+//! * **Type the shortcut.** If another program already owns a combination, its key press never
+//!   reaches this app; the keyboard button next to each box opens a pop-over that builds the
+//!   shortcut from tick boxes and a key instead.
 
-use crate::theme::Named as _;
 use crate::app::{RecKey, ShelfApp};
 use crate::i18n::t;
 use crate::platform;
@@ -289,25 +289,41 @@ impl ShelfApp {
         }
     }
 
-    /// A box that records a global shortcut: click it and press the keys, or use "By hand ▾" to
-    /// build it. Returns true when `value` changed (recorded, built or removed).
+    /// A box that records a global shortcut: click it and press the keys, or use the keyboard
+    /// button beside it to type the shortcut in a pop-over (for combinations another app already
+    /// owns). The clear button's slot is kept even when there is nothing to clear, so recorders
+    /// line up. Returns true when `value` changed (recorded, typed or removed).
     pub(crate) fn record_field(&mut self, ui: &mut egui::Ui, key: RecKey, value: &mut String, width: f32) -> bool {
+        use crate::icons::Icon;
+        use crate::theme::{self as th, Step, Weight, tok};
+        use crate::widgets as w;
         let recording = self.recording == Some(key);
         let mut changed = false;
-        let pal = crate::theme::pal(ui.ctx());
+        let pal = th::pal(ui.ctx());
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             let held = if recording { held_modifiers(Mods::from_egui(ui.input(|i| i.modifiers))) } else { String::new() };
-            let text = if recording && !held.is_empty() {
+            let (text, color, step) = if recording && !held.is_empty() {
                 // Show the modifiers as they are held, so it's clear the keys are being heard.
-                RichText::new(format!("{held}…")).size(15.0).color(pal.primary)
+                (format!("{held}…"), pal.accent_text, Step::Body)
             } else if recording {
-                RichText::new(t("Press the keys…  (Esc cancels)")).color(pal.primary)
+                (t("Press the keys…  (Esc cancels)").to_string(), pal.accent_text, Step::Label)
             } else if value.is_empty() {
-                RichText::new(t("Click to record")).color(ui.visuals().weak_text_color())
+                (t("Click to record").to_string(), pal.text_tertiary, Step::Body)
             } else {
-                RichText::new(platform::pretty_hotkey(value)).size(15.0).color(pal.primary)
+                (platform::pretty_hotkey(value), pal.text_primary, Step::Body)
             };
-            let r = ui.add_sized([width, crate::theme::FIELD_H], egui::Button::new(text).selected(recording));
+            // The rest of the row: the keyboard button and the clear slot (32 each, 8 apart).
+            let w_box = width.min(ui.available_width() - 2.0 * (tok::CONTROL_H + 8.0)).max(120.0);
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(w_box, tok::CONTROL_H), egui::Sense::click());
+            let radius = th::control_radius();
+            let hover = r.hovered();
+            ui.painter().rect_filled(rect, egui::CornerRadius::same(radius), if hover && !recording { pal.hover } else { pal.surface });
+            let edge = if recording { egui::Stroke::new(2.0, pal.accent_fill) } else { egui::Stroke::new(tok::STROKE_CONTROL, pal.border_control) };
+            ui.painter().rect_stroke(rect, egui::CornerRadius::same(radius), edge, egui::StrokeKind::Inside);
+            th::text_elided(ui.painter(), rect.center(), egui::Align2::CENTER_CENTER, &text, th::font_at(ui.ctx(), step, Weight::Medium), color, rect.width() - 16.0);
+            th::accessible(ui, &r, rect, radius, egui::Role::Button, &text, Some(recording));
+            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
             if r.clicked() {
                 self.recording = if recording { None } else { Some(key) };
                 self.rec_alive = true;
@@ -318,78 +334,32 @@ impl ShelfApp {
                     self.recording = None;
                 }
             }
-            // By hand: tick the modifiers and choose the key. The button says so in words when
-            // there is room, and shows a keyboard otherwise (#50); the tooltip explains either.
-            let cfg = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-            let words = t("By hand ▾");
-            let words_w = ui.painter().layout_no_wrap(words.to_string(), egui::TextStyle::Button.resolve(ui.style()), pal.text).size().x;
-            let room_for_x = if value.is_empty() { 0.0 } else { 40.0 };
-            let in_words = ui.available_width() >= words_w + ui.spacing().button_padding.x * 2.0 + room_for_x;
-            // Without words: room for the keyboard icon (painted below), then the arrow.
-            let caption = if in_words { words } else { "      ▾" };
-            let by_hand = crate::theme::field_scope(ui, |ui| egui::containers::menu::MenuButton::new(caption).config(cfg).ui(ui, |ui| {
-                // (The menu's own checkboxes keep their usual size.)
-                ui.spacing_mut().interact_size.y = 26.0;
-                ui.set_min_width(230.0);
-                ui.label(RichText::new(t("Build the shortcut by hand")).strong());
-                let b = &mut self.manual;
-                ui.horizontal(|ui| {
-                    let mac = cfg!(target_os = "macos");
-                    ui.checkbox(&mut b.mods.ctrl, if mac { "⌃ Control" } else { "Ctrl" });
-                    ui.checkbox(&mut b.mods.alt, if mac { "⌥ Option" } else { "Alt" });
-                });
-                ui.horizontal(|ui| {
-                    let mac = cfg!(target_os = "macos");
-                    ui.checkbox(&mut b.mods.shift, if mac { "⇧ Shift" } else { "Shift" });
-                    ui.checkbox(&mut b.mods.cmd, if mac { "⌘ Command" } else { "Win" });
-                });
-                ui.horizontal(|ui| {
-                    ui.label(t("Key"));
-                    crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt(("manual-key", key))
-                        .selected_text(if b.key.is_empty() { "—".to_string() } else { platform::key_label(&b.key) })
-                        .height(260.0)
-                        .show_ui(ui, |ui| {
-                            for k in manual_keys() {
-                                let label = platform::key_label(&k);
-                                ui.selectable_value(&mut b.key, k, label);
-                            }
-                        }));
-                });
-                let built = combo_text(b.mods, &b.key);
-                match &built {
-                    Some(text) => {
-                        ui.label(RichText::new(platform::pretty_hotkey(text)).size(15.0).color(pal.primary));
-                    }
-                    None => {
-                        ui.label(RichText::new(t("Pick ⌃, ⌥ or ⌘ and a key.")).size(12.0).color(pal.weak));
-                    }
-                }
-                if ui.add_enabled(built.is_some(), egui::Button::new(t("Use this shortcut"))).clicked() {
-                    if let Some(text) = built {
+            // "Type the shortcut": tick the modifiers and choose the key (07-10).
+            let button = w::icon_button(ui, Icon::Keyboard, "Type the shortcut");
+            let popup_id = type_shortcut_id(key);
+            if matches!(key, RecKey::Action(crate::app::HotAction::History)) && ui.ctx().data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id())).is_some() {
+                egui::Popup::open_id(ui.ctx(), popup_id);
+            }
+            egui::Popup::from_toggle_button_response(&button)
+                .id(popup_id)
+                .width(tok::POPOVER_W_WIDE)
+                .frame(w::popover_frame(&pal))
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    if let Some(text) = type_shortcut(ui, &mut self.manual) {
                         *value = text;
                         self.recording = None;
                         changed = true;
-                        ui.close();
                     }
+                });
+            if !value.is_empty() {
+                if w::ghost_icon_button(ui, Icon::Close, "Remove this shortcut").clicked() {
+                    value.clear();
+                    self.recording = None;
+                    changed = true;
                 }
-            }))
-            .0;
-            if !in_words {
-                let r = by_hand.rect;
-                let col = if by_hand.hovered() { pal.strong } else { pal.text };
-                crate::icons::paint_at(ui.painter(), crate::icons::Icon::Keyboard, egui::pos2(r.left() + ui.spacing().button_padding.x + 7.0, r.center().y), 14.0, col);
-            }
-            let by_hand = by_hand.on_hover_text(t("Build the shortcut by hand (for combinations another app already uses)"));
-            if !in_words {
-                // Only a keyboard and ▾ are shown: say what it is (#41).
-                by_hand.named(words.trim_end_matches('▾').trim());
-            }
-            if !value.is_empty()
-                && crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Close), "", false).on_hover_text(t("Remove this shortcut")).named(t("Remove this shortcut")).clicked()
-            {
-                value.clear();
-                self.recording = None;
-                changed = true;
+            } else {
+                ui.allocate_exact_size(egui::vec2(tok::CONTROL_H, tok::CONTROL_H), egui::Sense::hover());
             }
         });
         if recording {
@@ -398,15 +368,106 @@ impl ShelfApp {
                 self.recording = None;
                 changed = true;
             }
-            ui.label(
-                RichText::new(t("If the letter does nothing, another app already uses that combination: use ▾ to set it by hand."))
-                    .size(11.0)
-                    .color(pal.weak),
+            let pal = th::pal(ui.ctx());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(t("If the keys do nothing, another app already uses that combination: use the keyboard button to type the shortcut."))
+                        .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                        .color(pal.text_secondary),
+                )
+                .wrap(),
             );
             ui.ctx().request_repaint();
         }
         changed
     }
+}
+
+/// The pop-over of a recorder's "Type the shortcut" button.
+fn type_shortcut_id(key: RecKey) -> egui::Id {
+    egui::Id::unique(("type-the-shortcut", key))
+}
+
+/// Check pictures only (`CLIPCRAFT_OPEN_POPOVER=type-shortcut`): the next "Open ClipCraft"
+/// recorder drawn opens its pop-over.
+pub fn type_shortcut_hook_id() -> egui::Id {
+    egui::Id::unique("clipcraft-open-type-shortcut")
+}
+
+/// "Type the shortcut" (spec §6.4, frame 07-10): the title, why it exists, the four modifiers in
+/// one row, the key, the shortcut as keycaps, Cancel and "Use this shortcut". Returns the
+/// shortcut when it was used (and closes the pop-over).
+pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String> {
+    use crate::theme::{self as th, Step, Weight};
+    use crate::widgets as w;
+    let pal = th::pal(ui.ctx());
+    ui.spacing_mut().item_spacing.y = 12.0;
+    th::dialog_title(ui, t("Type the shortcut"));
+    ui.add(
+        egui::Label::new(
+            RichText::new(t("For combinations another app already uses: its key press never reaches ClipCraft."))
+                .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
+    let mac = cfg!(target_os = "macos");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        w::checkbox(ui, &mut b.mods.ctrl, if mac { "⌃ Control" } else { "Ctrl" }, None);
+        w::checkbox(ui, &mut b.mods.alt, if mac { "⌥ Option" } else { "Alt" }, None);
+        w::checkbox(ui, &mut b.mods.shift, if mac { "⇧ Shift" } else { "Shift" }, None);
+        w::checkbox(ui, &mut b.mods.cmd, if mac { "⌘ Command" } else { "Win" }, None);
+    });
+    let built = combo_text(b.mods, &b.key);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(t("Key")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
+        let current = if b.key.is_empty() { "—".to_string() } else { platform::key_label(&b.key) };
+        w::select(ui, "type-shortcut-key", &current, 120.0, |ui| {
+            for k in manual_keys() {
+                let label = platform::key_label(&k);
+                let flags = w::MenuFlags { checked: Some(b.key == k), ..Default::default() };
+                if w::menu_item(ui, None, &label, None, flags).clicked() {
+                    b.key = k;
+                }
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &built {
+            Some(text) => {
+                let keys = crate::views::hotkey_keys(text);
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for k in keys.iter().rev() {
+                    w::keycap(ui, k);
+                }
+            }
+            None => {
+                ui.label(RichText::new(t("Pick ⌃, ⌥ or ⌘ and a key.")).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary));
+            }
+        });
+    });
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let use_it = |ui: &mut egui::Ui| ui.add_enabled_ui(built.is_some(), |ui| w::button(ui, w::Kind::Primary, "Use this shortcut")).inner;
+            // Right to left: the last button of the row comes first (spec §5.2 order).
+            let (cancel, confirm) = if w::cancel_first(th::os()) {
+                let c = use_it(ui);
+                (w::button(ui, w::Kind::Secondary, "Cancel"), c)
+            } else {
+                let x = w::button(ui, w::Kind::Secondary, "Cancel");
+                (x, use_it(ui))
+            };
+            if confirm.clicked() {
+                out = built.clone();
+                ui.close();
+            }
+            if cancel.clicked() {
+                ui.close();
+            }
+        });
+    });
+    out
 }
 
 /// The by-hand shortcut builder's state.
@@ -485,5 +546,57 @@ mod tests {
         assert_eq!(got, Some(Captured::Combo("Cmd+Shift+V".into())));
         #[cfg(not(target_os = "macos"))]
         let _ = got;
+    }
+
+    /// "Type the shortcut" (07-10): the four modifiers are named checkboxes, "Use this shortcut"
+    /// stays disabled until a real modifier and a key are chosen, and pressing it gives the
+    /// shortcut text.
+    #[test]
+    fn type_the_shortcut_builds_it_from_ticks_and_a_key() {
+        use egui::accesskit::Role;
+        let ctx = crate::theme::a11y_check::context();
+        let mut m = Manual::default();
+        let run = |m: &mut Manual, events: Vec<egui::Event>| {
+            let mut got = None;
+            let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| got = type_shortcut(ui, m));
+            out.textures_delta.clear();
+            let nodes: Vec<(Role, Option<String>, bool, Option<egui::Rect>)> = out
+                .platform_output
+                .accesskit_update
+                .take()
+                .map(|u| {
+                    u.nodes
+                        .into_iter()
+                        .map(|(_, n)| (n.role(), n.label().map(str::to_string), n.is_disabled(), n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (got, nodes)
+        };
+        let (_, nodes) = run(&mut m, vec![]);
+        let mac = cfg!(target_os = "macos");
+        for name in if mac { ["⌃ Control", "⌥ Option", "⇧ Shift", "⌘ Command"] } else { ["Ctrl", "Alt", "Shift", "Win"] } {
+            assert!(nodes.iter().any(|(r, l, _, _)| *r == Role::CheckBox && l.as_deref() == Some(name)), "{name}");
+        }
+        let use_it = |nodes: &[(Role, Option<String>, bool, Option<egui::Rect>)]| {
+            nodes.iter().find(|(r, l, _, _)| *r == Role::Button && l.as_deref().is_some_and(|l| l == "Use this shortcut" || l == "Usar este atalho")).cloned().expect("the button")
+        };
+        assert!(use_it(&nodes).2, "disabled with nothing chosen");
+        m.mods.shift = true;
+        m.key = "R".into();
+        let (_, nodes) = run(&mut m, vec![]);
+        assert!(use_it(&nodes).2, "Shift alone is not enough");
+        m.mods.ctrl = true;
+        m.mods.alt = true;
+        let (_, nodes) = run(&mut m, vec![]);
+        let (_, _, disabled, rect) = use_it(&nodes);
+        assert!(!disabled);
+        let c = rect.unwrap().center();
+        let button = |pressed| egui::Event::PointerButton { pos: c, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        run(&mut m, vec![egui::Event::PointerMoved(c)]);
+        run(&mut m, vec![button(true)]);
+        let (got, _) = run(&mut m, vec![button(false)]);
+        assert_eq!(got.as_deref(), Some("Ctrl+Alt+Shift+R"));
+        assert!(HotKey::from_str("Ctrl+Alt+Shift+R").is_ok());
     }
 }

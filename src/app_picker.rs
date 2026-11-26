@@ -3,8 +3,9 @@
 
 use crate::app::ShelfApp;
 use crate::store::AppRef;
-use crate::theme::{self as th, alpha, anim, lerp};
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Margin, RichText, Sense, Stroke, pos2, vec2};
+use crate::theme::{self as th, Step, Weight, alpha, anim, lerp, tok};
+use crate::widgets::{self as w, Kind, StatusKind};
+use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, pos2, vec2};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -113,7 +114,7 @@ fn scan() -> Vec<AppRef> {
 /// The app's own icon, or a letter tile when there is none.
 pub fn app_glyph(p: &egui::Painter, center: egui::Pos2, name: &str, icon: Option<egui::TextureHandle>, dim: bool) {
     if let Some(tex) = icon {
-        let r = egui::Rect::from_center_size(center, vec2(28.0, 28.0));
+        let r = egui::Rect::from_center_size(center, vec2(24.0, 24.0));
         let tint = if dim { Color32::from_white_alpha(110) } else { Color32::WHITE };
         p.image(tex.id(), r, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
         return;
@@ -145,36 +146,36 @@ impl ShelfApp {
         self.app_picker = Some(AppPicker { found, search: String::new(), chosen: HashSet::new(), focus: true });
     }
 
-    /// One app line: its icon and name only; ticked when chosen, grayed when already excluded.
+    /// One app line (40 high): its icon and name only; `selected` with a check when chosen,
+    /// grayed with "excluded" when it is on the list already.
     pub(crate) fn picker_row(ui: &mut egui::Ui, a: &AppRef, icon: Option<egui::TextureHandle>, chosen: bool, already: bool) -> egui::Response {
         let pal = th::pal(ui.ctx());
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
-        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered() && !already, 0.10);
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tok::ROW_H), Sense::click());
+        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered() && !already, tok::MOTION_FAST);
         let p = ui.painter();
+        let r = CornerRadius::same(th::control_radius());
         if chosen {
-            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 26));
-            p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.0, alpha(pal.primary, 110)), egui::StrokeKind::Inside);
+            p.rect_filled(rect, r, pal.selected);
         } else if h > 0.0 {
-            p.rect_filled(rect, CornerRadius::same(9), lerp(Color32::TRANSPARENT, alpha(pal.bg2, 255), h));
+            p.rect_filled(rect, r, lerp(Color32::TRANSPARENT, pal.hover, h));
         }
-        app_glyph(p, pos2(rect.left() + 22.0, rect.center().y), &a.name, icon, already);
-        let tc = if already { pal.weak } else { pal.strong };
-        let clip = egui::Rect::from_min_max(pos2(rect.left() + 44.0, rect.top()), pos2(rect.right() - 70.0, rect.bottom()));
-        p.with_clip_rect(clip).text(pos2(rect.left() + 46.0, rect.center().y), Align2::LEFT_CENTER, &a.name, FontId::proportional(13.5), tc);
+        app_glyph(p, pos2(rect.left() + 20.0, rect.center().y), &a.name, icon, already);
+        let tc = if already { pal.text_tertiary } else { pal.text_primary };
+        let font = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+        th::text_elided(p, pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, &a.name, font, tc, rect.width() - 42.0 - 80.0);
         if chosen {
-            crate::icons::paint_at(p, crate::icons::Icon::Check, pos2(rect.right() - 18.0, rect.center().y), 15.0, pal.primary);
+            crate::icons::paint_at(p, crate::icons::Icon::Check, pos2(rect.right() - 18.0, rect.center().y), 16.0, pal.accent_text);
         } else if already {
-            p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, crate::i18n::t("excluded"), FontId::proportional(11.0), pal.weak);
+            p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, crate::i18n::t("excluded"), th::font_at(ui.ctx(), Step::Caption, Weight::Regular), pal.text_tertiary);
         }
         // A tick box: chosen or not (an app excluded already can't be chosen again).
         let name = if already { format!("{} ({})", a.name, crate::i18n::t("excluded")) } else { a.name.clone() };
-        th::accessible(ui, &resp, rect, 9, egui::Role::CheckBox, &name, Some(chosen || already));
+        th::accessible(ui, &resp, rect, th::control_radius(), egui::Role::CheckBox, &name, Some(chosen || already));
         resp.on_hover_text(if a.id.is_empty() { a.name.clone() } else { format!("{}\n{}", a.name, a.id) })
     }
 
     pub(crate) fn app_picker_ui(&mut self, ctx: &egui::Context) {
         let Some(mut pk) = self.app_picker.take() else { return };
-        let pal = th::pal(ctx);
         let (recent, excluded) = {
             let s = self.store.lock().unwrap();
             (s.recent_apps.clone(), s.settings.excluded_apps.clone())
@@ -183,80 +184,80 @@ impl ShelfApp {
         let is_excluded = |a: &AppRef| excluded.iter().any(|e| e.matches(a));
         let mut keep = true;
         let mut add: Vec<AppRef> = Vec::new();
-        let resp = crate::theme::dialog(ctx, egui::Id::unique("app-picker")).show(ctx, |ui| {
-            ui.set_width(460.0);
-            ui.label(RichText::new(crate::i18n::t("Choose apps to exclude")).size(17.0).strong().color(pal.strong));
-            ui.label(RichText::new(crate::i18n::t("Nothing copied while these apps are in front is saved.")).size(12.0).color(pal.weak));
-            ui.add_space(8.0);
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut pk.search)
-                    .hint_text(crate::i18n::t("Search applications"))
-                    .desired_width(f32::INFINITY)
-                    .margin(Margin::symmetric(10, 6))
-                    .min_size(egui::vec2(0.0, 32.0))
-                    .align(egui::Align2::LEFT_CENTER),
-            );
+        let resp = th::dialog(ctx, egui::Id::unique("app-picker")).show(ctx, |ui| {
+            ui.set_width(tok::DIALOG_W_FORM - 40.0);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            th::dialog_title(ui, crate::i18n::t("Choose apps to exclude"));
+            let pal = th::pal(ui.ctx());
+            ui.label(RichText::new(crate::i18n::t("Nothing copied while these apps are in front is saved.")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
+            let r = w::search_field(ui, &mut pk.search, "Search applications", None, ui.available_width());
             if pk.focus {
                 r.request_focus();
                 pk.focus = false;
             }
-            ui.add_space(6.0);
             let q = pk.search.trim().to_lowercase();
             let matches = |a: &AppRef| q.is_empty() || a.name.to_lowercase().contains(&q) || a.id.to_lowercase().contains(&q);
             egui::ScrollArea::vertical().max_height(picker_list_height(ctx.content_rect().height())).auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 let recent: Vec<&AppRef> = recent.iter().filter(|a| matches(a)).collect();
                 if !recent.is_empty() {
-                    crate::views::section_header(ui, "RECENTLY USED", pal.primary, Some(recent.len()));
+                    w::section_header(ui, "Recently used");
                     for a in recent {
                         let k = key(a);
                         let already = is_excluded(a);
                         let icon = self.app_icon(ui.ctx(), &a.path);
-                        if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already {
-                            if !pk.chosen.remove(&k) {
-                                pk.chosen.insert(k);
-                            }
+                        if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already && !pk.chosen.remove(&k) {
+                            pk.chosen.insert(k);
                         }
                     }
                     ui.add_space(4.0);
                 }
                 match &found {
                     None => {
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(RichText::new(crate::i18n::t("Looking for applications…")).color(pal.weak));
-                        });
+                        // Loading (07-12): skeleton rows while the scan runs on its thread.
+                        w::section_header(ui, "Applications");
+                        w::status(ui, StatusKind::Info, crate::i18n::t("Looking for applications…"));
+                        for _ in 0..4 {
+                            w::skeleton_row(ui);
+                        }
                     }
                     Some(apps) => {
                         let list: Vec<&AppRef> = apps.iter().filter(|a| matches(a)).collect();
-                        crate::views::section_header(ui, "APPLICATIONS", pal.weak, Some(list.len()));
+                        w::section_header(ui, "Applications");
                         if list.is_empty() {
-                            ui.label(RichText::new(crate::i18n::t("No apps match. Use Browse… to pick one from anywhere.")).color(pal.weak));
+                            w::status(ui, StatusKind::Info, crate::i18n::t("No apps match. Use Browse… to pick one from anywhere."));
                         }
                         for a in list {
                             let k = key(a);
                             let already = is_excluded(a);
                             let icon = self.app_icon(ui.ctx(), &a.path);
-                        if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already {
-                                if !pk.chosen.remove(&k) {
-                                    pk.chosen.insert(k);
-                                }
+                            if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already).clicked() && !already && !pk.chosen.remove(&k) {
+                                pk.chosen.insert(k);
                             }
                         }
                     }
                 }
             });
-            ui.add_space(10.0);
+            ui.add_space(4.0);
+            // [Browse…] at the far left, then Cancel and Add in this system's order (spec §4.9).
             ui.horizontal(|ui| {
-                if th::ghost_button(ui, "Browse…", false).on_hover_text(crate::i18n::t("Pick an app from any folder")).clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if w::button(ui, Kind::Secondary, "Browse…").on_hover_text(crate::i18n::t("Pick an app from any folder")).clicked() {
                     add.extend(crate::platform::pick_apps());
                     keep = false;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let n = pk.chosen.len();
                     let label = if n == 0 { crate::i18n::t("Add").to_string() } else { crate::i18n::tf("Add {}", &[&n]) };
-                    let clicked = crate::theme::Hint::hint(ui.add_enabled_ui(n > 0, |ui| th::primary_button(ui, &label)).inner, "", "⏎").clicked()
-                        || ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
+                    let add_button = |ui: &mut egui::Ui| th::Hint::hint(ui.add_enabled_ui(n > 0, |ui| w::button(ui, Kind::Primary, &label)).inner, "", "⏎");
+                    let (cancel, confirm) = if w::cancel_first(th::os()) {
+                        let c = add_button(ui);
+                        (w::button(ui, Kind::Secondary, "Cancel"), c)
+                    } else {
+                        let x = w::button(ui, Kind::Secondary, "Cancel");
+                        (x, add_button(ui))
+                    };
+                    let clicked = confirm.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
                     if clicked && n > 0 {
                         let all: Vec<AppRef> = recent.iter().cloned().chain(found.clone().unwrap_or_default()).collect();
                         for a in all {
@@ -266,7 +267,7 @@ impl ShelfApp {
                         }
                         keep = false;
                     }
-                    if crate::theme::Hint::hint(th::ghost_button(ui, "Cancel", false), "", "esc").clicked() {
+                    if th::Hint::hint(cancel, "", "esc").clicked() {
                         keep = false;
                     }
                 });

@@ -83,6 +83,12 @@ const TRANSLATING: &[&str] = &[
     "para",
     "number",
     "tc",
+    // Slate P6 (settings, About, welcome)
+    "group",
+    "pick",
+    "segmented_f32",
+    "radio_pick",
+    "library_list",
 ];
 
 /// egui calls (as methods) and the app's toasts: they show the text as given.

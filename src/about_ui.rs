@@ -1,12 +1,13 @@
-//! Settings → About: what the app is, what's in your library right now, whether everything is
-//! working, the privacy promise, what's new compared with a classic clipboard manager, credits,
-//! and a few handy actions.
+//! Settings → About (spec §6.5): what the app is, the update check, what's in your library right
+//! now, whether everything is working, the privacy promise and what's new compared with a
+//! classic clipboard manager (as disclosures), a few handy actions, and the credits.
 
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
-use crate::theme::{self as th, alpha};
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, pos2, vec2};
+use crate::theme::{self as th, Step, Weight, tok};
+use crate::widgets::{self as w, Kind, StatusKind};
+use eframe::egui::{self, CornerRadius, Margin, RichText, Sense, pos2, vec2};
 
 /// Numbers shown on the About page, gathered in one go.
 struct Stats {
@@ -50,44 +51,31 @@ fn disk_usage(dir: &std::path::Path) -> u64 {
     total
 }
 
-/// A tile with a big number.
-fn tile(ui: &mut egui::Ui, icon: Icon, color: Color32, number: String, label: &str) {
-    let pal = th::pal(ui.ctx());
-    let (r, _) = ui.allocate_exact_size(vec2(148.0, 58.0), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(r, CornerRadius::same(10), alpha(color, 20));
-    p.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0, alpha(color, 70)), egui::StrokeKind::Inside);
-    crate::icons::paint_at(p, icon, pos2(r.left() + 20.0, r.center().y), 18.0, color);
-    p.text(pos2(r.left() + 40.0, r.center().y - 9.0), Align2::LEFT_CENTER, number, FontId::proportional(19.0), pal.strong);
-    p.with_clip_rect(r).text(pos2(r.left() + 40.0, r.center().y + 12.0), Align2::LEFT_CENTER, t(label), FontId::proportional(11.5), pal.weak);
-}
-
-/// One "is it working?" line. Returns true if its action button was clicked.
+/// One "is it working?" line (a status line, its icon first). Returns true if its action button
+/// (drawn under the text, in line with it) was clicked.
 ///
-/// The text wraps beside its icon, and the action button sits on its own line under the text
-/// at normal size, so a long line never pushes the card wider than the window (#30).
-fn status(ui: &mut egui::Ui, ok: Option<bool>, text: &str, action: Option<&str>) -> bool {
-    let pal = th::pal(ui.ctx());
-    let (icon, color) = match ok {
-        Some(true) => (Icon::Check, pal.success),
-        Some(false) => (Icon::Ban, pal.temp),
-        None => (Icon::Info, pal.weak),
-    };
+/// The text wraps, and the action button sits on its own line under the text, so a long line
+/// never pushes the page wider than the window (#30).
+fn status(ui: &mut egui::Ui, kind: StatusKind, text: &str, action: Option<&str>) -> bool {
+    w::status(ui, kind, text);
     let mut clicked = false;
-    ui.horizontal_top(|ui| {
-        crate::icons::show(ui, icon, 14.0, color);
-        ui.vertical(|ui| {
-            ui.add(egui::Label::new(RichText::new(text).color(pal.text)).wrap());
-            if let Some(a) = action {
-                ui.add_space(2.0);
-                if th::ghost_button(ui, a, false).clicked() {
-                    clicked = true;
-                }
-                ui.add_space(2.0);
+    if let Some(a) = action {
+        indented(ui, |ui| {
+            if w::button(ui, Kind::Secondary, a).clicked() {
+                clicked = true;
             }
         });
-    });
+    }
     clicked
+}
+
+/// Content in line with a status line's text (after its 16-point icon and the 8 gap).
+fn indented<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal_top(|ui| {
+        ui.add_space(24.0 - ui.spacing().item_spacing.x);
+        ui.vertical(add).inner
+    })
+    .inner
 }
 
 /// "macOS, Apple silicon" instead of "macOS (aarch64)": the system and the kind of processor
@@ -110,15 +98,23 @@ fn platform_label(os: &str, arch: &str) -> String {
     format!("{os_name}, {chip}")
 }
 
+/// A group title: `Heading` Semi Bold, 24 below the group before it. Translated.
 fn heading(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.add_space(6.0);
-    crate::views::section_header(ui, text, pal.weak, None);
+    ui.add_space(16.0);
+    ui.label(RichText::new(t(text)).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+    ui.add_space(2.0);
+}
+
+/// Small print: `Label` in `text_secondary`, wrapped (shown as given).
+fn small(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
 }
 
 /// The line About shows for the update check (#74), when no newer version is known: what the
 /// last check found, or how checks happen. A failed automatic check says nothing; a failed check
-/// that was asked for says so plainly. Returns (text, ok) for `status`.
+/// that was asked for says so plainly. Returns (text, ok).
 fn update_line(state: &crate::update::State, auto: bool) -> (String, Option<bool>) {
     use crate::update::Outcome;
     if state.checking {
@@ -127,9 +123,19 @@ fn update_line(state: &crate::update::State, auto: bool) -> (String, Option<bool
     match &state.last {
         Some(Outcome::UpToDate) => (tf("ClipCraft is up to date (version {}).", &[&crate::update::running_version()]), Some(true)),
         Some(Outcome::NoInfo) => (t("No update information is published yet.").to_string(), None),
-        Some(Outcome::Failed(_)) if state.manual => (t("Couldn't check for updates. Try again later.").to_string(), None),
+        Some(Outcome::Failed(_)) if state.manual => (t("Couldn't check for updates. Try again later.").to_string(), Some(false)),
         _ if auto => (t("ClipCraft checks for updates once a day.").to_string(), None),
         _ => (t("Automatic update checks are off.").to_string(), None),
+    }
+}
+
+/// The status line's look for `update_line`'s answer: a check when up to date, a warning when
+/// a check that was asked for failed, information otherwise (nothing published, checks off).
+fn update_kind(ok: Option<bool>) -> StatusKind {
+    match ok {
+        Some(true) => StatusKind::Success,
+        Some(false) => StatusKind::Danger,
+        None => StatusKind::Info,
     }
 }
 
@@ -157,6 +163,27 @@ fn markdown_link() -> &'static regex::Regex {
     RX.get_or_init(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap())
 }
 
+/// "Your library right now" as a two-column definition list: (label, number) pairs, the label
+/// in `text_secondary`, the number right-aligned in `text_primary`.
+fn library_list(ui: &mut egui::Ui, items: &[(&str, usize)]) {
+    let pal = th::pal(ui.ctx());
+    let font = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+    let gap = 24.0;
+    let two = ui.available_width() >= 360.0;
+    let col_w = if two { (ui.available_width() - gap) / 2.0 } else { ui.available_width() };
+    let rows = if two { items.len().div_ceil(2) } else { items.len() };
+    for r in 0..rows {
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), Sense::hover());
+        let cols: Vec<usize> = if two { vec![r, r + rows] } else { vec![r] };
+        for (c, i) in cols.into_iter().enumerate() {
+            let Some((label, n)) = items.get(i) else { continue };
+            let left = line.left() + c as f32 * (col_w + gap);
+            ui.painter().text(pos2(left, line.center().y), egui::Align2::LEFT_CENTER, t(label), font.clone(), pal.text_secondary);
+            ui.painter().text(pos2(left + col_w, line.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font.clone(), pal.text_primary);
+        }
+    }
+}
+
 impl ShelfApp {
     /// About → Updates: the newer version with its notes and release page, or where the check
     /// stands, and "Check for updates".
@@ -164,50 +191,57 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let state = self.updates.lock().unwrap().clone();
         let newer = state.available(st.update_known.as_ref()).cloned();
-        if let Some(r) = &newer {
-            ui.horizontal(|ui| {
-                let (dot, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
-                crate::views::update_dot_at(ui.painter(), dot.center(), &pal);
-                ui.add(egui::Label::new(RichText::new(tf("Version {} is available", &[&r.version])).size(14.5).strong().color(pal.strong)).wrap());
-            });
-            ui.label(RichText::new(tf("You have version {}.", &[&crate::update::running_version()])).size(12.0).color(pal.weak));
-            if !r.notes.is_empty() {
-                ui.add_space(4.0);
-                egui::Frame::new()
-                    .fill(alpha(pal.primary, 10))
-                    .stroke(Stroke::new(1.0, alpha(pal.primary, 40)))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::ScrollArea::vertical().id_salt("update-notes").max_height(120.0).show(ui, |ui| {
-                            ui.add(egui::Label::new(RichText::new(notes_as_text(&r.notes)).size(12.0).color(pal.text)).wrap());
-                        });
-                    });
-            }
-        } else {
-            let (text, ok) = update_line(&state, st.check_updates);
-            status(ui, ok, &text, None);
-        }
         let last = if state.finished_at > 0 { state.finished_at } else { st.update_last_check };
-        if last > 0 && !state.checking {
-            ui.label(RichText::new(tf("Last checked {}.", &[&crate::store::shown_date(last)])).size(12.0).color(pal.weak));
-        }
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| {
-            if let Some(r) = newer.as_ref().filter(|r| crate::update::is_release_page(&r.url)) {
-                if th::ghost_icon(ui, Some(Icon::Expand), "Open the release page", false).on_hover_text(&r.url).clicked() {
+        let last_line = (last > 0 && !state.checking).then(|| tf("Last checked {}.", &[&crate::store::shown_date(last)]));
+        if let Some(r) = &newer {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (dot, _) = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover());
+                crate::views::update_dot_at(ui.painter(), dot.center(), &pal);
+                ui.label(RichText::new(tf("Version {} is available", &[&r.version])).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(pal.text_primary));
+                ui.label(RichText::new(tf("You have version {}.", &[&crate::update::running_version()])).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary));
+            });
+            if !r.notes.is_empty() {
+                egui::Frame::new().fill(pal.window).corner_radius(CornerRadius::same(tok::R_CARD)).inner_margin(Margin::same(12)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical().id_salt("update-notes").max_height(140.0).show(ui, |ui| {
+                        ui.add(egui::Label::new(RichText::new(notes_as_text(&r.notes)).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_primary)).wrap());
+                    });
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if crate::update::is_release_page(&r.url) && w::button_icon(ui, Kind::Secondary, Some(Icon::External), "Open the release page").on_hover_text(&r.url).clicked() {
                     if !crate::platform::open_url(&r.url) {
                         self.toast_error(ctx, t("Couldn't open the release page in your browser."), None);
                     }
                 }
-            }
-            ui.add_enabled_ui(!state.checking, |ui| {
-                if th::ghost_button(ui, "Check for updates", false).clicked() {
-                    self.check_for_updates(ctx);
-                }
+                ui.add_enabled_ui(!state.checking, |ui| {
+                    if w::button(ui, Kind::Secondary, "Check for updates").clicked() {
+                        self.check_for_updates(ctx);
+                    }
+                });
             });
-        });
+            if let Some(l) = &last_line {
+                small(ui, l);
+            }
+        } else {
+            let (text, ok) = update_line(&state, st.check_updates);
+            w::status(ui, update_kind(ok), &text);
+            indented(ui, |ui| {
+                match &last_line {
+                    Some(l) => small(ui, l),
+                    // The checking and "nothing yet" lines say how checks happen.
+                    None if !text.starts_with(t("ClipCraft checks for updates once a day.")) && st.check_updates => small(ui, t("ClipCraft checks for updates once a day.")),
+                    None => {}
+                }
+                ui.add_enabled_ui(!state.checking, |ui| {
+                    if w::button(ui, Kind::Secondary, "Check for updates").clicked() {
+                        self.check_for_updates(ctx);
+                    }
+                });
+            });
+        }
     }
 
     pub(crate) fn about(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -244,83 +278,82 @@ impl ShelfApp {
         let disk = self.about_disk.map(|(_, b)| b).unwrap_or(0);
 
         // ---------------------------------------------------------------- who
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
-            th::gradient_rrect(ui.painter(), r, 12.0, pal.primary, pal.secret);
-            crate::icons::paint_at(ui.painter(), Icon::Clipboard, r.center(), 24.0, pal.on_primary);
+        ui.add_space(12.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(10), pal.accent_fill);
+            crate::icons::paint_at(ui.painter(), Icon::Clipboard, r.center(), 24.0, pal.accent_on_fill);
             ui.vertical(|ui| {
-                ui.label(RichText::new("ClipCraft").size(22.0).strong().color(pal.strong));
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new("ClipCraft").font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold)).color(pal.text_primary));
                 let os = platform_label(std::env::consts::OS, std::env::consts::ARCH);
-                ui.label(RichText::new(tf("Version {} · {}", &[&env!("CARGO_PKG_VERSION"), &os])).size(12.0).color(pal.weak));
+                small(ui, &tf("Version {} · {}", &[&env!("CARGO_PKG_VERSION"), &os]));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t("Everything you copy, ready to paste again: a searchable history, snippets with their own shortcuts, and a safe place for passwords, cards and keys."))
+                            .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                            .color(pal.text_secondary),
+                    )
+                    .wrap(),
+                );
             });
         });
-        ui.add_space(4.0);
-        ui.add(
-            egui::Label::new(
-                RichText::new(t("Everything you copy, ready to paste again: a searchable history, snippets with their own shortcuts, and a safe place for passwords, cards and keys."))
-                    .color(pal.text),
-            )
-            .wrap(),
-        );
 
         // ---------------------------------------------------------------- updates
-        heading(ui, "UPDATES");
+        heading(ui, "Updates");
         self.about_updates(ui, ctx, &st);
 
         // ---------------------------------------------------------------- library
-        heading(ui, "YOUR LIBRARY RIGHT NOW");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            tile(ui, Icon::History, pal.primary, stats.items.to_string(), "items in the history");
-            tile(ui, Icon::Text, pal.primary, stats.texts.to_string(), "texts");
-            tile(ui, Icon::Image, pal.primary, stats.pictures.to_string(), "pictures");
-            tile(ui, Icon::Pin, pal.pinned, stats.pinned.to_string(), "pinned");
-            tile(ui, Icon::Timer, pal.temp, stats.temporary.to_string(), "temporary");
-            tile(ui, Icon::Snippet, pal.primary, stats.snippets.to_string(), "snippets");
-            tile(ui, Icon::Folder, pal.primary, stats.folders.to_string(), "snippet folders");
-            tile(ui, Icon::Lock, pal.secret, stats.secrets.to_string(), "secrets");
-        });
-        ui.add_space(4.0);
+        heading(ui, "Your library right now");
+        library_list(
+            ui,
+            &[
+                ("Items in the history", stats.items),
+                ("Texts", stats.texts),
+                ("Pictures", stats.pictures),
+                ("Pinned", stats.pinned),
+                ("Temporary", stats.temporary),
+                ("Secrets", stats.secrets),
+                ("Snippet folders", stats.folders),
+                ("Snippets", stats.snippets),
+            ],
+        );
         let limit = st.max_history.max(1);
         let unpinned = stats.items.saturating_sub(stats.pinned);
-        ui.label(
-            RichText::new(tf("History is {}% full ({} of {} items; pinned ones don't count).", &[&((unpinned * 100) / limit).min(100), &unpinned, &limit]))
-                .size(12.0)
-                .color(pal.weak),
-        );
+        let mut facts = vec![tf("History is {}% full ({} of {} items; pinned ones don't count).", &[&((unpinned * 100) / limit).min(100), &unpinned, &limit])];
         if let Some(since) = stats.since {
-            ui.label(
-                RichText::new(tf("{} copies kept since {}.", &[&stats.copies, &crate::store::shown_day(since)]))
-                    .size(12.0)
-                    .color(pal.weak),
-            );
+            facts.push(tf("{} copies kept since {}.", &[&stats.copies, &crate::store::shown_day(since)]));
         }
         if let Some((title, uses)) = &stats.most_used {
             let short: String = title.chars().take(48).collect();
-            ui.label(RichText::new(tf("Most used: “{}” ({} times).", &[&short, uses])).size(12.0).color(pal.weak));
+            facts.push(tf("Most used: “{}” ({} times).", &[&short, uses]));
         }
+        small(ui, &facts.join(" "));
 
         // ---------------------------------------------------------------- status
-        heading(ui, "IS EVERYTHING WORKING?");
-        if status(ui, Some(!paused), if paused { t("Saving is paused: new copies are not saved.") } else { t("Watching the clipboard: new copies are saved.") }, paused.then_some("Resume")) {
+        heading(ui, "Is everything working?");
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let (kind, text) = if paused { (StatusKind::Warning, t("Saving is paused: new copies are not saved.")) } else { (StatusKind::Success, t("Watching the clipboard: new copies are saved.")) };
+        if status(ui, kind, text, paused.then_some("Resume")) {
             self.store.lock().unwrap().paused = false;
         }
         if cfg!(target_os = "macos") {
             let ok = crate::platform::can_paste();
             let who = crate::platform::permission_app_name();
-            let text = if ok {
-                t("Allowed to paste into other apps.").to_string()
+            if ok {
+                status(ui, StatusKind::Success, t("Allowed to paste into other apps."), None);
             } else {
-                tf("Not allowed to paste yet: switch on “{}” under Privacy & Security → Accessibility.", &[&who])
-            };
-            status(ui, Some(ok), &text, None);
-            if !ok {
-                ui.indent("paste-permission", |ui| {
+                // The Ask-for-permission row: the warning, both buttons, and the small print.
+                let text = tf("Not allowed to paste yet: switch on “{}” under Privacy & Security → Accessibility.", &[&who]);
+                w::status(ui, StatusKind::Warning, &text);
+                indented(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if th::ghost_button(ui, "Ask for permission", false).clicked() {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if w::button(ui, Kind::Secondary, "Ask for permission").clicked() {
                             crate::platform::ask_paste_permission();
                         }
-                        if th::ghost_button(ui, "Open Accessibility settings", false).clicked() {
+                        if w::button_icon(ui, Kind::Secondary, Some(Icon::External), "Open Accessibility settings").clicked() {
                             if !crate::platform::open_paste_permission_settings() {
                                 self.toast_error(ctx, crate::toast::settings_open_failed(), None);
                             }
@@ -332,96 +365,91 @@ impl ShelfApp {
         }
         match (&self.tray_error, st.show_tray, self.tray.is_some()) {
             (Some(e), _, _) => {
-                status(ui, Some(false), e, None);
+                status(ui, StatusKind::Warning, e, None);
             }
             (None, true, true) => {
-                status(ui, Some(true), t("The menu-bar / tray icon is showing."), None);
+                status(ui, StatusKind::Success, t("The menu-bar / tray icon is showing."), None);
             }
             (None, false, _) => {
-                status(ui, None, t("The menu-bar / tray icon is switched off."), None);
+                status(ui, StatusKind::Warning, t("The menu-bar / tray icon is switched off."), None);
             }
             _ => {
-                status(ui, None, t("The menu-bar / tray icon isn't available here."), None);
+                status(ui, StatusKind::Info, t("The menu-bar / tray icon isn't available here."), None);
             }
         }
         let active = self.hotkey_count();
         match &self.hotkey_error {
             Some(e) => {
-                status(ui, Some(false), &format!("{}\n{e}", tf("{} global shortcuts are active; some couldn't be set:", &[&active])), None);
+                status(ui, StatusKind::Warning, &format!("{}\n{e}", tf("{} global shortcuts are active; some couldn't be set:", &[&active])), None);
             }
             None => {
-                status(ui, Some(active > 0), &tf("{} global shortcuts are active.", &[&active]), None);
+                status(ui, if active > 0 { StatusKind::Success } else { StatusKind::Warning }, &tf("{} global shortcuts are active.", &[&active]), None);
             }
         }
-        status(ui, Some(true), &tf("Secrets are kept in {}.", &[&t(place)]), None);
+        status(ui, StatusKind::Success, &tf("Secrets are kept in {}.", &[&t(place)]), None);
         match &data_dir {
             Some(dir) => {
                 let how = if in_db { t("a database (it can't be corrupted by a sudden shutdown)") } else { t("a plain file") };
-                status(ui, Some(true), &tf("History is saved in {} — {} on disk.", &[&how, &human_size(disk)]), None);
-                ui.add(egui::Label::new(RichText::new(dir.display().to_string()).monospace().size(11.0).color(pal.weak)).wrap());
+                status(ui, StatusKind::Success, &tf("History is saved in {} — {} on disk.", &[&how, &human_size(disk)]), None);
+                indented(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(dir.display().to_string()).font(th::font_at(ui.ctx(), Step::Caption, Weight::Regular)).color(pal.text_tertiary)).wrap());
+                });
             }
             None => {
-                status(ui, None, t("Sample data only: nothing is saved."), None);
+                status(ui, StatusKind::Info, t("Sample data only: nothing is saved."), None);
             }
         }
         status(
             ui,
-            None,
+            StatusKind::Info,
             if st.launch_at_login { t("ClipCraft starts when you log in.") } else { t("ClipCraft doesn't start by itself when you log in.") },
             None,
         );
 
-        // ---------------------------------------------------------------- privacy
-        heading(ui, "YOUR PRIVACY");
+        // ---------------------------------------------------------------- more
+        heading(ui, "More");
         // True to the settings: the update check is the one request ClipCraft makes (#74).
         let online = if st.check_updates {
             "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name."
         } else {
             "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”."
         };
-        for line in [
-            online,
-            "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.",
-            "Secret values live only in your system's vault. ClipCraft's files hold just their names.",
-            "What you copy in the apps on your Exclude list is never saved.",
-        ] {
-            ui.horizontal(|ui| {
-                crate::icons::show(ui, Icon::Shield, 14.0, pal.secret);
-                ui.add(egui::Label::new(RichText::new(t(line)).size(12.5).color(pal.text)).wrap());
-            });
-        }
-
-        // ---------------------------------------------------------------- new
-        heading(ui, "BEYOND A CLASSIC CLIPBOARD MANAGER");
-        for (icon, line) in [
-            (Icon::Popup, "A quick pop-up at the pointer, with a preview panel and three ways to search"),
-            (Icon::Timer, "Temporary items that delete themselves after the time you choose"),
-            (Icon::Lock, "Secrets kept in your system's vault, shown only by name"),
-            (Icon::Snippet, "Snippets that hold text or pictures, with a shortcut per folder and per snippet"),
-            (Icon::Keyboard, "Shortcuts for everything: hold ⌘ / Ctrl to see them"),
-            (Icon::Palette, "Themes, accent colors, density and interface size"),
-            (Icon::Auto, "The same app on macOS, Windows and Linux, in English and Portuguese"),
-        ] {
-            ui.horizontal(|ui| {
-                crate::icons::show(ui, icon, 14.0, pal.primary);
-                ui.add(egui::Label::new(RichText::new(t(line)).size(12.5).color(pal.text)).wrap());
-            });
-        }
+        crate::views::fold_section(ui, "about-privacy", "Your privacy", None, false, |ui| {
+            for line in [
+                online,
+                "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.",
+                "Secret values live only in your system's vault. ClipCraft's files hold just their names.",
+                "What you copy in the apps on your Exclude list is never saved.",
+            ] {
+                small(ui, &format!("•  {}", t(line)));
+            }
+        });
+        crate::views::fold_section(ui, "about-beyond", "Beyond a classic clipboard manager", None, false, |ui| {
+            for line in [
+                "A quick pop-up at the pointer, with a preview panel and three ways to search",
+                "Temporary items that delete themselves after the time you choose",
+                "Secrets kept in your system's vault, shown only by name",
+                "Snippets that hold text or pictures, with a shortcut per folder and per snippet",
+                "Shortcuts for everything: hold ⌘ / Ctrl to see them",
+                "Themes, accent colors, density and interface size",
+                "The same app on macOS, Windows and Linux, in English and Portuguese",
+            ] {
+                small(ui, &format!("•  {}", t(line)));
+            }
+        });
 
         // ---------------------------------------------------------------- actions
-        heading(ui, "HANDY");
+        heading(ui, "Handy");
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             if let Some(dir) = &data_dir {
-                if th::ghost_icon(ui, Some(Icon::Folder), "Open the data folder", false).clicked() {
+                if w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Open the data folder").clicked() {
                     if !crate::platform::open_folder(dir) {
                         self.toast_error(ctx, t("Couldn't open the data folder."), None);
                     }
                 }
             }
-            if th::ghost_icon(ui, Some(Icon::Copy), "Copy support details", false)
-                .on_hover_text(t("Version, system and settings summary — never what you copied"))
-                .clicked()
-            {
+            if w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details").clicked() {
                 let details = format!(
                     "ClipCraft {} · {} {} · language {:?}\nhistory: {} items ({} pinned, {} temporary), limit {} · snippets: {} in {} folders · secrets: {}\nopens: {:?} · paste automatically: {} · can paste: {} · tray: {} · global shortcuts: {}{}\nstorage: {} · {} on disk",
                     env!("CARGO_PKG_VERSION"),
@@ -450,24 +478,18 @@ impl ShelfApp {
                     self.clipboard_error(ctx);
                 }
             }
-            if th::ghost_icon(ui, Some(Icon::Keyboard), "Keyboard shortcuts", false).clicked() {
+            if w::button_icon(ui, Kind::Secondary, Some(Icon::Keyboard), "Keyboard shortcuts").clicked() {
                 self.settings_section = crate::settings_ui::Section::Shortcuts;
             }
-            if th::ghost_icon(ui, Some(Icon::Info), "Show the welcome again", false).clicked() {
+            if w::button(ui, Kind::Secondary, "Show the welcome again").clicked() {
                 self.open_welcome();
             }
         });
+        small(ui, t("Version, system and settings summary — never what you copied"));
 
         // ---------------------------------------------------------------- credits
-        heading(ui, "CREDITS");
-        ui.add(
-            egui::Label::new(
-                RichText::new(t("Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Cryo Console” design."))
-                    .size(12.0)
-                    .color(pal.weak),
-            )
-            .wrap(),
-        );
+        heading(ui, "Credits");
+        small(ui, t("Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Slate” design."));
     }
 }
 
@@ -525,5 +547,25 @@ mod tests {
         assert_eq!(super::human_size(512), "512 B");
         assert_eq!(super::human_size(80 * 1024), "80 KB");
         assert_eq!(super::human_size(3 * 1_048_576 + 524_288), "3.5 MB");
+    }
+
+    /// Every `CLIPCRAFT_UPDATE` state gets its status line (04-11): a check when up to date, a
+    /// warning when a check that was asked for failed, information for checking, nothing
+    /// published yet and checks switched off.
+    #[test]
+    fn every_update_state_has_its_status_line() {
+        use crate::widgets::StatusKind;
+        let kind = |name: &str, auto: bool| {
+            let st = crate::update::demo_state(name).expect(name);
+            super::update_kind(super::update_line(&st, auto).1)
+        };
+        assert_eq!(kind("none", true), StatusKind::Success);
+        assert_eq!(kind("failed", true), StatusKind::Danger);
+        assert_eq!(kind("noinfo", true), StatusKind::Info);
+        assert_eq!(kind("checking", true), StatusKind::Info);
+        assert_eq!(super::update_kind(super::update_line(&crate::update::State::default(), false).1), StatusKind::Info);
+        // The credits name the Slate design, in both languages.
+        let en = "Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Slate” design.";
+        assert!(crate::i18n_pt::PT.iter().any(|(e, p)| *e == en && p.contains("“Slate”")));
     }
 }

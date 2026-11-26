@@ -989,22 +989,6 @@ pub fn panel_fill_ctx(ctx: &egui::Context) -> Color32 {
     glass_fill(&pal(ctx), Panel::Surface, prefs(ctx).glass)
 }
 
-/// A settings card (until phase 6 takes the cards away): the surface with the chosen glass, a
-/// subtle edge and the card elevation.
-pub fn glass_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let pal = pal(ui.ctx());
-    egui::Frame::new()
-        .fill(glass_fill(&pal, Panel::Surface, prefs(ui.ctx()).glass))
-        .stroke(Stroke::new(1.0, pal.border_subtle))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(egui::Margin::same(16))
-        .shadow(shadow(&pal, tok::ELEV_CARD))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        });
-}
-
 /// Every dialog of the app (#36): egui's `Modal` in the app's look, a `raised` card with a
 /// subtle edge, the popover elevation and the `scrim` over the window.
 pub fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {

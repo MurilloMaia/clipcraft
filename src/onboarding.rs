@@ -1,12 +1,41 @@
-//! First-launch welcome (language, and bringing settings / snippets over from Clipy),
+//! First-launch welcome (a three-page sheet: language and shortcut, the paste permission on a
+//! Mac, privacy and bringing settings / snippets over from Clipy), "ClipCraft is still running",
 //! and "Restore factory settings" with three levels and an optional backup first.
 
 use crate::app::{HotAction, RecKey, ShelfApp};
 use crate::i18n::{self, Language, t, tf};
 use crate::importer::{self, ClipyPrefs};
 use crate::store::{self, SensitiveAction, Settings};
-use crate::theme as th;
+use crate::theme::{self as th, Step, Weight, tok};
+use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
+
+/// The pages of the welcome sheet (spec §6.6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WelcomePage {
+    /// Language and the shortcut.
+    Start,
+    /// The paste permission (macOS only).
+    Paste,
+    /// Privacy, the update check, and Clipy.
+    Privacy,
+}
+
+impl WelcomePage {
+    /// The pages shown on this system: macOS asks for the paste permission, Windows and Linux
+    /// need none, so their welcome has two pages.
+    pub fn all(mac: bool) -> Vec<WelcomePage> {
+        if mac { vec![WelcomePage::Start, WelcomePage::Paste, WelcomePage::Privacy] } else { vec![WelcomePage::Start, WelcomePage::Privacy] }
+    }
+}
+
+/// What Enter does on a page: go to the next one, or (on the last) start ClipCraft. It never
+/// brings Clipy's settings over by itself: only the tick box does (#9).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WelcomeStep {
+    Next,
+    Finish,
+}
 
 pub struct Welcome {
     /// Clipy's settings, when its settings file was found (macOS only).
@@ -18,11 +47,13 @@ pub struct Welcome {
     import_settings: bool,
     /// The result of the last snippets import: Ok(summary) or Err(what went wrong).
     message: Option<Result<String, String>>,
+    /// Which page shows (UI state only, never stored). "Show the welcome again" opens page 1.
+    page: usize,
 }
 
 impl Welcome {
     fn new(clipy: Option<ClipyPrefs>) -> Self {
-        Welcome { clipy, changing_shortcut: false, import_settings: false, message: None }
+        Welcome { clipy, changing_shortcut: false, import_settings: false, message: None, page: 0 }
     }
 
     /// Clipy's settings to offer: only on a Mac, and only when its settings file was found.
@@ -39,6 +70,43 @@ impl Welcome {
             }
             _ => false,
         }
+    }
+
+    /// The page showing.
+    pub fn page(&self, mac: bool) -> WelcomePage {
+        let pages = WelcomePage::all(mac);
+        pages[self.page.min(pages.len() - 1)]
+    }
+
+    /// What Next / Enter does here.
+    pub fn step(&self, mac: bool) -> WelcomeStep {
+        if self.page + 1 >= WelcomePage::all(mac).len() { WelcomeStep::Finish } else { WelcomeStep::Next }
+    }
+
+    fn next(&mut self, mac: bool) {
+        self.page = (self.page + 1).min(WelcomePage::all(mac).len() - 1);
+    }
+
+    fn back(&mut self) {
+        self.page = self.page.saturating_sub(1);
+    }
+
+    /// Open on a page by its number as the check pictures name it (1, 2, 3; on Windows and Linux,
+    /// 2 is the last page).
+    fn go_to(&mut self, n: usize, mac: bool) {
+        self.page = n.saturating_sub(1).min(WelcomePage::all(mac).len() - 1);
+    }
+}
+
+/// Check pictures only: `CLIPCRAFT_WELCOME_PAGE=1|2|3` (with `CLIPCRAFT_OPEN_WELCOME`) opens the
+/// welcome on that page, and `CLIPCRAFT_OPEN_POPOVER=type-shortcut` opens "Type the shortcut" on
+/// the "Open ClipCraft" recorder.
+pub(crate) fn apply_welcome_hooks(app: &mut ShelfApp, ctx: &egui::Context, var: impl Fn(&str) -> Option<String>) {
+    if let (Some(w), Some(n)) = (app.welcome.as_mut(), var("CLIPCRAFT_WELCOME_PAGE").and_then(|v| v.trim().parse::<usize>().ok())) {
+        w.go_to(n, cfg!(target_os = "macos"));
+    }
+    if var("CLIPCRAFT_OPEN_POPOVER").as_deref().map(str::trim) == Some("type-shortcut") {
+        ctx.data_mut(|d| d.insert_temp(crate::shortcuts::type_shortcut_hook_id(), true));
     }
 }
 
@@ -57,6 +125,41 @@ pub struct ResetDialog {
     pub confirm: String,
 }
 
+/// Typing the word is asked only for the level that deletes your own things.
+fn reset_allowed(level: ResetLevel, typed: &str) -> bool {
+    level != ResetLevel::Everything || typed.trim().eq_ignore_ascii_case(t("RESET"))
+}
+
+fn body(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary)).wrap());
+}
+
+fn small(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
+}
+
+/// The page dots: the current one a 16 × 6 accent pill, the others 6-point dots.
+fn page_dots(ui: &mut egui::Ui, n: usize, current: usize) -> egui::Response {
+    let pal = th::pal(ui.ctx());
+    let width = (n as f32 - 1.0) * 10.0 + 16.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, tok::CONTROL_H), egui::Sense::hover());
+    let mut x = rect.left();
+    for i in 0..n {
+        if i == current {
+            ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 3.0), egui::vec2(16.0, 6.0)), egui::CornerRadius::same(3), pal.accent_fill);
+            x += 20.0;
+        } else {
+            ui.painter().circle_filled(egui::pos2(x + 3.0, rect.center().y), 3.0, pal.text_tertiary);
+            x += 10.0;
+        }
+    }
+    let label = tf("Page {} of {}", &[&(current + 1), &n]);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+    resp
+}
+
 impl ShelfApp {
     pub(crate) fn open_welcome(&mut self) {
         let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
@@ -64,127 +167,66 @@ impl ShelfApp {
     }
 
     pub(crate) fn welcome_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut w) = self.welcome.take() else { return };
-        let pal = th::pal(ctx);
+        let Some(mut wl) = self.welcome.take() else { return };
         let mut done = false;
-        let (lang, hotkey, privacy, updates) = {
-            let s = self.store.lock().unwrap();
-            (s.settings.language, s.settings.hotkey_history.clone(), privacy_line(&s.settings), updates_line(&s.settings))
-        };
         let mac = cfg!(target_os = "macos");
-        crate::theme::dialog(ctx, egui::Id::unique("welcome")).show(ctx, |ui| {
-            ui.set_width(520.0);
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                th::gradient_rrect(ui.painter(), r, 8.0, pal.primary, pal.secret);
-                ui.label(RichText::new(t("Welcome to ClipCraft")).size(20.0).strong().color(pal.strong));
-            });
-            ui.label(RichText::new(t("Your clipboard history, snippets and secrets — on Mac, Windows and Linux.")).color(pal.weak));
-            ui.add_space(8.0);
-
-            // Language.
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(t("Language")).strong());
-                for l in Language::CHOICES {
-                    if th::chip(ui, lang == l, l.label(), None, pal.primary).clicked() {
-                        let mut s = self.store.lock().unwrap();
-                        s.settings.language = l;
-                        s.touch();
-                        i18n::set_language(l);
+        let pages = WelcomePage::all(mac);
+        let modal_id = egui::Id::unique("welcome");
+        // Enter and Esc belong to the shortcut box while it is recording.
+        let keys_free = self.recording.is_none();
+        th::dialog(ctx, modal_id).show(ctx, |ui| {
+            // A 480 × 400 sheet (padding 20): the page, then the footer.
+            ui.set_width(tok::DIALOG_W_FORM - 40.0);
+            let page_h = (400.0 - 40.0 - tok::CONTROL_H - 12.0).min(ctx.content_rect().height() - 160.0).max(160.0);
+            egui::ScrollArea::vertical().id_salt("welcome-page").max_height(page_h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_min_height(page_h);
+                ui.spacing_mut().item_spacing.y = 12.0;
+                match wl.page(mac) {
+                    WelcomePage::Start => self.welcome_start(ui, &mut wl),
+                    WelcomePage::Paste => {
+                        th::dialog_title(ui, t("Let ClipCraft paste for you"));
+                        body(ui, t("macOS asks for this once. Without it, choosing an item only copies it, and you press ⌘V yourself."));
+                        crate::views::paste_permission_row(ui);
                     }
+                    WelcomePage::Privacy => self.welcome_privacy(ui, &mut wl, mac),
                 }
             });
-            ui.add_space(4.0);
-            ui.separator();
-
-            // The steps scroll if the window is short (or Clipy's list is open).
-            let room = (ctx.content_rect().height() - 190.0).max(160.0);
-            egui::ScrollArea::vertical().max_height(room).auto_shrink([false, true]).show(ui, |ui| {
-                let mut n = 0;
-                // 1. The shortcut, with a way to change it.
-                n += 1;
-                step(ui, n, t("Copy as you always do"), |ui| {
-                    if hotkey.is_empty() {
-                        ui.add(
-                            egui::Label::new(RichText::new(t("Then open ClipCraft to get it back. Set a shortcut to open it from any app:")).color(pal.weak))
-                                .wrap(),
-                        );
-                        w.changing_shortcut = true;
-                    } else {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(t("Then press")).color(pal.weak));
-                            crate::views::shortcut_keycaps(ui, &hotkey);
-                            ui.label(RichText::new(t("in any app to get it back.")).color(pal.weak));
-                            if !w.changing_shortcut && ui.link(t("Change")).clicked() {
-                                w.changing_shortcut = true;
-                            }
-                        });
-                    }
-                    if w.changing_shortcut {
-                        let mut value = hotkey.clone();
-                        if self.record_field(ui, RecKey::Action(HotAction::History), &mut value, 200.0) {
-                            {
-                                let mut s = self.store.lock().unwrap();
-                                s.settings.hotkey_history = value;
-                                s.touch();
-                            }
-                            self.apply_hotkeys();
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+                if skip.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+                    wl.import_settings = false;
+                    done = true;
+                }
+                let step = wl.step(mac);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if step == WelcomeStep::Finish { "Start using ClipCraft" } else { "Next" };
+                    let next = th::Hint::hint(w::button(ui, Kind::Primary, label), "", "⏎");
+                    // Enter goes on (or starts ClipCraft on the last page); it never ticks Clipy.
+                    if next.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any())) {
+                        match step {
+                            WelcomeStep::Next => wl.next(mac),
+                            WelcomeStep::Finish => done = true,
                         }
                     }
-                    // Same as Settings → Shortcuts: a shortcut that is taken or that the system
-                    // refused is said here, not only later in Settings.
-                    if let Some(e) = &self.hotkey_error {
-                        ui.add(egui::Label::new(RichText::new(e).size(12.0).color(pal.danger)).wrap());
+                    if wl.page > 0 && w::button(ui, Kind::Secondary, "Back").clicked() {
+                        wl.back();
                     }
                 });
-                // 2. The paste permission (macOS only).
-                if mac {
-                    n += 1;
-                    step(ui, n, t("Let ClipCraft paste for you"), |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(t("macOS asks for this once. Without it, choosing an item only copies it, and you press ⌘V yourself.")).color(pal.weak),
-                            )
-                            .wrap(),
-                        );
-                        crate::views::paste_permission_row(ui);
-                    });
-                }
-                // 3. Privacy.
-                n += 1;
-                step(ui, n, t("Private by default"), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&privacy).color(pal.weak)).wrap());
-                    ui.add(egui::Label::new(RichText::new(updates).color(pal.weak)).wrap());
-                });
-
-                // Clipy: only on a Mac, and only when Clipy's settings file was found.
-                if let Some(c) = w.clipy_to_offer(mac).cloned() {
-                    ui.add_space(8.0);
-                    crate::views::fold_section(ui, "welcome-clipy", "Bring my Clipy settings over", None, false, |ui| self.clipy_block(ui, &mut w, &c));
-                }
-            });
-            ui.add_space(10.0);
-            // Enter and Esc belong to the shortcut box while it is recording.
-            let keys_free = self.recording.is_none();
-            ui.horizontal(|ui| {
-                if crate::theme::Hint::hint(th::primary_button(ui, t("Start using ClipCraft")), "", "⏎").clicked()
-                    || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any()))
-                {
-                    done = true;
-                }
-                if crate::theme::Hint::hint(th::ghost_button(ui, t("Skip"), false), "", "esc").clicked()
-                    || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape)))
-                {
-                    w.import_settings = false;
-                    done = true;
-                }
+                // The dots, centred under the page.
+                let row = ui.min_rect();
+                let dots_w = (pages.len() as f32 - 1.0) * 10.0 + 16.0;
+                let at = egui::Rect::from_center_size(egui::pos2(row.center().x, row.center().y), egui::vec2(dots_w, tok::CONTROL_H));
+                let current = wl.page.min(pages.len() - 1);
+                ui.put(at, |ui: &mut egui::Ui| page_dots(ui, pages.len(), current));
             });
         });
         if done {
             self.recording = None;
             let imported = {
                 let mut s = self.store.lock().unwrap();
-                let imported = w.apply_choice(&mut s.settings);
+                let imported = wl.apply_choice(&mut s.settings);
                 if imported {
                     s.trim();
                     s.touch();
@@ -198,62 +240,127 @@ impl ShelfApp {
             s.first_run = false;
             s.touch();
         } else {
-            self.welcome = Some(w);
+            self.welcome = Some(wl);
+        }
+    }
+
+    /// Page 1: the language and the shortcut, with a way to change it.
+    fn welcome_start(&mut self, ui: &mut egui::Ui, wl: &mut Welcome) {
+        let pal = th::pal(ui.ctx());
+        let (lang, hotkey) = {
+            let s = self.store.lock().unwrap();
+            (s.settings.language, s.settings.hotkey_history.clone())
+        };
+        th::dialog_title(ui, t("Welcome to ClipCraft"));
+        body(ui, t("Your clipboard history, snippets and secrets — on Mac, Windows and Linux."));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            small(ui, t("Language"));
+            let mut l = lang;
+            let langs: Vec<(Language, &str)> = Language::CHOICES.iter().map(|l| (*l, l.label())).collect();
+            if w::segmented(ui, &mut l, &langs) {
+                let mut s = self.store.lock().unwrap();
+                s.settings.language = l;
+                s.touch();
+                i18n::set_language(l);
+            }
+        });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(RichText::new(t("Copy as you always do")).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(pal.text_primary));
+            if hotkey.is_empty() {
+                body(ui, t("Then open ClipCraft to get it back. Set a shortcut to open it from any app:"));
+                wl.changing_shortcut = true;
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(t("Then press")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
+                    w::chord(ui, &crate::views::hotkey_keys(&hotkey).iter().map(String::as_str).collect::<Vec<_>>());
+                    ui.label(RichText::new(t("in any app to get it back.")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
+                });
+                if !wl.changing_shortcut && w::text_button(ui, "Change", None).clicked() {
+                    wl.changing_shortcut = true;
+                }
+            }
+            if wl.changing_shortcut {
+                let mut value = hotkey.clone();
+                if self.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
+                    {
+                        let mut s = self.store.lock().unwrap();
+                        s.settings.hotkey_history = value;
+                        s.touch();
+                    }
+                    self.apply_hotkeys();
+                }
+            }
+            // Same as Settings → Shortcuts: a shortcut that is taken or that the system refused
+            // is said here, not only later in Settings.
+            if let Some(e) = &self.hotkey_error {
+                w::status(ui, StatusKind::Danger, e);
+            }
+        });
+    }
+
+    /// The last page: privacy and the update check, true to the settings, then Clipy (only on a
+    /// Mac, and only when Clipy's settings file was found; closed and unticked by default).
+    fn welcome_privacy(&mut self, ui: &mut egui::Ui, wl: &mut Welcome, mac: bool) {
+        let (privacy, updates) = {
+            let s = self.store.lock().unwrap();
+            (privacy_line(&s.settings), updates_line(&s.settings))
+        };
+        th::dialog_title(ui, t("Private by default"));
+        body(ui, &format!("{privacy} {updates}"));
+        if let Some(c) = wl.clipy_to_offer(mac).cloned() {
+            let pal = th::pal(ui.ctx());
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+            ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0 / ui.ctx().pixels_per_point(), pal.border_subtle));
+            w::disclosure(ui, "welcome-clipy", t("Bring my Clipy settings over"), false, |ui| self.clipy_block(ui, wl, &c));
         }
     }
 
     /// Inside "Bring my Clipy settings over": its settings (unticked until the person ticks
     /// them), importing its exported snippets, and why its history can't come along.
-    fn clipy_block(&mut self, ui: &mut egui::Ui, w: &mut Welcome, c: &ClipyPrefs) {
-        let pal = th::pal(ui.ctx());
+    fn clipy_block(&mut self, ui: &mut egui::Ui, wl: &mut Welcome, c: &ClipyPrefs) {
+        ui.spacing_mut().item_spacing.y = 8.0;
         let found = c.describe();
         if found.is_empty() {
-            ui.label(RichText::new(t("Clipy's settings file was found, but none of its settings matched ours.")).color(pal.weak));
+            w::status(ui, StatusKind::Info, t("Clipy's settings file was found, but none of its settings matched ours."));
         } else {
-            ui.checkbox(&mut w.import_settings, tf("Use these {} settings from Clipy", &[&found.len()]));
+            w::checkbox(ui, &mut wl.import_settings, &tf("Use these {} settings from Clipy", &[&found.len()]), None);
             egui::ScrollArea::vertical().id_salt("clipy-found-scroll").max_height(120.0).show(ui, |ui| {
-                egui::Grid::new("clipy-found").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
-                    for (what, value) in &found {
-                        ui.label(RichText::new(t(what)).size(12.0).color(pal.weak));
-                        ui.label(RichText::new(value).size(12.0));
-                        ui.end_row();
+                egui::Grid::new("clipy-found").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                    for (i, (what, value)) in found.iter().enumerate() {
+                        w::status(ui, StatusKind::Success, &format!("{}: {value}", t(what)));
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
                     }
                 });
             });
         }
-        ui.add_space(6.0);
-        ui.label(RichText::new(t("Snippets: in Clipy, open Edit Snippets and use Export, then pick that file here.")).size(12.0).color(pal.weak));
-        if th::ghost_icon(ui, Some(crate::icons::Icon::Snippet), t("Import snippets file…"), false).clicked() {
+        if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Import), "Import snippets file…").clicked() {
             if let Some(path) = rfd::FileDialog::new().add_filter("Snippets", &["xml", "json"]).pick_file() {
                 match importer::read_snippets_file(&path) {
                     Ok(folders) => {
                         let (f, n) = importer::add_folders(&mut self.store.lock().unwrap(), folders);
-                        w.message = Some(Ok(importer::added_message(f, n)));
+                        wl.message = Some(Ok(importer::added_message(f, n)));
                     }
-                    Err(e) => w.message = Some(Err(e)),
+                    Err(e) => wl.message = Some(Err(e)),
                 }
             }
         }
-        match &w.message {
+        match &wl.message {
             Some(Ok(m)) => {
-                ui.horizontal(|ui| {
-                    crate::icons::show(ui, crate::icons::Icon::Check, 14.0, pal.success);
-                    ui.label(RichText::new(m).color(pal.success));
-                });
+                w::status(ui, StatusKind::Success, m);
             }
             Some(Err(e)) => {
                 // A plain sentence first, then the reason as it was given.
-                ui.horizontal_top(|ui| {
-                    crate::icons::show(ui, crate::icons::Icon::Warning, 14.0, pal.danger);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(t("Couldn't import that file.")).color(pal.danger));
-                        ui.add(egui::Label::new(RichText::new(e).size(12.0).color(pal.danger)).wrap());
-                    });
-                });
+                w::status(ui, StatusKind::Danger, t("Couldn't import that file."));
+                small(ui, e);
             }
             None => {}
         }
-        ui.label(RichText::new(t("Clipy's history can't be brought over: it keeps it in its own database.")).size(12.0).color(pal.weak));
+        small(ui, t("Snippets: in Clipy, open Edit Snippets and use Export, then pick that file here."));
+        small(ui, t("Clipy's history can't be brought over: it keeps it in its own database."));
     }
 
     /// "ClipCraft is still running": shown once, the first time the window is closed while
@@ -262,32 +369,28 @@ impl ShelfApp {
         if !self.close_hint {
             return;
         }
-        let pal = th::pal(ctx);
         let hotkey = self.store.lock().unwrap().settings.hotkey_history.clone();
         let text = close_hint_text(cfg!(target_os = "macos"), self.tray.is_some(), &hotkey);
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
         let mut quit = false;
-        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
-            ui.set_width(420.0);
-            ui.label(RichText::new(t("ClipCraft is still running")).size(18.0).strong().color(pal.strong));
+        let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
+            ui.set_width(tok::DIALOG_W_CONFIRM - 40.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            th::dialog_title(ui, t("ClipCraft is still running"));
+            body(ui, &text);
+            small(ui, t("It keeps saving what you copy. To change this, see Settings → General → Window."));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(text).wrap());
-            ui.add_space(4.0);
-            ui.add(
-                egui::Label::new(RichText::new(t("It keeps saving what you copy. To change this, see Settings → General → Window.")).size(12.0).color(pal.weak))
-                    .wrap(),
-            );
-            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let ok = crate::theme::Hint::hint(th::primary_button(ui, t("Got it")), "", "⏎");
-                crate::views::focus_once(ui, modal_id, &ok);
-                if ok.clicked() {
-                    hide = true;
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if w::button(ui, Kind::Secondary, "Quit ClipCraft").clicked() {
+                    quit = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if th::ghost_button(ui, t("Quit ClipCraft"), false).clicked() {
-                        quit = true;
+                    let ok = th::Hint::hint(w::button(ui, Kind::Primary, "Got it"), "", "⏎");
+                    crate::views::focus_once(ui, modal_id, &ok);
+                    if ok.clicked() {
+                        hide = true;
                     }
                 });
             });
@@ -310,54 +413,78 @@ impl ShelfApp {
 
     pub(crate) fn reset_ui(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.reset_dialog.take() else { return };
-        let pal = th::pal(ctx);
         let mut close = false;
         let mut go = false;
         let modal_id = egui::Id::unique("factory-reset");
-        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
-            ui.set_width(460.0);
-            ui.label(RichText::new(t("Restore factory settings")).size(18.0).strong().color(pal.strong));
-            ui.add_space(6.0);
-            ui.radio_value(&mut d.level, ResetLevel::Settings, t("Only the settings (keep history, snippets and secrets)"));
-            ui.radio_value(&mut d.level, ResetLevel::SettingsAndHistory, t("Settings and the history"));
-            ui.radio_value(&mut d.level, ResetLevel::Everything, t("Everything, like a fresh install"));
-            if d.level == ResetLevel::Everything {
-                ui.label(
-                    RichText::new(t("Also deletes your snippets, saved pictures, and every secret in the system vault. This can't be undone."))
-                        .size(12.0)
-                        .color(pal.danger),
-                );
-            } else {
-                ui.label(RichText::new(t("This can't be undone.")).size(12.0).color(pal.danger));
-            }
-            ui.add_space(8.0);
-            if th::ghost_icon(ui, Some(crate::icons::Icon::File), t("Save a backup first…"), false).clicked() {
-                if let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
-                    let json = importer::backup_json(&self.store.lock().unwrap());
-                    match std::fs::write(&path, json) {
-                        Ok(()) => self.toast(ctx, t("Backup saved")),
-                        Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
+        let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
+            ui.set_width(tok::DIALOG_W_FORM - 40.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            th::dialog_title(ui, t("Restore factory settings"));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (level, text) in [
+                    (ResetLevel::Settings, "Only the settings (keep history, snippets and secrets)"),
+                    (ResetLevel::SettingsAndHistory, "Settings and the history"),
+                    (ResetLevel::Everything, "Everything, like a fresh install"),
+                ] {
+                    if w::radio(ui, d.level == level, text, None).clicked() {
+                        d.level = level;
                     }
                 }
-            }
-            ui.add_space(8.0);
-            // Typing the word is asked only for the level that deletes your own things.
-            let word = t("RESET");
-            let ok = d.level != ResetLevel::Everything || d.confirm.trim().eq_ignore_ascii_case(word);
+            });
             if d.level == ResetLevel::Everything {
-                ui.label(tf("Type {} to confirm:", &[&word]));
-                ui.add(crate::theme::field(egui::TextEdit::singleline(&mut d.confirm).desired_width(160.0)));
-                ui.add_space(8.0);
+                w::status(ui, StatusKind::Danger, t("Also deletes your snippets, saved pictures, and every secret in the system vault. This can't be undone."));
+                let word = t("RESET");
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    small(ui, &tf("Type {} to confirm:", &[&word]));
+                    let pal = th::pal(ui.ctx());
+                    let inner = w::field_frame(&pal, false).show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.confirm)
+                                .frame(egui::Frame::NONE)
+                                .min_size(egui::vec2(0.0, tok::CONTROL_H))
+                                .align(egui::Align2::LEFT_CENTER)
+                                .desired_width(180.0)
+                                .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
+                        )
+                    });
+                    if th::shows_focus(&inner.inner) {
+                        th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
+                    }
+                });
+            } else {
+                w::status(ui, StatusKind::Danger, t("This can't be undone."));
             }
-            // Cancel is the safe default (it has the focus: Enter or Space presses it).
+            let ok = reset_allowed(d.level, &d.confirm);
+            // [Save a backup first…] at the far left, then Cancel and Restore in this system's
+            // order. Cancel is the safe default (it has the focus: Enter or Space presses it).
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let cancel = crate::theme::Hint::hint(th::ghost_button(ui, t("Cancel"), false), "", "esc");
-                crate::views::focus_once(ui, modal_id, &cancel);
-                if cancel.clicked() {
-                    close = true;
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Save a backup first…").clicked() {
+                    if let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
+                        let json = importer::backup_json(&self.store.lock().unwrap());
+                        match std::fs::write(&path, json) {
+                            Ok(()) => self.toast(ctx, t("Backup saved")),
+                            Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
+                        }
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled_ui(ok, |ui| th::ghost_icon(ui, Some(crate::icons::Icon::Trash), t("Restore"), true)).inner.clicked() && ok {
+                    let restore = |ui: &mut egui::Ui| ui.add_enabled_ui(ok, |ui| w::button(ui, Kind::DangerFill, "Restore")).inner;
+                    let (cancel, confirm) = if w::cancel_first(th::os()) {
+                        let r = restore(ui);
+                        (w::button(ui, Kind::Secondary, "Cancel"), r)
+                    } else {
+                        let c = w::button(ui, Kind::Secondary, "Cancel");
+                        (c, restore(ui))
+                    };
+                    crate::views::focus_once(ui, modal_id, &cancel);
+                    if th::Hint::hint(cancel, "", "esc").clicked() {
+                        close = true;
+                    }
+                    if confirm.clicked() && ok {
                         go = true;
                     }
                 });
@@ -420,21 +547,6 @@ impl ShelfApp {
             self.open_welcome();
         }
     }
-}
-
-/// One step of the welcome: a number in a circle, a bold title, then its content.
-fn step(ui: &mut egui::Ui, n: usize, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    let pal = th::pal(ui.ctx());
-    ui.add_space(6.0);
-    ui.horizontal_top(|ui| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
-        ui.painter().circle_filled(r.center(), 11.0, th::alpha(pal.primary, 40));
-        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, n.to_string(), egui::FontId::proportional(12.0), pal.primary);
-        ui.vertical(|ui| {
-            ui.label(RichText::new(title).strong().color(pal.strong));
-            body(ui);
-        });
-    });
 }
 
 /// The welcome's line on privacy, true to the current settings.
@@ -532,5 +644,97 @@ mod tests {
         let off = privacy_line(&st);
         st.sensitive_action = SensitiveAction::Expire;
         assert_eq!(privacy_line(&st), off, "spotting off says so, whatever the action");
+    }
+
+    /// Spec §6.6: three pages on a Mac (the paste permission is page 2), two on Windows and
+    /// Linux, which need no permission.
+    #[test]
+    fn welcome_has_three_pages_on_a_mac_and_two_elsewhere() {
+        assert_eq!(WelcomePage::all(true), vec![WelcomePage::Start, WelcomePage::Paste, WelcomePage::Privacy]);
+        assert_eq!(WelcomePage::all(false), vec![WelcomePage::Start, WelcomePage::Privacy]);
+        // The page-number hook: 1, 2, 3 (2 is already the last page elsewhere).
+        let mut w = Welcome::new(None);
+        for (n, mac, want) in [
+            (1, true, WelcomePage::Start),
+            (2, true, WelcomePage::Paste),
+            (3, true, WelcomePage::Privacy),
+            (9, true, WelcomePage::Privacy),
+            (0, true, WelcomePage::Start),
+            (2, false, WelcomePage::Privacy),
+            (3, false, WelcomePage::Privacy),
+        ] {
+            w.go_to(n, mac);
+            assert_eq!(w.page(mac), want, "page {n}, mac {mac}");
+        }
+        // "Show the welcome again" opens page 1.
+        assert_eq!(Welcome::new(None).page(true), WelcomePage::Start);
+    }
+
+    /// #9 with pages: Enter goes Next, Next, then "Start using ClipCraft" on the last page, and
+    /// none of that brings Clipy's settings over unless the box was ticked.
+    #[test]
+    fn enter_walks_the_pages_and_never_applies_clipy() {
+        for mac in [true, false] {
+            let clipy = ClipyPrefs { title_length: Some(20), max_history: Some(3000), ..Default::default() };
+            let mut w = Welcome::new(Some(clipy));
+            let mut steps = Vec::new();
+            loop {
+                let s = w.step(mac);
+                steps.push((w.page(mac), s));
+                if s == WelcomeStep::Finish {
+                    break;
+                }
+                w.next(mac);
+            }
+            let pages: Vec<_> = steps.iter().map(|(p, _)| *p).collect();
+            assert_eq!(pages, WelcomePage::all(mac));
+            assert!(steps[..steps.len() - 1].iter().all(|(_, s)| *s == WelcomeStep::Next));
+            let mut st = Settings::default();
+            assert!(!w.apply_choice(&mut st), "finishing alone applies nothing");
+            assert_eq!(st.title_length, Settings::default().title_length);
+            // Next on the last page stays there; Back goes back one page at a time.
+            w.next(mac);
+            assert_eq!(w.page(mac), WelcomePage::Privacy);
+            w.back();
+            assert_eq!(w.page(mac), if mac { WelcomePage::Paste } else { WelcomePage::Start });
+            w.back();
+            w.back();
+            assert_eq!(w.page(mac), WelcomePage::Start);
+        }
+    }
+
+    /// The Clipy block's outcomes (06-02, 06-06): settings found and listed (unticked), found
+    /// but none matched ours, and not found (no block at all, 06-05's case is never shown on
+    /// purpose: #13). A snippets file that can't be read gives its reason.
+    #[test]
+    fn clipy_outcomes() {
+        let found = ClipyPrefs { max_history: Some(30), paste: Some(true), show_icon: Some(true), ..Default::default() };
+        let w = Welcome::new(Some(found.clone()));
+        assert_eq!(w.clipy_to_offer(true).map(|c| c.describe().len()), Some(3), "three settings to bring over");
+        assert!(!w.import_settings);
+        let none_matched = Welcome::new(Some(ClipyPrefs::default()));
+        assert!(none_matched.clipy_to_offer(true).is_some_and(|c| c.describe().is_empty()), "found, nothing matched: says so");
+        assert!(Welcome::new(None).clipy_to_offer(true).is_none(), "not found: nothing offered");
+        let dir = std::env::temp_dir().join(format!("clipcraft-no-such-snippets-{}", std::process::id()));
+        assert!(importer::read_snippets_file(&dir.join("missing.xml")).is_err());
+        // The strings each outcome shows have their Portuguese.
+        for en in [
+            "Clipy's settings file was found, but none of its settings matched ours.",
+            "Use these {} settings from Clipy",
+            "Couldn't import that file.",
+            "Bring my Clipy settings over",
+        ] {
+            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+        }
+    }
+
+    /// Restore factory settings: RESET is typed only for "Everything".
+    #[test]
+    fn reset_word_is_asked_only_for_everything() {
+        assert!(reset_allowed(ResetLevel::Settings, ""));
+        assert!(reset_allowed(ResetLevel::SettingsAndHistory, ""));
+        assert!(!reset_allowed(ResetLevel::Everything, ""));
+        assert!(!reset_allowed(ResetLevel::Everything, "RESE"));
+        assert!(reset_allowed(ResetLevel::Everything, " reset "));
     }
 }

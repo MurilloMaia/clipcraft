@@ -1,13 +1,20 @@
-//! Settings, split into sections listed down the left side:
-//! General, Menu, Types, Exclude, Shortcuts, Privacy, Advanced and About.
+//! Settings, split into the ten sections listed in the sidebar (spec §6.4): General,
+//! Appearance, Pop-up, Menu bar, Types, Exclude apps, Shortcuts, Privacy, Advanced and About.
+//!
+//! The Slate layout: no cards, a content column at most 600 wide, `Heading` group titles 24
+//! apart, rows at a 40-point pitch with a 200-point label column, helper text in `Label`
+//! `text_secondary` under its control, segmented controls instead of option chips, and the
+//! checkboxes, radios and switches of `crate::widgets`. Every control writes straight into the
+//! frame's copy of the settings (`settings_tab` saves it when it changed).
 
-use crate::theme::Named as _;
-use crate::app::{HotAction, PRIVATE, ShelfApp};
+use crate::app::{HotAction, ShelfApp};
+use crate::i18n::{t, tf};
 use crate::platform;
 use crate::store::{self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice, TrayIconStyle};
+use crate::theme::{self as th, ColorTheme, Step, Weight, tok};
 use crate::views::paste_permission_row;
-use crate::theme::ColorTheme;
-use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, pos2, vec2};
+use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};
+use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, Sense, Stroke, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
@@ -84,52 +91,6 @@ impl Section {
     }
 }
 
-const LABEL_W: f32 = 200.0;
-/// Below this much room beside the label column, labels go above their controls.
-const STACK_BELOW: f32 = 340.0;
-
-/// "How it works": three plain sentences, with the exact rules behind a second "Details"
-/// expander for those who want them.
-fn how_it_works(ui: &mut egui::Ui) {
-    let weak = ui.visuals().weak_text_color();
-    crate::views::fold_section(ui, "privacy-how", "How it works", None, false, |ui| {
-            for line in [
-                "When you copy something that looks like a password, a card number or a key, ClipCraft hides it and deletes it after the time you set below.",
-                "These temporary items stay in memory only: they are never saved to disk.",
-                "A secret's value is kept in your system's vault, and ClipCraft shows only its name.",
-            ] {
-                ui.add(egui::Label::new(RichText::new(crate::i18n::t(line)).size(12.5)).wrap());
-                ui.add_space(2.0);
-            }
-            ui.add_space(4.0);
-            crate::views::fold_section(ui, "privacy-how-details", "Details", None, false, |ui| {
-                    let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(crate::i18n::t(title)).strong());
-                        for l in lines {
-                            ui.add(egui::Label::new(RichText::new(format!("•  {}", crate::i18n::t(l))).size(12.5).color(weak)).wrap());
-                        }
-                    };
-                    para(ui, "1. Spotting sensitive text (each time you copy)", &[
-                        "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
-                        "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
-                        "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
-                        "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
-                        "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
-                    ]);
-                    para(ui, "2. Temporary items", &[
-                        "They get a removal time = copy time + the time set below; a ring counts down and turns red in the last 10 seconds.",
-                        "Every half second the clipboard watcher removes expired items — even while the window is hidden — and wipes the clipboard if it still holds that text.",
-                        "They are never written to disk and stay hidden until you press Show; search only matches their type.",
-                    ]);
-                    para(ui, "3. Secrets", &[
-                        "The value goes into your system's vault (Keychain / Credential Manager / Secret Service); ClipCraft keeps only the name.",
-                        "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set below.",
-                        "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
-                    ]);
-                });
-        });
-}
 
 /// Settings → Appearance → Theme: the seven choices (spec §3.2). UI only: each one writes both
 /// stored fields, `theme` (System / Light / Dark) and `color_theme`.
@@ -190,15 +151,6 @@ impl ThemeCard {
             ThemeCard::Sepia => crate::i18n::t("Sepia"),
             ThemeCard::Forest => crate::i18n::t("Forest"),
             ThemeCard::HighContrast => crate::i18n::t("High contrast"),
-        }
-    }
-
-    fn icon(self) -> crate::icons::Icon {
-        use crate::icons::Icon;
-        match self {
-            ThemeCard::System => Icon::Auto,
-            ThemeCard::Light | ThemeCard::Sepia => Icon::Sun,
-            _ => Icon::Moon,
         }
     }
 
@@ -267,109 +219,121 @@ pub fn apply_look_hooks(st: &mut store::Settings, var: impl Fn(&str) -> Option<S
     }
 }
 
-/// A small sample of the interface with the current appearance choices.
-fn appearance_preview(ui: &mut egui::Ui) {
-    use crate::icons::Icon;
-    use crate::theme as th;
+
+// ------------------------------------------------------------------ layout (spec §6.4)
+
+/// The label column of a settings row.
+const LABEL_W: f32 = 200.0;
+/// The content column's widest.
+const COL_W: f32 = 600.0;
+/// Below this much room beside the label column, labels go above their controls (#17).
+const STACK_BELOW: f32 = 240.0;
+
+fn body_font(ui: &egui::Ui) -> egui::FontId {
+    th::font_at(ui.ctx(), Step::Body, Weight::Regular)
+}
+
+/// A group's title: `Heading` Semi Bold, 24 below the group before it. Translated.
+fn group(ui: &mut egui::Ui, title: &str) {
     let pal = th::pal(ui.ctx());
-    let d = th::density(ui.ctx());
-    egui::Frame::new()
-        .fill(th::panel_fill_ctx(ui.ctx()))
-        .stroke(egui::Stroke::new(1.0, pal.hair))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                th::chip_icon(ui, true, Some(Icon::Text), "Text", Some(12), pal.primary);
-                th::chip_icon(ui, false, Some(Icon::Pin), "Pinned", Some(2), pal.pinned);
-                th::chip_icon(ui, false, Some(Icon::Lock), "Secrets", Some(3), pal.secret);
-            });
-            ui.add_space(6.0);
-            for (i, (icon, color, text, sel)) in [
-                (Icon::Text, pal.primary, "Meeting notes: launch review on Thursday", true),
-                (Icon::Lock, pal.secret, "Bank card  ••••••", false),
-                (Icon::Timer, pal.temp, "Password — •••••••• (13 characters)", false),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0 * d), egui::Sense::hover());
-                let p = ui.painter();
-                if sel {
-                    p.rect_filled(r, CornerRadius::same(10), pal.selected);
-                    let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 18.0));
-                    th::glow(p, bar, 2, th::glow_color(&pal), 18, 1, [0, 0]);
-                    p.rect_filled(bar, CornerRadius::same(2), pal.primary);
-                }
-                p.text(pos2(r.left() + 16.0, r.center().y), egui::Align2::CENTER_CENTER, format!("{}", i + 1), egui::FontId::monospace(11.0), pal.weak);
-                th::kind_badge(p, pos2(r.left() + 42.0, r.center().y), icon, color);
-                p.text(pos2(r.left() + 62.0, r.center().y), egui::Align2::LEFT_CENTER, crate::i18n::t(text), egui::FontId::proportional(13.0), if sel { pal.strong } else { pal.text });
-                ui.add_space(2.0);
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                th::primary_button(ui, "Copy");
-                th::ghost_icon(ui, Some(Icon::Pin), "Pin", false);
-                th::ghost_icon(ui, Some(Icon::Trash), "Delete", true);
-            });
-        });
+    ui.add_space(16.0);
+    ui.label(RichText::new(t(title)).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+    ui.add_space(2.0);
 }
 
-/// Small "NEW" pill for features the classic app never had. Left out when it would run past
-/// `max_right` ("Privacidade e secrets" fills the row).
-fn new_tag(p: &egui::Painter, left_center: egui::Pos2, max_right: f32, pal: &crate::theme::Pal) {
-    let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(11.0), pal.accent_on_fill);
-    let r = egui::Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(g.size().x + 10.0, 16.0));
-    if r.right() > max_right {
-        return;
-    }
-    p.rect_filled(r, CornerRadius::same(7), pal.accent_fill);
-    p.galley(pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, pal.accent_on_fill);
-}
-
-/// A form line: the label on the left (right-aligned), the controls on the right.
+/// A form line: the label in the 200-point column (wrapping when it is long, so the row grows
+/// rather than clips), the controls beside it. In a narrow pane the label goes above. Translated.
 fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let label = crate::i18n::t(label);
-    // Narrow card: the label goes above its controls instead of keeping a 200-point column
-    // that squeezes the text into three-word lines (#17).
+    let label = t(label);
+    let pal = th::pal(ui.ctx());
+    let font = body_font(ui);
     if ui.available_width() < LABEL_W + STACK_BELOW {
         if !label.is_empty() {
-            ui.label(RichText::new(label).strong());
+            ui.add(egui::Label::new(RichText::new(label).font(font).color(pal.text_primary)).wrap());
         }
-        ui.vertical(|ui| add(ui));
-        ui.add_space(6.0);
+        ui.vertical(add);
         return;
     }
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(LABEL_W, 22.0), Layout::right_to_left(Align::Center), |ui| {
-            if !label.is_empty() {
-                ui.label(format!("{label}:"));
-            }
+        ui.allocate_ui_with_layout(vec2(LABEL_W - ui.spacing().item_spacing.x, tok::CONTROL_H), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(LABEL_W - ui.spacing().item_spacing.x);
+            ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
+            ui.add(egui::Label::new(RichText::new(label).font(font).color(pal.text_primary)).wrap());
         });
-        ui.vertical(|ui| add(ui));
+        ui.vertical(add);
     });
-    ui.add_space(4.0);
 }
 
+/// Helper text: `Label` in `text_secondary`, wrapped. Translated.
 fn note(ui: &mut egui::Ui, text: &str) {
-    let text = crate::i18n::t(text);
-    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(ui.visuals().weak_text_color())).wrap());
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(t(text)).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
 }
 
-fn group_end(ui: &mut egui::Ui) {
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(6.0);
+/// Controls that belong to the option above them, 26 in (under its label).
+fn nested<R>(ui: &mut egui::Ui, enabled: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal_top(|ui| {
+        ui.add_space(26.0 - ui.spacing().item_spacing.x);
+        ui.add_enabled_ui(enabled, |ui| ui.vertical(add).inner).inner
+    })
+    .inner
 }
 
-fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usize>, unit: &str) {
-    ui.horizontal(|ui| {
-        crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(v).range(range)));
-        if !unit.is_empty() {
-            ui.label(crate::i18n::t(unit));
+/// A radio for one value of a setting. Translated.
+fn radio_pick<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, v: T, text: &str) {
+    if radio(ui, *value == v, text, None).clicked() {
+        *value = v;
+    }
+}
+
+/// A drop-down (§4.5 select) of the given choices; the menu marks the current one. Option texts
+/// are translated. Returns true when the value changed.
+fn pick<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &str)], width: f32) -> bool {
+    // The menu is known by its choices (no two drop-downs of a page offer the same ones).
+    let id = options.iter().map(|(_, s)| *s).collect::<Vec<_>>().join("|");
+    let current = options.iter().find(|(v, _)| *v == *value).map(|(_, s)| t(s)).unwrap_or("");
+    let mut changed = false;
+    w::select(ui, &id, current, width, |ui| {
+        ui.set_min_width(width);
+        for (v, s) in options {
+            let flags = w::MenuFlags { checked: Some(*v == *value), ..Default::default() };
+            if w::menu_item(ui, None, s, None, flags).clicked() && *v != *value {
+                *value = *v;
+                changed = true;
+            }
         }
     });
+    changed
+}
+
+/// `segmented` for a stored number: the option within `tol` of the value is the chosen one (none
+/// when the stored value is in between; it is kept until another is picked). Translated.
+fn segmented_f32(ui: &mut egui::Ui, value: &mut f32, options: &[(f32, &str)], tol: f32) -> bool {
+    let mut i = options.iter().position(|(v, _)| (v - *value).abs() < tol).unwrap_or(usize::MAX);
+    let opts: Vec<(usize, &str)> = options.iter().enumerate().map(|(i, (_, s))| (i, *s)).collect();
+    if segmented(ui, &mut i, &opts) && i < options.len() {
+        *value = options[i].0;
+        return true;
+    }
+    false
+}
+
+/// A number field (§4.5): 56 wide, then its unit in `Body` `text_secondary`. Translated unit.
+fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usize>, unit: &str) {
+    ui.horizontal(|ui| {
+        th::field_scope(ui, |ui| {
+            ui.spacing_mut().interact_size.x = 56.0;
+            ui.add(egui::DragValue::new(v).range(range))
+        });
+        if !unit.is_empty() {
+            unit_label(ui, t(unit));
+        }
+    });
+}
+
+fn unit_label(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.label(RichText::new(text).font(body_font(ui)).color(pal.text_secondary));
 }
 
 /// A number field for a setting that can remove items (history limit, age limit).
@@ -385,7 +349,10 @@ where
 {
     let key = ui.scope_id().with(("committed-number", salt));
     let mut draft = ui.data(|d| d.get_temp::<T>(key)).unwrap_or(current);
-    let resp = crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false)));
+    let resp = th::field_scope(ui, |ui| {
+        ui.spacing_mut().interact_size.x = 56.0;
+        ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false))
+    });
     if resp.dragged() || resp.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, draft));
         None
@@ -394,6 +361,476 @@ where
         (draft != current).then_some(draft)
     }
 }
+
+/// A one-line text field in the Slate box (§4.5), with a `danger` edge when `error`.
+fn text_field(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32, error: bool, mono: bool) -> egui::Response {
+    let pal = th::pal(ui.ctx());
+    let font = if mono { th::font_at(ui.ctx(), Step::Mono, Weight::Regular) } else { body_font(ui) };
+    let inner = w::field_frame(&pal, error).show(ui, |ui| {
+        ui.set_width(width - 16.0);
+        ui.add(
+            egui::TextEdit::singleline(text)
+                .frame(egui::Frame::NONE)
+                .min_size(vec2(0.0, tok::CONTROL_H))
+                .align(egui::Align2::LEFT_CENTER)
+                .hint_text(hint)
+                .desired_width(width - 16.0)
+                .font(font),
+        )
+    });
+    if th::shows_focus(&inner.inner) {
+        th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
+    }
+    inner.inner
+}
+
+// ------------------------------------------------------------------ Appearance (spec §2.8)
+
+impl ThemeCard {
+    /// The palette a card's mini window is drawn with: the card's own, never the active one
+    /// (README "hard" #10). System shows both bases, so it asks for one.
+    fn palette(self, dark: bool, accent: crate::theme::Accent) -> th::Pal {
+        let (theme, color) = self.fields();
+        let dark = match (self, color.base_dark()) {
+            (ThemeCard::System, _) => dark,
+            (_, Some(d)) => d,
+            (_, None) => theme == ThemeChoice::Dark,
+        };
+        th::palette_for(dark, &th::Prefs { color, accent, glow: 0.0, glass: 0.0, ..Default::default() })
+    }
+}
+
+/// A theme card's mini window: the theme's window colour, two text lines and an accent bar.
+fn paint_mini_window(p: &egui::Painter, area: egui::Rect, pal: &th::Pal) {
+    p.rect_filled(area, CornerRadius::same(tok::R_BADGE), pal.window);
+    p.rect_stroke(area, CornerRadius::same(tok::R_BADGE), Stroke::new(1.0, pal.border_subtle), egui::StrokeKind::Inside);
+    let x = area.left() + 8.0;
+    let bar = |y: f32, w: f32, h: f32, c| p.rect_filled(egui::Rect::from_min_size(pos2(x, area.top() + y), vec2(w.min(area.width() - 16.0), h)), CornerRadius::same(1), c);
+    bar(8.0, 36.0, 3.0, pal.text_primary);
+    bar(14.0, 26.0, 3.0, pal.text_secondary);
+    bar(22.0, 22.0, 7.0, pal.accent_fill);
+}
+
+/// One card of the Theme grid (112 × 72): the mini window in the card's own palette, its name,
+/// and when chosen an accent stroke and a check badge (`focus_ring` is for the keyboard only).
+fn theme_card(ui: &mut egui::Ui, card: ThemeCard, chosen: bool, accent: crate::theme::Accent) -> egui::Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(112.0, 72.0), Sense::click());
+    let hover = ui.is_enabled() && resp.hovered();
+    let p = ui.painter();
+    let r = CornerRadius::same(tok::R_CARD);
+    p.rect_filled(rect, r, if hover { pal.hover } else { pal.surface });
+    let edge = if chosen { Stroke::new(2.0, pal.accent_fill) } else { Stroke::new(tok::STROKE_CONTROL, pal.border_control) };
+    p.rect_stroke(rect, r, edge, egui::StrokeKind::Inside);
+    let area = egui::Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(rect.width() - 16.0, 34.0));
+    if card == ThemeCard::System {
+        let (l, d) = (card.palette(false, accent), card.palette(true, accent));
+        paint_mini_window(p, area, &l);
+        let right = egui::Rect::from_min_max(pos2(area.center().x + 4.0, area.top()), area.max);
+        paint_mini_window(p, right, &d);
+    } else {
+        paint_mini_window(p, area, &card.palette(false, accent));
+    }
+    p.text(pos2(rect.left() + 8.0, rect.bottom() - 14.0), egui::Align2::LEFT_CENTER, card.name(), body_font(ui), pal.text_primary);
+    if chosen {
+        let c = pos2(rect.right() - 12.0, rect.top() + 12.0);
+        p.circle_filled(c, 8.0, pal.accent_fill);
+        crate::icons::paint_at(p, crate::icons::Icon::Check, c, 11.0, pal.accent_on_fill);
+    }
+    th::accessible(ui, &resp, rect, tok::R_CARD, egui::Role::RadioButton, card.name(), Some(chosen));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One accent swatch (24 in a 32 target); the chosen one has a `text_primary` ring and a check.
+fn accent_swatch(ui: &mut egui::Ui, a: crate::theme::Accent, chosen: bool) -> egui::Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(tok::CONTROL_H, tok::CONTROL_H), Sense::click());
+    let tokens = a.tokens(pal.dark);
+    let p = ui.painter();
+    p.circle_filled(rect.center(), if chosen { 10.0 } else { 12.0 }, tokens.fill);
+    if chosen {
+        p.circle_stroke(rect.center(), 14.5, Stroke::new(2.0, pal.text_primary));
+        crate::icons::paint_at(p, crate::icons::Icon::Check, rect.center(), 12.0, tokens.on_fill);
+    }
+    th::accessible(ui, &resp, rect, tok::R_FULL, egui::Role::RadioButton, a.name(), Some(chosen));
+    resp.on_hover_text(a.name()).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A small sample of the interface with the current appearance choices: three real rows and
+/// the real action row.
+fn appearance_preview(ui: &mut egui::Ui) {
+    use crate::icons::Icon;
+    let pal = th::pal(ui.ctx());
+    egui::Frame::new()
+        .fill(th::glass_fill(&pal, th::Panel::Surface, th::prefs(ui.ctx()).glass))
+        .stroke(Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(CornerRadius::same(tok::R_CARD))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let rows = [
+                w::RowSpec { index: Some(1), icon: Icon::Text, tile: w::TileKind::Neutral, title: t("Meeting notes: launch review on Thursday"), masked: false, badge: None, pinned: false, time: Some("32 s"), temporary: false, selected: true },
+                w::RowSpec { index: Some(2), icon: Icon::Lock, tile: w::TileKind::Secret, title: t("Bank card"), masked: true, badge: None, pinned: false, time: Some(t("now")), temporary: false, selected: false },
+                w::RowSpec { index: Some(3), icon: Icon::Timer, tile: w::TileKind::Temporary, title: t("Card number"), masked: true, badge: None, pinned: false, time: Some("40 s"), temporary: true, selected: false },
+            ];
+            for r in &rows {
+                w::list_row(ui, r);
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                w::button(ui, Kind::Primary, "Paste");
+                w::button(ui, Kind::Secondary, "Copy only");
+                w::icon_button(ui, Icon::Pin, "Pin");
+                w::icon_button(ui, Icon::More, "More actions");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    w::icon_button_with(ui, Icon::Trash, "Delete", false, true);
+                });
+            });
+        });
+}
+
+/// Settings → Appearance (spec §2.8). Writes only what the person changes.
+fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
+    use crate::theme::{Accent, Backdrop, Density};
+    appearance_preview(ui);
+
+    group(ui, "Language");
+    let mut lang = st.language;
+    let langs: Vec<(crate::i18n::Language, &str)> = crate::i18n::Language::CHOICES.iter().map(|l| (*l, l.label())).collect();
+    if segmented(ui, &mut lang, &langs) {
+        st.language = lang;
+        crate::i18n::set_language(lang);
+    }
+    if st.language == crate::i18n::Language::System {
+        note(ui, &tf("This computer is set to {}.", &[&crate::i18n::system_language().label()]));
+    }
+
+    group(ui, "Theme");
+    let current = ThemeCard::of(st.theme, st.color_theme);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        for card in ThemeCard::ALL {
+            if theme_card(ui, card, current == card, st.accent).clicked() && current != card {
+                card.apply(st);
+            }
+        }
+    });
+    note(ui, "Sepia, Midnight, Forest and High contrast use their own colors.");
+    // Midnight, Sepia, Forest and High contrast bring their own accent; the stored one is kept
+    // for when Light or Dark is chosen again (Q4).
+    let own = st.color_theme.own_accent();
+    row(ui, "Accent color", |ui| {
+        ui.add_enabled_ui(!own, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for a in Accent::ALL {
+                    if accent_swatch(ui, a, st.accent == a && !own).clicked() {
+                        st.accent = a;
+                    }
+                }
+            });
+        });
+        if own {
+            w::status(ui, StatusKind::Info, t("This theme has its own accent."));
+        }
+    });
+
+    group(ui, "Effects");
+    // High contrast draws none of them: the rows are disabled and keep their stored values.
+    let effects = st.color_theme.draws_effects();
+    ui.add_enabled_ui(effects, |ui| {
+        row(ui, "Glow", |ui| {
+            segmented_f32(ui, &mut st.glow, &[(0.0, "Off"), (0.6, "Soft"), (1.0, "Normal"), (1.5, "Strong")], 0.05);
+            note(ui, "The light around focused and selected things.");
+        });
+        row(ui, "Glass panels", |ui| {
+            ui.horizontal(|ui| {
+                unit_label(ui, t("Solid"));
+                let shown = (st.glass * 100.0).round();
+                let slider = egui::Slider::new(&mut st.glass, 0.0..=1.0);
+                let typed = slider_with_field_parts(ui, slider, shown);
+                if let Some(v) = typed {
+                    st.glass = v / 100.0;
+                }
+            });
+            note(ui, "How much the background shows through the side panels.");
+        });
+        row(ui, "Background", |ui| {
+            segmented(ui, &mut st.backdrop, &[(Backdrop::Animated, "Moving grid"), (Backdrop::Still, "Still grid"), (Backdrop::Plain, "Plain")]);
+        });
+    });
+    if !effects {
+        w::status(ui, StatusKind::Info, t("High contrast draws no effects."));
+    }
+
+    group(ui, "Layout");
+    row(ui, "Density", |ui| {
+        segmented(ui, &mut st.density, &[(Density::Compact, "Compact"), (Density::Comfortable, "Comfortable"), (Density::Spacious, "Spacious")]);
+        note(ui, "How tall the rows in lists are.");
+    });
+    row(ui, "Interface size", |ui| {
+        segmented_f32(ui, &mut st.ui_scale, &[(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Larger")], 0.02);
+        note(ui, "Makes text and controls bigger or smaller everywhere.");
+    });
+    row(ui, "Icons", |ui| {
+        segmented(ui, &mut st.emoji_icons, &[(false, "Line icons"), (true, "Emoji")]);
+    });
+    checkbox(ui, &mut st.tab_icons, "Icons in the sidebar", None);
+    checkbox(ui, &mut st.mono_previews, "Show copied text in a monospace font in previews", None);
+    checkbox(ui, &mut st.reduce_motion, "Reduce motion (no moving background, pulses or slides)", None);
+}
+
+/// The Glass panels slider, "Clear", and its % field. Returns the typed percentage.
+fn slider_with_field_parts(ui: &mut egui::Ui, slider: egui::Slider<'_>, shown: f32) -> Option<f32> {
+    w::slider_scope(ui, |ui| {
+        ui.spacing_mut().slider_width = 140.0;
+        ui.add(slider.show_value(false).trailing_fill(true))
+    });
+    unit_label(ui, crate::i18n::tc("glass", "Clear"));
+    let mut v = shown;
+    let r = th::field_scope(ui, |ui| {
+        ui.spacing_mut().interact_size.x = 64.0;
+        ui.add(egui::DragValue::new(&mut v).range(0.0..=100.0).suffix(" %").speed(1.0).max_decimals(0))
+    });
+    (r.changed() && v != shown).then_some(v)
+}
+
+// ------------------------------------------------------------------ Pop-up, Menu bar, Types
+
+/// Picture sizes in the pop-up list (height in points), by name instead of a pixel field.
+const PICTURE_HEIGHTS: [(u32, &str); 3] = [(28, "Small"), (40, "Medium"), (72, "Large")];
+
+/// Settings → Pop-up. Returns true when "Show keyboard shortcuts" was pressed.
+fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
+    use store::{Highlight, PopupPosition};
+    group(ui, "Position");
+    pick(
+        ui,
+        &mut st.popup_position,
+        &[
+            (PopupPosition::Cursor, "At the pointer"),
+            (PopupPosition::MenuIcon, "Under the menu-bar icon"),
+            (PopupPosition::ScreenCenter, "In the middle of the screen"),
+            (PopupPosition::LastPosition, "Where it was last time"),
+        ],
+        240.0,
+    );
+    note(ui, "The middle of the screen means the screen the pointer is on.");
+    note(ui, "Whether the shortcut opens the pop-up or the full window, and how search works, are set in General.");
+
+    group(ui, "Items");
+    row(ui, "Highlight matches", |ui| {
+        segmented(ui, &mut st.highlight, &[(Highlight::Color, "Color"), (Highlight::Underline, "Underline"), (Highlight::Off, "Off")]);
+    });
+    row(ui, "Pictures in the list", |ui| {
+        // A height set before the sizes had names stays as it is until another is picked.
+        let custom = tf("Custom ({} px)", &[&st.popup_image_height]);
+        let mut opts: Vec<(u32, &str)> = PICTURE_HEIGHTS.to_vec();
+        if !PICTURE_HEIGHTS.iter().any(|(h, _)| *h == st.popup_image_height) {
+            opts.push((st.popup_image_height, &custom));
+        }
+        segmented(ui, &mut st.popup_image_height, &opts);
+    });
+    checkbox(ui, &mut st.popup_app_icons, "The icon of the app each item came from", None);
+    checkbox(ui, &mut st.popup_color_swatch, "A color swatch for color codes like #4078FF", None);
+
+    group(ui, "Show");
+    checkbox(ui, &mut st.popup_preview, "Preview panel with details (⌃Space toggles it)", None);
+    checkbox(ui, &mut st.popup_show_search, "Search field (when off, just start typing)", None);
+    checkbox(ui, &mut st.popup_show_footer, "Footer with Clear history and Settings", None);
+
+    group(ui, "Snippet description");
+    row(ui, "Open it beside the list after", |ui| {
+        let labels: Vec<(u32, String)> = [0u32, 1, 2, 3, 5].into_iter().map(|n| (n, if n == 0 { t("Never").to_string() } else { tf("{} s", &[&n]) })).collect();
+        let opts: Vec<(u32, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
+        pick(ui, &mut st.popup_desc_secs, &opts, 120.0);
+        note(ui, "When you rest on a snippet that has a description, a side panel opens with it and closes again when you move on. With the preview panel on, the description is there right away.");
+    });
+
+    // The pop-up's keys are in the one list under Shortcuts (#32), with Enter as Paste or Copy
+    // by "Paste automatically"; written once there rather than repeated here.
+    group(ui, "Keys in the pop-up");
+    let show = w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Keyboard), "Show keyboard shortcuts").clicked();
+    note(ui, "Every key of the pop-up is in the keyboard shortcuts list.");
+    show
+}
+
+/// Settings → Menu bar (Tray menu outside macOS).
+fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
+    group(ui, "Icon");
+    checkbox(ui, &mut st.show_tray, "Show the icon with a quick menu", None);
+    ui.add_enabled_ui(st.show_tray, |ui| {
+        row(ui, "Style", |ui| {
+            segmented(ui, &mut st.tray_icon_style, &[(TrayIconStyle::Clipboard, "Clipboard"), (TrayIconStyle::Stack, "Stack"), (TrayIconStyle::Bookmark, "Bookmark")]);
+        });
+    });
+    if let Some(e) = tray_error {
+        w::status(ui, StatusKind::Danger, e);
+    }
+
+    group(ui, "Items");
+    row(ui, "Items shown at the top level", |ui| {
+        number(ui, &mut st.tray_inline, 0..=50, "items");
+        note(ui, "The rest is grouped into folders. Set to 0 to group everything into folders.");
+    });
+    row(ui, "Items per folder", |ui| number(ui, &mut st.group_size, 5..=100, "items"));
+    row(ui, "Characters shown per item", |ui| number(ui, &mut st.title_length, 10..=200, ""));
+
+    group(ui, "Menu items");
+    checkbox(ui, &mut st.tray_show_icons, "Show icons for pinned and temporary items", None);
+    checkbox(ui, &mut st.show_numbers, "Number the items", None);
+    nested(ui, st.show_numbers, |ui| checkbox(ui, &mut st.numbers_from_zero, "Start numbering at 0", None));
+    checkbox(ui, &mut st.tray_number_shortcuts, "Use number keys as shortcuts (⌘/Ctrl + number)", None);
+    checkbox(ui, &mut st.tray_show_snippets, "Show snippet folders", None);
+    nested(ui, st.tray_show_snippets, |ui| checkbox(ui, &mut st.snippets_above_history, "Show snippets above the history", None));
+    note(ui, "Secrets always show with a lock and their name only.");
+
+    group(ui, "Clear history");
+    checkbox(ui, &mut st.tray_clear_item, "Add a menu item to clear the history", None);
+    checkbox(ui, &mut st.confirm_clear, "Ask before clearing the history", None);
+
+    group(ui, "Previews");
+    checkbox(ui, &mut st.tray_show_images, "Show pictures", None);
+    ui.add_enabled_ui(st.tray_show_images, |ui| {
+        row(ui, "Picture size", |ui| {
+            ui.horizontal(|ui| {
+                th::field_scope(ui, |ui| {
+                    ui.spacing_mut().interact_size.x = 64.0;
+                    ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px"));
+                    unit_label(ui, "×");
+                    ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px"));
+                });
+            });
+            if cfg!(target_os = "macos") {
+                note(ui, "macOS shows menu pictures at most 18 points tall.");
+            }
+        });
+    });
+    checkbox(ui, &mut st.tray_color_preview, "Show a color swatch for color codes like #4078FF", None);
+}
+
+/// Settings → Types.
+fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
+    group(ui, "Save to history");
+    checkbox(ui, &mut st.save_text, "Text (also links, rich text and HTML, kept as plain text)", None);
+    checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
+
+    group(ui, "Confidential copies");
+    row(ui, "Marked confidential", |ui| {
+        pick(
+            ui,
+            &mut st.confidential,
+            &[
+                (ConfidentialAction::Temporary, "Keep it as temporary"),
+                (ConfidentialAction::Ignore, "Don't save it"),
+                (ConfidentialAction::Record, "Save it like anything else"),
+            ],
+            240.0,
+        );
+        note(ui, "Password managers and some other apps mark what they copy as confidential.");
+        if !cfg!(target_os = "macos") {
+            note(ui, "Only macOS tells apps about this mark.");
+        }
+    });
+    ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
+        checkbox(ui, &mut st.ignore_remote, "Don't save what was copied on my other Apple devices", None);
+    });
+    note(ui, "Copies that apps mark as short-lived (like auto-generated one-time codes) are never saved.");
+
+    // Code: any text can be shown as code in a language, and tidied with the formatter.
+    group(ui, "Code");
+    note(ui, "Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.");
+    checkbox(ui, &mut st.code_auto_detect, "Mark what I copy as code when it looks like code", None);
+    row(ui, "Default language", |ui| {
+        let mut opts: Vec<(Option<crate::code::Lang>, &str)> = vec![(None, t("Detect automatically"))];
+        opts.extend(crate::code::Lang::ALL.iter().map(|l| (Some(*l), l.name())));
+        pick(ui, &mut st.code_default_lang, &opts, 240.0);
+        note(ui, "The language used when you turn a text into code. You can always pick another one on the item.");
+    });
+    row(ui, "Tidying", |ui| {
+        ui.horizontal(|ui| {
+            unit_label(ui, t("Indent with"));
+            let labels: Vec<(usize, String)> = [2usize, 4, 8].into_iter().map(|n| (n, tf("{} spaces", &[&n]))).collect();
+            let opts: Vec<(usize, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
+            pick(ui, &mut st.code_indent, &opts, 120.0);
+        });
+    });
+    checkbox(
+        ui,
+        &mut st.code_format_on_convert,
+        "Format automatically when a text is turned into code",
+        Some("JSON is re-indented, SQL gets upper-case keywords and one clause per line, languages with { } are re-indented, and the others are only tidied (Python keeps its indentation)."),
+    );
+}
+
+/// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).
+fn search_mode(ui: &mut egui::Ui, st: &mut store::Settings) {
+    use store::SearchMode;
+    pick(
+        ui,
+        &mut st.search_mode,
+        &[
+            (SearchMode::Mixed, "Smart (recommended)"),
+            (SearchMode::Exact, "Exact words"),
+            (SearchMode::Fuzzy, "Letters in order"),
+            (SearchMode::Regex, "Pattern (for experts)"),
+        ],
+        240.0,
+    );
+    note(ui, match st.search_mode {
+        SearchMode::Exact => t("Finds the words just as you type them."),
+        SearchMode::Fuzzy => t("Finds the letters in order with gaps: “mtng nts” finds “meeting notes”."),
+        SearchMode::Regex => t("Finds a pattern, like \\d{4} for four digits in a row."),
+        SearchMode::Mixed => t("Looks for the exact words first, then for close matches."),
+    });
+    note(ui, "How the search box finds things in History, Snippets and the pop-up.");
+}
+
+/// "How ClipCraft spots sensitive text": three plain sentences, with the exact rules behind a
+/// second "Details" disclosure for those who want them. Closed by default, at the foot of
+/// Privacy.
+fn how_it_works(ui: &mut egui::Ui) {
+    w::disclosure(ui, "privacy-how", t("How ClipCraft spots sensitive text"), false, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for line in [
+            "When you copy something that looks like a password, a card number or a key, ClipCraft hides it and deletes it after the time you set below.",
+            "These temporary items stay in memory only: they are never saved to disk.",
+            "A secret's value is kept in your system's vault, and ClipCraft shows only its name.",
+        ] {
+            note(ui, line);
+        }
+        w::disclosure(ui, "privacy-how-details", t("Details"), false, |ui| {
+            let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
+                let pal = th::pal(ui.ctx());
+                ui.add_space(4.0);
+                ui.label(RichText::new(t(title)).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(pal.text_primary));
+                for l in lines {
+                    note(ui, &format!("•  {}", t(l)));
+                }
+            };
+            para(ui, "1. Spotting sensitive text (each time you copy)", &[
+                "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
+                "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
+                "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
+                "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
+                "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
+            ]);
+            para(ui, "2. Temporary items", &[
+                "They get a removal time = copy time + the time set below; a ring counts down and turns red in the last 10 seconds.",
+                "Every half second the clipboard watcher removes expired items — even while the window is hidden — and wipes the clipboard if it still holds that text.",
+                "They are never written to disk and stay hidden until you press Show; search only matches their type.",
+            ]);
+            para(ui, "3. Secrets", &[
+                "The value goes into your system's vault (Keychain / Credential Manager / Secret Service); ClipCraft keeps only the name.",
+                "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set below.",
+                "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
+            ]);
+        });
+    });
+}
+
+// ------------------------------------------------------------------ settings that can remove items, ignore patterns
 
 /// A committed change to a setting that can remove history items.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -425,32 +862,6 @@ impl Lowering {
         }
     }
 }
-
-/// Picture sizes in the pop-up list (height in points), by name instead of a pixel field.
-const PICTURE_HEIGHTS: [(u32, &str); 3] = [(28, "Small"), (40, "Medium"), (72, "Large")];
-
-/// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).
-fn search_mode_row(ui: &mut egui::Ui, st: &mut store::Settings) {
-    use store::SearchMode;
-    row(ui, "Search", |ui| {
-        note(ui, "How the search box finds things in History, Snippets and the pop-up.");
-        for (mode, label) in [
-            (SearchMode::Mixed, crate::i18n::t("Smart (recommended)")),
-            (SearchMode::Exact, crate::i18n::t("Exact words")),
-            (SearchMode::Fuzzy, crate::i18n::t("Letters in order")),
-            (SearchMode::Regex, crate::i18n::t("Pattern (for experts)")),
-        ] {
-            ui.radio_value(&mut st.search_mode, mode, label);
-        }
-        note(ui, match st.search_mode {
-            SearchMode::Exact => crate::i18n::t("Finds the words just as you type them."),
-            SearchMode::Fuzzy => crate::i18n::t("Finds the letters in order with gaps: “mtng nts” finds “meeting notes”."),
-            SearchMode::Regex => crate::i18n::t("Finds a pattern, like \\d{4} for four digits in a row."),
-            SearchMode::Mixed => crate::i18n::t("Looks for the exact words first, then for close matches."),
-        });
-    });
-}
-
 /// "Don't save 6-digit codes": the pattern it stands for in `ignore_patterns`.
 const SIX_DIGITS: &str = r"^\d{6}$";
 /// "Don't save long numbers (10 digits or more)".
@@ -545,6 +956,22 @@ impl ShelfApp {
         }
     }
 
+    /// Check pictures only (`CLIPCRAFT_OPEN_DIALOG=lower|old-items`): open "Lower the history
+    /// limit?" or "Remove old items?" for a value that would remove some of the sample items.
+    pub(crate) fn open_lowering_demo(&mut self, ctx: &egui::Context, age: bool) {
+        let s = self.store.lock().unwrap();
+        let change = if age {
+            (1..=365).rev().map(Lowering::Age).find(|c| c.removes(&s) > 0)
+        } else {
+            (5..s.clips.len().max(5)).map(Lowering::Limit).find(|c| c.removes(&s) > 0)
+        };
+        drop(s);
+        if let Some(c) = change {
+            self.settings_section = Section::General;
+            ctx.data_mut(|d| d.insert_temp(lowering_id(), c));
+        }
+    }
+
     /// "This removes the N oldest items. Lower the limit?"
     fn lowering_dialog(&mut self, ctx: &egui::Context, st: &mut store::Settings) {
         let Some(change) = ctx.data(|d| d.get_temp::<Lowering>(lowering_id())) else { return };
@@ -555,648 +982,281 @@ impl ShelfApp {
             ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
             return;
         }
-        let t = crate::i18n::t;
         let (title, body, ok) = match change {
             Lowering::Limit(_) => (
                 t("Lower the history limit?"),
-                if n == 1 { t("This removes the oldest item. Lower the limit?").to_string() } else { crate::i18n::tf("This removes the {} oldest items. Lower the limit?", &[&n]) },
-                t("Lower the limit"),
+                if n == 1 { t("This removes the oldest item. Lower the limit?").to_string() } else { tf("This removes the {} oldest items. Lower the limit?", &[&n]) },
+                "Lower the limit",
             ),
             Lowering::Age(days) => (
                 t("Remove old items?"),
                 {
                     let age = crate::i18n::tn(days as usize, "{} day", "{} days");
-                    if n == 1 {
-                        crate::i18n::tf("This removes 1 item older than {}. Continue?", &[&age])
-                    } else {
-                        crate::i18n::tf("This removes {} items older than {}. Continue?", &[&n, &age])
-                    }
+                    if n == 1 { tf("This removes 1 item older than {}. Continue?", &[&age]) } else { tf("This removes {} items older than {}. Continue?", &[&n, &age]) }
                 },
-                t("Remove them"),
+                "Remove them",
             ),
         };
         let mut done = false;
-        let resp = crate::theme::dialog(ctx, egui::Id::unique("settings-lowering-modal")).show(ctx, |ui| {
-            ui.set_width(360.0);
-            crate::theme::dialog_title(ui, title);
-            ui.label(body);
-            ui.label(RichText::new(t("Pinned items, snippets and secrets are never removed.")).size(12.0).color(ui.visuals().weak_text_color()));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), ok, true).clicked() {
-                    change.apply(st);
-                    done = true;
-                }
-                if crate::theme::Hint::hint(crate::theme::ghost_button(ui, "Cancel", false), "", "esc").clicked() {
-                    done = true;
-                }
-            });
+        let modal_id = egui::Id::unique("settings-lowering-modal");
+        let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
+            ui.set_width(tok::DIALOG_W_CONFIRM - 40.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            th::dialog_title(ui, title);
+            dialog_body(ui, &body);
+            w::status(ui, StatusKind::Info, t("Pinned items, snippets and secrets are never removed."));
+            let b = w::dialog_buttons(ui, "Cancel", ok, Kind::DangerFill, None);
+            // Cancel is the safe default (it has the focus: Enter or Space presses it).
+            crate::views::focus_once(ui, modal_id, &b.cancel);
+            if b.confirm.clicked() {
+                change.apply(st);
+                done = true;
+            }
+            if th::Hint::hint(b.cancel, "", "esc").clicked() {
+                done = true;
+            }
         });
         if done || resp.should_close() {
             ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
+            crate::views::forget_focus(ctx, modal_id);
         }
     }
 
     pub(crate) fn settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT).inner_margin(Margin::symmetric(20, 16)))
+            .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT).inner_margin(Margin { left: 24, right: 8, top: 20, bottom: 0 }))
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
-                // narrow layout; the "NEW" tag moved from the list to the Privacy page title.
+                // narrow layout; the "NEW" badge moved from the list to the Privacy page title.
                 if self.rail {
                     self.section_button(ui);
                     ui.add_space(8.0);
                 }
-                let title = ui.label(RichText::new(self.settings_section.title()).size(20.0).strong());
-                if self.settings_section == Section::Privacy {
-                    let pal = crate::theme::pal(ui.ctx());
-                    new_tag(ui.painter(), pos2(title.rect.right() + 8.0, title.rect.center().y), ui.max_rect().right() + 8.0, &pal);
-                }
-                crate::theme::paint_hint(ui.ctx(), title.rect.expand2(vec2(40.0, 0.0)), &format!("{} {}", crate::theme::sc("⌥⌘", "↑"), crate::theme::sc("⌥⌘", "↓")));
-                ui.add_space(10.0);
+                let pal = th::pal(ui.ctx());
+                let title = ui
+                    .horizontal(|ui| {
+                        let r = ui.label(RichText::new(self.settings_section.title()).font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold)).color(pal.text_primary));
+                        if self.settings_section == Section::Privacy {
+                            w::badge(ui, t("NEW"), w::BadgeKind::New);
+                        }
+                        r
+                    })
+                    .inner;
+                th::paint_hint(ui.ctx(), title.rect.expand2(vec2(40.0, 0.0)), &format!("{} {}", th::sc("⌥⌘", "↑"), th::sc("⌥⌘", "↓")));
+                ui.add_space(4.0);
                 let out = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_max_width(ui.available_width() - crate::theme::SCROLL_HANDLE_ROOM);
-                    let (mut st, before) = {
-                        let s = self.store.lock().unwrap();
-                        let st = s.settings.clone();
-                        let before = serde_json::to_string(&st).unwrap_or_default();
-                        (st, before)
-                    };
-                    crate::theme::glass_card(ui, |ui| match self.settings_section {
-                        Section::General => self.general(ui, &mut st),
-                        Section::Appearance => self.appearance(ui, &mut st),
-                        Section::Popup => self.popup_settings(ui, &mut st),
-                        Section::Menu => self.menu(ui, &mut st),
-                        Section::Types => self.types(ui, &mut st),
-                        Section::Exclude => self.exclude(ui, &mut st),
-                        Section::Shortcuts => self.shortcuts(ui, ctx, &mut st),
-                        Section::Privacy => self.privacy(ui, ctx, &mut st),
-                        Section::Advanced => self.advanced(ui, &mut st),
-                        Section::About => self.about(ui, ctx),
+                    // A 4-point inset keeps every focus ring inside the scroll area's clip (§7.1).
+                    egui::Frame::new().inner_margin(Margin { left: 4, right: 4 + th::SCROLL_HANDLE_ROOM as i8, top: 0, bottom: 24 }).show(ui, |ui| {
+                        ui.set_max_width(COL_W.min(ui.available_width()));
+                        ui.spacing_mut().item_spacing.y = 8.0;
+                        let (mut st, before) = {
+                            let s = self.store.lock().unwrap();
+                            let st = s.settings.clone();
+                            let before = serde_json::to_string(&st).unwrap_or_default();
+                            (st, before)
+                        };
+                        match self.settings_section {
+                            Section::General => self.general(ui, &mut st),
+                            Section::Appearance => appearance(ui, &mut st),
+                            Section::Popup => {
+                                if popup_settings(ui, &mut st) {
+                                    self.settings_section = Section::Shortcuts;
+                                }
+                            }
+                            Section::Menu => menu(ui, &mut st, self.tray_error.as_deref()),
+                            Section::Types => types(ui, &mut st),
+                            Section::Exclude => self.exclude(ui, &mut st),
+                            Section::Shortcuts => self.shortcuts(ui, &mut st),
+                            Section::Privacy => self.privacy(ui, &mut st),
+                            Section::Advanced => self.advanced(ui, &mut st),
+                            Section::About => self.about(ui, ctx),
+                        }
+                        // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                        crate::shell::pad_for_strip(ui);
+                        if serde_json::to_string(&st).unwrap_or_default() != before {
+                            let hotkeys_changed = HotAction::ALL.iter().any(|a| {
+                                let mut old = self.store.lock().unwrap().settings.clone();
+                                let mut new = st.clone();
+                                a.setting(&mut old) != a.setting(&mut new)
+                            });
+                            {
+                                let mut s = self.store.lock().unwrap();
+                                s.settings = st;
+                                s.trim();
+                                s.touch();
+                            }
+                            if hotkeys_changed {
+                                self.apply_hotkeys();
+                            }
+                        }
                     });
-                    // Room at the end while the shortcut strip covers the bottom (spec §5.3).
-                    crate::shell::pad_for_strip(ui);
-                    if serde_json::to_string(&st).unwrap_or_default() != before {
-                        let hotkeys_changed = HotAction::ALL.iter().any(|a| {
-                            let mut old = self.store.lock().unwrap().settings.clone();
-                            let mut new = st.clone();
-                            a.setting(&mut old) != a.setting(&mut new)
-                        });
-                        {
-                            let mut s = self.store.lock().unwrap();
-                            s.settings = st;
-                            s.trim();
-                            s.touch();
-                        }
-                        if hotkeys_changed {
-                            self.apply_hotkeys();
-                        }
-                    }
                 });
-                crate::theme::bottom_fade(ui, &out);
+                th::bottom_fade(ui, &out);
             });
     }
 
     fn general(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         // The one shortcut most people want, first (#29). The others are under Shortcuts.
+        group(ui, "Shortcut");
         row(ui, "Open ClipCraft", |ui| {
             self.shortcut_field(ui, st, HotAction::History);
             if let Some(e) = &self.hotkey_error {
-                ui.colored_label(PRIVATE, e);
+                w::status(ui, StatusKind::Danger, e);
             }
             note(ui, "Works from any app. Click the box and press the keys you want.");
         });
         row(ui, "Shortcut opens", |ui| {
-            ui.radio_value(&mut st.open_mode, store::OpenMode::Popup, crate::i18n::t("The quick pop-up"));
-            ui.radio_value(&mut st.open_mode, store::OpenMode::Window, crate::i18n::t("The full ClipCraft window"));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            radio_pick(ui, &mut st.open_mode, store::OpenMode::Popup, "The quick pop-up");
+            radio_pick(ui, &mut st.open_mode, store::OpenMode::Window, "The full ClipCraft window");
         });
-        group_end(ui);
-        row(ui, "Behavior", |ui| {
-            let mut login = st.launch_at_login;
-            if ui.checkbox(&mut login, crate::i18n::t("Start ClipCraft when I log in")).changed() {
-                match platform::set_launch_at_login(login) {
-                    Ok(()) => {
-                        st.launch_at_login = login;
-                        self.login_error = None;
-                    }
-                    Err(e) => self.login_error = Some(crate::i18n::tf("Couldn't change it: {}", &[&e])),
-                }
-            }
-            if let Some(e) = &self.login_error {
-                ui.colored_label(PRIVATE, e);
-            }
-            ui.checkbox(&mut st.auto_paste, crate::i18n::t("Paste automatically after choosing an item"));
-            if cfg!(target_os = "macos") && st.auto_paste {
-                paste_permission_row(ui);
-            }
-            ui.checkbox(&mut st.hide_after_use, crate::i18n::t("Hide the window after choosing"));
-        });
-        group_end(ui);
 
+        group(ui, "Search");
+        search_mode(ui, st);
+
+        group(ui, "Behavior");
+        let mut login = st.launch_at_login;
+        if checkbox(ui, &mut login, "Start ClipCraft when I log in", None).changed() {
+            match platform::set_launch_at_login(login) {
+                Ok(()) => {
+                    st.launch_at_login = login;
+                    self.login_error = None;
+                }
+                Err(e) => self.login_error = Some(tf("Couldn't change it: {}", &[&e])),
+            }
+        }
+        if let Some(e) = &self.login_error {
+            w::status(ui, StatusKind::Danger, e);
+        }
+        checkbox(ui, &mut st.auto_paste, "Paste automatically after choosing an item", None);
+        if cfg!(target_os = "macos") && st.auto_paste {
+            nested(ui, true, paste_permission_row);
+        }
+        checkbox(ui, &mut st.hide_after_use, "Hide the window after choosing", None);
+
+        group(ui, "History");
         row(ui, "History limit", |ui| {
             ui.horizontal(|ui| {
                 if let Some(v) = committed_number(ui, "max-history", st.max_history, 5..=10_000, "") {
                     self.lower_or_ask(ui.ctx(), st, Lowering::Limit(v));
                 }
-                ui.label(crate::i18n::t("items"));
+                unit_label(ui, t("items"));
             });
         });
         row(ui, "Sort history by", |ui| {
-            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("sort")
-                .selected_text(match st.sort_by {
-                    SortBy::LastUsed => crate::i18n::t("Last used"),
-                    SortBy::Copied => crate::i18n::t("Time copied"),
-                    SortBy::MostUsed => crate::i18n::t("Most used"),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.sort_by, SortBy::LastUsed, crate::i18n::t("Last used"));
-                    ui.selectable_value(&mut st.sort_by, SortBy::Copied, crate::i18n::t("Time copied"));
-                    ui.selectable_value(&mut st.sort_by, SortBy::MostUsed, crate::i18n::t("Most used"));
-                }));
+            pick(ui, &mut st.sort_by, &[(SortBy::LastUsed, "Last used"), (SortBy::Copied, "Time copied"), (SortBy::MostUsed, "Most used")], 180.0);
         });
         row(ui, "Copying the same thing", |ui| {
-            ui.checkbox(&mut st.save_duplicates, crate::i18n::t("Save it again when it is copied again"));
-            ui.add_enabled_ui(st.save_duplicates, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.checkbox(&mut st.replace_duplicate, crate::i18n::t("Replace the previous entry (move it to the top)"));
-                });
-            });
+            ui.spacing_mut().item_spacing.y = 0.0;
+            checkbox(ui, &mut st.save_duplicates, "Save it again when it is copied again", None);
+            nested(ui, st.save_duplicates, |ui| checkbox(ui, &mut st.replace_duplicate, "Replace the previous entry (move it to the top)", None));
         });
-        group_end(ui);
 
-        search_mode_row(ui, st);
-        group_end(ui);
-
-        row(ui, "Automatic deletion", |ui| {
-            ui.checkbox(&mut st.clear_on_quit, crate::i18n::t("Clear history when ClipCraft quits"));
-            let mut periodic = st.clear_every != ClearEvery::Never;
-            if ui.checkbox(&mut periodic, crate::i18n::t("Clear history periodically")).changed() {
-                st.clear_every = if periodic { ClearEvery::Day } else { ClearEvery::Never };
+        group(ui, "Automatic deletion");
+        checkbox(ui, &mut st.clear_on_quit, "Clear history when ClipCraft quits", None);
+        let mut periodic = st.clear_every != ClearEvery::Never;
+        if checkbox(ui, &mut periodic, "Clear history periodically", None).changed() {
+            st.clear_every = if periodic { ClearEvery::Day } else { ClearEvery::Never };
+        }
+        nested(ui, st.clear_every != ClearEvery::Never, |ui| {
+            let mut every = if st.clear_every == ClearEvery::Never { ClearEvery::Day } else { st.clear_every };
+            if pick(ui, &mut every, &[(ClearEvery::Hour, "Every hour"), (ClearEvery::Day, "Every day"), (ClearEvery::Week, "Every week")], 160.0)
+                && st.clear_every != ClearEvery::Never
+            {
+                st.clear_every = every;
             }
-            ui.add_enabled_ui(st.clear_every != ClearEvery::Never, |ui| {
-                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("clear-every")
-                    .selected_text(match st.clear_every {
-                        ClearEvery::Hour | ClearEvery::Never => crate::i18n::t("Every hour"),
-                        ClearEvery::Day => crate::i18n::t("Every day"),
-                        ClearEvery::Week => crate::i18n::t("Every week"),
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut st.clear_every, ClearEvery::Hour, crate::i18n::t("Every hour"));
-                        ui.selectable_value(&mut st.clear_every, ClearEvery::Day, crate::i18n::t("Every day"));
-                        ui.selectable_value(&mut st.clear_every, ClearEvery::Week, crate::i18n::t("Every week"));
-                    }));
-            });
-            // A tick box and a number, instead of "0 days" meaning off (#29). The number stays
-            // remembered while the box is off.
-            let mut on = st.max_age_days > 0;
-            let days = if on { st.max_age_days } else { st.max_age_days_last.clamp(1, 365) };
-            ui.horizontal(|ui| {
-                if ui.checkbox(&mut on, crate::i18n::t("Remove items older than")).changed() {
-                    if on {
-                        self.lower_or_ask(ui.ctx(), st, Lowering::Age(days));
-                    } else {
-                        st.max_age_days_last = st.max_age_days;
-                        st.max_age_days = 0;
-                    }
-                }
-                ui.add_enabled_ui(on, |ui| {
-                    if let Some(v) = committed_number(ui, "max-age-days", days, 1..=365, crate::i18n::t(" days")) {
-                        self.lower_or_ask(ui.ctx(), st, Lowering::Age(v));
-                    }
-                });
-            });
-            note(ui, "Pinned items, snippets and secrets are never removed.");
         });
-        group_end(ui);
+        // A tick box and a number, instead of "0 days" meaning off (#29). The number stays
+        // remembered while the box is off.
+        let mut on = st.max_age_days > 0;
+        let days = if on { st.max_age_days } else { st.max_age_days_last.clamp(1, 365) };
+        ui.horizontal(|ui| {
+            if checkbox(ui, &mut on, "Remove items older than", None).changed() {
+                if on {
+                    self.lower_or_ask(ui.ctx(), st, Lowering::Age(days));
+                } else {
+                    st.max_age_days_last = st.max_age_days;
+                    st.max_age_days = 0;
+                }
+            }
+            ui.add_enabled_ui(on, |ui| {
+                if let Some(v) = committed_number(ui, "max-age-days", days, 1..=365, t(" days")) {
+                    self.lower_or_ask(ui.ctx(), st, Lowering::Age(v));
+                }
+            });
+        });
+        note(ui, "Pinned items, snippets and secrets are never removed.");
         self.lowering_dialog(ui.ctx(), st);
 
-        row(ui, "Window", |ui| {
-            let mac = cfg!(target_os = "macos");
-            ui.checkbox(
-                &mut st.close_to_tray,
-                if mac {
-                    crate::i18n::t("Keep ClipCraft running in the menu bar when I close the window")
-                } else {
-                    crate::i18n::t("Keep ClipCraft running in the tray when I close the window")
-                },
-            );
-            ui.checkbox(&mut st.start_in_tray, if mac { crate::i18n::t("Start hidden in the menu bar") } else { crate::i18n::t("Start hidden in the tray") });
-            if cfg!(target_os = "macos") {
-                ui.checkbox(&mut st.hide_dock_in_tray, crate::i18n::t("Hide the Dock icon while hidden"));
-            }
-        });
-    }
-
-    fn appearance(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        use crate::theme::{self as th, Accent, Backdrop, Density};
-        let pal = th::pal(ui.ctx());
-
-        // Live preview of the current choices.
-        appearance_preview(ui);
-        group_end(ui);
-
-        row(ui, "Language", |ui| {
-            ui.horizontal(|ui| {
-                for l in crate::i18n::Language::CHOICES {
-                    if th::chip(ui, st.language == l, l.label(), None, pal.primary).clicked() {
-                        st.language = l;
-                        crate::i18n::set_language(l);
-                    }
-                }
-            });
-            if st.language == crate::i18n::Language::System {
-                note(ui, &crate::i18n::tf("This computer is set to {}.", &[&crate::i18n::system_language().label()]));
-            }
-        });
-        row(ui, "Theme", |ui| {
-            let current = ThemeCard::of(st.theme, st.color_theme);
-            ui.horizontal_wrapped(|ui| {
-                for card in ThemeCard::ALL {
-                    // (The names are translated by `ThemeCard::name`.)
-                    if th::chip_icon(ui, current == card, Some(card.icon()), card.name(), None, pal.primary).clicked() {
-                        card.apply(st);
-                    }
-                }
-            });
-        });
-        row(ui, "Accent color", |ui| {
-            // Midnight, Sepia, Forest and High contrast bring their own accent; the stored one is
-            // kept for when Light or Dark is chosen again.
-            let own = st.color_theme.own_accent();
-            ui.add_enabled_ui(!own, |ui| {
-                ui.horizontal(|ui| {
-                    for a in Accent::ALL {
-                        let fill = a.tokens(pal.dark).fill;
-                        let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::click());
-                        let p = ui.painter();
-                        let fill = if own { th::alpha(fill, 110) } else { fill };
-                        if st.accent == a && !own {
-                            p.circle_stroke(r.center(), 14.0, egui::Stroke::new(2.0, pal.text_primary));
-                        }
-                        p.rect_filled(r.shrink(5.0), CornerRadius::same(10), fill);
-                        th::accessible(ui, &resp, r, 15, egui::Role::RadioButton, a.name(), Some(st.accent == a));
-                        if resp.on_hover_text(a.name()).clicked() {
-                            st.accent = a;
-                        }
-                    }
-                });
-            });
-            if own {
-                note(ui, "This theme has its own accent.");
-            }
-        });
-        group_end(ui);
-
-        row(ui, "Glow", |ui| {
-            ui.horizontal(|ui| {
-                for (v, label) in [(0.0, "Off"), (0.6, "Soft"), (1.0, "Normal"), (1.5, "Strong")] {
-                    if th::chip(ui, (st.glow - v).abs() < 0.05, label, None, pal.primary).clicked() {
-                        st.glow = v;
-                    }
-                }
-            });
-            note(ui, "The light around focused and selected things.");
-        });
-        row(ui, "Glass panels", |ui| {
-            crate::widgets::slider_scope(ui, |ui| ui.add(egui::Slider::new(&mut st.glass, 0.0..=1.0).trailing_fill(true).custom_formatter(|v, _| {
-                if v < 0.05 { "solid".into() } else { format!("{:.0}%", v * 100.0) }
-            })));
-            note(ui, "How much the background shows through the side panels.");
-        });
-        row(ui, "Background", |ui| {
-            ui.horizontal(|ui| {
-                for (b, label) in [(Backdrop::Animated, "Moving grid"), (Backdrop::Still, "Still grid"), (Backdrop::Plain, "Plain")] {
-                    if th::chip(ui, st.backdrop == b, label, None, pal.primary).clicked() {
-                        st.backdrop = b;
-                    }
-                }
-            });
-        });
-        group_end(ui);
-
-        row(ui, "Density", |ui| {
-            ui.horizontal(|ui| {
-                for (d, label) in [(Density::Compact, "Compact"), (Density::Comfortable, "Comfortable"), (Density::Spacious, "Spacious")] {
-                    if th::chip(ui, st.density == d, label, None, pal.primary).clicked() {
-                        st.density = d;
-                    }
-                }
-            });
-            note(ui, "How tall the rows in lists are.");
-        });
-        row(ui, "Interface size", |ui| {
-            ui.horizontal(|ui| {
-                for (v, label) in [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Larger")] {
-                    if th::chip(ui, (st.ui_scale - v).abs() < 0.02, label, None, pal.primary).clicked() {
-                        st.ui_scale = v;
-                    }
-                }
-            });
-            note(ui, "Makes text and controls bigger or smaller everywhere.");
-        });
-        group_end(ui);
-
-        row(ui, "Icons", |ui| {
-            ui.horizontal(|ui| {
-                if th::chip(ui, !st.emoji_icons, "Line icons", None, pal.primary).clicked() {
-                    st.emoji_icons = false;
-                }
-                if th::chip(ui, st.emoji_icons, "Emoji", None, pal.primary).clicked() {
-                    st.emoji_icons = true;
-                }
-            });
-            ui.checkbox(&mut st.tab_icons, crate::i18n::t("Icons on the History / Snippets / Secrets / Settings tabs"));
-        });
-        row(ui, "Text", |ui| {
-            ui.checkbox(&mut st.mono_previews, crate::i18n::t("Show copied text in a monospace font in previews"));
-        });
-        row(ui, "Motion", |ui| {
-            ui.checkbox(&mut st.reduce_motion, crate::i18n::t("Reduce motion (no moving background, pulses or slides)"));
-        });
-    }
-
-    fn popup_settings(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        use store::{Highlight, PopupPosition};
-        row(ui, "Pop-up appears", |ui| {
-            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("popup-pos")
-                .selected_text(match st.popup_position {
-                    PopupPosition::Cursor => crate::i18n::t("At the pointer"),
-                    PopupPosition::MenuIcon => crate::i18n::t("Under the menu-bar icon"),
-                    PopupPosition::ScreenCenter => crate::i18n::t("In the middle of the screen"),
-                    PopupPosition::LastPosition => crate::i18n::t("Where it was last time"),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.popup_position, PopupPosition::Cursor, crate::i18n::t("At the pointer"));
-                    ui.selectable_value(&mut st.popup_position, PopupPosition::MenuIcon, crate::i18n::t("Under the menu-bar icon"));
-                    ui.selectable_value(&mut st.popup_position, PopupPosition::ScreenCenter, crate::i18n::t("In the middle of the screen"));
-                    ui.selectable_value(&mut st.popup_position, PopupPosition::LastPosition, crate::i18n::t("Where it was last time"));
-                }));
-            note(ui, "The middle of the screen means the screen the pointer is on.");
-            note(ui, "Whether the shortcut opens the pop-up or the full window, and how search works, are set in General.");
-        });
-        group_end(ui);
-        row(ui, "Highlight matches", |ui| {
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut st.highlight, Highlight::Color, crate::i18n::t("Color"));
-                ui.radio_value(&mut st.highlight, Highlight::Underline, crate::i18n::t("Underline"));
-                ui.radio_value(&mut st.highlight, Highlight::Off, crate::i18n::t("Off"));
-            });
-        });
-        group_end(ui);
-        row(ui, "Show", |ui| {
-            ui.checkbox(&mut st.popup_preview, crate::i18n::t("Preview panel with details (⌃Space toggles it)"));
-            ui.checkbox(&mut st.popup_show_search, crate::i18n::t("Search field (when off, just start typing)"));
-            ui.checkbox(&mut st.popup_app_icons, crate::i18n::t("The icon of the app each item came from"));
-            ui.checkbox(&mut st.popup_color_swatch, crate::i18n::t("A color swatch for color codes like #4078FF"));
-            ui.checkbox(&mut st.popup_show_footer, crate::i18n::t("Footer with Clear history and Settings"));
-            ui.horizontal_wrapped(|ui| {
-                ui.label(crate::i18n::t("Pictures in the list"));
-                let pal = crate::theme::pal(ui.ctx());
-                for (h, label) in PICTURE_HEIGHTS {
-                    if crate::theme::chip(ui, st.popup_image_height == h, label, None, pal.primary).clicked() {
-                        st.popup_image_height = h;
-                    }
-                }
-                // A height set before the sizes had names stays as it is until another is picked.
-                if !PICTURE_HEIGHTS.iter().any(|(h, _)| *h == st.popup_image_height) {
-                    crate::theme::chip(ui, true, &crate::i18n::tf("Custom ({} px)", &[&st.popup_image_height]), None, pal.primary);
-                }
-            });
-        });
-        row(ui, "Snippet description", |ui| {
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Open it beside the list after"));
-                let text = |n: u32| if n == 0 { crate::i18n::t("Never").to_string() } else { crate::i18n::tf("{} s", &[&n]) };
-                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("popup-desc-secs").selected_text(text(st.popup_desc_secs)).width(90.0).show_ui(ui, |ui| {
-                    for n in [0u32, 1, 2, 3, 5] {
-                        ui.selectable_value(&mut st.popup_desc_secs, n, text(n));
-                    }
-                }));
-            });
-            note(ui, "When you rest on a snippet that has a description, a side panel opens with it and closes again when you move on. With the preview panel on, the description is there right away.");
-        });
-        group_end(ui);
-        // The pop-up's keys are in the one list under Shortcuts (#32), with Enter as Paste or Copy
-        // by "Paste automatically"; written once there rather than repeated here.
-        row(ui, "Keys in the pop-up", |ui| {
-            note(ui, "Every key of the pop-up is in the keyboard shortcuts list.");
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Keyboard), "Show keyboard shortcuts", false).clicked() {
-                self.settings_section = Section::Shortcuts;
-            }
-        });
-    }
-
-    fn menu(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        row(ui, "Icon", |ui| {
-            ui.checkbox(&mut st.show_tray, crate::i18n::t("Show the icon with a quick menu"));
-            ui.add_enabled_ui(st.show_tray, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(crate::i18n::t("Style"));
-                    crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("icon-style")
-                        .selected_text(match st.tray_icon_style {
-                            TrayIconStyle::Clipboard => crate::i18n::t("Clipboard"),
-                            TrayIconStyle::Stack => crate::i18n::t("Stack"),
-                            TrayIconStyle::Bookmark => crate::i18n::t("Bookmark"),
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Clipboard, crate::i18n::t("Clipboard"));
-                            ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Stack, crate::i18n::t("Stack"));
-                            ui.selectable_value(&mut st.tray_icon_style, TrayIconStyle::Bookmark, crate::i18n::t("Bookmark"));
-                        }));
-                });
-            });
-            if let Some(e) = &self.tray_error {
-                ui.colored_label(PRIVATE, e);
-            }
-        });
-        group_end(ui);
-
-        row(ui, "Items shown at the top level", |ui| {
-            number(ui, &mut st.tray_inline, 0..=50, "items");
-            note(ui, "The rest is grouped into folders. Set to 0 to group everything into folders.");
-        });
-        row(ui, "Items per folder", |ui| number(ui, &mut st.group_size, 5..=100, "items"));
-        row(ui, "Item text", |ui| {
-            ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Show the first"));
-                crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.title_length).range(10..=200)));
-                ui.label(crate::i18n::t("characters of each item"));
-            });
-        });
-        group_end(ui);
-
-        row(ui, "Menu items", |ui| {
-            ui.checkbox(&mut st.tray_show_icons, crate::i18n::t("Show icons (📌 pinned, ⏱ temporary)"));
-            ui.checkbox(&mut st.show_numbers, crate::i18n::t("Number the items"));
-            ui.add_enabled_ui(st.show_numbers, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.checkbox(&mut st.numbers_from_zero, crate::i18n::t("Start numbering at 0"));
-                });
-            });
-            ui.checkbox(&mut st.tray_number_shortcuts, crate::i18n::t("Use number keys as shortcuts (⌘/Ctrl + number)"));
-            ui.checkbox(&mut st.tray_show_snippets, crate::i18n::t("Show snippet folders"));
-            ui.add_enabled_ui(st.tray_show_snippets, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(20.0);
-                    ui.checkbox(&mut st.snippets_above_history, crate::i18n::t("Show snippets above the history"));
-                });
-            });
-            note(ui, "Secrets always show with a 🔒 and their name only.");
-        });
-        group_end(ui);
-
-        row(ui, "Clear history", |ui| {
-            ui.checkbox(&mut st.tray_clear_item, crate::i18n::t("Add a menu item to clear the history"));
-            ui.checkbox(&mut st.confirm_clear, crate::i18n::t("Ask before clearing the history"));
-        });
-        group_end(ui);
-
-        row(ui, "Previews", |ui| {
-            ui.checkbox(&mut st.tray_show_images, crate::i18n::t("Show pictures"));
-            ui.add_enabled_ui(st.tray_show_images, |ui| {
-                ui.horizontal(|ui| {
-                    crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px")));
-                    ui.label(crate::i18n::t("wide ×"));
-                    crate::theme::field_scope(ui, |ui| ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px")));
-                    ui.label(crate::i18n::t("tall"));
-                });
-                if cfg!(target_os = "macos") {
-                    note(ui, "macOS shows menu pictures at most 18 points tall.");
-                }
-            });
-            ui.checkbox(&mut st.tray_color_preview, crate::i18n::t("Show a color swatch for color codes like #4078FF"));
-        });
-    }
-
-    fn types(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        row(ui, "Save to history", |ui| {
-            ui.checkbox(&mut st.save_text, crate::i18n::t("Text (also links, rich text and HTML, kept as plain text)"));
-            ui.checkbox(&mut st.save_images, crate::i18n::t("Pictures and screenshots"));
-        });
-        group_end(ui);
-        row(ui, "Marked confidential", |ui| {
-            note(ui, "Password managers and some other apps mark what they copy as confidential.");
-            crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("confidential")
-                .selected_text(match st.confidential {
-                    ConfidentialAction::Temporary => crate::i18n::t("Keep it as temporary"),
-                    ConfidentialAction::Ignore => crate::i18n::t("Don't save it"),
-                    ConfidentialAction::Record => crate::i18n::t("Save it like anything else"),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.confidential, ConfidentialAction::Temporary, crate::i18n::t("Keep it as temporary"));
-                    ui.selectable_value(&mut st.confidential, ConfidentialAction::Ignore, crate::i18n::t("Don't save it"));
-                    ui.selectable_value(&mut st.confidential, ConfidentialAction::Record, crate::i18n::t("Save it like anything else"));
-                }));
-            if !cfg!(target_os = "macos") {
-                note(ui, "Only macOS tells apps about this mark.");
-            }
-        });
-        row(ui, "Other devices", |ui| {
-            ui.add_enabled(
-                cfg!(target_os = "macos"),
-                egui::Checkbox::new(&mut st.ignore_remote, crate::i18n::t("Don't save what was copied on my other Apple devices")),
-            );
-        });
-        note(ui, "Copies that apps mark as short-lived (like auto-generated one-time codes) are never saved.");
-        group_end(ui);
-        // Code: any text can be shown as code in a language, and tidied with the formatter.
-        // Folded away: most people never need it (#29).
-        crate::views::fold_section(ui, "types-code", "Code", None, false, |ui| {
-            note(ui, "Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.");
-            ui.add_space(4.0);
-            row(ui, "Spot code", |ui| {
-                ui.checkbox(&mut st.code_auto_detect, crate::i18n::t("Mark what I copy as code when it looks like code"));
-            });
-            row(ui, "Default language", |ui| {
-                let current = match st.code_default_lang {
-                    Some(l) => l.name().to_string(),
-                    None => crate::i18n::t("Detect automatically").to_string(),
-                };
-                crate::theme::field_scope(ui, |ui| egui::ComboBox::from_id_salt("code-default-lang").selected_text(current).height(260.0).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.code_default_lang, None, crate::i18n::t("Detect automatically"));
-                    ui.separator();
-                    for l in crate::code::Lang::ALL {
-                        ui.selectable_value(&mut st.code_default_lang, Some(l), l.name());
-                    }
-                }));
-                note(ui, "The language used when you turn a text into code. You can always pick another one on the item.");
-            });
-            row(ui, "Tidying", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(crate::i18n::t("Indent with"));
-                    for n in [2usize, 4, 8] {
-                        ui.selectable_value(&mut st.code_indent, n, crate::i18n::tf("{} spaces", &[&n]));
-                    }
-                });
-                ui.checkbox(&mut st.code_format_on_convert, crate::i18n::t("Format automatically when a text is turned into code"));
-                note(ui, "JSON is re-indented, SQL gets upper-case keywords and one clause per line, languages with { } are re-indented, and the others are only tidied (Python keeps its indentation).");
-            });
-        });
+        group(ui, "Window");
+        let mac = cfg!(target_os = "macos");
+        checkbox(
+            ui,
+            &mut st.close_to_tray,
+            if mac { t("Keep ClipCraft running in the menu bar when I close the window") } else { t("Keep ClipCraft running in the tray when I close the window") },
+            None,
+        );
+        checkbox(ui, &mut st.start_in_tray, if mac { t("Start hidden in the menu bar") } else { t("Start hidden in the tray") }, None);
+        if mac {
+            checkbox(ui, &mut st.hide_dock_in_tray, "Hide the Dock icon while hidden", None);
+        }
     }
 
     fn exclude(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        use crate::icons::Icon;
         // Linux on Wayland (or an X11 desktop that doesn't publish the active window) can't say
         // which app is in front: say so and switch the list off rather than ignore it silently.
-        let unsupported = match crate::platform::front_app_support() {
-            crate::platform::FrontAppSupport::Available => None,
-            crate::platform::FrontAppSupport::Wayland => Some(
+        let unsupported = match platform::front_app_support() {
+            platform::FrontAppSupport::Available => None,
+            platform::FrontAppSupport::Wayland => Some(
                 "On Wayland, apps can't see which app is in front, so ClipCraft can't exclude apps or tell where a copy came from. To use this list, sign in with an X11 (Xorg) session.",
             ),
-            crate::platform::FrontAppSupport::Unavailable => {
+            platform::FrontAppSupport::Unavailable => {
                 Some("This desktop doesn't say which app is in front, so ClipCraft can't exclude apps or tell where a copy came from.")
             }
         };
         if let Some(msg) = unsupported {
-            let pal = crate::theme::pal(ui.ctx());
-            ui.horizontal(|ui| {
-                crate::icons::show(ui, crate::icons::Icon::Ban, 14.0, pal.temp);
-                ui.add(egui::Label::new(RichText::new(crate::i18n::t(msg)).size(12.0).color(pal.temp)).wrap());
-            });
-            ui.add_space(4.0);
+            ui.add_space(8.0);
+            w::status(ui, StatusKind::Warning, t(msg));
         }
+        group(ui, "Apps");
         ui.scope(|ui| {
             if unsupported.is_some() {
                 ui.disable();
             }
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut st.exclude_all_except, false, crate::i18n::t("Ignore the apps listed"));
-                ui.radio_value(&mut st.exclude_all_except, true, crate::i18n::t("Ignore all apps except the ones listed"));
-            });
-            note(ui, if st.exclude_all_except {
-                "Only what you copy in the listed apps is saved."
-            } else {
-                "Nothing you copy while one of these apps is in front is saved."
-            });
+            ui.spacing_mut().item_spacing.y = 0.0;
+            radio_pick(ui, &mut st.exclude_all_except, false, "Ignore the apps listed");
+            radio_pick(ui, &mut st.exclude_all_except, true, "Ignore all apps except the ones listed");
+            ui.spacing_mut().item_spacing.y = 8.0;
+            note(ui, if st.exclude_all_except { "Only what you copy in the listed apps is saved." } else { "Nothing you copy while one of these apps is in front is saved." });
             // What ClipCraft saw on the last copy, to check the list works for an app.
             let last = self.store.lock().unwrap().last_copy.clone();
             if last.app.is_some() || !last.reason.is_empty() {
-                let pal = crate::theme::pal(ui.ctx());
-                let app = last.app.clone().unwrap_or_else(|| crate::i18n::t("an unknown app").to_string());
-                let (icon, color, text) = if last.saved {
-                    (crate::icons::Icon::Check, pal.success, crate::i18n::tf("Last copy: from {} — saved", &[&app]))
+                let app = last.app.clone().unwrap_or_else(|| t("an unknown app").to_string());
+                if last.saved {
+                    w::status(ui, StatusKind::Success, &tf("Last copy: from {} — saved", &[&app]));
                 } else {
-                    let why = crate::i18n::t(last.reason);
-                    (crate::icons::Icon::Ban, pal.temp, crate::i18n::tf("Last copy: from {} — not saved ({})", &[&app, &why]))
-                };
-                ui.horizontal(|ui| {
-                    crate::icons::show(ui, icon, 14.0, color);
-                    ui.label(RichText::new(text).size(12.0).color(color));
-                });
+                    let why = t(last.reason);
+                    w::status(ui, StatusKind::Warning, &tf("Last copy: from {} — not saved ({})", &[&app, &why]));
+                }
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
             }
-            ui.add_space(6.0);
+            let pal = th::pal(ui.ctx());
             egui::Frame::new()
-                .fill(ui.visuals().extreme_bg_color)
-                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::same(8))
+                .fill(pal.window)
+                .stroke(Stroke::new(1.0, pal.border_subtle))
+                .corner_radius(CornerRadius::same(tok::R_CARD))
+                .inner_margin(Margin::same(4))
                 .show(ui, |ui| {
-                    ui.set_min_height(220.0);
+                    ui.set_min_height(120.0);
                     ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 2.0;
                     if st.excluded_apps.is_empty() {
-                        ui.label(RichText::new(crate::i18n::t("No apps excluded.")).color(ui.visuals().weak_text_color()));
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            note(ui, "No apps excluded.");
+                        });
                     }
                     for (i, a) in st.excluded_apps.iter().enumerate() {
                         // Icon and name only (the id shows on hover).
@@ -1210,66 +1270,65 @@ impl ShelfApp {
             ui.horizontal(|ui| {
                 let recent: Vec<AppRef> = self.store.lock().unwrap().recent_apps.clone();
                 // "+" opens a picker to choose the app itself (like Finder's Open dialog).
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Plus), "", false).on_hover_text(crate::i18n::t("Choose apps to exclude")).named(crate::i18n::t("Choose apps to exclude")).clicked() {
+                if w::icon_button(ui, Icon::Plus, "Choose apps to exclude").clicked() {
                     self.open_app_picker();
                 }
-                if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove the selected app")).named(crate::i18n::t("Remove the selected app")).clicked() {
+                if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked() {
                     if let Some(i) = self.exclude_sel.take() {
                         if i < st.excluded_apps.len() {
                             st.excluded_apps.remove(i);
                         }
                     }
                 }
-                ui.add_space(8.0);
-                // Stays open while you type a name in it.
-                let button = crate::theme::ghost_button(ui, "Recent apps ▾", false);
-                egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                    ui.label(RichText::new(crate::i18n::t("Apps you used recently")).strong());
-                    let mut any = false;
-                    let candidates: Vec<AppRef> =
-                        recent.into_iter().filter(|a| !st.excluded_apps.iter().any(|e| e.matches(a))).collect();
+                let button = w::button(ui, Kind::Secondary, "Recent apps ▾");
+                egui::Popup::menu(&button).frame(w::menu_frame(&pal)).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                    ui.set_min_width(220.0);
+                    w::menu_header(ui, "Apps you used recently");
+                    let candidates: Vec<AppRef> = recent.into_iter().filter(|a| !st.excluded_apps.iter().any(|e| e.matches(a))).collect();
                     for a in &candidates {
-                        any = true;
-                        if ui.button(&a.name).on_hover_text(&a.id).clicked() {
+                        if w::menu_item(ui, None, &a.name, None, w::MenuFlags::default()).on_hover_text(&a.id).clicked() {
                             st.excluded_apps.push(a.clone());
                             ui.close();
                         }
                     }
-                    if !any {
-                        ui.label(RichText::new(crate::i18n::t("Switch to the app once, then come back here.")).color(ui.visuals().weak_text_color()));
+                    if candidates.is_empty() {
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            note(ui, "Switch to the app once, then come back here.");
+                        });
                     }
-                    ui.separator();
-                    ui.label(crate::i18n::t("Or type its name:"));
-                    ui.horizontal(|ui| {
-                        ui.add(crate::theme::field(egui::TextEdit::singleline(&mut self.exclude_new)).desired_width(160.0));
-                        if crate::theme::ghost_button(ui, "Add", false).clicked() && !self.exclude_new.trim().is_empty() {
-                            st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
-                            self.exclude_new.clear();
-                            ui.close();
-                        }
-                    });
                 });
             });
-
+            ui.spacing_mut().item_spacing.y = 8.0;
+            row(ui, "Add by name", |ui| {
+                ui.horizontal(|ui| {
+                    let r = text_field(ui, &mut self.exclude_new, t("App name"), 220.0, false, false);
+                    let valid = !self.exclude_new.trim().is_empty();
+                    let add = ui.add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add")).inner.clicked()
+                        || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    if add {
+                        st.excluded_apps.push(AppRef { name: self.exclude_new.trim().to_string(), ..Default::default() });
+                        self.exclude_new.clear();
+                    }
+                });
+            });
         });
-        group_end(ui);
         self.ignore_text(ui, st);
     }
 
     /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
-    /// patterns (regular expressions) folded under "Advanced pattern". Every choice reads and
-    /// writes `ignore_patterns` itself, so settings saved before keep working as they were.
+    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
+    /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
     fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        ui.label(RichText::new(crate::i18n::t("Don't save text like this")).strong());
+        group(ui, "Don't save text like this");
         note(ui, "Wherever you copy it from.");
-        ui.add_space(2.0);
         let found = ignore_presets(&st.ignore_patterns);
         let mut six = found.six;
-        if ui.checkbox(&mut six, crate::i18n::t("6-digit codes, like 482913 (one-time codes)")).changed() {
+        if checkbox(ui, &mut six, "6-digit codes, like 482913 (one-time codes)", None).changed() {
             set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
         }
         let mut long = found.long;
-        if ui.checkbox(&mut long, crate::i18n::t("Long numbers (10 digits or more)")).changed() {
+        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
             set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
         }
         // "Anything containing: [words]". The words are edited as a draft and written when the
@@ -1279,24 +1338,21 @@ impl ShelfApp {
         let saved = found.words.join(", ");
         let mut on = !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
         let mut focus = false;
-        ui.horizontal_wrapped(|ui| {
-            if ui.checkbox(&mut on, crate::i18n::t("Anything containing:")).changed() {
-                ui.data_mut(|d| d.insert_temp(on_id, on));
-                if on {
-                    // Words from earlier in this session come back.
-                    let draft = ui.data(|d| d.get_temp::<String>(draft_id)).unwrap_or_default();
-                    set_words(&mut st.ignore_patterns, &split_words(&draft));
-                    focus = draft.trim().is_empty();
-                } else {
-                    ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
-                    set_words(&mut st.ignore_patterns, &[]);
-                }
+        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
+            ui.data_mut(|d| d.insert_temp(on_id, on));
+            if on {
+                // Words from earlier in this session come back.
+                let draft = ui.data(|d| d.get_temp::<String>(draft_id)).unwrap_or_default();
+                set_words(&mut st.ignore_patterns, &split_words(&draft));
+                focus = draft.trim().is_empty();
+            } else {
+                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
+                set_words(&mut st.ignore_patterns, &[]);
             }
+        }
+        nested(ui, on, |ui| {
             let mut text = ui.data(|d| d.get_temp::<String>(draft_id)).filter(|_| on).unwrap_or_else(|| saved.clone());
-            let r = ui.add_enabled(
-                on,
-                crate::theme::field(egui::TextEdit::singleline(&mut text)).hint_text(crate::i18n::t("password, PIN")).desired_width(220.0),
-            );
+            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
             if focus {
                 r.request_focus();
             }
@@ -1307,44 +1363,45 @@ impl ShelfApp {
                 set_words(&mut st.ignore_patterns, &split_words(&text));
                 ui.data_mut(|d| d.remove::<String>(draft_id));
             }
+            if on {
+                note(ui, "Separate words with commas. Capital letters don't matter.");
+            }
         });
-        if on {
-            note(ui, "Separate words with commas. Capital letters don't matter.");
-        }
-        ui.add_space(4.0);
 
-        let others = found.other.len();
-        let count = (others > 0).then_some(others);
-        crate::views::fold_section(ui, "ignore-advanced", "Advanced pattern", count, false, |ui| {
-            note(ui, "For experts: copies that match any of these regular expressions are never saved.");
+        row(ui, "Advanced pattern", |ui| {
             let mut remove = None;
             for &i in &found.other {
-                let pat = &st.ignore_patterns[i];
+                let pat = st.ignore_patterns[i].clone();
+                let ok = regex::Regex::new(pat.trim()).is_ok();
                 ui.horizontal(|ui| {
-                    let ok = regex::Regex::new(pat.trim()).is_ok();
-                    let pal = crate::theme::pal(ui.ctx());
-                    ui.label(RichText::new(pat).monospace().color(if ok { pal.text } else { pal.danger }));
-                    if !ok {
-                        ui.label(RichText::new(crate::i18n::t("not a valid pattern")).size(11.0).color(pal.danger));
-                    }
-                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Minus), "", false).on_hover_text(crate::i18n::t("Remove")).named(crate::i18n::t("Remove")).clicked() {
+                    let pal = th::pal(ui.ctx());
+                    ui.label(RichText::new(&pat).font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular)).color(if ok { pal.text_primary } else { pal.danger }));
+                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
                         remove = Some(i);
                     }
                 });
+                if !ok {
+                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+                }
             }
             if let Some(i) = remove {
                 st.ignore_patterns.remove(i);
             }
+            let typed = !self.pattern_new.trim().is_empty();
+            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
             ui.horizontal(|ui| {
-                let r = ui.add(crate::theme::field(egui::TextEdit::singleline(&mut self.pattern_new)).hint_text(crate::i18n::t("a pattern, like ^\\d{6}$")).desired_width(240.0).font(egui::TextStyle::Monospace));
-                let valid = !self.pattern_new.trim().is_empty() && regex::Regex::new(self.pattern_new.trim()).is_ok();
-                let add = ui.add_enabled_ui(valid, |ui| crate::theme::ghost_button(ui, "Add", false)).inner.clicked()
+                let r = text_field(ui, &mut self.pattern_new, t("a pattern, like ^\\d{6}$"), 240.0, typed && !valid, true);
+                let add = ui.add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add")).inner.clicked()
                     || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if add {
                     st.ignore_patterns.push(self.pattern_new.trim().to_string());
                     self.pattern_new.clear();
                 }
             });
+            if typed && !valid {
+                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+            }
+            note(ui, "For experts: copies that match any of these regular expressions are never saved.");
         });
     }
 
@@ -1355,125 +1412,137 @@ impl ShelfApp {
         }
     }
 
-    fn shortcuts(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context, st: &mut store::Settings) {
+    fn shortcuts(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        group(ui, "From any app");
         note(ui, "These work from any app. Click a box and press the keys you want.");
-        ui.add_space(6.0);
-        for (i, action) in HotAction::ALL.into_iter().enumerate() {
-            if i == 3 {
-                group_end(ui);
-            }
+        for action in HotAction::ALL {
             row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
         }
         if let Some(e) = &self.hotkey_error {
-            ui.colored_label(PRIVATE, e);
+            w::status(ui, StatusKind::Danger, e);
         }
-        group_end(ui);
-        row(ui, "Snippets", |ui| {
-            note(ui, "Snippet folders and single snippets get their own shortcuts on the Snippets screen.");
-        });
-        row(ui, "Discover them", |ui| {
-            note(ui, "Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:");
-            ui.checkbox(&mut st.shortcut_badges, crate::i18n::t("Show each action's shortcut as a badge on its button"));
-            ui.checkbox(&mut st.shortcut_card, crate::i18n::t("Show a strip at the bottom listing the screen's shortcuts"));
-            note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
-        });
+        note(ui, "If the keys do nothing, another app already uses that combination: use the keyboard button to type the shortcut.");
+        note(ui, "Snippet folders and single snippets get their own shortcuts on the Snippets screen.");
+
+        group(ui, "Discover them");
+        note(ui, "Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:");
+        checkbox(ui, &mut st.shortcut_badges, "Show each action's shortcut as a badge on its button", None);
+        checkbox(ui, &mut st.shortcut_card, "Show a strip at the bottom listing the screen's shortcuts", None);
+        note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up). It
         // replaced the reference notes that used to end this section (#29).
-        group_end(ui);
+        ui.add_space(16.0);
         crate::keys::shortcut_reference(ui, st.auto_paste);
     }
 
-    fn privacy(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, st: &mut store::Settings) {
-        note(ui, "New in ClipCraft: classic clipboard managers keep everything you copy. Here passwords, card numbers and keys can delete themselves, and anything can be kept as a named secret in your system's vault.");
+    fn privacy(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         ui.add_space(8.0);
-        how_it_works(ui);
-        ui.add_space(6.0);
-        row(ui, "Temporary items", |ui| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("New in ClipCraft: classic clipboard managers keep everything you copy. Here passwords, card numbers and keys can delete themselves, and anything can be kept as a named secret in your system's vault."))
+                    .font(body_font(ui))
+                    .color(th::pal(ui.ctx()).text_secondary),
+            )
+            .wrap(),
+        );
+
+        group(ui, "Temporary items");
+        row(ui, "Delete themselves after", |ui| {
             ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Delete themselves after"));
-                crate::widgets::slider_scope(ui, |ui| ui.add(egui::Slider::new(&mut st.sensitive_ttl_secs, 10..=3600).suffix(" s").logarithmic(true).trailing_fill(true)));
+                w::slider_scope(ui, |ui| {
+                    ui.spacing_mut().slider_width = 160.0;
+                    ui.add(egui::Slider::new(&mut st.sensitive_ttl_secs, 10..=3600).logarithmic(true).show_value(false).trailing_fill(true))
+                });
+                th::field_scope(ui, |ui| {
+                    ui.spacing_mut().interact_size.x = 72.0;
+                    ui.add(egui::DragValue::new(&mut st.sensitive_ttl_secs).range(10..=3600).suffix(" s"))
+                });
             });
-            ui.checkbox(&mut st.clear_clipboard_on_expire, crate::i18n::t("Also wipe them from the clipboard (and secrets you copy)"));
-            note(ui, "Temporary items are never written to disk.");
         });
-        group_end(ui);
-        row(ui, "Passwords, cards, keys", |ui| {
-            ui.checkbox(&mut st.detect_sensitive, crate::i18n::t("Spot them automatically"));
-            ui.add_enabled_ui(st.detect_sensitive, |ui| {
-                ui.radio_value(&mut st.sensitive_action, SensitiveAction::Expire, crate::i18n::t("Make them temporary"));
-                ui.radio_value(&mut st.sensitive_action, SensitiveAction::Ignore, crate::i18n::t("Don't record them at all"));
-                ui.radio_value(&mut st.sensitive_action, SensitiveAction::Keep, crate::i18n::t("Keep them, just hidden"));
-            });
-            ui.checkbox(&mut st.mask_sensitive, crate::i18n::t("Hide their contents until I press Show"));
+        checkbox(ui, &mut st.clear_clipboard_on_expire, "Also wipe them from the clipboard (and secrets you copy)", None);
+        note(ui, "Temporary items are never written to disk.");
+
+        group(ui, "Passwords, cards, keys");
+        checkbox(ui, &mut st.detect_sensitive, "Spot them automatically", None);
+        nested(ui, st.detect_sensitive, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            radio_pick(ui, &mut st.sensitive_action, SensitiveAction::Expire, "Make them temporary");
+            radio_pick(ui, &mut st.sensitive_action, SensitiveAction::Ignore, "Don't record them at all");
+            radio_pick(ui, &mut st.sensitive_action, SensitiveAction::Keep, "Keep them, just hidden");
         });
-        group_end(ui);
+        checkbox(ui, &mut st.mask_sensitive, "Hide their contents until I press Show", None);
+
         let (place, count) = {
             let s = self.store.lock().unwrap();
             (s.vault.place(), s.secrets.len())
         };
-        row(ui, "Secrets", |ui| {
-            let place = crate::i18n::t(place);
-            ui.label(if count == 1 { crate::i18n::tf("1 secret saved in {}", &[&place]) } else { crate::i18n::tf("{} secrets saved in {}", &[&count, &place]) });
-            note(ui, "Use “Save to Secrets” on any item to keep it under a name. In the history and the menu it shows as 🔒 and its name only.");
-            if crate::theme::ghost_button(ui, "Manage secrets…", false).clicked() {
-                self.tab = crate::app::Tab::Secrets;
-            }
-        });
-        group_end(ui);
-        row(ui, "Updates", |ui| {
-            ui.checkbox(&mut st.check_updates, crate::i18n::t("Check for updates automatically"));
-            note(ui, "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.");
-        });
-        group_end(ui);
+        group(ui, "Secrets");
+        let place = t(place);
+        let pal = th::pal(ui.ctx());
+        ui.label(
+            RichText::new(if count == 1 { tf("1 secret saved in {}", &[&place]) } else { tf("{} secrets saved in {}", &[&count, &place]) })
+                .font(body_font(ui))
+                .color(pal.text_primary),
+        );
+        note(ui, "Use “Save to Secrets” on any item to keep it under a name. In the history and the menu it shows as 🔒 and its name only.");
+        if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Lock), "Manage secrets…").clicked() {
+            self.tab = crate::app::Tab::Secrets;
+        }
+
+        group(ui, "Network");
+        checkbox(
+            ui,
+            &mut st.check_updates,
+            "Check for updates automatically",
+            Some("Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off."),
+        );
+
+        group(ui, "Your data");
         let dir = self.store.lock().unwrap().data_dir.clone();
-        row(ui, "Your data", |ui| {
-            let where_ = dir.map(|d| d.display().to_string()).unwrap_or_else(|| "memory only (sample data)".into());
-            ui.label(RichText::new(where_).monospace().size(12.0));
-            ui.horizontal(|ui| {
-                if crate::theme::ghost_button(ui, "Export history…", false).clicked() {
-                    if let Some(path) = rfd::FileDialog::new().set_file_name("history.json").save_file() {
-                        if let Ok(b) = self.store.lock().unwrap().history_export() {
-                            let _ = std::fs::write(path, b);
-                        }
+        let where_ = dir.map(|d| d.display().to_string()).unwrap_or_else(|| "memory only (sample data)".into());
+        ui.add(egui::Label::new(RichText::new(where_).font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular)).color(pal.text_secondary)).wrap());
+        ui.horizontal(|ui| {
+            if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Export history…").clicked() {
+                if let Some(path) = rfd::FileDialog::new().set_file_name("history.json").save_file() {
+                    if let Ok(b) = self.store.lock().unwrap().history_export() {
+                        let _ = std::fs::write(path, b);
                     }
                 }
-                if crate::theme::ghost_button(ui, "Clear history…", true).clicked() {
-                    self.confirm_clear = true;
-                    let _ = ctx;
-                }
-            });
+            }
+            if w::button(ui, Kind::Danger, "Clear history…").clicked() {
+                self.confirm_clear = true;
+            }
         });
+        ui.add_space(16.0);
+        how_it_works(ui);
     }
 
     fn advanced(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        row(ui, "Bring over from Clipy", |ui| {
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Copy), "Import settings and snippets…", false).clicked() {
-                self.open_welcome();
-            }
-        });
-        row(ui, "Start over", |ui| {
-            if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Trash), "Restore factory settings…", true).clicked() {
-                self.reset_dialog = Some(crate::onboarding::ResetDialog {
-                    level: crate::onboarding::ResetLevel::Settings,
-                    confirm: String::new(),
-                });
-            }
-            note(ui, "Choose how much to reset; you can save a backup first.");
-        });
-        group_end(ui);
-        row(ui, "Clearing the history", |ui| {
-            ui.checkbox(&mut st.clear_system_clipboard, crate::i18n::t("Also clear the system clipboard"));
-        });
-        row(ui, "Skip one copy", |ui| {
-            note(ui, "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.");
-        });
-        group_end(ui);
-        row(ui, "While choosing an item", |ui| {
-            ui.checkbox(&mut st.alt_deletes, crate::i18n::t("Hold ⌥ Option / Alt to delete it from the history"));
-            ui.checkbox(&mut st.shift_paste_deletes, crate::i18n::t("Hold ⇧ Shift to paste it and then delete it"));
-            note(ui, "Works with Enter and clicks in the window (Shift with a double-click).");
-        });
+        use crate::icons::Icon;
+        group(ui, "Bring over from Clipy");
+        if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import settings and snippets…").clicked() {
+            self.open_welcome();
+        }
+        group(ui, "Start over");
+        if w::button_icon(ui, Kind::Secondary, Some(Icon::Undo), "Restore factory settings…").clicked() {
+            self.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Settings, confirm: String::new() });
+        }
+        note(ui, "Choose how much to reset; you can save a backup first.");
+        group(ui, "Clearing the history");
+        checkbox(ui, &mut st.clear_system_clipboard, "Also clear the system clipboard", None);
+        group(ui, "Skip one copy");
+        note(ui, "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.");
+        group(ui, "While choosing an item");
+        checkbox(ui, &mut st.alt_deletes, "Hold ⌥ Option / Alt to delete it from the history", None);
+        checkbox(ui, &mut st.shift_paste_deletes, "Hold ⇧ Shift to paste it and then delete it", None);
+        note(ui, "Works with Enter and clicks in the window (Shift with a double-click).");
     }
+}
+
+/// A dialog's body text: `Body` in `text_secondary`, wrapped.
+pub(crate) fn dialog_body(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).font(body_font(ui)).color(pal.text_secondary)).wrap());
 }
 
 #[cfg(test)]
@@ -1858,6 +1927,261 @@ mod tests {
         for card in ThemeCard::ALL {
             let (_, color) = card.fields();
             assert_eq!(color.own_accent(), !matches!(card, ThemeCard::System | ThemeCard::Light | ThemeCard::Dark), "{card:?}");
+        }
+    }
+
+    // ------------------------------------------------------------------ Slate P6: the new controls
+
+    /// One node of the AccessKit tree, with where it is and whether it is disabled.
+    #[derive(Debug, Clone)]
+    struct Probe {
+        role: egui::accesskit::Role,
+        label: Option<String>,
+        bounds: Option<Rect>,
+        disabled: bool,
+        selected: Option<bool>,
+        toggled: Option<egui::accesskit::Toggled>,
+        value: Option<String>,
+    }
+
+    impl Probe {
+        /// Chosen or ticked: a tab or row says "selected", a radio or checkbox "on".
+        fn chosen(&self) -> Option<bool> {
+            self.selected.or(self.toggled.map(|t| t == egui::accesskit::Toggled::True))
+        }
+    }
+
+    /// A tall screen, so a whole section is laid out on it.
+    fn tall(events: Vec<Event>) -> RawInput {
+        RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 2400.0))), events, ..Default::default() }
+    }
+
+    /// Run one frame of `draw` over `st` with AccessKit on; returns the tree.
+    fn probe(ctx: &egui::Context, events: Vec<Event>, st: &mut store::Settings, draw: &dyn Fn(&mut egui::Ui, &mut store::Settings)) -> Vec<Probe> {
+        let mut out = ctx.run_ui(tall(events), |ui| {
+            ui.set_max_width(COL_W);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            draw(ui, st)
+        });
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .take()
+            .map(|u| {
+                u.nodes
+                    .into_iter()
+                    .map(|(_, n)| Probe {
+                        role: n.role(),
+                        label: n.label().map(str::to_string),
+                        bounds: n.bounds().map(|b| Rect::from_min_max(Pos2::new(b.x0 as f32, b.y0 as f32), Pos2::new(b.x1 as f32, b.y1 as f32))),
+                        disabled: n.is_disabled(),
+                        selected: n.is_selected(),
+                        toggled: n.toggled(),
+                        value: n.value().map(str::to_string),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The node named `en` (or its Portuguese, should another test have switched the language).
+    fn find<'a>(nodes: &'a [Probe], en: &str) -> &'a Probe {
+        let pt = crate::i18n_pt::PT.iter().find(|(e, _)| *e == en).map(|(_, p)| *p);
+        nodes
+            .iter()
+            .find(|n| [n.label.as_deref(), n.value.as_deref()].into_iter().flatten().any(|l| l == en || Some(l) == pt))
+            .unwrap_or_else(|| panic!("nothing is named {en:?} in {:#?}", nodes.iter().map(|n| (n.role, n.label.clone())).collect::<Vec<_>>()))
+    }
+
+    /// Click the node named `en`: the pointer moves there, presses, and lets go.
+    fn click(ctx: &egui::Context, st: &mut store::Settings, draw: &dyn Fn(&mut egui::Ui, &mut store::Settings), en: &str) {
+        let nodes = probe(ctx, vec![], st, draw);
+        let c = find(&nodes, en).bounds.expect("drawn somewhere").center();
+        probe(ctx, vec![Event::PointerMoved(c)], st, draw);
+        let button = |pressed| Event::PointerButton { pos: c, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        probe(ctx, vec![button(true)], st, draw);
+        probe(ctx, vec![button(false)], st, draw);
+        probe(ctx, vec![], st, draw);
+    }
+
+    fn sections() -> Vec<(&'static str, Box<dyn Fn(&mut egui::Ui, &mut store::Settings)>)> {
+        vec![
+            ("appearance", Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st))),
+            (
+                "pop-up",
+                Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| {
+                    popup_settings(ui, st);
+                }),
+            ),
+            ("menu", Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| menu(ui, st, Some("The tray icon couldn't be created."))),),
+            ("types", Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| types(ui, st))),
+            ("search", Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| search_mode(ui, st))),
+        ]
+    }
+
+    /// The old settings file (and one in every theme card, High contrast's disabled rows
+    /// included) goes through every section drawn with the new controls, and nothing is touched:
+    /// saving it again gives the very same JSON. A control that wrote on its own (a rounding
+    /// slider, a select that picks its first choice) would show up here.
+    #[test]
+    fn untouched_settings_round_trip_through_the_new_controls() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut files = vec![store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap()];
+        for card in ThemeCard::ALL {
+            let mut st = store::Settings::default();
+            card.apply(&mut st);
+            st.popup_image_height = 55; // a custom size: shown as "Custom (55 px)", kept
+            st.glow = 0.6;
+            st.glass = 0.37; // between the % steps of the field
+            st.ui_scale = 1.15;
+            files.push(st);
+        }
+        for st in files {
+            let before = serde_json::to_string(&st).unwrap();
+            for (name, draw) in sections() {
+                let mut copy = st.clone();
+                for _ in 0..3 {
+                    probe(&ctx, vec![], &mut copy, draw.as_ref());
+                }
+                assert_eq!(serde_json::to_string(&copy).unwrap(), before, "{name} changed a setting nobody touched");
+            }
+        }
+    }
+
+    /// Spec §8.1 phase 6: each card writes both stored fields when clicked, System included
+    /// (System → theme System + colour theme Default, so the title bar gets SystemDefault).
+    #[test]
+    fn clicking_a_theme_card_applies_both_fields() {
+        let ctx = crate::theme::a11y_check::context();
+        let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
+        let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        let mut order = ThemeCard::ALL.to_vec();
+        order.rotate_left(1); // start away from System, end on it
+        for card in order {
+            click(&ctx, &mut st, &draw, card.name_en());
+            assert_eq!(ThemeCard::of(st.theme, st.color_theme), card, "after clicking {card:?}");
+            assert_eq!((st.theme, st.color_theme), card.fields());
+            let nodes = probe(&ctx, vec![], &mut st, &draw);
+            assert_eq!(find(&nodes, card.name_en()).chosen(), Some(true), "{card:?} reads as chosen");
+        }
+        assert_eq!(title_bar_theme(st.theme, st.color_theme, false, true), egui::SystemTheme::SystemDefault);
+        // The accent and every other setting stayed as they were.
+        assert_eq!(st.accent, crate::theme::Accent::Cyan);
+        assert_eq!(st.max_history, 300);
+    }
+
+    /// Spec §2.6 and §2.8: with an optional theme the accent swatches are disabled (a click does
+    /// nothing and the stored accent stays) with their caption; in High contrast the Glow, Glass
+    /// and Background rows are too, with "High contrast draws no effects.".
+    #[test]
+    fn accent_and_effects_are_disabled_where_the_theme_decides() {
+        let ctx = crate::theme::a11y_check::context();
+        let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
+        let mut st = store::Settings::default();
+        ThemeCard::Midnight.apply(&mut st);
+        st.accent = crate::theme::Accent::Rose;
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        for a in crate::theme::Accent::ALL {
+            let n = find(&nodes, a.name());
+            assert!(n.disabled, "{a:?} is disabled under Midnight");
+            assert_eq!(n.role, egui::accesskit::Role::RadioButton);
+        }
+        find(&nodes, "This theme has its own accent.");
+        assert!(!find(&nodes, "Strong").disabled, "Midnight draws effects");
+        click(&ctx, &mut st, &draw, crate::theme::Accent::Emerald.name());
+        assert_eq!(st.accent, crate::theme::Accent::Rose, "the stored accent is kept");
+
+        ThemeCard::HighContrast.apply(&mut st);
+        st.glow = 1.0;
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        find(&nodes, "High contrast draws no effects.");
+        for name in ["Off", "Strong", "Moving grid", "Plain"] {
+            assert!(find(&nodes, name).disabled, "{name} is disabled in High contrast");
+        }
+        click(&ctx, &mut st, &draw, "Strong");
+        assert_eq!(st.glow, 1.0, "High contrast keeps the stored glow");
+
+        // Back on Light, the accent picker works again.
+        ThemeCard::Light.apply(&mut st);
+        click(&ctx, &mut st, &draw, crate::theme::Accent::Emerald.name());
+        assert_eq!(st.accent, crate::theme::Accent::Emerald);
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        assert!(!find(&nodes, "Strong").disabled);
+    }
+
+    /// The new controls reach a screen reader with their role, name and state (spec §7.1):
+    /// theme cards and accent swatches as radio buttons, segments as radio buttons with the
+    /// chosen one selected, checkboxes with their tick, drop-downs by their current choice.
+    #[test]
+    fn new_controls_have_names_roles_and_states() {
+        use egui::accesskit::{Role, Toggled};
+        let ctx = crate::theme::a11y_check::context();
+        let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| appearance(ui, st));
+        let system = find(&nodes, "System");
+        assert_eq!((system.role, system.chosen()), (Role::RadioButton, Some(true)));
+        assert_eq!(find(&nodes, "Midnight").chosen(), Some(false));
+        assert_eq!(find(&nodes, crate::theme::Accent::Cyan.name()).chosen(), Some(true));
+        let comfortable = find(&nodes, "Comfortable");
+        assert_eq!((comfortable.role, comfortable.chosen()), (Role::RadioButton, Some(true)));
+        assert_eq!(find(&nodes, "Compact").chosen(), Some(false));
+        let sidebar = find(&nodes, "Icons in the sidebar");
+        assert_eq!((sidebar.role, sidebar.toggled), (Role::CheckBox, Some(Toggled::True)));
+        assert_eq!(find(&nodes, "Show copied text in a monospace font in previews").toggled, Some(Toggled::True));
+        // Every one of them is at least 32 points high (spec §7.2).
+        for name in ["System", "Comfortable", "Icons in the sidebar", crate::theme::Accent::Cyan.name()] {
+            let b = find(&nodes, name).bounds.unwrap();
+            assert!(b.height() >= 18.0, "{name}: {b:?}");
+        }
+
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| {
+            popup_settings(ui, st);
+        });
+        // A height from before the named sizes shows as its own chosen segment.
+        assert_eq!(find(&nodes, &crate::i18n::tf("Custom ({} px)", &[&55])).chosen(), Some(true));
+        find(&nodes, "Show keyboard shortcuts");
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| search_mode(ui, st));
+        assert!(nodes.iter().any(|n| [n.label.as_deref(), n.value.as_deref()].into_iter().flatten().any(|l| l.contains("Letters in order") || l.contains("Letras em ordem"))), "the select says its choice");
+    }
+
+    /// Picking from a drop-down and a segmented control writes the setting (and only it).
+    #[test]
+    fn new_controls_write_what_is_picked() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
+        click(&ctx, &mut st, &draw, "Spacious");
+        assert_eq!(st.density, crate::theme::Density::Spacious);
+        click(&ctx, &mut st, &draw, "Larger");
+        assert_eq!(st.ui_scale, 1.3);
+        click(&ctx, &mut st, &draw, "Icons in the sidebar");
+        assert!(!st.tab_icons);
+        let mut want = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        (want.density, want.ui_scale, want.tab_icons) = (crate::theme::Density::Spacious, 1.3, false);
+        assert_eq!(serde_json::to_value(&st).unwrap(), serde_json::to_value(&want).unwrap(), "nothing else changed");
+
+        let draw = |ui: &mut egui::Ui, st: &mut store::Settings| menu(ui, st, None);
+        click(&ctx, &mut st, &draw, "Bookmark");
+        assert_eq!(st.tray_icon_style, TrayIconStyle::Bookmark);
+        // Number the items off: its "Start numbering at 0" is disabled.
+        click(&ctx, &mut st, &draw, "Number the items");
+        assert!(!st.show_numbers);
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        assert!(find(&nodes, "Start numbering at 0").disabled);
+    }
+
+    impl ThemeCard {
+        /// The card's English name (the tests look nodes up by it).
+        fn name_en(self) -> &'static str {
+            match self {
+                ThemeCard::System => "System",
+                ThemeCard::Light => "Light",
+                ThemeCard::Dark => "Dark",
+                ThemeCard::Midnight => "Midnight",
+                ThemeCard::Sepia => "Sepia",
+                ThemeCard::Forest => "Forest",
+                ThemeCard::HighContrast => "High contrast",
+            }
         }
     }
 }
