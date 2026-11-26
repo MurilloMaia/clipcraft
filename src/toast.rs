@@ -6,11 +6,27 @@
 //! starts with a plain sentence; the system's own wording, if any, goes on a second, smaller
 //! line (`detail`).
 
-use crate::theme::Named as _;
 use crate::app::ShelfApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme as th;
-use eframe::egui::{self, Align2, Color32, CornerRadius, Margin, RichText, Sense, Stroke, vec2};
+use crate::widgets;
+use eframe::egui::{self, Align2, vec2};
+
+/// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13; the status bar
+/// is 26 high until phase 3).
+pub const TOAST_Y: f32 = -(26.0 + 12.0);
+
+/// A toast's (opacity, downward offset) `age` seconds after it showed, with `left` seconds to go:
+/// in, a fade and an 8-point rise over `MOTION_BASE`; out, a fade over `MOTION_FAST`. Reduce
+/// motion keeps the fades (they move nothing) and drops the rise (spec §2.4).
+pub fn toast_motion(age: f32, left: f32, reduce: bool) -> (f32, f32) {
+    let fade_in = th::fade_secs(reduce, th::tok::MOTION_BASE);
+    let rise = th::move_secs(reduce, th::tok::MOTION_BASE);
+    let fade_out = th::fade_secs(reduce, th::tok::MOTION_FAST);
+    let opacity = (age / fade_in).min(left / fade_out).clamp(0.0, 1.0);
+    let dy = if rise > 0.0 { 8.0 * (1.0 - (age / rise).clamp(0.0, 1.0)) } else { 0.0 };
+    (opacity, dy)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ToastKind {
@@ -112,27 +128,16 @@ impl ShelfApp {
         let error = toast.kind == ToastKind::Error;
         let age = (now - toast.shown_at) as f32;
         let left = (toast.until - now) as f32;
-        let reduce = th::reduce_motion(ctx);
-        // In: 180ms rise + fade. Out: 220ms fade + small drop.
-        let (opacity, dy) = if reduce {
-            (1.0, 0.0)
-        } else if age < 0.18 {
-            let t = age / 0.18;
-            (t, 12.0 * (1.0 - t))
-        } else if left < 0.22 {
-            let t = left / 0.22;
-            (t, 6.0 * (1.0 - t))
-        } else {
-            (1.0, 0.0)
-        };
+        let (opacity, dy) = toast_motion(age, left, th::reduce_motion(ctx));
         ctx.request_repaint();
-        let (icon, icon_color, border) = match toast.kind {
-            ToastKind::Success => (Icon::Check, pal.success, th::alpha(pal.primary, 90)),
-            ToastKind::Info => (Icon::Info, pal.primary, th::alpha(pal.primary, 90)),
-            ToastKind::Error => (Icon::Warning, pal.danger, th::alpha(pal.danger, 170)),
+        let look = match toast.kind {
+            ToastKind::Success => widgets::ToastLook::Success,
+            ToastKind::Info => widgets::ToastLook::Info,
+            ToastKind::Error => widgets::ToastLook::Error,
         };
-        // Above the "Deleted · Undo" toast when that one is showing.
-        let base = if self.undo.is_some() { -96.0 } else { -46.0 };
+        let (icon, icon_color) = widgets::toast_icon(&pal, look);
+        // 12 points above the status bar; above the "Deleted · Undo" toast when that one shows.
+        let base = if self.undo.is_some() { TOAST_Y - th::tok::TOAST_H - 8.0 } else { TOAST_Y };
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("toast"))
             .anchor(Align2::CENTER_BOTTOM, vec2(0.0, base + dy))
@@ -140,35 +145,20 @@ impl ShelfApp {
             .interactable(error)
             .show(ctx, |ui| {
                 ui.set_opacity(opacity);
-                egui::Frame::new()
-                    .fill(th::alpha(pal.bg2, 245))
-                    .stroke(Stroke::new(if error { 1.5 } else { 1.0 }, border))
-                    .corner_radius(CornerRadius::same(18))
-                    .inner_margin(Margin::symmetric(16, 9))
-                    .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
-                    .show(ui, |ui| {
-                        ui.set_max_width(460.0);
-                        ui.horizontal(|ui| {
-                            icons::show(ui, icon, 15.0, icon_color);
-                            ui.vertical(|ui| {
-                                ui.add(egui::Label::new(RichText::new(&toast.msg).color(pal.strong)).wrap());
-                                if let Some(d) = &toast.detail {
-                                    ui.add(egui::Label::new(RichText::new(d).size(11.5).color(pal.weak)).wrap());
-                                }
-                            });
-                            if error {
-                                let x = icons::show(ui, Icon::Close, 13.0, pal.weak)
-                                    .interact(Sense::click())
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(crate::i18n::t("Close"))
-                                    .named(crate::i18n::t("Close"));
-                                th::focus_ring(ui.painter(), &x, x.rect.expand(3.0), 4);
-                                if x.clicked() {
-                                    close = true;
-                                }
+                widgets::toast_frame(&pal).show(ui, |ui| {
+                    ui.set_max_width(460.0);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        widgets::toast_leading_icon(ui, icon, icon_color);
+                        widgets::toast_text(ui, &toast.msg, toast.detail.as_deref());
+                        if error {
+                            // Errors stay until read; ✕ closes one sooner.
+                            if widgets::ghost_icon_button(ui, Icon::Close, "Close").clicked() {
+                                close = true;
                             }
-                        });
+                        }
                     });
+                });
             });
         if close {
             self.toast = None;
@@ -201,6 +191,26 @@ mod tests {
         assert!(long > short + 2.0, "{long}");
         assert!(hold_secs(ToastKind::Info, &"x".repeat(10_000)) <= 8.0);
         assert!(hold_secs(ToastKind::Error, &"x".repeat(200)) > hold_secs(ToastKind::Error, "x"));
+    }
+
+    /// Reduce motion (spec §2.4): the toast still fades in and out, at `MOTION_FAST`, but never
+    /// rises; with motion it rises 8 points over `MOTION_BASE`.
+    #[test]
+    fn reduce_motion_keeps_only_the_toast_fades() {
+        use th::tok::{MOTION_BASE, MOTION_FAST};
+        for age in [0.0, 0.01, 0.05, 0.2, 2.0] {
+            assert_eq!(toast_motion(age, 5.0, true).1, 0.0, "age {age}: no rise");
+        }
+        assert!(toast_motion(0.0, 5.0, true).0 < 0.01);
+        let mid = toast_motion(MOTION_FAST / 2.0, 5.0, true).0;
+        assert!(mid > 0.3 && mid < 0.7, "{mid}");
+        assert_eq!(toast_motion(MOTION_FAST, 5.0, true).0, 1.0);
+        let out = toast_motion(3.0, MOTION_FAST / 2.0, true).0;
+        assert!(out > 0.3 && out < 0.7, "{out}");
+        assert_eq!(toast_motion(0.0, 5.0, false).1, 8.0);
+        assert!(toast_motion(MOTION_BASE / 2.0, 5.0, false).1 > 0.0);
+        assert_eq!(toast_motion(MOTION_BASE, 5.0, false), (1.0, 0.0));
+        assert!(toast_motion(MOTION_FAST, 5.0, false).0 < 1.0);
     }
 
     #[test]

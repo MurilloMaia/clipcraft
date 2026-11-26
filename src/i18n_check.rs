@@ -38,6 +38,8 @@ const KEEP: &[&str] = &[
     "Alt",
     "Shift",
     "Win",
+    // A language's short name, as a badge shows it ("py")
+    "py",
 ];
 
 /// The app's own widgets that pass their text through `t()` (called as free functions).
@@ -48,10 +50,29 @@ const TRANSLATING: &[&str] = &[
     "primary_button",
     "ghost_button",
     "ghost_icon",
-    "tinted_button",
-    "tinted_icon",
     "chip",
     "chip_icon",
+    // The Slate components (src/widgets.rs)
+    "button",
+    "button_icon",
+    "icon_button",
+    "icon_button_with",
+    "ghost_icon_button",
+    "text_button",
+    "chip_with",
+    "search_field",
+    "switch",
+    "checkbox",
+    "radio",
+    "segmented",
+    "segmented_icons",
+    "menu_item",
+    "menu_header",
+    "dialog_buttons",
+    "banner",
+    "card",
+    "caption",
+    "state_column",
     "section_label",
     "section_header",
     "dot_label",
@@ -95,7 +116,7 @@ const RAW_METHODS: &[&str] = &[
 ];
 
 /// The app's own functions that show their text as given (callers pass `t(…)`).
-const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge", "queue_error"];
+const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge", "queue_error", "section_heading", "toast_text", "shortcut_badge"];
 
 /// `Type::new("…")` for these egui types shows the text as given too.
 const RAW_NEW: &[&str] = &["RichText", "Label", "Button", "Checkbox", "SelectableLabel"];

@@ -898,9 +898,9 @@ impl ShelfApp {
             note(ui, "The light around focused and selected things.");
         });
         row(ui, "Glass panels", |ui| {
-            ui.add(egui::Slider::new(&mut st.glass, 0.0..=1.0).custom_formatter(|v, _| {
+            crate::widgets::slider_scope(ui, |ui| ui.add(egui::Slider::new(&mut st.glass, 0.0..=1.0).trailing_fill(true).custom_formatter(|v, _| {
                 if v < 0.05 { "solid".into() } else { format!("{:.0}%", v * 100.0) }
-            }));
+            })));
             note(ui, "How much the background shows through the side panels.");
         });
         row(ui, "Background", |ui| {
@@ -1430,7 +1430,7 @@ impl ShelfApp {
         row(ui, "Temporary items", |ui| {
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::t("Delete themselves after"));
-                ui.add(egui::Slider::new(&mut st.sensitive_ttl_secs, 10..=3600).suffix(" s").logarithmic(true));
+                crate::widgets::slider_scope(ui, |ui| ui.add(egui::Slider::new(&mut st.sensitive_ttl_secs, 10..=3600).suffix(" s").logarithmic(true).trailing_fill(true)));
             });
             ui.checkbox(&mut st.clear_clipboard_on_expire, crate::i18n::t("Also wipe them from the clipboard (and secrets you copy)"));
             note(ui, "Temporary items are never written to disk.");

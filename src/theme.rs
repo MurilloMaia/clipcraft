@@ -555,10 +555,68 @@ pub fn grid_line(pal: &Pal, major: bool) -> Color32 {
     if major { pal.fx_grid_major } else { pal.fx_grid }
 }
 
-/// The size tokens of spec §2 that phase 1 needs; the rest come with the components (phase 2),
-/// which are the first to draw with the type scale.
-#[allow(dead_code)]
+/// The size, radius, stroke and motion tokens of spec §2.1–2.4. One definition each, used by the
+/// drawing code (`crate::widgets`) and the tests.
+#[allow(dead_code)] // the whole table, so later phases find every value here
 pub mod tok {
+    /// The only gaps and paddings (spec §2.1).
+    pub const SPACE: [f32; 8] = [2.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0];
+    /// Selection bar, progress bars.
+    pub const R_BAR: u8 = 2;
+    /// Badges, keycaps, shortcut badges, menu items, checkboxes, banners.
+    pub const R_BADGE: u8 = 4;
+    /// Menus, toasts, the segmented track, theme cards.
+    pub const R_CARD: u8 = 8;
+    /// Dialogs, pop-overs, the welcome sheet.
+    pub const R_DIALOG: u8 = 12;
+    /// Switch track and knob, radio, dots.
+    pub const R_FULL: u8 = 255;
+    /// `border/control` on fields, selects, secondary and icon buttons, the switch-off track.
+    pub const STROKE_CONTROL: f32 = 1.0;
+    /// Checkbox and radio when off.
+    pub const STROKE_CHECK_OFF: f32 = 1.5;
+    /// The check inside a checkbox.
+    pub const STROKE_CHECK: f32 = 1.75;
+    /// The left state bar of a banner.
+    pub const BANNER_BAR: f32 = 3.0;
+
+    /// Buttons, icon buttons, fields, selects, number fields, segmented control (spec §2.3).
+    pub const CONTROL_H: f32 = 32.0;
+    pub const ROW_H: f32 = 40.0;
+    pub const SIDEBAR_ITEM_H: f32 = 32.0;
+    pub const SIDEBAR_ITEM_TWO_LINES_H: f32 = 44.0;
+    pub const SECTION_HEADER_H: f32 = 24.0;
+    pub const STATUS_H: f32 = 32.0;
+    pub const TOAST_H: f32 = 36.0;
+    pub const BANNER_H: f32 = 40.0;
+    pub const BADGE_H: f32 = 20.0;
+    pub const KEYCAP_H: f32 = 20.0;
+    pub const HINT_H: f32 = 16.0;
+    /// Kind tile, thumbnail, swatch.
+    pub const TILE: f32 = 24.0;
+    /// Switch track (width, height) and knob (on, off).
+    pub const SWITCH: (f32, f32) = (36.0, 20.0);
+    pub const SWITCH_KNOB: (f32, f32) = (14.0, 12.0);
+    pub const CHECK: f32 = 18.0;
+    /// A chip inside its 32-point target.
+    pub const CHIP_H: f32 = 28.0;
+    pub const DIALOG_W_CONFIRM: f32 = 400.0;
+    pub const DIALOG_W_FORM: f32 = 480.0;
+    pub const POPOVER_W: f32 = 320.0;
+    pub const POPOVER_W_WIDE: f32 = 432.0;
+    /// Row slots (spec §2.3): selection bar, index, pin, time.
+    pub const ROW_BAR: (f32, f32) = (3.0, 16.0);
+    pub const ROW_INDEX_W: f32 = 20.0;
+    pub const ROW_PIN_W: f32 = 12.0;
+    pub const ROW_TIME_W: f32 = 44.0;
+
+    /// Motion (spec §2.4): hover and press cross-fades, selection fade, shortcut badges.
+    pub const MOTION_FAST: f32 = 0.09;
+    /// Sidebar group opening, banner and in-place confirm height, toast in.
+    pub const MOTION_BASE: f32 = 0.14;
+    /// Rail collapse.
+    pub const MOTION_SLOW: f32 = 0.22;
+
     /// The type scale (spec §2.2): (size, line height) in points.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub enum Step {
@@ -598,6 +656,94 @@ pub mod tok {
     pub const ELEV_POPOVER: ([i8; 2], u8) = ([0, 8], 24);
     /// `ELEV_CARD`: offset and blur.
     pub const ELEV_CARD: ([i8; 2], u8) = ([0, 1], 2);
+
+    /// The three weights of Inter (spec §2.2).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Weight {
+        Regular,
+        Medium,
+        SemiBold,
+    }
+}
+
+pub use tok::{Step, Weight};
+
+/// The font of a type-scale step in a weight (spec §2.2): Inter Regular is egui's proportional
+/// family, Medium and Semi Bold are the named families `crate::fonts` installs. `Mono` is Hack
+/// whatever the weight. Use `font_at` where the context might lack the fonts (tests).
+pub fn font(step: Step, weight: Weight) -> FontId {
+    let family = match (step, weight) {
+        (Step::Mono, _) => egui::FontFamily::Monospace,
+        (_, Weight::Regular) => egui::FontFamily::Proportional,
+        (_, Weight::Medium) => egui::FontFamily::Name(crate::fonts::MEDIUM.into()),
+        (_, Weight::SemiBold) => egui::FontFamily::Name(crate::fonts::SEMIBOLD.into()),
+    };
+    FontId::new(step.size(), family)
+}
+
+/// `font`, or the same step in Regular when this context has not installed Inter's weights (a
+/// test's bare context: egui panics on a family with no font).
+pub fn font_at(ctx: &egui::Context, step: Step, weight: Weight) -> FontId {
+    if fonts_installed(ctx) { font(step, weight) } else { font(step, Weight::Regular) }
+}
+
+fn fonts_key() -> Id {
+    Id::unique("clipcraft-fonts-installed")
+}
+
+/// Install the app's fonts (Inter on every system, the symbol subsets on Linux and Windows) once
+/// per context. `apply_style` calls it, so every styled context, the tests' included, draws with
+/// the real fonts.
+pub fn install_fonts(ctx: &egui::Context) {
+    if !fonts_installed(ctx) {
+        ctx.set_fonts(crate::fonts::for_this_system());
+        ctx.data_mut(|d| d.insert_temp(fonts_key(), true));
+    }
+}
+
+pub fn fonts_installed(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(fonts_key())).unwrap_or(false)
+}
+
+/// The desktop the app runs on, for the few things that differ (spec §5.2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Os {
+    Mac,
+    Windows,
+    Gnome,
+    Kde,
+}
+
+/// Which `Os` this is, computed once: macOS and Windows by target; on Linux (and other Unix)
+/// `XDG_CURRENT_DESKTOP` containing "KDE" is KDE, anything else GNOME.
+pub fn os() -> Os {
+    static OS: std::sync::OnceLock<Os> = std::sync::OnceLock::new();
+    *OS.get_or_init(|| os_from(cfg!(target_os = "macos"), cfg!(target_os = "windows"), std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref()))
+}
+
+/// `os()` from its inputs (for tests).
+pub fn os_from(mac: bool, windows: bool, desktop: Option<&str>) -> Os {
+    if mac {
+        Os::Mac
+    } else if windows {
+        Os::Windows
+    } else if desktop.is_some_and(|d| d.to_ascii_uppercase().contains("KDE")) {
+        Os::Kde
+    } else {
+        Os::Gnome
+    }
+}
+
+/// `R_CONTROL` (spec §2.1): 6 on macOS and GNOME, 4 on Windows and KDE.
+pub fn control_radius() -> u8 {
+    control_radius_for(os())
+}
+
+pub fn control_radius_for(os: Os) -> u8 {
+    match os {
+        Os::Mac | Os::Gnome => 6,
+        Os::Windows | Os::Kde => 4,
+    }
 }
 
 /// A shadow of the theme's `shadow` colour (none in High contrast, whose shadow is transparent).
@@ -610,6 +756,7 @@ pub fn alpha(c: Color32, a: u8) -> Color32 {
 }
 
 /// WCAG relative luminance of an sRGB color.
+#[cfg(test)]
 fn luminance(c: Color32) -> f64 {
     let ch = |v: u8| {
         let v = v as f64 / 255.0;
@@ -619,6 +766,7 @@ fn luminance(c: Color32) -> f64 {
 }
 
 /// WCAG contrast ratio between two opaque colors (1 to 21).
+#[cfg(test)]
 pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
@@ -629,19 +777,6 @@ pub(crate) fn over(top: Color32, bg: Color32) -> Color32 {
     let k = 1.0 - top.a() as f32 / 255.0;
     let m = |t: u8, b: u8| (t as f32 + b as f32 * k).round().min(255.0) as u8;
     Color32::from_rgb(m(top.r(), bg.r()), m(top.g(), bg.g()), m(top.b(), bg.b()))
-}
-
-/// Text in `col` made readable on `bg`: moved toward the theme's strongest text just far
-/// enough to reach 4.5:1 (WCAG AA for small text), so it keeps its hue.
-pub(crate) fn readable_on(col: Color32, bg: Color32, pal: &Pal) -> Color32 {
-    let mut out = col;
-    for i in 1..=20 {
-        if contrast(out, bg) >= 4.5 {
-            break;
-        }
-        out = lerp(col, pal.strong, i as f32 / 20.0);
-    }
-    out
 }
 
 /// Tint of a chosen list item still drawn as a tint (the Snippets folders until phase 5): the
@@ -667,6 +802,18 @@ pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgba_premultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
 }
 
+/// A number `t` of the way from `a` to `b`.
+pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t.clamp(0.0, 1.0)
+}
+
+/// Every palette the app can show (the six theme cards × the six accents), named, as the
+/// contrast tests check them (spec §7.3), for other modules' contrast tests.
+#[cfg(test)]
+pub(crate) fn contrast_palettes() -> Vec<(String, Pal)> {
+    contrast_tests::palettes().into_iter().map(|(label, _, p)| (label, p)).collect()
+}
+
 fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
@@ -682,16 +829,32 @@ pub fn set_reduce_motion(ctx: &egui::Context, on: bool) {
     ctx.data_mut(|d| d.insert_temp(Id::unique("reduce-motion"), on));
 }
 
-/// 0..1 eased animation towards `on`, keyed by a stable id.
+/// How long a movement takes: none when motion is reduced (spec §2.4).
+pub fn move_secs(reduce: bool, secs: f32) -> f32 {
+    if reduce { 0.0 } else { secs }
+}
+
+/// How long an opacity fade takes. Reduce motion keeps fades, at most `MOTION_FAST` (spec §2.4:
+/// "every duration 0 except opacity fades at MOTION_FAST"), since a fade moves nothing.
+pub fn fade_secs(reduce: bool, secs: f32) -> f32 {
+    if reduce { secs.min(tok::MOTION_FAST) } else { secs }
+}
+
+/// 0..1 eased animation towards `on`, keyed by a stable id, for anything that moves or changes
+/// size: instant when motion is reduced.
 pub fn anim(ctx: &egui::Context, id: Id, on: bool, secs: f32) -> f32 {
-    let secs = if reduce_motion(ctx) { 0.0 } else { secs };
-    ease_out(ctx.animate_bool_with_time(id, on, secs))
+    ease_out(ctx.animate_bool_with_time(id, on, move_secs(reduce_motion(ctx), secs)))
+}
+
+/// 0..1 for an opacity cross-fade (hover, press, selection, a toast's fade): kept when motion is
+/// reduced, at `MOTION_FAST`.
+pub fn fade(ctx: &egui::Context, id: Id, on: bool, secs: f32) -> f32 {
+    ease_out(ctx.animate_bool_with_time(id, on, fade_secs(reduce_motion(ctx), secs)))
 }
 
 /// Smoothly follow a value (for sliding indicators).
 pub fn follow(ctx: &egui::Context, id: Id, value: f32, secs: f32) -> f32 {
-    let secs = if reduce_motion(ctx) { 0.0 } else { secs };
-    ctx.animate_value_with_time(id, value, secs)
+    ctx.animate_value_with_time(id, value, move_secs(reduce_motion(ctx), secs))
 }
 
 /// Seconds since start, frozen at 0 when motion is reduced.
@@ -735,19 +898,6 @@ pub fn gradient_rrect(p: &egui::Painter, rect: Rect, radius: f32, c0: Color32, c
     for i in 0..n {
         mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
     }
-    p.add(Shape::mesh(mesh));
-}
-
-/// A horizontal hairline that fades out to the right.
-pub fn fade_line(p: &egui::Painter, a: Pos2, b: Pos2, color: Color32) {
-    let mut mesh = Mesh::default();
-    let h = 0.5;
-    mesh.colored_vertex(pos2(a.x, a.y - h), color);
-    mesh.colored_vertex(pos2(b.x, b.y - h), Color32::TRANSPARENT);
-    mesh.colored_vertex(pos2(b.x, b.y + h), Color32::TRANSPARENT);
-    mesh.colored_vertex(pos2(a.x, a.y + h), color);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
     p.add(Shape::mesh(mesh));
 }
 
@@ -855,7 +1005,7 @@ pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut eg
         let name = if right { crate::i18n::t("Scroll right") } else { crate::i18n::t("Scroll left") };
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         if shows_focus(&resp) {
-            p.circle_stroke(c, 11.0, Stroke::new(FOCUS_RING_W, pal.primary));
+            p.circle_stroke(c, 12.0, Stroke::new(FOCUS_RING_W, pal.focus_ring));
         }
         if resp.clicked() {
             goto = Some(if right { (offset + step).min(max) } else { (offset - step).max(0.0) });
@@ -955,19 +1105,13 @@ pub fn glass_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// subtle edge, the popover elevation and the `scrim` over the window.
 pub fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
     let pal = pal(ctx);
-    let frame = egui::Frame::new()
-        .fill(pal.raised)
-        .stroke(Stroke::new(1.0, pal.border_subtle))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(egui::Margin::same(20))
-        .shadow(shadow(&pal, tok::ELEV_POPOVER));
-    egui::Modal::new(id).frame(frame).backdrop_color(pal.scrim)
+    egui::Modal::new(id).frame(crate::widgets::dialog_frame(&pal)).backdrop_color(pal.scrim)
 }
 
-/// A dialog's title: 18 points, strong.
+/// A dialog's title: `Heading` Semi Bold in `text_primary`, no icon (spec §4.9).
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());
-    ui.label(RichText::new(text).size(18.0).strong().color(pal.strong));
+    ui.label(RichText::new(text).font(font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
 }
 
 // ------------------------------------------------------------------ egui's own style
@@ -977,17 +1121,29 @@ pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
 /// prefs, the other slot the Default theme's palette for that base. Call it again whenever the
 /// colour theme or the accent changes.
 pub fn apply_style(ctx: &egui::Context) {
+    install_fonts(ctx);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(12.0, 6.0);
         s.spacing.interact_size.y = 26.0;
-        // No text under 11 points anywhere (#41), egui's own small text included.
-        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(tok::Step::Caption.size()));
-        s.spacing.menu_margin = egui::Margin::same(8);
+        // Checkboxes and radios at the spec's 18 points, 8 from their label (§4.6).
+        s.spacing.icon_width = tok::CHECK;
+        s.spacing.icon_width_inner = 8.0;
+        s.spacing.icon_spacing = 8.0;
+        // The type scale (§2.2): body text 13, buttons 13, small text 11 (never under 11, #41).
+        s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(Step::Body.size()));
+        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(Step::Body.size()));
+        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(Step::Caption.size()));
+        s.text_styles.insert(egui::TextStyle::Heading, FontId::proportional(Step::Title.size()));
+        s.text_styles.insert(egui::TextStyle::Monospace, FontId::monospace(Step::Mono.size()));
+        // Menus: 4 points around the items (§4.7).
+        s.spacing.menu_margin = egui::Margin::same(4);
         // A thin scroll handle stays visible, so a cut-off panel shows that it scrolls.
         s.spacing.scroll.dormant_handle_opacity = 0.5;
-        s.visuals.window_corner_radius = CornerRadius::same(14);
-        s.visuals.menu_corner_radius = CornerRadius::same(10);
+        // Disabled controls at 0.45 opacity (§4).
+        s.visuals.disabled_alpha = 0.45;
+        s.visuals.window_corner_radius = CornerRadius::same(tok::R_DIALOG);
+        s.visuals.menu_corner_radius = CornerRadius::same(tok::R_CARD);
         for w in [
             &mut s.visuals.widgets.inactive,
             &mut s.visuals.widgets.hovered,
@@ -995,7 +1151,7 @@ pub fn apply_style(ctx: &egui::Context) {
             &mut s.visuals.widgets.noninteractive,
             &mut s.visuals.widgets.open,
         ] {
-            w.corner_radius = CornerRadius::same(9);
+            w.corner_radius = CornerRadius::same(control_radius());
             w.expansion = 0.0;
         }
     });
@@ -1062,8 +1218,8 @@ fn style_from(s: &mut egui::Style, p: &Pal) {
 
 // ------------------------------------------------------------------ accessibility
 
-/// Width of the keyboard focus ring (#41).
-pub const FOCUS_RING_W: f32 = 1.5;
+/// Width of the keyboard focus ring (#41; 2 points outside the control in Slate, spec §7.1).
+pub const FOCUS_RING_W: f32 = 2.0;
 
 /// A hand-drawn control's name, role and state for a screen reader, and a visible ring while
 /// it has the keyboard focus (#41). Call it after painting the control, so the ring sits on
@@ -1082,13 +1238,22 @@ pub fn accessible(ui: &egui::Ui, resp: &Response, rect: Rect, radius: u8, role: 
     focus_ring(ui.painter(), resp, rect, radius);
 }
 
-/// The 1.5-point primary ring of a control that has the keyboard focus (#41), drawn just
-/// inside `rect` so no clip rect cuts it off.
+/// The ring of a control that has the keyboard focus (#41, spec §4.18): 2 points in `focus_ring`,
+/// outside `rect` (so its outer edge is at the control's radius + 2). (No glow around it: egui's
+/// blurred shadow would also tint the control it is drawn over.) Where the painter's clip would cut an outside ring (a row filling its list),
+/// it is drawn just inside instead, so it is always whole.
 pub fn focus_ring(p: &egui::Painter, resp: &Response, rect: Rect, radius: u8) {
     if shows_focus(resp) {
-        let pal = pal(&resp.ctx);
-        p.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(FOCUS_RING_W, pal.primary), StrokeKind::Inside);
+        paint_focus_ring(p, rect, radius);
     }
+}
+
+/// The focus ring itself, whatever has the focus (the components gallery draws it on purpose).
+pub fn paint_focus_ring(p: &egui::Painter, rect: Rect, radius: u8) {
+    let pal = pal(p.ctx());
+    let outside = p.clip_rect().contains_rect(rect.expand(FOCUS_RING_W));
+    let kind = if outside { StrokeKind::Outside } else { StrokeKind::Inside };
+    p.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(FOCUS_RING_W, pal.focus_ring), kind);
 }
 
 /// Set once at start: check pictures (`--screenshot` with CLIPCRAFT_TAB) draw the ring of the
@@ -1149,141 +1314,40 @@ pub fn field_scope<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -
     .inner
 }
 
-// ------------------------------------------------------------------ widgets
+// ------------------------------------------------------------------ widgets (phase 2 wrappers)
+//
+// The helpers below are the pre-Slate names, kept as thin wrappers around `crate::widgets` so
+// every screen picks up the Slate components at once (spec §4.1). Phase 9 removes them.
 
-/// Primary call-to-action: cyan gradient, glow, a sheen sweep on hover and a press dip.
+/// The one filled button of a window or dialog: `widgets::button(Kind::Primary)`.
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
-    let pal = pal(ui.ctx());
-    tinted_button(ui, text, pal.primary, pal.primary_deep, pal.on_primary)
+    crate::widgets::button(ui, crate::widgets::Kind::Primary, text)
 }
 
-/// Gradient button in any color pair (violet for "Save to Secrets").
-pub fn tinted_button(ui: &mut egui::Ui, text: &str, c0: Color32, c1: Color32, on: Color32) -> Response {
-    tinted_icon(ui, None, text, c0, c1, on)
-}
-
-/// Gradient button with an optional line icon.
-pub fn tinted_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, c0: Color32, c1: Color32, on: Color32) -> Response {
-    let text = crate::i18n::t(text);
-    let pal = pal(ui.ctx());
-    let font = FontId::proportional(13.5);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), on);
-    let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
-    let size = vec2(galley.size().x + 28.0 + icon_w, 32.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let id = resp.id;
-    let ctx = ui.ctx().clone();
-    let hover = anim(&ctx, id.with("h"), resp.hovered(), 0.12);
-    let press = resp.is_pointer_button_down_on();
-    let dy = if press { 1.0 } else { -hover };
-    let r = rect.translate(vec2(0.0, dy));
-    let p = ui.painter();
-    let glow_a = if press { 50.0 } else { 90.0 + 50.0 * hover };
-    glow(p, r, 9, alpha(c0, (glow_a * pal.glow) as u8), 20, 0, [0, 4]);
-    gradient_rrect(p, r, 9.0, c0, c1);
-    // One sheen sweep each time the pointer arrives.
-    let sweep = anim(&ctx, id.with("sheen"), resp.hovered(), 0.45);
-    if sweep > 0.0 && sweep < 1.0 && resp.hovered() {
-        let x = r.left() - 20.0 + (r.width() + 40.0) * sweep;
-        let band = Rect::from_min_max(pos2(x - 10.0, r.top()), pos2(x + 10.0, r.bottom())).intersect(r);
-        p.rect_filled(band, CornerRadius::same(4), Color32::from_white_alpha(40));
-    }
-    let left = r.center().x - (galley.size().x + icon_w) / 2.0;
-    if let Some(ic) = icon {
-        crate::icons::paint_at(p, ic, pos2(left + 7.0, r.center().y), 14.0, on);
-    }
-    p.galley(pos2(left + icon_w, r.center().y - galley.size().y / 2.0), galley, on);
-    // The ring sits just outside the gradient, which is already the primary color.
-    accessible(ui, &resp, rect.expand(2.0), 11, egui::Role::Button, text, None);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-/// Transparent button with a hairline; `danger` paints it red.
+/// A Secondary button; `danger` makes it the Danger (outline) button.
 pub fn ghost_button(ui: &mut egui::Ui, text: &str, danger: bool) -> Response {
     ghost_icon(ui, None, text, danger)
 }
 
-/// Transparent button with an optional line icon before the text (icon only when text is empty).
+/// A Secondary (or Danger outline) button with an optional line icon before the text. With no
+/// text it is an icon button (name it with `.named`); a `danger` icon button (Delete) stays
+/// neutral at rest and turns danger on hover and focus (spec §4.1, critique M8).
 pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, danger: bool) -> Response {
-    let text = crate::i18n::t(text);
-    let pal = pal(ui.ctx());
-    let color = if danger { pal.danger } else { pal.text };
-    let font = FontId::proportional(13.0);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
-    let icon_w = if icon.is_some() { if text.is_empty() { 14.0 } else { 20.0 } } else { 0.0 };
-    let size = vec2((galley.size().x + icon_w + 24.0).max(32.0), 32.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-    let p = ui.painter();
-    let fill = if danger { alpha(pal.danger_bg, (255.0 * h) as u8) } else { list_hover_fill(&pal, h) };
-    p.rect_filled(rect, CornerRadius::same(9), fill);
-    let border = if danger { pal.danger } else { lerp(pal.hair_strong, pal.weak, h) };
-    // A keyboard-focused button (Enter or Space presses it) gets a clear ring.
-    let border = if resp.has_focus() { pal.primary } else { border };
-    p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(if resp.has_focus() { 1.5 } else { 1.0 }, border), StrokeKind::Inside);
-    let tc = if danger { pal.danger } else { lerp(pal.text, pal.strong, h) };
-    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), tc);
-    let total = icon_w + galley.size().x;
-    let left = rect.center().x - total / 2.0;
-    if let Some(ic) = icon {
-        crate::icons::paint_at(ui.painter(), ic, pos2(left + 7.0, rect.center().y), 14.0, tc);
+    match icon {
+        Some(icon) if text.is_empty() => crate::widgets::icon_button_with(ui, icon, "", false, danger),
+        _ => crate::widgets::button_icon(ui, if danger { crate::widgets::Kind::Danger } else { crate::widgets::Kind::Secondary }, icon, text),
     }
-    ui.painter().galley(pos2(left + icon_w, rect.center().y - galley.size().y / 2.0), galley, tc);
-    // (Its focus ring is the border above; an icon-only one is named with `.named`.)
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// How strongly a chosen chip is tinted in its color.
-const CHIP_TINT: u8 = 36;
-
-/// A chosen chip's text: its color, moved toward the strongest text just far enough to reach
-/// 4.5:1 on its tint over any surface the chip can sit on (#41).
-pub(crate) fn chip_text(color: Color32, pal: &Pal) -> Color32 {
-    let worst = |c: Color32| [pal.window, pal.sidebar, pal.surface, pal.raised].iter().map(|bg| contrast(c, over(alpha(color, CHIP_TINT), *bg))).fold(f64::MAX, f64::min);
-    (0..=20).map(|i| lerp(color, pal.strong, i as f32 / 20.0)).find(|c| worst(*c) >= 4.5).unwrap_or(pal.strong)
-}
-
-/// Filter chip in its own color.
+/// A filter or option chip (`widgets::chip_with`): `hover` fill, `selected` with `accent_text`
+/// when on. `color` was the chip's own tint before Slate; chips are quiet now and ignore it.
 pub fn chip(ui: &mut egui::Ui, on: bool, text: &str, count: Option<usize>, color: Color32) -> Response {
     chip_icon(ui, on, None, text, count, color)
 }
 
-/// Filter chip with an optional line icon.
-pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, text: &str, count: Option<usize>, color: Color32) -> Response {
-    let text = crate::i18n::t(text);
-    let pal = pal(ui.ctx());
-    let label = match count {
-        Some(n) => format!("{text}  {n}"),
-        None => text.to_string(),
-    };
-    let galley = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.5), pal.text);
-    let icon_w = if icon.is_some() { 17.0 } else { 0.0 };
-    let size = vec2(galley.size().x + 18.0 + icon_w, 26.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-    let s = anim(ui.ctx(), resp.id.with("s"), on, 0.14);
-    let press = resp.is_pointer_button_down_on();
-    let r = if press { rect.shrink2(rect.size() * 0.02) } else { rect };
-    let p = ui.painter();
-    let hover_fill = pal.hover;
-    p.rect_filled(r, CornerRadius::same(13), lerp(lerp(Color32::TRANSPARENT, hover_fill, h), alpha(color, CHIP_TINT), s));
-    p.rect_stroke(r, CornerRadius::same(13), Stroke::new(1.0, lerp(lerp(pal.hair_strong, pal.weak, h), alpha(color, 160), s)), StrokeKind::Inside);
-    let tc = lerp(lerp(pal.text, pal.strong, h), chip_text(color, &pal), s);
-    // Text, with the count a little weaker.
-    let mut job = egui::text::LayoutJob::default();
-    job.append(text, 0.0, egui::TextFormat { font_id: FontId::proportional(12.5), color: tc, ..Default::default() });
-    if let Some(n) = count {
-        job.append(&format!("  {n}"), 0.0, egui::TextFormat { font_id: FontId::proportional(12.0), color: lerp(pal.weak, tc, 0.4), ..Default::default() });
-    }
-    let g = ui.painter().layout_job(job);
-    let left = r.center().x - (g.size().x + icon_w) / 2.0;
-    if let Some(ic) = icon {
-        crate::icons::paint_at(ui.painter(), ic, pos2(left + 6.5, r.center().y), 13.0, tc);
-    }
-    ui.painter().galley(pos2(left + icon_w, r.center().y - g.size().y / 2.0), g, tc);
-    accessible(ui, &resp, rect, 13, egui::Role::Button, &label, Some(on));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+/// `chip` with an optional line icon.
+pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, text: &str, count: Option<usize>, _color: Color32) -> Response {
+    crate::widgets::chip_with(ui, icon, text, count, on)
 }
 
 /// Room left at the right of a scrolling form, so the (always faintly visible) scroll handle
@@ -1304,53 +1368,48 @@ pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fon
     rect
 }
 
-/// A small keyboard key, like ⌘ or V.
+/// A keyboard key, like ⌘ or V: `widgets::keycap`.
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
-    let pal = pal(ui.ctx());
-    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::monospace(11.0), pal.text);
-    let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 10.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(5), pal.hover);
-    ui.painter().rect_stroke(rect, CornerRadius::same(5), Stroke::new(1.0, pal.hair), StrokeKind::Inside);
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, pal.text);
+    crate::widgets::keycap(ui, text);
 }
 
-/// Small colored dot followed by text (status bar counts).
+/// Small colored dot followed by text (status bar counts, until phase 3 replaces the bar).
 pub fn dot_label(ui: &mut egui::Ui, color: Color32, number: usize, text: &str) {
     let pal = pal(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
     ui.painter().circle_filled(r.center(), 3.0, color);
-    ui.label(RichText::new(number.to_string()).size(11.5).color(pal.text));
-    ui.label(RichText::new(crate::i18n::t(text)).size(11.5).color(pal.weak));
+    let caption = font_at(ui.ctx(), Step::Caption, Weight::Regular);
+    ui.label(RichText::new(number.to_string()).font(caption.clone()).color(pal.text_secondary));
+    ui.label(RichText::new(crate::i18n::t(text)).font(caption).color(pal.text_tertiary));
 }
 
-/// Kind badge: 24×24 rounded square tinted in the kind color with its glyph.
+/// A kind tile (`widgets::kind_tile`) centred on `center`. The colour picks the kind: the
+/// palette's (or the old fixed) pinned, temporary, secret or danger colour gives that kind's
+/// tile; anything else is a neutral kind (text, code, picture).
 pub fn kind_badge(p: &egui::Painter, center: Pos2, icon: crate::icons::Icon, color: Color32) {
-    let r = Rect::from_center_size(center, vec2(24.0, 24.0));
-    p.rect_filled(r, CornerRadius::same(7), alpha(color, 28 + 10));
-    crate::icons::paint_at(p, icon, center, 14.0, color);
+    use crate::widgets::TileKind;
+    let pal = pal(p.ctx());
+    let kind = if color == pal.secret || color == crate::app::SECRET {
+        TileKind::Secret
+    } else if color == pal.pinned || color == crate::app::PIN {
+        TileKind::Pinned
+    } else if color == pal.temporary || color == crate::app::PRIVATE {
+        TileKind::Temporary
+    } else if color == pal.danger {
+        TileKind::Danger
+    } else {
+        TileKind::Neutral
+    };
+    crate::widgets::kind_tile(p, Rect::from_center_size(center, Vec2::splat(tok::TILE)), icon, kind);
 }
 
-/// A list item like the settings navigation: icon, text, tinted when active.
-pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &str, icon_color: Color32) -> Response {
-    let pal = pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0 * density(ui.ctx())), Sense::click());
-    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-    let p = ui.painter();
-    if on {
-        p.rect_filled(rect, CornerRadius::same(9), pal.selected);
-        let bar = Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
-        glow(p, bar, 2, glow_color(&pal), 18, 1, [0, 0]);
-        p.rect_filled(bar, CornerRadius::same(2), pal.primary);
-    } else if h > 0.0 {
-        p.rect_filled(rect, CornerRadius::same(9), list_hover_fill(&pal, h));
-    }
-    crate::icons::paint_at(p, icon, pos2(rect.left() + 18.0, rect.center().y), 14.0, icon_color);
-    let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
-    let clip = Rect::from_min_max(pos2(rect.left() + 32.0, rect.top()), pos2(rect.right() - 6.0, rect.bottom()));
-    p.with_clip_rect(clip).text(pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(13.5), col);
-    accessible(ui, &resp, rect, 9, egui::Role::ListItem, text, Some(on));
+/// A list item like the settings navigation (`widgets::sidebar_item`, as a list item). The icon
+/// takes the item's state colour (Slate); `icon_color` is kept for the callers' sake.
+pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &str, _icon_color: Color32) -> Response {
+    let item = crate::widgets::SidebarItem { icon: Some(icon), label: text, current: on, role: Some(egui::Role::ListItem), ..Default::default() };
+    let resp = crate::widgets::sidebar_item(ui, &item);
     ui.add_space(2.0);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp
 }
 
 // ------------------------------------------------------------------ shortcut hints
@@ -1497,7 +1556,8 @@ fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text:
     if widget_order == egui::Order::Background && dialog_open(ctx) {
         return;
     }
-    let a = anim(ctx, Id::unique("shortcut-hints"), command_held(ctx), 0.12);
+    // A fade, so it stays (at MOTION_FAST) when motion is reduced.
+    let a = fade(ctx, Id::unique("shortcut-hints"), command_held(ctx), tok::MOTION_FAST);
     if a <= 0.02 || text.is_empty() {
         return;
     }
@@ -1509,16 +1569,17 @@ fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text:
     };
     let painter = ctx.layer_painter(layer);
     // Proportional letters: in the mono font "⌘O" reads as "⌘0" (#32).
-    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(11.0), pal.on_primary);
-    let size = galley.size() + vec2(8.0, 4.0);
+    // The Slate shortcut badge (spec §4.12): `surface` text on `text_primary`, Caption Medium,
+    // 16 high, radius 4. (Where it sits changes in phase 7.)
+    let galley = painter.layout_no_wrap(text.to_string(), font_at(ctx, Step::Caption, Weight::Medium), pal.surface);
+    let size = vec2(galley.size().x + 8.0, tok::HINT_H);
     let center = match place {
         BadgeAt::TopRight => pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0),
         BadgeAt::Left => pos2(rect.left() + size.x / 2.0, rect.center().y),
     };
     let r = place_badge(ctx, layer, Rect::from_center_size(center, size));
-    painter.rect_filled(r.expand(1.0), CornerRadius::same(6), alpha(pal.bg0, (200.0 * a) as u8));
-    painter.rect_filled(r, CornerRadius::same(5), alpha(pal.primary, (255.0 * a) as u8));
-    painter.galley(r.center() - galley.size() / 2.0, galley, alpha(pal.on_primary, (255.0 * a) as u8));
+    painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(pal.text_primary, (255.0 * a) as u8));
+    painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.surface, (255.0 * a) as u8));
 }
 
 /// Where a badge sits on the thing it labels.
@@ -1722,7 +1783,7 @@ mod contrast_tests {
     ];
 
     /// All 36 (label, prefs, palette), as the app builds them.
-    fn palettes() -> Vec<(String, Prefs, Pal)> {
+    pub(super) fn palettes() -> Vec<(String, Prefs, Pal)> {
         let mut out = Vec::new();
         for (name, dark, color) in CARDS {
             for accent in Accent::ALL {
@@ -1943,27 +2004,39 @@ mod contrast_tests {
         }
     }
 
-    /// #53, against the Slate tokens: an item badge (Secret, Pinned, Temporary, Hidden) keeps its
-    /// text at 4.5:1 on every surface, with the palette's kind colours and with the fixed colours
-    /// History still passes until phase 4.
+    /// #53, against the Slate badge (phase 2): an item badge (Secret, Pinned, Temporary, Hidden)
+    /// keeps its text at 4.5:1 in every theme and accent, whether `views::badge` is handed the
+    /// palette's kind colours or the fixed colours History still passes until phase 4: both
+    /// become the kind's opaque `*_bg` fill with its colour on it, never a see-through tint.
     #[test]
     fn badge_text_reaches_four_and_a_half_to_one() {
         use crate::app::{PIN, PRIVATE, SECRET};
+        use crate::widgets::{BadgeKind, badge_colors};
         let mut bad = Vec::new();
         for (label, _, p) in palettes() {
-            for (name, col) in [("secret", p.secret), ("pinned", p.pinned), ("temporary", p.temporary), ("SECRET", SECRET), ("PIN", PIN), ("PRIVATE", PRIVATE)] {
-                for (b, bg) in surfaces(&p) {
-                    let fill = over(crate::views::badge_fill(col), bg);
-                    let r = contrast(crate::views::badge_text(col, fill, &p), fill);
-                    if r < TEXT {
-                        bad.push(format!("{label}: {name} badge on {b} is {r:.2}:1"));
-                    }
+            for (name, col, want) in [
+                ("secret", p.secret, BadgeKind::Secret),
+                ("pinned", p.pinned, BadgeKind::Pinned),
+                ("temporary", p.temporary, BadgeKind::Temporary),
+                ("SECRET", SECRET, BadgeKind::Secret),
+                ("PIN", PIN, BadgeKind::Pinned),
+                ("PRIVATE", PRIVATE, BadgeKind::Temporary),
+                ("weak", p.text_tertiary, BadgeKind::Neutral),
+            ] {
+                let kind = crate::views::badge_kind(col, &p);
+                assert_eq!(kind, want, "{label}: {name}");
+                let (fill, fg) = badge_colors(&p, kind);
+                assert_eq!(fill.a(), 255, "{label}: {name} badge fill is opaque");
+                let r = contrast(fg, fill);
+                if r < TEXT {
+                    bad.push(format!("{label}: {name} badge is {r:.2}:1"));
                 }
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
-        // As the review measured it: the plain violet on its own tint in light was below 4.5:1.
-        let fill = over(crate::views::badge_fill(SECRET), LIGHT.surface);
+        // As the review measured it: the plain violet on a see-through tint of itself, in light,
+        // was below 4.5:1 (#53), which is why badges no longer use one.
+        let fill = over(SECRET.gamma_multiply(0.18), LIGHT.surface);
         assert!(contrast(SECRET, fill) < 4.5);
     }
 
@@ -2128,7 +2201,7 @@ pub(crate) mod a11y_check {
                     .collect()
             })
             .unwrap_or_default();
-        let ring = super::pal(ctx).primary;
+        let ring = super::pal(ctx).focus_ring;
         let rings = out.shapes.iter().any(|s| is_ring(&s.shape, ring));
         (nodes, rings)
     }
