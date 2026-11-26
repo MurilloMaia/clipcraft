@@ -1329,14 +1329,7 @@ impl ShelfApp {
             ui.horizontal(|ui| {
                 if crate::theme::ghost_button(ui, "Export history…", false).clicked() {
                     if let Some(path) = rfd::FileDialog::new().set_file_name("history.json").save_file() {
-                        let s = self.store.lock().unwrap();
-                        let texts: Vec<_> = s
-                            .clips
-                            .iter()
-                            .filter(|c| c.sensitive.is_none())
-                            .filter_map(|c| c.text().map(|t| (store::local_time(c.created), t.to_string(), c.pinned)))
-                            .collect();
-                        if let Ok(b) = serde_json::to_vec_pretty(&texts) {
+                        if let Ok(b) = self.store.lock().unwrap().history_export() {
                             let _ = std::fs::write(path, b);
                         }
                     }

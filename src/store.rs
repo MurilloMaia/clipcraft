@@ -733,6 +733,18 @@ impl Store {
         s
     }
 
+    /// "Export history…": saved text items as `[copied, text, pinned]`, with `copied` as
+    /// `local_time` writes it.
+    pub fn history_export(&self) -> serde_json::Result<Vec<u8>> {
+        let texts: Vec<_> = self
+            .clips
+            .iter()
+            .filter(|c| c.sensitive.is_none())
+            .filter_map(|c| c.text().map(|t| (local_time(c.created), t.to_string(), c.pinned)))
+            .collect();
+        serde_json::to_vec_pretty(&texts)
+    }
+
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -1533,31 +1545,106 @@ pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
 
 /// Fill snippet placeholders: {date}, {time}, {clipboard}.
 pub fn expand_placeholders(content: &str, clipboard: Option<&str>) -> String {
-    let now = chrono::Local::now();
-    content
-        .replace("{date}", &now.format("%Y-%m-%d").to_string())
-        .replace("{time}", &now.format("%H:%M").to_string())
-        .replace("{clipboard}", clipboard.unwrap_or(""))
+    expand_placeholders_at(content, clipboard, now_secs())
+}
+
+/// `expand_placeholders` at `now` (Unix seconds), in local time.
+fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> String {
+    let (date, time) = match local_datetime(now) {
+        Some(t) => (ymd(t.date()), hm(t)),
+        None => ("{date}".into(), "{time}".into()),
+    };
+    content.replace("{date}", &date).replace("{time}", &time).replace("{clipboard}", clipboard.unwrap_or(""))
+}
+
+/// The local time zone: the one TZ names when it is set and valid, else the computer's own,
+/// else UTC. Never panics.
+///
+/// jiff alone falls back to UTC when TZ is set but invalid; chrono, which ClipCraft used up to
+/// 0.4.3, fell back to the computer's zone (#83), and so does this.
+pub fn local_zone() -> jiff::tz::TimeZone {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
+    // TZ isn't parsed again for every date on screen.
+    static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
+    let mut fallback = FALLBACK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, tz)) = &*fallback {
+        if at.elapsed() < Duration::from_secs(300) {
+            return tz.clone();
+        }
+    }
+    match jiff::tz::TimeZone::try_system() {
+        Ok(tz) => {
+            *fallback = None;
+            tz
+        }
+        Err(_) => {
+            let tz = zone_without_tz_variable().unwrap_or(jiff::tz::TimeZone::UTC);
+            *fallback = Some((Instant::now(), tz.clone()));
+            tz
+        }
+    }
+}
+
+/// The computer's own zone, ignoring TZ: /etc/localtime, as jiff reads it when TZ is unset.
+#[cfg(unix)]
+fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
+    const LOCALTIME: &str = "/etc/localtime";
+    if let Ok(target) = std::fs::read_link(LOCALTIME) {
+        let target = target.to_string_lossy();
+        if let Some(i) = target.rfind("zoneinfo/") {
+            if let Ok(tz) = jiff::tz::TimeZone::get(&target[i + "zoneinfo/".len()..]) {
+                return Some(tz);
+            }
+        }
+    }
+    jiff::tz::TimeZone::tzif("Local", &std::fs::read(LOCALTIME).ok()?).ok()
+}
+
+/// Windows: jiff reads the zone from Windows itself only when TZ is unset, and TZ is rarely set
+/// there (chrono ignored it). An invalid one gives UTC.
+#[cfg(not(unix))]
+fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
+    None
+}
+
+/// Unix seconds as a local date and time, in `local_zone`. `None` past the years jiff covers
+/// (-9999 to 9999); chrono covered more, but no saved time is anywhere near.
+fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
+    // Cast as chrono's callers did, so a (corrupt) value above i64::MAX means the same.
+    let t = jiff::Timestamp::from_second(secs as i64).ok()?;
+    Some(local_zone().to_datetime(t))
+}
+
+/// "2026-11-24", as chrono's `%Y-%m-%d` wrote it (written by hand: jiff's `strftime` reports
+/// errors by panicking in `to_string`).
+fn ymd(d: jiff::civil::Date) -> String {
+    format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
+}
+
+/// "20:37", as chrono's `%H:%M` wrote it.
+fn hm(t: jiff::civil::DateTime) -> String {
+    format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
 /// A fixed "2026-11-24 20:37", for files ClipCraft writes (exports): the same in every language.
 /// Dates shown on screen use `shown_date`.
 pub fn local_time(secs: u64) -> String {
-    use chrono::TimeZone;
-    chrono::Local
-        .timestamp_opt(secs as i64, 0)
-        .single()
-        .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
+    local_datetime(secs).map(|t| format!("{} {}", ymd(t.date()), hm(t))).unwrap_or_default()
 }
 
 /// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
 /// then "24 Nov 2026" / "24 de nov. de 2026".
 pub fn shown_date(secs: u64) -> String {
-    use chrono::TimeZone;
-    match chrono::Local.timestamp_opt(secs as i64, 0).single() {
-        Some(t) => shown_date_at(t.naive_local(), chrono::Local::now().naive_local()),
-        None => String::new(),
+    shown_date_seen_at(secs, now_secs())
+}
+
+/// `shown_date` seen at `now` (both Unix seconds), in local time.
+fn shown_date_seen_at(secs: u64, now: u64) -> String {
+    match (local_datetime(secs), local_datetime(now)) {
+        (Some(t), Some(now)) => shown_date_at(t, now),
+        _ => String::new(),
     }
 }
 
@@ -1565,13 +1652,13 @@ pub fn shown_date(secs: u64) -> String {
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// `shown_date` for local time `t` seen at local time `now`.
-pub fn shown_date_at(t: chrono::NaiveDateTime, now: chrono::NaiveDateTime) -> String {
-    let time = t.format("%H:%M").to_string();
+pub fn shown_date_at(t: jiff::civil::DateTime, now: jiff::civil::DateTime) -> String {
+    let time = hm(t);
     let (day, today) = (t.date(), now.date());
     if day == today {
         return crate::i18n::tf("Today {}", &[&time]);
     }
-    if today.pred_opt() == Some(day) {
+    if today.yesterday().ok() == Some(day) {
         return crate::i18n::tf("Yesterday {}", &[&time]);
     }
     day_month_year(day)
@@ -1580,16 +1667,14 @@ pub fn shown_date_at(t: chrono::NaiveDateTime, now: chrono::NaiveDateTime) -> St
 /// Only the day, for inside a sentence ("kept since 24 Nov 2026"): "24 Nov 2026" /
 /// "24 de nov. de 2026", today too.
 pub fn shown_day(secs: u64) -> String {
-    use chrono::TimeZone;
-    chrono::Local.timestamp_opt(secs as i64, 0).single().map(|t| day_month_year(t.date_naive())).unwrap_or_default()
+    local_datetime(secs).map(|t| day_month_year(t.date())).unwrap_or_default()
 }
 
-fn day_month_year(t: chrono::NaiveDate) -> String {
-    use chrono::Datelike;
+fn day_month_year(t: jiff::civil::Date) -> String {
     // (Looked up from the list, so the source check can't see it: the date test checks all
     // twelve "month|…" entries.)
     let in_context = crate::i18n::tc;
-    let month = in_context("month", MONTHS[t.month0() as usize]);
+    let month = in_context("month", MONTHS[t.month() as usize - 1]);
     let mut out = String::new();
     let mut rest = crate::i18n::tc("date", "{} {} {}");
     for part in [t.day().to_string(), month.to_string(), t.year().to_string()] {
@@ -1731,7 +1816,7 @@ mod tests {
     #[test]
     fn dates_are_shown_in_the_current_language() {
         use crate::i18n::{Language, set_language};
-        let at = |d: &str| chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%d %H:%M").unwrap();
+        let at = |d: &str| jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", d).unwrap();
         let now = at("2026-11-25 09:15");
         set_language(Language::English);
         assert_eq!(shown_date_at(at("2026-11-25 00:00"), now), "Today 00:00");
@@ -1753,6 +1838,216 @@ mod tests {
         set_language(Language::English);
         let months: Vec<String> = (1..=12).map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now)).collect();
         assert_eq!(months, MONTHS.map(|m| format!("1 {m} 2020")));
+    }
+
+    /// #83: instants that matter for local dates: the epoch, DST changes in Berlin (2026) and
+    /// São Paulo (2018/19, when Brazil still had DST), a year boundary, and a later day.
+    const PINNED_INSTANTS: [u64; 14] = [
+        0,
+        1_774_745_999, // 2026-03-29 00:59:59 UTC, Berlin springs forward
+        1_774_746_000,
+        1_792_889_999, // 2026-10-25 00:59:59 UTC, Berlin falls back
+        1_792_890_000,
+        1_541_300_399, // 2018-11-04 02:59:59 UTC, São Paulo springs forward at midnight
+        1_541_300_400,
+        1_550_368_799, // 2019-02-17 01:59:59 UTC, São Paulo falls back at midnight
+        1_550_368_800,
+        1_798_757_999, // 2026-12-31 22:59:59 UTC, the new year in Berlin
+        1_798_758_000,
+        1_795_549_020, // 2026-11-24 19:37 UTC
+        1_795_563_000, // 2026-11-24 23:30 UTC
+        1_800_000_000, // 2027-01-15 08:00 UTC
+    ];
+
+    /// (shown, seen at) pairs for "Today"/"Yesterday" across local midnights, DST and the year.
+    const PINNED_SEEN: [(u64, u64); 8] = [
+        (1_798_757_999, 1_798_758_000),         // a second apart, either side of Berlin's new year
+        (1_798_757_999, 1_798_758_000 + 3_600), // and an hour later: past UTC's new year too
+        (1_550_368_799, 1_550_368_800 + 3_600), // São Paulo: 23:59:59 (-02), then 00:00 (-03)
+        (1_541_300_399, 1_541_300_400),         // São Paulo: 23:59:59 (-03), then 01:00 (-02)
+        (1_774_745_999, 1_774_746_000 + 86_400),
+        (1_792_889_999, 1_792_890_000 + 82_800),
+        (1_795_549_020, 1_795_563_000),
+        (1_795_549_020, 1_800_000_000),
+    ];
+
+    /// Every local date ClipCraft shows or writes, for the instants above, in the zone this
+    /// process runs in (set with TZ by `local_dates_are_pinned_in_every_zone`).
+    fn local_dates_report() -> String {
+        use crate::i18n::{Language, set_language};
+        let mut out = String::new();
+        for &t in &PINNED_INSTANTS {
+            out += &format!("{t} export={} placeholders={}\n", local_time(t), expand_placeholders_at("{date} {time} {clipboard}", Some("c"), t));
+        }
+        for lang in [Language::English, Language::Portuguese] {
+            set_language(lang);
+            for &t in &PINNED_INSTANTS {
+                out += &format!("{t} day={}\n", shown_day(t));
+            }
+            for &(t, now) in &PINNED_SEEN {
+                out += &format!("{t}@{now} shown={}\n", shown_date_seen_at(t, now));
+            }
+        }
+        set_language(Language::English);
+        out + &old_data_report()
+    }
+
+    /// A data folder as ClipCraft 0.4.3 wrote it (files frozen here by hand), loaded the way the
+    /// app loads it, with every stored time and every date made from it. Run only in the
+    /// one-zone process, which is alone in reading CLIPCRAFT_DATA_DIR.
+    fn old_data_report() -> String {
+        let zone = std::env::var("CLIPCRAFT_TEST_ZONE").unwrap().replace('/', "-");
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("old-dates-{zone}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"max_history":500,"settings_rev":2,"language":"English","check_updates":true,"update_last_check":1792889999}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("secrets.json"), r#"[{"id":40,"name":"Wi-Fi","created":1541300399,"last_used":1550368800,"uses":4,"fp":null}]"#)
+            .unwrap();
+        let clips = [
+            r#"{"id":7,"data":{"Text":"newest"},"hash":1,"created":1798757999,"last_used":1798758000,"uses":2,"pinned":true,"sensitive":null,"expires_at":null,"name":null,"first_copied":1774745999,"copies":3,"source":null,"lang":null}"#,
+            r#"{"id":6,"data":{"Text":"older"},"hash":2,"created":1550368800,"last_used":0,"uses":0,"pinned":false,"sensitive":null,"expires_at":null,"name":null,"first_copied":0,"copies":1,"source":null,"lang":null}"#,
+            r#"{"id":5,"data":{"Image":{"width":3,"height":2}},"hash":3,"created":1795563000}"#,
+        ];
+        {
+            let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('next_id', '50');",
+            )
+            .unwrap();
+            for (i, c) in clips.iter().enumerate() {
+                conn.execute("INSERT INTO clips (id, rank, data) VALUES (?1, ?2, ?3)", rusqlite::params![7 - i as i64, 10 - i as i64, c]).unwrap();
+            }
+        }
+        // SAFETY: this runs alone in its own test process (see local_dates_in_one_zone).
+        unsafe { std::env::set_var("CLIPCRAFT_DATA_DIR", &dir) };
+        let s = Store::load();
+        unsafe { std::env::remove_var("CLIPCRAFT_DATA_DIR") };
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let now = 1_798_761_600; // 2027-01-01 00:00 UTC
+        let mut out = String::from("old data:\n");
+        let st = &s.settings;
+        out += &format!("update_last_check={} shown={}\n", st.update_last_check, shown_date_seen_at(st.update_last_check, now));
+        out += &format!("update due at {now}: {}\n", crate::update::due(st.check_updates, st.update_last_check, now));
+        for x in &s.secrets {
+            out += &format!("secret {} created={} last_used={} shown={}\n", x.id, x.created, x.last_used, shown_date_seen_at(x.created, now));
+        }
+        for c in &s.clips {
+            out += &format!(
+                "clip {} created={} first_copied={} last_used={} expires_at={:?} shown={} first={} day={} older than 30 days: {}\n",
+                c.id,
+                c.created,
+                c.first_copied,
+                c.last_used,
+                c.expires_at,
+                shown_date_seen_at(c.created, now),
+                shown_date_seen_at(c.first_copied, now),
+                shown_day(c.created),
+                too_old(c, 30, now),
+            );
+        }
+        out += &format!("export: {}\n", String::from_utf8(s.history_export().unwrap()).unwrap().replace('\n', " "));
+        let backup: serde_json::Value = serde_json::from_str(&crate::importer::backup_json(&s)).unwrap();
+        out += &format!("backup: {}\n", backup["history"]);
+        out
+    }
+
+    /// Run alone by `local_dates_are_pinned_in_every_zone`, with TZ set.
+    #[test]
+    #[ignore = "run by local_dates_are_pinned_in_every_zone with TZ set"]
+    fn local_dates_in_one_zone() {
+        let zone = std::env::var("CLIPCRAFT_TEST_ZONE").expect("run by local_dates_are_pinned_in_every_zone");
+        let got = local_dates_report();
+        if std::env::var_os("CLIPCRAFT_TEST_PRINT").is_some() {
+            println!("=== {zone}\n{got}===");
+        }
+        if zone != UNPINNED {
+            assert_eq!(got, pinned_dates(&zone), "local dates in {zone}");
+        }
+    }
+
+    /// For `local_dates_in_one_zone`: print only, compare nothing.
+    const UNPINNED: &str = "unpinned";
+
+    /// Runs `local_dates_in_one_zone` in its own process, with TZ set to `tz` (or unset), and
+    /// returns the dates it printed. The local zone is read once per process, hence the process.
+    fn dates_in_process(tz: Option<&str>, zone: &str) -> String {
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "store::tests::local_dates_in_one_zone", "--ignored", "--nocapture", "--test-threads=1"])
+            .env("CLIPCRAFT_TEST_ZONE", zone)
+            .env("CLIPCRAFT_TEST_PRINT", "1");
+        match tz {
+            Some(tz) => cmd.env("TZ", tz),
+            None => cmd.env_remove("TZ"),
+        };
+        let out = cmd.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        assert!(out.status.success() && text.contains("1 passed"), "TZ={tz:?}:\n{text}\n{}", String::from_utf8_lossy(&out.stderr));
+        let start = format!("=== {zone}\n");
+        let i = text.find(&start).expect("dates printed") + start.len();
+        text[i..i + text[i..].find("===\n").unwrap()].to_string()
+    }
+
+    /// #83: local dates (exports, {date}/{time}, "Today 20:37", "24 Nov 2026") and the dates
+    /// of a 0.4.3 data folder are the same as with chrono, in each zone, read from TZ the way
+    /// the app reads it.
+    #[test]
+    fn local_dates_are_pinned_in_every_zone() {
+        for zone in PINNED_ZONES {
+            assert!(!pinned_dates(zone).is_empty(), "{zone} is pinned");
+            assert_eq!(dates_in_process(Some(zone), zone), pinned_dates(zone));
+        }
+    }
+
+    /// #83: an empty TZ means UTC, and an invalid one falls back to the computer's own zone
+    /// (as with chrono) without a panic. Other spellings chrono accepted still work.
+    #[test]
+    fn local_zone_falls_back_like_chrono() {
+        assert_eq!(dates_in_process(Some(""), UNPINNED), pinned_dates("UTC"));
+        assert_eq!(dates_in_process(Some(":Europe/Berlin"), UNPINNED), pinned_dates("Europe/Berlin"));
+        let own = dates_in_process(None, UNPINNED);
+        for bad in ["Invalid/Zone", "garbage!!"] {
+            let got = dates_in_process(Some(bad), UNPINNED);
+            // Unix reads /etc/localtime again; Windows falls back to UTC (chrono ignored TZ there).
+            if cfg!(unix) {
+                assert_eq!(got, own, "TZ={bad}");
+            } else {
+                assert_eq!(got, pinned_dates("UTC"), "TZ={bad}");
+            }
+        }
+    }
+
+    /// #83: a corrupt time far outside any real one shows nothing rather than panicking. (chrono
+    /// showed years past 9999; jiff stops there.) Above i64::MAX wraps as it did with chrono.
+    #[test]
+    fn impossible_times_show_nothing() {
+        let far = 300_000_000_000; // the year 11476
+        assert_eq!(local_time(far), "");
+        assert_eq!(shown_day(far), "");
+        assert_eq!(shown_date_seen_at(far, 1_800_000_000), "");
+        assert_eq!(shown_date_seen_at(1_800_000_000, far), "");
+        assert_eq!(expand_placeholders_at("{date} {time} {clipboard}", Some("c"), far), "{date} {time} c");
+        let wrapped = local_time(u64::MAX); // -1 s: the last second of 1969 in UTC
+        assert!(wrapped.starts_with("1969-12-31 ") || wrapped.starts_with("1970-01-01 "), "{wrapped}");
+    }
+
+    const PINNED_ZONES: [&str; 4] = ["UTC", "Europe/Berlin", "America/Sao_Paulo", "Asia/Kolkata"];
+
+    /// The section of src/testdata/local_dates.txt for `zone`.
+    fn pinned_dates(zone: &str) -> String {
+        let all = include_str!("testdata/local_dates.txt").replace("\r\n", "\n");
+        let start = format!("=== {zone}\n");
+        let Some(i) = all.find(&start) else { return String::new() };
+        let rest = &all[i + start.len()..];
+        rest[..rest.find("===\n").unwrap_or(rest.len())].to_string()
     }
 
     #[test]
