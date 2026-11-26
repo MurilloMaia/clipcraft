@@ -2213,8 +2213,13 @@ impl ShelfApp {
         use crate::widgets::{BannerKind, banner};
         let t = crate::i18n::t;
         let shown = if self.paste_blocked && !platform::can_paste() {
+            let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
+            // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
+            if self.screenshot.is_some() && self.frames < 2 && std::env::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Ok("open") {
+                ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("banner", text)), true));
+            }
             let mut steps = |ui: &mut egui::Ui| crate::views::paste_permission_row(ui);
-            banner(ui, BannerKind::Warning, Icon::Warning, t("macOS is blocking paste. Items are copied; press ⌘V yourself."), Some("Fix…"), Some(&mut steps));
+            banner(ui, BannerKind::Warning, Icon::Warning, text, Some("Fix…"), Some(&mut steps));
             true
         } else if paused {
             if banner(ui, BannerKind::Warning, Icon::Pause, t("Paused. New copies aren't saved."), Some("Resume"), None).action {

@@ -570,7 +570,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Full list: Settings → Shortcuts", "Lista completa: Configurações → Atalhos"),
     ("Paste item 1–9", "Colar o item 1–9"),
     ("Copy item 1–9", "Copiar o item 1–9"),
-    ("Copy only", "Só copiar"),
+    ("Copy only", "Apenas copiar"),
     ("Pin / unpin", "Fixar / desafixar"),
     ("Show / hide hidden text", "Mostrar / ocultar texto oculto"),
     ("Make temporary / keep", "Tornar temporário / manter"),
