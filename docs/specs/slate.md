@@ -1287,6 +1287,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 1: Tokens, theme engine and settings migration
 
+- **Issue:** [#102](https://github.com/MurilloMaia/clipcraft/issues/102)
 - **Scope:** §2.5–2.7 palettes and accents as constants; `ColorTheme`, `Prefs.color`,
   `palette_for`, `glow_color`, `glass_fill`, `grid_line`; `background()` flat + grid (no gradient,
   no aurora); `apply_style` (moved from `views::setup_style`) for egui's two slots; legacy aliases;
@@ -1312,6 +1313,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 2: Components
 
+- **Issue:** [#103](https://github.com/MurilloMaia/clipcraft/issues/103)
 - **Scope:** Inter (Q1) in `src/fonts.rs` and `assets/fonts/` with its OFL licence, type scale and
   `theme::font`; `src/widgets.rs` with every component of §4 and its states; focus ring outside
   (§4.18); High contrast edges; the old helpers (`primary_button`, `tinted_*`, `ghost_*`,
@@ -1331,6 +1333,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 3: Shell and sidebar
 
+- **Issue:** [#104](https://github.com/MurilloMaia/clipcraft/issues/104)
 - **Scope:** `src/shell.rs`: sidebar (§5.1) with History filters, Snippets folders + New folder,
   Secrets, Settings sections, Saving row, update dot, counts; rail and breakpoints (§5.3) with the
   three narrow pop-up buttons (filters, folders, sections) so nothing becomes unreachable; status
@@ -1352,6 +1355,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 4: History and the detail panel
 
+- **Issue:** [#105](https://github.com/MurilloMaia/clipcraft/issues/105)
 - **Scope:** §6.1: list column, rows via `widgets::list_row`, section headers, banners (paused,
   paste blocked with "Fix…"), empty / no match, the detail panel extracted into `src/detail.rs`
   (shared with the pop-up in P7) with header, action row, content box, metadata vocabulary, code,
@@ -1364,6 +1368,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 5: Snippets and Secrets
 
+- **Issue:** [#106](https://github.com/MurilloMaia/clipcraft/issues/106)
 - **Scope:** §6.2 and §6.3: list header and Folder pop-over (Import / Export / Delete folder moved
   into it), editor panel, in-place deletes, placeholder chips; Secrets list in the middle and detail
   on the right, in-place delete, dialogs 07-04 / 07-05 / 07-06; hooks `CLIPCRAFT_OPEN_POPOVER=folder`,
@@ -1376,6 +1381,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 6: Settings, About and the welcome
 
+- **Issue:** [#107](https://github.com/MurilloMaia/clipcraft/issues/107)
 - **Scope:** §6.4–6.6: settings layout without cards, every section, Theme grid of seven cards with
   their own mini palettes, accent swatches, effects controls (disabled in HC), segmented controls,
   switches / checkboxes / radios, "Type the shortcut" pop-over replacing "By hand ▾", Shortcuts
@@ -1391,6 +1397,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 7: Pop-up, tray and the shortcut overlay
 
+- **Issue:** [#108](https://github.com/MurilloMaia/clipcraft/issues/108)
 - **Scope:** §6.7, §6.9, §6.10: pop-up header row, rows, shared detail panel, footer bar, empty /
   no match, strip with six keys; shortcut badges centred on top edges, row index keycaps; tray
   labels ("Pinned" header, "Resume saving").
@@ -1402,6 +1409,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 8: Narrow layout and per-OS polish
 
+- **Issue:** [#109](https://github.com/MurilloMaia/clipcraft/issues/109)
 - **Scope:** every screen at 760 × 480 and at interface size Larger, en and pt (`01-14`, `01-16`,
   `02-08`, `02-09`, `04-13`); detail panel 300; sidebar scroll at small heights; hairline snapping
   at 1.15 × and 1.3 ×; per-OS words (`theme::os_word`), control radius, dialog order verified on
@@ -1415,6 +1423,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 ### Phase 9: Final audit against FEATURES.md
 
+- **Issue:** [#110](https://github.com/MurilloMaia/clipcraft/issues/110)
 - **Scope:** walk [FEATURES.md](../wireframes/FEATURES.md) row by row in the built app and tick it
   in the PR body (frame, how it was reached); remove legacy `Pal` aliases, old helper wrappers and
   dead Cryo code (`gradient_rrect`, `glass_card`, `tinted_*`, `chip_text`, `readable_on`,

@@ -1,3 +1,5 @@
+> **Superseded** by [docs/specs/slate.md](../docs/specs/slate.md) (the "Slate" redesign, milestone 0.6). Kept for history.
+
 # ClipCraft redesign spec: "Cryo Console"
 
 ## A. Concept

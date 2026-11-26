@@ -102,6 +102,22 @@ Tell people when a new version is out, and help them install it.
 | R58 | [#74](https://github.com/MurilloMaia/clipcraft/issues/74) Check for a new version: once a day and on demand, quiet indicator, no personal data | — | ux, privacy | M |  |
 | R59 | [#75](https://github.com/MurilloMaia/clipcraft/issues/75) Download and install an update: verify SHA-256, hand off per platform, "Restart to update" (needs #55 on macOS) | — | ux, distribution | L |  |
 
+## 0.6 Slate redesign
+
+Implement the approved "Slate" interface from [docs/wireframes](../docs/wireframes/README.md), following the implementation spec [docs/specs/slate.md](../docs/specs/slate.md) ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/6)). One PR per phase; each leaves the app working. After R62, R63, R64 and R65 can run in parallel; R66 starts after R63 and can run alongside R64 and R65.
+
+| | Issue | Spec | Labels | Effort | |
+|---|---|---|---|---|---|
+| R60 | [#102](https://github.com/MurilloMaia/clipcraft/issues/102) Slate P1: tokens, theme engine and settings migration | [Phase 1](../docs/specs/slate.md#phase-1-tokens-theme-engine-and-settings-migration) | visual, a11y, tests | M |  |
+| R61 | [#103](https://github.com/MurilloMaia/clipcraft/issues/103) Slate P2: components | [Phase 2](../docs/specs/slate.md#phase-2-components) | visual, a11y | L |  |
+| R62 | [#104](https://github.com/MurilloMaia/clipcraft/issues/104) Slate P3: app shell, sidebar, rail and status bar | [Phase 3](../docs/specs/slate.md#phase-3-shell-and-sidebar) | ux, layout, keyboard, a11y | L |  |
+| R63 | [#105](https://github.com/MurilloMaia/clipcraft/issues/105) Slate P4: History and the detail panel | [Phase 4](../docs/specs/slate.md#phase-4-history-and-the-detail-panel) | ux, visual | M |  |
+| R64 | [#106](https://github.com/MurilloMaia/clipcraft/issues/106) Slate P5: Snippets and Secrets | [Phase 5](../docs/specs/slate.md#phase-5-snippets-and-secrets) | ux, visual | M |  |
+| R65 | [#107](https://github.com/MurilloMaia/clipcraft/issues/107) Slate P6: Settings, About and the welcome | [Phase 6](../docs/specs/slate.md#phase-6-settings-about-and-the-welcome) | ux, visual, i18n | L |  |
+| R66 | [#108](https://github.com/MurilloMaia/clipcraft/issues/108) Slate P7: pop-up, tray menu and the shortcut overlay | [Phase 7](../docs/specs/slate.md#phase-7-pop-up-tray-and-the-shortcut-overlay) | ux, visual, keyboard | M |  |
+| R67 | [#109](https://github.com/MurilloMaia/clipcraft/issues/109) Slate P8: narrow layout and per-OS polish | [Phase 8](../docs/specs/slate.md#phase-8-narrow-layout-and-per-os-polish) | layout, i18n, linux, a11y | M |  |
+| R68 | [#110](https://github.com/MurilloMaia/clipcraft/issues/110) Slate P9: final audit against FEATURES.md | [Phase 9](../docs/specs/slate.md#phase-9-final-audit-against-featuresmd) | ux, tests | M |  |
+
 ## Outside the versions: needs the owner
 
 Credentials, certificates and the first CI run.
