@@ -1483,6 +1483,8 @@ impl ShelfApp {
         ui.add_space(4.0);
         let keys_and_what = |ui: &mut egui::Ui, keys: &str, what: &str| {
             let pal = th::pal(ui.ctx());
+            // Level with the label beside it, which `row` centres on a control's height.
+            ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
             ui.add(egui::Label::new(RichText::new(keys).font(body_font(ui)).color(pal.text_primary)).wrap());
             note(ui, what);
             ui.add_space(4.0);

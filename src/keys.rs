@@ -18,6 +18,7 @@ pub enum KeyScreen {
 }
 
 impl KeyScreen {
+    #[cfg(test)]
     pub const ALL: [KeyScreen; 6] =
         [KeyScreen::Window, KeyScreen::History, KeyScreen::Snippets, KeyScreen::Secrets, KeyScreen::Settings, KeyScreen::Popup];
 
@@ -187,29 +188,55 @@ pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_co
     }
 }
 
-/// The full list for Settings → Shortcuts: every screen, read-only.
+/// The screens of the full list, in its two columns (`04-07`): History and Secrets on the left,
+/// the rest on the right. A narrow pane shows them in one column, in this order.
+const REFERENCE_COLUMNS: [&[KeyScreen]; 2] =
+    [&[KeyScreen::History, KeyScreen::Secrets], &[KeyScreen::Window, KeyScreen::Settings, KeyScreen::Snippets, KeyScreen::Popup]];
+
+/// Below this width the full list takes one column.
+const REFERENCE_TWO_COLUMNS: f32 = 520.0;
+
+/// The full list for Settings → Shortcuts: every screen, read-only, in two columns (spec §6.4,
+/// `04-07`): the group title in `Heading`, then each key in `Body` `text_primary` and what it
+/// does in `text_secondary`.
 pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
+    use th::{Step, Weight};
     let pal = th::pal(ui.ctx());
-    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(14.0).strong().color(pal.text_primary));
+    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+    ui.add_space(2.0);
     ui.add(
         egui::Label::new(
             RichText::new(crate::i18n::t("Every shortcut inside ClipCraft. The shortcuts above work from any app; these work while ClipCraft is in front."))
-                .size(12.0)
-                .color(pal.text_tertiary),
+                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                .color(pal.text_secondary),
         )
         .wrap(),
     );
-    ui.add_space(6.0);
-    for screen in KeyScreen::ALL {
-        ui.add_space(4.0);
-        ui.label(RichText::new(screen.title()).size(12.5).strong().color(pal.text_secondary));
-        egui::Grid::new(("shortcut-reference", screen as u8)).num_columns(2).spacing([16.0, 3.0]).striped(true).show(ui, |ui| {
-            for (keys, what) in lines(screen, auto_paste) {
-                ui.label(RichText::new(keys).size(12.0).color(pal.accent_fill));
-                ui.add(egui::Label::new(RichText::new(what).size(12.0).color(pal.text_secondary)).wrap());
-                ui.end_row();
+    ui.add_space(8.0);
+    let screen_list = |ui: &mut egui::Ui, screens: &[KeyScreen]| {
+        let body = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+        for (i, &screen) in screens.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(12.0);
+            }
+            ui.label(RichText::new(screen.title()).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(pal.text_primary));
+            egui::Grid::new(("shortcut-reference", screen as u8)).num_columns(2).min_col_width(96.0).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (keys, what) in lines(screen, auto_paste) {
+                    ui.label(RichText::new(keys).font(body.clone()).color(pal.text_primary));
+                    ui.add(egui::Label::new(RichText::new(what).font(body.clone()).color(pal.text_secondary)).wrap());
+                    ui.end_row();
+                }
+            });
+        }
+    };
+    if ui.available_width() >= REFERENCE_TWO_COLUMNS {
+        ui.columns(2, |cols| {
+            for (col, screens) in cols.iter_mut().zip(REFERENCE_COLUMNS) {
+                screen_list(col, screens);
             }
         });
+    } else {
+        screen_list(ui, &REFERENCE_COLUMNS.concat());
     }
 }
 
@@ -382,6 +409,15 @@ mod tests {
         let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| k = take_list_keys(ui.ctx(), None, ""));
         out.textures_delta.clear();
         assert!(k.left);
+    }
+
+    /// The full list in Settings → Shortcuts shows every screen, each once.
+    #[test]
+    fn the_reference_shows_every_screen_once() {
+        let mut shown: Vec<KeyScreen> = REFERENCE_COLUMNS.concat();
+        assert_eq!(shown.len(), KeyScreen::ALL.len());
+        shown.dedup();
+        assert!(KeyScreen::ALL.iter().all(|s| shown.contains(s)));
     }
 
     #[test]
