@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SYMBOLS='←↑→↓↵⇤⇥⇧⇪⇞⇟⊘⌃⌘⌥⌦⌨⌫⏎⏱▲▴▸▾▼◐◧◳☀☰⚙⚠✎✓✔✕⤢⧉ℹ●•🌙🎨👁📁📄📋📌🔍🔑🔒🔖🔧🕘🖼🗑🛡'
+SYMBOLS='←↑→↓↵⇤⇥⇧⇪⇞⇟⊘⌃⌘⌥⌦⌨⌫⏎⏱▲▴▸▾▼◐◧◳☀☰⚙⚠✎✓✔✕⤢⧉ℹ●•🌙🎨👁📁📄📋📌🔍🔑🔒🔖🔧🕘🖼🗑🛡⋯⏸◑◨▤▔❓🔗🔻📥📤📶🖥🗔🙈'
 
 emoji_dir=$(dirname "$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*epaint_default_fonts-*/fonts/NotoEmoji-Regular.ttf' | sort | tail -1)")
 mkdir -p assets/fonts
@@ -50,9 +50,9 @@ for out, path in sources:
 if left:
     raise SystemExit("no font has: " + "".join(left))
 PY
-# LICENSE-DejaVu.txt is DejaVu's own LICENSE (Bitstream Vera, Arev and TeX Gyre DJV Math),
+# LICENSE-DejaVu.txt is the LICENSE file of DejaVu (Bitstream Vera, Arev and TeX Gyre DJV Math),
 # from https://github.com/dejavu-fonts/dejavu-fonts/blob/master/LICENSE, kept in the
-# repository: Debian's copyright file leaves out the Arev section.
+# repository: the Debian copyright file leaves out the Arev section.
 cp /usr/share/doc/fonts-noto-core/copyright /out/LICENSE-Noto.txt
 '
 ls -l assets/fonts

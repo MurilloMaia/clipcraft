@@ -1,10 +1,16 @@
 //! The fonts egui draws with.
 //!
+//! The interface font is Inter (Regular, Medium and Semi Bold, spec §2.2), built into the app on
+//! every system and made by scripts/make-inter-fonts.sh. egui picks a weight by family name:
+//! `FontFamily::Proportional` is Inter Regular, and `Name("inter-medium")` and
+//! `Name("inter-semibold")` the other two (`theme::font` hands them out). Monospace stays egui's
+//! Hack.
+//!
 //! egui's own fonts (Ubuntu Light, Hack) have no ⌘ ⌥ ⌃ ⌫ ⏎, no arrows in the proportional
 //! font, no ✓ ✕ ⚠ ▾, and no emoji. On macOS the system font fallback finds them; on Linux the
 //! system may have no font with them (a minimal Debian has none), so they drew as empty boxes
 //! (#25). Small subsets of free fonts with exactly those symbols ship in assets/fonts/
-//! (made by scripts/make-symbol-fonts.sh) and come last in both families, after egui's fonts.
+//! (made by scripts/make-symbol-fonts.sh) and come last in every family, after egui's fonts.
 
 use eframe::egui::{FontData, FontDefinitions, FontFamily, FontTweak};
 use std::sync::Arc;
@@ -17,20 +23,49 @@ const SYMBOL_FONTS: &[(&str, &[u8])] = &[
     ("clipcraft-symbols-notoemoji", include_bytes!("../assets/fonts/symbols-notoemoji.ttf")),
 ];
 
-/// egui's fonts plus the symbol subsets. Installed on Linux and Windows; macOS keeps egui's fonts
-/// and the system fallback, which already has every symbol and draws them the way the rest of
-/// the Mac does.
-pub fn with_symbols() -> FontDefinitions {
+/// Family names of Inter's heavier weights (Regular is `FontFamily::Proportional`).
+pub const MEDIUM: &str = "inter-medium";
+pub const SEMIBOLD: &str = "inter-semibold";
+
+/// (font name, family it heads, file) of the three Inter weights.
+const INTER: &[(&str, Option<&str>, &[u8])] = &[
+    ("inter-regular", None, include_bytes!("../assets/fonts/inter-regular.otf")),
+    (MEDIUM, Some(MEDIUM), include_bytes!("../assets/fonts/inter-medium.otf")),
+    (SEMIBOLD, Some(SEMIBOLD), include_bytes!("../assets/fonts/inter-semibold.otf")),
+];
+
+/// The app's fonts: Inter first in the proportional families (all three weights), then egui's
+/// fonts, then (with `symbols`) the symbol subsets. The app passes `symbols` on Linux and
+/// Windows; macOS keeps the system fallback for symbols, which already has every one and draws
+/// them the way the rest of the Mac does.
+pub fn definitions(symbols: bool) -> FontDefinitions {
     let mut defs = FontDefinitions::default();
-    for (name, bytes) in SYMBOL_FONTS {
-        // DejaVu and Noto draw a little larger than Ubuntu Light.
-        let data = FontData::from_static(bytes).tweak(FontTweak { scale: 0.9, ..Default::default() });
-        defs.font_data.insert((*name).to_owned(), Arc::new(data));
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            defs.families.entry(family).or_default().push((*name).to_owned());
+    let mut tail = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    if symbols {
+        for (name, bytes) in SYMBOL_FONTS {
+            // DejaVu and Noto draw a little larger than Ubuntu Light.
+            let data = FontData::from_static(bytes).tweak(FontTweak { scale: 0.9, ..Default::default() });
+            defs.font_data.insert((*name).to_owned(), Arc::new(data));
+            defs.families.entry(FontFamily::Monospace).or_default().push((*name).to_owned());
+            tail.push((*name).to_owned());
         }
     }
+    for (name, family, bytes) in INTER {
+        defs.font_data.insert((*name).to_owned(), Arc::new(FontData::from_static(bytes)));
+        let fam = match family {
+            Some(f) => FontFamily::Name((*f).into()),
+            None => FontFamily::Proportional,
+        };
+        let mut list = vec![(*name).to_owned()];
+        list.extend(tail.iter().cloned());
+        defs.families.insert(fam, list);
+    }
     defs
+}
+
+/// The fonts as this system installs them.
+pub fn for_this_system() -> FontDefinitions {
+    definitions(!cfg!(target_os = "macos"))
 }
 
 #[cfg(test)]
@@ -206,7 +241,7 @@ mod tests {
     /// the app installs, in both families, without help from the system's fonts.
     #[test]
     fn every_glyph_the_app_draws_is_covered() {
-        let mut fonts = Fonts::new(TextOptions::default(), with_symbols());
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(true));
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let mut missing = std::collections::BTreeMap::<char, Vec<String>>::new();
         let mut checked = 0;
@@ -218,7 +253,7 @@ mod tests {
             let name = path.file_name().unwrap().to_string_lossy().to_string();
             for c in literal_chars(&std::fs::read_to_string(&path).unwrap()) {
                 checked += 1;
-                for font in [FontId::proportional(13.0), FontId::monospace(13.0)] {
+                for font in [FontId::proportional(13.0), FontId::monospace(13.0), medium(), semibold()] {
                     if !fonts.has_glyph(&font, c) {
                         missing.entry(c).or_default().push(format!("{name} ({:?})", font.family));
                     }
@@ -239,11 +274,52 @@ mod tests {
     /// The icon glyphs of "Icons: emoji" mode too, and the symbols other screens may want.
     #[test]
     fn icon_glyphs_and_extra_symbols_are_covered() {
-        let mut fonts = Fonts::new(TextOptions::default(), with_symbols());
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(true));
         let icons = crate::icons::Icon::ALL.iter().map(|i| i.glyph()).collect::<String>();
         for c in icons.chars().chain("✓▸▴▲▼←→⇤⇥↵⌦•●".chars()) {
             assert!(fonts.has_glyph(&FontId::proportional(13.0), c), "U+{:04X} {c}", c as u32);
         }
+    }
+
+    fn medium() -> FontId {
+        FontId::new(13.0, FontFamily::Name(MEDIUM.into()))
+    }
+
+    fn semibold() -> FontId {
+        FontId::new(13.0, FontFamily::Name(SEMIBOLD.into()))
+    }
+
+    /// Inter heads all three proportional families (on every system, macOS included), and holds
+    /// every letter English and Portuguese need, and the Mac's key symbols, in each weight.
+    #[test]
+    fn inter_is_the_interface_font_in_three_weights() {
+        for symbols in [false, true] {
+            let defs = definitions(symbols);
+            for (family, first) in [(FontFamily::Proportional, "inter-regular"), (FontFamily::Name(MEDIUM.into()), MEDIUM), (FontFamily::Name(SEMIBOLD.into()), SEMIBOLD)] {
+                let list = &defs.families[&family];
+                assert_eq!(list[0], first, "{family:?}");
+                // The fallbacks follow it: egui's own fonts, and the symbol subsets when installed.
+                assert!(list.iter().any(|n| n == "Ubuntu-Light"), "{family:?}: {list:?}");
+                assert_eq!(list.iter().any(|n| n.starts_with("clipcraft-symbols")), symbols, "{family:?}");
+            }
+            // Monospace stays egui's Hack.
+            assert_eq!(defs.families[&FontFamily::Monospace][0], "Hack");
+        }
+        let defs = definitions(false);
+        for name in ["inter-regular", MEDIUM, SEMIBOLD] {
+            let mut only = FontDefinitions::empty();
+            only.font_data.insert(name.into(), defs.font_data[name].clone());
+            only.families.insert(FontFamily::Proportional, vec![name.into()]);
+            let mut fonts = Fonts::new(TextOptions::default(), only);
+            for c in "AZaz09ãáàâçéêíóôõúüÃÇÉÓ…–—“”‘’•·×€⌘⌥⇧⌃⏎⌫←↑→↓✓⚠".chars() {
+                assert!(fonts.has_glyph(&FontId::proportional(13.0), c), "{name} lacks U+{:04X} {c}", c as u32);
+            }
+        }
+        // The heavier weights really are other fonts (wider letters), not Regular again.
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(false));
+        let w = |fonts: &mut Fonts, f: FontId| fonts.with_pixels_per_point(1.0).layout_no_wrap("Clipboard history".into(), f, eframe::egui::Color32::WHITE).size().x;
+        let (r, m, b) = (w(&mut fonts, FontId::proportional(13.0)), w(&mut fonts, medium()), w(&mut fonts, semibold()));
+        assert!(r < m && m < b, "{r} {m} {b}");
     }
 
     /// Without the subsets, egui's fonts really lack them: the test above checks something.

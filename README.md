@@ -113,9 +113,14 @@ Licensed under either of the [MIT License](LICENSE-MIT) or the
 
 ### Bundled fonts
 
-`assets/fonts/` holds small subsets of third-party fonts, built into the app on Linux and
-Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
+`assets/fonts/` holds subsets of third-party fonts built into the app: Inter, the interface
+font, on every system (made by `scripts/make-inter-fonts.sh`), and small symbol subsets on Linux
+and Windows so that symbols such as ⌘ ↑ ✕ draw there (made by `scripts/make-symbol-fonts.sh`).
 They keep their own licenses, not the ones above:
+
+- `inter-regular.otf`, `inter-medium.otf`, `inter-semibold.otf`: Inter, by The Inter Project
+  Authors ("Inter" is a trademark of Rasmus Andersson), cut down to Latin and the symbols the app
+  uses. SIL Open Font License 1.1. See [LICENSE-Inter.txt](assets/fonts/LICENSE-Inter.txt).
 
 - `symbols-dejavu.ttf`: DejaVu Sans, by the DejaVu fonts team, based on Bitstream Vera, with
   glyphs from Arev by Tavmjong Bah. Bitstream Vera and Arev licenses; DejaVu changes are in

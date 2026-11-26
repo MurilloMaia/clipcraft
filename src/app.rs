@@ -642,10 +642,8 @@ pub struct ShelfApp {
 impl ShelfApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool) -> Self {
         let ctx = cc.egui_ctx.clone();
-        // Symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
-        if !cfg!(target_os = "macos") {
-            ctx.set_fonts(crate::fonts::with_symbols());
-        }
+        // Inter on every system; symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
+        ctx.set_fonts(crate::fonts::for_this_system());
         crate::theme::apply_style(&ctx);
         crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(screenshot.is_some(), std::env::var_os("CLIPCRAFT_TAB").as_deref()));
 
