@@ -165,7 +165,9 @@ system's own tray bars and title-bar buttons.
 The app's six accents (`Accent::ALL` in `src/theme.rs`: Cyan, Blue, Violet, Emerald, Amber,
 Rose) apply to the Default colour theme, in Light and in Dark. Each has four values per mode:
 the fill, the text on the fill, the accent text (also the focus ring in Dark; in Light the
-ring is the fill), and the selected-row tint. The fills are the app's own values, unchanged.
+ring is the fill), and the selected-row tint. The fills are the app's own values, unchanged,
+except Blue, which uses Slate's base blue (`#1F5FD0` / `#7DB0FF`) instead of today's
+`#2E59E5` / `#6E9BFF` (`Accent::colors()` in `src/theme.rs`).
 The other three are derived from the fill. `tools/tokens.py` runs the 26 pairs that involve an
 accent token or the selected tint for every accent in both modes: all 312 pass, so no fill had
 to be changed. In Dark the selected tint is the window colour mixed with a little of the accent (Cyan 20 %,
