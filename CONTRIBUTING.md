@@ -1,0 +1,175 @@
+# Contributing to ClipCraft
+
+Thank you for helping. Bug reports, translations, documentation, fixes and features are all
+welcome. This page explains how to set up the project, what a pull request needs, and the few
+rules that keep ClipCraft safe for the people who trust it with their clipboard.
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security
+problems go through [SECURITY.md](SECURITY.md), not public issues.
+
+## Before you start
+
+- **Bugs:** search the [issues](https://github.com/MurilloMaia/clipcraft/issues) first, then
+  open one with the bug report form. Remove anything private from screenshots and logs: a
+  clipboard manager shows what you copied.
+- **Features and larger changes:** open an issue (or comment on an existing one) before you
+  write a lot of code, so we can agree on the approach. The plan is in
+  [design/roadmap.md](design/roadmap.md).
+- **Small fixes** (typos, wording, an obvious bug) can go straight to a pull request.
+
+## Development setup
+
+You need a recent stable Rust from [rustup](https://rustup.rs) (the 2024 edition; egui 0.37
+needs Rust 1.95 or newer) and a C compiler, since SQLite is compiled in.
+
+```bash
+git clone https://github.com/MurilloMaia/clipcraft.git
+cd clipcraft
+cargo build
+cargo test
+```
+
+### macOS
+
+Xcode Command Line Tools (`xcode-select --install`). To test pasting (Accessibility) across
+rebuilds, package the app with `scripts/package-macos.sh` and a local signing identity; see
+[docs/macos-signing.md](docs/macos-signing.md).
+
+### Windows
+
+The MSVC build tools (Visual Studio "Desktop development with C++").
+
+### Linux
+
+The development packages for the window, keyboard, tray and D-Bus libraries. On Debian and
+Ubuntu:
+
+```bash
+sudo apt-get install pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev \
+  libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev
+```
+
+## Never touch your real data
+
+ClipCraft's data folder holds your real clipboard history, and the system keychain holds your
+real secrets. While developing:
+
+- Run the app only with `--screenshot <file.png>` and `CLIPCRAFT_DATA_DIR` set to a fresh
+  temporary folder (see [Screenshots](#screenshots)), or point `CLIPCRAFT_DATA_DIR` at a
+  throw-away folder when you start it by hand.
+- Tests must use their own temporary data folder and an in-memory vault, as the existing ones
+  do. A test must never read or write the real data folder or the keychain.
+- Add or adjust unit tests for any logic you change, and especially for anything that can
+  delete data.
+
+## The checks
+
+Every pull request must pass these three, with no new warnings:
+
+```bash
+cargo build --locked --all-targets
+cargo test --locked
+
+# Windows type-check, from macOS or Linux (catches cfg errors that would break Windows):
+rustup target add x86_64-pc-windows-msvc   # once
+LIBSQLITE3_SYS_USE_PKG_CONFIG=1 SQLITE3_LIB_DIR=$(mktemp -d) \
+  cargo check --locked --target x86_64-pc-windows-msvc --target-dir target/wincheck --all-targets
+```
+
+The two `SQLITE3` variables stop the bundled SQLite from being compiled for Windows, which
+needs a Windows C toolchain; the check only type-checks the Rust code. If you can't run one of
+the checks, say so in the pull request.
+
+GitHub Actions is switched off for this repository at the moment, so CI does not run on pull
+requests yet. Run the checks yourself before you push.
+
+### Linux check in Docker
+
+If you change anything that is compiled only on Linux (X11, the tray, the Linux paste path),
+build and test it in a container. From the repository root:
+
+```bash
+docker run --rm -v "$PWD":/src:ro -v clipcraft-linux-target:/target -e CARGO_TARGET_DIR=/target \
+  rust:1-bookworm bash -euc '
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev \
+      libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev \
+      xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libegl1 >/dev/null
+    mkdir /work && cd /src && tar --exclude=./target --exclude=./.git -cf - . | tar -xf - -C /work
+    cd /work
+    cargo build --locked --all-targets
+    CLIPCRAFT_DATA_DIR=$(mktemp -d) cargo test --locked
+    CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
+      xvfb-run -a -s "-screen 0 1600x1200x24" /target/debug/clipcraft --screenshot /tmp/linux.png
+  '
+```
+
+The named volume `clipcraft-linux-target` keeps the build between runs. Add
+`-v "$PWD/shots":/out` and save the screenshot to `/out/linux.png` to look at it.
+
+## Screenshots
+
+`--screenshot` draws any screen, dialog or state into a PNG with sample data and exits:
+
+```bash
+CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=dark CLIPCRAFT_LANG=pt CLIPCRAFT_SIZE=760x480 \
+  target/debug/clipcraft --screenshot /tmp/history-pt.png
+```
+
+Every variable (`CLIPCRAFT_START_TAB`, `CLIPCRAFT_OPEN_DIALOG`, `CLIPCRAFT_OPEN_POPUP`,
+`CLIPCRAFT_GALLERY` and many more) is listed in [docs/testing.md](docs/testing.md).
+
+For a visible change, render it before and after, in English and Portuguese, in a light and a
+dark theme, and at the smallest window size, look at the pictures yourself, and attach them to
+the pull request. Keep them out of the repository (`/shots/` is ignored).
+
+## Translations: every visible string needs Portuguese
+
+The interface is written in English and translated to Portuguese (Brazil).
+
+- Put visible text through `t("…")`, `tf("…", &[…])` or `tn(…)` from `src/i18n.rs`, or the
+  app's own widgets that translate their text. Don't pass a literal straight to egui
+  (`ui.label("…")`).
+- Add an entry for each new or changed English string to `PT` in `src/i18n_pt.rs`.
+- Sentences that differ per system use `theme::per_os("mac sentence", "other sentence")`;
+  both need an entry.
+- `src/i18n_check.rs` enforces this: a test fails for any visible literal without a
+  Portuguese entry, and for any entry that is no longer used.
+- Follow the word choices at the top of `src/i18n_pt.rs` (for example, "Secrets" and
+  "Snippets" stay in English, and excluding apps is "Ignorar apps").
+
+## Design system
+
+ClipCraft's interface is the "Slate" design.
+
+- The design, every frame, and the contrast tables: [docs/wireframes/](docs/wireframes/README.md).
+- The implementation spec: [docs/specs/slate.md](docs/specs/slate.md).
+- Colours, type, sizes and themes live in `src/theme.rs`; the shared controls in
+  `src/widgets.rs`. `CLIPCRAFT_GALLERY=1` draws every control in every state.
+- Use the theme's tokens, never hard-coded colours. Every text and control colour pair must
+  meet WCAG AA in all six themes, and a test checks this.
+- Hand-drawn controls need a screen-reader name and a visible focus ring. Text is never
+  smaller than 11 points, and click targets never smaller than 32 points.
+
+## Pull requests
+
+- Branch from `main` with a short descriptive name, such as `fix/search-backspace` or
+  `feat/snippet-search`.
+- Keep a pull request to one topic. Write small commits with clear messages in English, in
+  the imperative ("Keep picture snippets through export").
+- Fill in the pull request template: what changed and why, how you checked it (commands and
+  results), what you could not check, and screenshots for visible changes.
+- Add one `Closes #<n>` line for each issue the pull request fixes.
+- Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) for anything a user would
+  notice, written for users rather than developers.
+- Don't change the version in `Cargo.toml`; that happens at release time
+  ([docs/packaging.md](docs/packaging.md)).
+- A maintainer reviews and merges.
+
+## License
+
+ClipCraft is dual licensed under the [MIT License](LICENSE-MIT) and the
+[Apache License, Version 2.0](LICENSE-APACHE). Unless you explicitly state otherwise, any
+contribution intentionally submitted for inclusion in ClipCraft by you, as defined in the
+Apache-2.0 license, shall be dual licensed as above, without any additional terms or
+conditions.

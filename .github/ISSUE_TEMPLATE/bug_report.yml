@@ -1,0 +1,94 @@
+name: Bug report
+description: Something in ClipCraft doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **A clipboard manager shows what you copied.** Before you attach screenshots or logs,
+        remove or blur passwords, tokens, addresses and anything else private.
+
+        Security problems go through [private vulnerability reporting](https://github.com/MurilloMaia/clipcraft/security/advisories/new), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to see instead?
+      placeholder: When I press ⌘⇧V in Safari, the pop-up opens but Enter doesn't paste.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Open Settings → Snippets
+        2. Click "New snippet"
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ClipCraft version
+      description: Shown in Settings → About.
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux (X11)
+        - Linux (Wayland)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: System version and desktop
+      description: For example "macOS 15.2, Apple Silicon", "Windows 11 24H2" or "Ubuntu 24.04, GNOME".
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install ClipCraft?
+      options:
+        - Installer from the Releases page (.dmg, -setup.exe, .deb or .AppImage)
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Interface language
+      options:
+        - English
+        - Português (Brasil)
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs
+      description: Optional. Run ClipCraft from a terminal to see its log output. Remove anything private first.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and this hasn't been reported yet.
+          required: true
+        - label: I removed passwords, tokens and other private data from what I attached.
+          required: true
