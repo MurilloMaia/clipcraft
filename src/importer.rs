@@ -485,8 +485,7 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
 /// dropped: the snippet comes in with its size only, as from a file made before #120.
 fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
     let Some(png) = png.filter(|_| sn.image.is_some()) else { return };
-    let Ok(img) = image::load_from_memory_with_format(&png, image::ImageFormat::Png) else { return };
-    let img = img.to_rgba8();
+    let Some(img) = decode_picture(&png) else { return };
     let (w, h) = (img.width() as usize, img.height() as usize);
     if let Some(path) = store.image_path(sn.id) {
         if let Some(dir) = path.parent() {
@@ -498,6 +497,21 @@ fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
     }
     sn.image = Some((w, h));
     store.images.insert(sn.id, std::sync::Arc::new((w, h, img.into_raw())));
+}
+
+/// The most pixels an imported picture may have (an 8K screen has 33 million). A PNG compresses
+/// a plain picture to almost nothing, so without this a small file could ask for gigabytes.
+const MAX_PICTURE_PIXELS: u64 = 50_000_000;
+
+/// An imported PNG as RGBA, if it is one and not larger than `MAX_PICTURE_PIXELS`. The size is
+/// read from the header first, so an oversized picture is never decoded.
+fn decode_picture(png: &[u8]) -> Option<image::RgbaImage> {
+    let reader = || image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let (w, h) = reader().into_dimensions().ok()?;
+    if u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS {
+        return None;
+    }
+    Some(reader().decode().ok()?.to_rgba8())
 }
 
 /// The message after an import: what was added, then what was skipped or left without its
@@ -715,6 +729,40 @@ mod tests {
         // A backup without snippets, or any other JSON object, says so.
         let empty = write("not-a-backup.json", br#"{"app":"ClipCraft","history":[]}"#);
         assert_eq!(read_snippets_file(&empty).unwrap_err(), "No folders or snippets were found in that file.");
+    }
+
+    /// An imported picture larger than `MAX_PICTURE_PIXELS` is dropped from its header alone, so
+    /// a small file can't make an import decode (and keep in memory) a huge picture.
+    #[test]
+    fn oversized_imported_pictures_are_dropped() {
+        let png = |w: u32, h: u32| {
+            let mut out = Vec::new();
+            image::RgbaImage::new(1, 1).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            // Give the 1 × 1 picture a larger size in its header (IHDR, after the 8-byte
+            // signature and the chunk's length), with that chunk's checksum fixed to match.
+            out[16..20].copy_from_slice(&w.to_be_bytes());
+            out[20..24].copy_from_slice(&h.to_be_bytes());
+            let crc = out[12..29].iter().fold(!0u32, |mut c, &b| {
+                c ^= u32::from(b);
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+                }
+                c
+            });
+            out[29..33].copy_from_slice(&(!crc).to_be_bytes());
+            out
+        };
+        assert!(decode_picture(&png(1, 1)).is_some(), "an ordinary picture is read");
+        assert!(decode_picture(b"not a png").is_none());
+        let huge = png(20_000, 20_000);
+        assert_eq!(image::ImageReader::with_format(std::io::Cursor::new(&huge), image::ImageFormat::Png).into_dimensions().unwrap(), (20_000, 20_000));
+        assert!(decode_picture(&huge).is_none(), "400 million pixels is too many");
+
+        let mut store = Store::empty(None);
+        let mut sn = Snippet { id: store.new_id(), image: Some((20_000, 20_000)), ..Default::default() };
+        save_picture(&mut store, &mut sn, Some(huge));
+        assert!(store.images.is_empty(), "nothing kept for the oversized picture");
+        assert_eq!(sn.image, Some((20_000, 20_000)), "the snippet comes in as from an older file");
     }
 
     #[test]
