@@ -10,6 +10,48 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Changed
+- **A new look: "Slate".** Every screen, dialog, menu and message has been redrawn, and
+  everything that was there before is still there. (#102–#110)
+  - A sidebar replaces the tabs at the top. It holds History with its filters and counts,
+    Snippets with its folders, Secrets, and the Settings sections. The list sits in the middle,
+    a detail panel on the right and a status bar at the bottom. The status bar shows the last
+    copy, the key hint and the "Open from any app" shortcut, and has a button for the shortcut
+    strip. "Saving copies" is a switch at the foot of the sidebar.
+  - In a narrow window (below 860 points) the sidebar becomes an icon rail. History's filters,
+    the snippet folders and the Settings sections each become a pop-up button.
+  - Six colour themes: Light, Dark, Midnight, Sepia, Forest and High contrast. A System card
+    follows your computer. Six accent colours are available in Light and Dark. Glow, glass
+    panels and the grid still work in every theme except High contrast. Every pair of colours
+    reaches WCAG AA contrast, and a test checks this.
+  - The interface font is Inter, now bundled on every system. Line icons are new and drawn the
+    same everywhere; the emoji icon set is still a setting.
+  - History, the quick pop-up and Secrets share one row layout and one detail panel. The panel
+    uses the same words everywhere: Copied, Last used, Times used, Size, From.
+  - The Snippets folder settings moved into a "Folder" pop-over (the ··· button): name,
+    shortcut, "Show in the menu-bar menu", Import…, Export… and Delete folder. Deleting a
+    folder, a snippet or a secret asks again in place.
+  - Settings is laid out without cards. Themes are seven picture cards. "By hand ▾" is now the
+    keyboard button "Type the shortcut". Settings → Shortcuts shows how an item is used,
+    including the hold ⌥ / ⇧ choices, and lists every key in two columns.
+  - The welcome is one sheet of three pages (two outside macOS). The "Paste blocked" banner is
+    one line with a "Fix…" button.
+  - Dialog buttons follow each system's order. Text is never smaller than 11 points, and click
+    targets are never smaller than 32 points. Every hand-drawn control has a screen-reader name
+    and a visible focus ring.
+- Existing settings files load unchanged. The only new setting is the colour theme. New
+  installs start with Blue, no glow, solid panels and a plain background; your own choices are
+  kept.
+
+### Fixed
+- Importing a snippets file from a folder's ··· pop-over now adds the snippets to that
+  folder. Before, it added the file's folders as new folders, so exporting a folder and
+  importing it back made a copy with the same shortcuts. Snippets that are already there are
+  skipped. A shortcut that something else already uses is left empty, and the message says so.
+  (#110)
+- ⌘-click (Ctrl-click) on a History row copies the item without pasting, as in the pop-up.
+  (#110)
+
 ## [0.4.4] - 2026-11-26
 
 ### Security
