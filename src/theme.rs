@@ -1306,7 +1306,9 @@ pub fn kind_badge(p: &egui::Painter, center: Pos2, icon: crate::icons::Icon, col
 }
 
 /// A list item like the settings navigation (`widgets::sidebar_item`, as a list item). The icon
-/// takes the item's state colour (Slate); `icon_color` is kept for the callers' sake.
+/// takes the item's state colour (Slate); `icon_color` is kept for the callers' sake. (No screen
+/// uses it since the Secrets list became list rows; the a11y tests still do, until phase 9.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &str, _icon_color: Color32) -> Response {
     let item = crate::widgets::SidebarItem { icon: Some(icon), label: text, current: on, role: Some(egui::Role::ListItem), ..Default::default() };
     let resp = crate::widgets::sidebar_item(ui, &item);
