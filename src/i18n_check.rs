@@ -95,7 +95,7 @@ const RAW_METHODS: &[&str] = &[
 ];
 
 /// The app's own functions that show their text as given (callers pass `t(…)`).
-const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge"];
+const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge", "queue_error"];
 
 /// `Type::new("…")` for these egui types shows the text as given too.
 const RAW_NEW: &[&str] = &["RichText", "Label", "Button", "Checkbox", "SelectableLabel"];

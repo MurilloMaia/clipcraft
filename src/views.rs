@@ -388,7 +388,9 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
                 platform::ask_paste_permission();
             }
             if crate::theme::ghost_button(ui, "Open Accessibility settings", false).clicked() {
-                platform::open_paste_permission_settings();
+                if !platform::open_paste_permission_settings() {
+                    crate::toast::queue_error(ui.ctx(), crate::toast::settings_open_failed());
+                }
             }
         });
         paste_permission_hints(ui, &who);
