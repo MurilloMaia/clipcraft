@@ -2933,6 +2933,118 @@ mod tests {
         (nodes, focused)
     }
 
+    /// One frame of the window at `size` points; returns every node with bounds as (role, name,
+    /// value, bounds).
+    fn app_frame_bounds(ctx: &egui::Context, app: &mut ShelfApp, size: egui::Vec2) -> Vec<(egui::accesskit::Role, String, String, egui::Rect)> {
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.textures_delta.clear();
+        let Some(u) = out.platform_output.accesskit_update.take() else { return Vec::new() };
+        u.nodes
+            .into_iter()
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                let r = egui::Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32));
+                Some((n.role(), n.label().unwrap_or_default().to_string(), n.value().unwrap_or_default().to_string(), r))
+            })
+            .collect()
+    }
+
+    /// Phase 8 (spec §5.3, §9 P8 "done when"): every screen at the narrow sizes, in both
+    /// languages and at the larger interface sizes, has no control or text partly over another
+    /// and none outside the window. Sizes: the 760 × 480 minimum (rail), 859 (still the rail),
+    /// 860 (sidebar, detail 300), 900 (detail 340), and 760 × 380, the height "Larger" leaves on a
+    /// 1366 × 768 laptop at 125 % (`min_window_fits_a_small_laptop_at_larger`).
+    ///
+    /// Nodes are the AccessKit tree's (every control, label and row). Two nodes clash when they
+    /// intersect and neither holds the other (a row holds its pin and bin). What scrolls under the
+    /// status bar or out of a panel is clipped there, so only nodes wholly inside the content
+    /// band (above the status bar) are compared with each other.
+    #[test]
+    fn narrow_screens_have_no_overlap() {
+        use egui::accesskit::Role;
+        use crate::settings_ui::Section;
+        let controls = [
+            Role::Button,
+            Role::CheckBox,
+            Role::RadioButton,
+            Role::ComboBox,
+            Role::SpinButton,
+            Role::TextInput,
+            Role::MultilineTextInput,
+            Role::Switch,
+            Role::Tab,
+            Role::ListItem,
+            Role::Label,
+            Role::Slider,
+        ];
+        let mut screens: Vec<(Tab, Option<Section>)> = vec![(Tab::History, None), (Tab::Snippets, None), (Tab::Secrets, None)];
+        screens.extend(Section::ALL.iter().map(|s| (Tab::Settings, Some(*s))));
+        let mut bad = Vec::new();
+        let mut checked = 0;
+        for lang in [crate::i18n::Language::English, crate::i18n::Language::Portuguese] {
+            for zoom in [1.0f32, 1.15, 1.3] {
+                for (w, h) in [(760.0, 480.0), (859.0, 520.0), (860.0, 560.0), (900.0, 600.0), (760.0, 380.0)] {
+                    if h < 480.0 && zoom < 1.3 {
+                        continue;
+                    }
+                    let ctx = crate::theme::a11y_check::context();
+                    let mut app = test_app(&ctx);
+                    {
+                        let mut s = app.store.lock().unwrap();
+                        s.settings.language = lang;
+                        s.settings.ui_scale = zoom;
+                    }
+                    for &(tab, section) in &screens {
+                        app.tab = tab;
+                        if let Some(sec) = section {
+                            app.settings_section = sec;
+                        }
+                        let size = vec2(w, h);
+                        let mut nodes = Vec::new();
+                        for _ in 0..4 {
+                            nodes = app_frame_bounds(&ctx, &mut app, size);
+                        }
+                        let band = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(w, h - crate::theme::tok::STATUS_H));
+                        let window = egui::Rect::from_min_size(pos2(0.0, 0.0), size);
+                        let tag = format!("{lang:?} zoom {zoom} {w}x{h} {tab:?} {section:?}");
+                        let shown: Vec<_> = nodes.iter().filter(|n| controls.contains(&n.0) && n.3.is_positive()).collect();
+                        for n in &shown {
+                            // Nothing sticks out of the window sideways (scrolled content may run
+                            // past the bottom, clipped by its scroll area).
+                            if n.3.left() < window.left() - 0.5 || n.3.right() > window.right() + 0.5 {
+                                bad.push(format!("{tag}: {:?} {:?} {:?} sticks out at {:?}", n.0, n.1, n.2, n.3));
+                            }
+                        }
+                        let inside: Vec<_> = shown.iter().filter(|n| band.contains_rect(n.3)).collect();
+                        // The sidebar's items scroll above its pinned Saving row and are clipped
+                        // there (`shell_parts_never_overlap` checks what shows of them).
+                        let sidebar_w = app.content_left;
+                        let saving_row = |n: &&&(Role, String, String, egui::Rect)| n.0 == Role::Switch && n.3.right() <= sidebar_w + 0.5;
+                        for (i, a) in inside.iter().enumerate() {
+                            for b in &inside[i + 1..] {
+                                if (saving_row(a) || saving_row(b)) && a.3.right() <= sidebar_w + 0.5 && b.3.right() <= sidebar_w + 0.5 {
+                                    continue;
+                                }
+                                let (ra, rb) = (a.3.shrink(0.5), b.3.shrink(0.5));
+                                if ra.intersects(rb) && !a.3.expand(0.5).contains_rect(b.3) && !b.3.expand(0.5).contains_rect(a.3) {
+                                    bad.push(format!("{tag}: {:?} {:?} {:?} at {:?} overlaps {:?} {:?} {:?} at {:?}", a.0, a.1, a.2, a.3, b.0, b.1, b.2, b.3));
+                                }
+                            }
+                        }
+                        assert!(inside.len() >= 8, "{tag}: only {} nodes to compare", inside.len());
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        crate::i18n::set_language(crate::i18n::Language::English);
+        bad.dedup();
+        assert!(bad.is_empty(), "{} overlaps:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+        assert!(checked >= 13 * 2 * 9, "screens checked: {checked}");
+    }
+
     fn tab_key(shift: bool) -> egui::Event {
         egui::Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: if shift { Modifiers::SHIFT } else { Modifiers::NONE } }
     }
