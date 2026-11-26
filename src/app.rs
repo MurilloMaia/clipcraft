@@ -1,11 +1,11 @@
 use crate::theme::Named as _;
 use crate::platform;
 use crate::store::{
-    self, Clip, ClipData, Folder, Sensitive, Store, ThemeChoice,
+    self, Clip, ClipData, Sensitive, Store, ThemeChoice,
     hash_image, hash_text, now_secs,
 };
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Margin, Modifiers, Panel,
+    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, Panel,
     RichText, Sense, Stroke, TextureHandle, ViewportCommand, pos2, vec2,
 };
 use global_hotkey::hotkey::HotKey;
@@ -155,18 +155,22 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
 /// row itself, so egui's item spacing never adds to it.
 pub const ROW_GAP: f32 = 2.0;
 
-/// Height of one History row (text or picture) at this density: 40 points (52 for a picture)
-/// when comfortable, 32 when compact.
-pub fn item_height(image: bool, density: f32) -> f32 {
-    (if image { 52.0 } else { 40.0 }) * density
+/// Height of one History row at this density (`ROW_H` × density, spec §2.3): 40 points when
+/// comfortable, 32 when compact, 48 when spacious. A picture's row is as high as the others (its
+/// thumbnail is the 24-point tile); `image` is kept for the callers.
+pub fn item_height(_image: bool, density: f32) -> f32 {
+    (crate::theme::tok::ROW_H * density).max(crate::theme::tok::CONTROL_H)
 }
+
+/// The space above the "Recent" header.
+pub const RECENT_SPACE: f32 = 8.0;
 
 /// Height of one History line with the space under it, in points: what `section_header` and
 /// `ShelfApp::row` take, and the gap.
 pub fn list_row_height(row: ListRow, image: bool, density: f32) -> f32 {
     match row {
-        ListRow::Pinned(_) => 28.0 + ROW_GAP,
-        ListRow::Recent(_) => 6.0 + 28.0 + ROW_GAP,
+        ListRow::Pinned(_) => crate::theme::tok::SECTION_HEADER_H + ROW_GAP,
+        ListRow::Recent(_) => RECENT_SPACE + crate::theme::tok::SECTION_HEADER_H + ROW_GAP,
         ListRow::Item { .. } => item_height(image, density) + ROW_GAP,
     }
 }
@@ -180,6 +184,9 @@ pub fn visible_rows(tops: &[f32], top: f32, bottom: f32) -> std::ops::Range<usiz
     let end = tops[..n].partition_point(|&t| t < bottom).max(first);
     first..end
 }
+
+/// The inset inside a list's scroll area: as wide as the focus ring (spec §7.1).
+pub const LIST_INSET: f32 = crate::theme::FOCUS_RING_W;
 
 /// A vertical list that lays out only the rows in view (#65), so a 10,000-item History costs
 /// about one screen of rows per frame. `heights` are the rows' heights (with spacing),
@@ -203,11 +210,12 @@ pub fn virtual_list(
         .id_salt(id_salt)
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
-            // Room at the end while the shortcut strip covers the bottom (spec §5.3).
-            ui.set_height(y + crate::shell::strip_reserve(ui.ctx()));
-            let origin = ui.max_rect().min;
-            let w = ui.available_width();
-            let rows = visible_rows(&tops, viewport.top(), viewport.bottom());
+            // Room at the end while the shortcut strip covers the bottom (spec §5.3), and a
+            // 2-point inset all round, so the clip never cuts a row's focus ring (critique C1).
+            ui.set_height(y + 2.0 * LIST_INSET + crate::shell::strip_reserve(ui.ctx()));
+            let origin = ui.max_rect().min + vec2(LIST_INSET, LIST_INSET);
+            let w = ui.available_width() - 2.0 * LIST_INSET;
+            let rows = visible_rows(&tops, viewport.top() - LIST_INSET, viewport.bottom() - LIST_INSET);
             let rect_of = |i: usize| egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]));
             for i in rows.clone() {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| {
@@ -229,6 +237,9 @@ pub fn virtual_list(
 pub fn first_close(st: &mut store::Settings) -> bool {
     !std::mem::replace(&mut st.close_hint_shown, true)
 }
+
+/// The error the CLIPCRAFT_BANNER check pictures show.
+const SAMPLE_ERROR: &str = "sample error";
 
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
@@ -384,140 +395,34 @@ pub fn enter_label(auto_paste: bool) -> &'static str {
 }
 
 /// The two buttons that use an item, the same on every screen (#27): the main one does what
-/// Enter does ("Paste" ⏎, or "Copy" ⏎ when pasting isn't automatic); the other is "Copy only"
-/// (⌘⏎), or "Paste" when Enter only copies.
+/// Enter does ("Paste" ⏎, or "Copy" ⏎ when pasting isn't automatic, Primary); the other is
+/// "Copy only" (⌘⏎), or "Paste" when Enter only copies (Secondary).
 pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
-    use_buttons_in(ui, auto_paste, true)
-}
-
-/// `use_buttons`, with the second one or without it (it is in "More" then).
-fn use_buttons_in(ui: &mut egui::Ui, auto_paste: bool, second: bool) -> Option<How> {
     use crate::theme::Hint;
+    use crate::widgets::{Kind, button};
     let mut how = None;
-    if crate::theme::primary_button(ui, enter_label(auto_paste)).hint("", "⏎").clicked() {
+    if button(ui, Kind::Primary, enter_label(auto_paste)).hint("", "⏎").clicked() {
         how = Some(How::Use);
     }
-    if !second {
-        return how;
-    }
-    if auto_paste {
-        if crate::theme::ghost_button(ui, "Copy only", false).hint("⌘", "⏎").on_hover_text(crate::i18n::t("Copy it without pasting")).clicked() {
-            how = Some(How::CopyOnly);
-        }
-    } else if crate::theme::ghost_button(ui, "Paste", false).on_hover_text(crate::i18n::t("Copy, step aside and paste into the app you were using")).clicked() {
-        how = Some(How::Paste);
+    let (label, second) = second_use(auto_paste);
+    let r = button(ui, Kind::Secondary, label);
+    let r = if auto_paste { r.hint("⌘", "⏎").on_hover_text(crate::i18n::t("Copy it without pasting")) } else { r.on_hover_text(crate::i18n::t("Copy, step aside and paste into the app you were using")) };
+    if r.clicked() {
+        how = Some(second);
     }
     how
 }
 
 /// The second use button: "Copy only" when Enter pastes, "Paste" when it only copies.
-fn second_use(auto_paste: bool) -> (&'static str, How) {
+pub(crate) fn second_use(auto_paste: bool) -> (&'static str, How) {
     if auto_paste { ("Copy only", How::CopyOnly) } else { ("Paste", How::Paste) }
 }
 
-/// Space between the preview's buttons.
-const PREVIEW_GAP: f32 = 6.0;
 
-/// What fits in the preview's row of buttons (#28), from least to most.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum RowFit {
-    /// The main button, Pin and "More" (which holds the second use button and Delete).
-    Tight,
-    /// Both use buttons, Pin and "More" (which holds Delete).
-    NoDelete,
-    /// Everything, with Delete at the end of the row.
-    All,
-}
-
-impl RowFit {
-    /// Which of the row fits in `room` points, given the widths of the main button, the
-    /// second one and "More" (Pin and Delete are icon buttons, `ICON_W` wide).
-    pub fn for_room(room: f32, main: f32, second: f32, more: f32) -> RowFit {
-        const ICON_W: f32 = 38.0;
-        let tight = main + ICON_W + more + 2.0 * PREVIEW_GAP;
-        let no_delete = tight + second + PREVIEW_GAP;
-        if room >= no_delete + ICON_W + PREVIEW_GAP {
-            RowFit::All
-        } else if room >= no_delete {
-            RowFit::NoDelete
-        } else {
-            RowFit::Tight
-        }
-    }
-}
-
-/// What fits in the preview's row here: the buttons' widths as `primary_button` and
-/// `ghost_icon` draw them.
-fn preview_row_fit(ui: &egui::Ui, auto_paste: bool) -> RowFit {
-    let w = |text: &str, size: f32| ui.painter().layout_no_wrap(crate::i18n::t(text).to_string(), FontId::proportional(size), Color32::WHITE).size().x;
-    let main = w(enter_label(auto_paste), 13.5) + 28.0;
-    let second = w(second_use(auto_paste).0, 13.0) + 24.0;
-    let more = w("More ▾", 13.0) + 24.0;
-    RowFit::for_room(ui.available_width(), main, second, more)
-}
-
-/// What was pressed in a preview's row of buttons.
-#[derive(Default)]
-pub(crate) struct RowPress {
-    pub how: Option<How>,
-    pub pin: bool,
-    pub delete: bool,
-}
-
-/// The preview's one fixed row of buttons (#28), the same for every History item, secrets
-/// included: the use buttons, Pin, "More ▾" and Delete at the right end. In a narrow panel
-/// Delete, then the second use button, move into "More". `more` adds the item's own actions
-/// to the menu; `delete` is what Delete is called (its tooltip and its line in "More").
-pub(crate) fn preview_row(ui: &mut egui::Ui, auto_paste: bool, pinned: bool, delete: &str, more: impl FnOnce(&mut egui::Ui)) -> RowPress {
-    use crate::icons::Icon;
-    use crate::theme::{Hint, sc};
-    let t = crate::i18n::t;
-    let mut press = RowPress::default();
-    let fit = preview_row_fit(ui, auto_paste);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = PREVIEW_GAP;
-        press.how = use_buttons_in(ui, auto_paste, fit >= RowFit::NoDelete);
-        let pin_tip = if pinned { t("Unpin") } else { t("Pin") };
-        if crate::theme::ghost_icon(ui, Some(Icon::Pin), "", false).hint("⌘", "P").on_hover_text(pin_tip).named(pin_tip).clicked() {
-            press.pin = true;
-        }
-        let button = crate::theme::ghost_button(ui, "More ▾", false).on_hover_text(t("More actions"));
-        egui::Popup::menu(&button)
-            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_min_width(200.0);
-                if fit == RowFit::Tight {
-                    let (label, second) = second_use(auto_paste);
-                    let keys = if auto_paste { sc("⌘", "⏎") } else { String::new() };
-                    if ui.add(egui::Button::new(t(label)).shortcut_text(keys)).clicked() {
-                        press.how = Some(second);
-                        ui.close();
-                    }
-                    ui.separator();
-                }
-                more(ui);
-                if fit < RowFit::All {
-                    ui.separator();
-                    if ui.add(egui::Button::new(RichText::new(t(delete)).color(crate::theme::pal(ui.ctx()).danger)).shortcut_text(sc("⌘", "⌫"))).clicked() {
-                        press.delete = true;
-                        ui.close();
-                    }
-                }
-            });
-        if fit == RowFit::All {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::theme::ghost_icon(ui, Some(Icon::Trash), "", true).hint("⌘", "⌫").on_hover_text(t(delete)).named(t(delete)).clicked() {
-                    press.delete = true;
-                }
-            });
-        }
-    });
-    press
-}
-
-/// A small icon button drawn in a History row, ending at `right` (#35). Returns its response
-/// and where the next thing to its left ends.
+/// A row's hover button (pin or bin, #35): a 24-point square with a 16-point icon, in a 32-point
+/// high target that ends at `right`. Shown while the pointer is on the row or Tab is on it, so
+/// Tab still reaches it. Returns its response and where the next one to its left ends.
+#[allow(clippy::too_many_arguments)]
 fn row_icon_button(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
@@ -529,26 +434,30 @@ fn row_icon_button(
     hover_color: Color32,
     label: &str,
 ) -> (egui::Response, f32) {
-    let rect = egui::Rect::from_center_size(pos2(right - 12.0, cy), vec2(24.0, 24.0));
-    let r = ui.interact(rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let target = egui::Rect::from_center_size(pos2(right - 14.0, cy), vec2(28.0, crate::theme::tok::CONTROL_H));
+    let r = ui.interact(target, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let face = egui::Rect::from_center_size(target.center(), vec2(24.0, 24.0));
     let lit = r.hovered() || crate::theme::shows_focus(&r);
+    let pal = crate::theme::pal(ui.ctx());
     if lit {
-        painter.rect_filled(rect, CornerRadius::same(6), crate::theme::alpha(hover_color, 40));
+        painter.rect_filled(face, CornerRadius::same(crate::theme::tok::R_BADGE), pal.hover);
     }
-    crate::icons::paint_at(painter, icon, rect.center(), 14.0, if lit { hover_color } else { color });
+    crate::icons::paint_at(painter, icon, face.center(), 16.0, if lit { hover_color } else { color });
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    crate::theme::focus_ring(painter, &r, rect, 6);
-    (r, rect.left())
+    crate::theme::focus_ring(painter, &r, face, crate::theme::tok::R_BADGE);
+    (r, target.left())
 }
 
 /// "Paste" and "Copy only" for a right-click menu, each doing just that (#27).
 pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
+    use crate::widgets::{MenuFlags, menu_item};
     let mut how = None;
-    if ui.button(crate::i18n::t("Paste")).clicked() {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    if menu_item(ui, Some(crate::icons::Icon::Paste), "Paste", None, MenuFlags::default()).clicked() {
         how = Some(How::Paste);
         ui.close();
     }
-    if ui.button(crate::i18n::t("Copy only")).clicked() {
+    if menu_item(ui, Some(crate::icons::Icon::Copy), "Copy only", None, MenuFlags::default()).clicked() {
         how = Some(How::CopyOnly);
         ui.close();
     }
@@ -683,6 +592,9 @@ pub struct ShelfApp {
     pub(crate) rail: bool,
     /// ← → chose another snippet folder: the sidebar scrolls it into view.
     pub(crate) reveal_folder: bool,
+    /// The list column of the screen drawn this frame (History's), where toasts are centred;
+    /// None: the whole content area (spec §4.13).
+    pub(crate) toast_column: Option<egui::Rect>,
 }
 
 impl ShelfApp {
@@ -792,6 +704,7 @@ impl ShelfApp {
             content_left: 0.0,
             rail: false,
             reveal_folder: false,
+            toast_column: None,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -826,6 +739,19 @@ impl ShelfApp {
         if std::env::var("CLIPCRAFT_OPEN_PICKER").is_ok() {
             app.open_app_picker();
         }
+        // Check pictures only: CLIPCRAFT_SEARCH=text types it into History's search field (for
+        // `01-08`); CLIPCRAFT_BANNER=shortcuts|tray shows the "global shortcuts unavailable" or
+        // "tray icon couldn't be created" banner.
+        if screenshot.is_some() {
+            if let Ok(q) = std::env::var("CLIPCRAFT_SEARCH") {
+                app.search = q;
+            }
+            match std::env::var("CLIPCRAFT_BANNER").as_deref() {
+                Ok("shortcuts") => app.hotkey_error = Some(crate::i18n::tf("Global shortcuts are unavailable here: {}", &[&SAMPLE_ERROR])),
+                Ok("tray") => app.tray_error = Some(crate::i18n::tf("The tray icon couldn't be created: {}", &[&SAMPLE_ERROR])),
+                _ => {}
+            }
+        }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
         // Accessibility permission (the History banner, Settings → General and About).
         if screenshot.is_some() && std::env::var_os("CLIPCRAFT_PASTE_BLOCKED").is_some() {
@@ -849,7 +775,7 @@ impl ShelfApp {
                     app.sel_snippet = Some(sn.id);
                 }
             }
-            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp or secret
+            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link
             // (check pictures only: read with --screenshot alone).
             let kind = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok()).unwrap_or_default();
             let found = s.clips.iter().find(|c| match kind.as_str() {
@@ -857,6 +783,8 @@ impl ShelfApp {
                 "image" => c.is_image(),
                 "temp" => c.expires_at.is_some(),
                 "secret" => c.secret_id().is_some(),
+                "color" => c.sensitive.is_none() && c.text().is_some_and(|t| crate::detail::color_code(t).is_some()),
+                "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
                 _ => false,
             });
             if let Some(c) = found {
@@ -1742,6 +1670,7 @@ impl eframe::App for ShelfApp {
         self.undo_keys(&ctx);
         if self.popup.is_some() {
             self.content_left = 0.0;
+            self.toast_column = None;
             let _ = crate::shell::set_strip_reserve(&ctx, 0.0);
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
@@ -1763,6 +1692,7 @@ impl eframe::App for ShelfApp {
         let keyboard_button = self.status_bar(ui);
         self.sidebar(ui, mode);
         let content = ui.available_rect_before_wrap();
+        self.toast_column = None;
         match self.tab {
             Tab::History => self.history_tab(ui, &ctx),
             Tab::Snippets => self.snippets_tab(ui, &ctx),
@@ -2092,148 +2022,67 @@ impl ShelfApp {
         if !self.confirm_clear {
             self.history_keys(ctx);
         }
-        let (clips, settings) = {
+        let (clips, settings, paused) = {
             let s = self.store.lock().unwrap();
             self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
-            (s.ordered().into_iter().cloned().collect::<Vec<Clip>>(), s.settings.clone())
+            (s.ordered().into_iter().cloned().collect::<Vec<Clip>>(), s.settings.clone(), s.paused)
         };
         if let Some(sel) = self.selected {
             if !clips.iter().any(|c| c.id == sel) {
                 self.selected = None;
             }
         }
+        // What the list shows, pinned items first (as `visible`, which the keys walk).
+        let query = self.search.trim().to_string();
+        let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
+        let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
+        let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();
+        let mut order: Vec<u64> = pinned.iter().map(|c| c.id).collect();
+        order.extend(rest.iter().map(|c| c.id));
+        self.visible = order;
+        if self.selected.is_none() {
+            self.selected = rest.first().or(pinned.first()).map(|c| c.id);
+        }
 
-        // 340 by default, 300 in a narrow window; the list keeps at least 320 (spec §5.3).
-        let (preview_default, preview_min, preview_max) = crate::shell::detail_size(ctx.content_rect().width());
-        Panel::right("preview")
-            .resizable(true)
-            .default_size(preview_default)
-            .min_size(preview_min)
-            .max_size(preview_max)
-            .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
-            .show(ui, |ui| {
-                // What doesn't fit scrolls here, instead of making the panel (and its divider
-                // line) taller than the room above the shortcuts strip.
-                egui::ScrollArea::vertical().id_salt("preview-panel").auto_shrink([false, false]).show(ui, |ui| {
-                let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
-                match sel {
-                    Some(c) => self.preview(ui, ctx, &c, &settings),
-                    // With nothing copied yet, the list itself says what to do.
-                    None if clips.is_empty() => {}
-                    None => {
-                        ui.centered_and_justified(|ui| {
-                            ui.label(RichText::new(crate::i18n::t("Pick an item to see it here.")).color(ui.visuals().weak_text_color()));
-                        });
-                    }
-                }
-                // Room at the end while the shortcut strip covers the bottom (spec §5.3).
-                crate::shell::pad_for_strip(ui);
-                });
-            });
+        // The detail panel's place first (panels go before the list), its content after the
+        // list, so Tab goes sidebar → search → rows → detail actions (spec §7.1, `12-02`). It is
+        // hidden while the list is empty (spec §4.15).
+        let detail = (!shown.is_empty()).then(|| crate::detail::reserve(ui, "preview"));
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT).inner_margin(Margin::symmetric(14, 10)))
+            .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 0 }))
             .show(ui, |ui| {
-                if self.paste_blocked && !platform::can_paste() {
-                    egui::Frame::new()
-                        .fill(PRIVATE.gamma_multiply(0.15))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(RichText::new(crate::i18n::t("Pasting is blocked by macOS. Your item was copied — press ⌘V to paste it yourself.")).color(crate::theme::pal(ui.ctx()).temp));
-                            crate::views::paste_permission_row(ui);
-                        });
-                    ui.add_space(6.0);
+                // Toasts sit at the bottom centre of this column (spec §4.13).
+                self.toast_column = Some(ui.max_rect());
+                // Search (and in the narrow layout the filter button beside it: the sidebar's
+                // filters are in the rail's way). The row is split by hand, the field first, so
+                // Tab reaches it before the button, and the field can never widen the column.
+                // With nothing copied yet there is nothing to search: one centred message only
+                // (`01-09`).
+                if clips.is_empty() {
+                    self.history_banner(ui, ctx, paused);
+                    self.history_empty(ui, true, "", &settings.hotkey_history);
+                    return;
                 }
-                // Search: glass box whose border and glow light up on focus. In the narrow layout the
-                // filter button sits beside it (the sidebar's filters are in the rail's way).
-                let pal = crate::theme::pal(ctx);
-                let filter_w = if self.rail && !clips.is_empty() { self.filter_button_width(ui) } else { 0.0 };
-                // The row is split by hand (the field first, so Tab reaches it before the
-                // button), and the field is held to its part, so it can never widen the column.
-                let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 34.0));
+                let filter_w = if self.rail { self.filter_button_width(ui) } else { 0.0 };
+                let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), crate::theme::tok::CONTROL_H));
                 let field_w = row.width() - if filter_w > 0.0 { filter_w + 8.0 } else { 0.0 };
                 let field_rect = egui::Rect::from_min_size(row.min, vec2(field_w, row.height()));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| {
-                let search_id = history_search_id();
-                let focused = ctx.memory(|m| m.has_focus(search_id));
-                let f = crate::theme::anim(ctx, search_id.with("focus"), focused, 0.14);
-                let glow_idx = ui.painter().add(egui::Shape::Noop);
-                let frame = egui::Frame::new()
-                    .fill(crate::theme::alpha(pal.bg0, 220))
-                    .stroke(Stroke::new(1.0 + 0.5 * f, crate::theme::lerp(pal.hair_strong, pal.primary, f)))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(10, 4))
-                    .show(ui, |ui| {
-                        ui.set_height(26.0);
-                        ui.horizontal_centered(|ui| {
-                            crate::icons::show(ui, crate::icons::Icon::Search, 15.0, pal.weak);
-                            let w = (ui.available_width() - 70.0).max(40.0);
-                            let r = ui.add(
-                                egui::TextEdit::singleline(&mut self.search)
-                                    .id(search_id)
-                                    .frame(egui::Frame::NONE)
-                                    .hint_text(if settings.auto_paste {
-                                        crate::i18n::t("Search history   ·   ↑ ↓ move   ·   Enter to paste")
-                                    } else {
-                                        crate::i18n::t("Search history   ·   ↑ ↓ move   ·   Enter to copy")
-                                    })
-                                    .desired_width(w),
-                            );
-                            if self.focus_search {
-                                r.request_focus();
-                                self.focus_search = false;
-                            }
-                            if r.changed() {
-                                self.selected = None;
-                            }
-                            // The end of the field is for the field itself: ✕ empties it. "Clear
-                            // history…" lives in the tray menu, the pop-up and its shortcut.
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if !self.search.is_empty() {
-                                    let x = crate::icons::show(ui, crate::icons::Icon::Close, 14.0, pal.weak).interact(Sense::click()).on_hover_text(crate::i18n::t("Clear search")).named(crate::i18n::t("Clear search"));
-                                    crate::theme::focus_ring(ui.painter(), &x, x.rect.expand(3.0), 4);
-                                    if x.clicked() {
-                                        self.search.clear();
-                                    }
-                                } else if !focused {
-                                    crate::theme::keycap(ui, if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" });
-                                }
-                            });
-                        });
-                    });
-                crate::theme::paint_hint(ctx, frame.response.rect, &crate::theme::sc("⌘", "F"));
-                if f > 0.0 {
-                    let rect = frame.response.rect;
-                    let shadow = egui::epaint::Shadow {
-                        offset: [0, 0],
-                        blur: 18,
-                        spread: 1,
-                        color: crate::theme::alpha(pal.primary, (70.0 * f * pal.glow) as u8),
-                    };
-                    ui.painter().set(glow_idx, shadow.as_shape(rect, CornerRadius::same(10)));
+                let changed = ui.scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| self.history_search(ui, field_w)).inner;
+                if changed {
+                    self.selected = None;
+                    // The list above was filtered with the text from before this key.
+                    ctx.request_repaint();
                 }
-                });
                 if filter_w > 0.0 {
                     let r = egui::Rect::from_min_size(egui::pos2(row.right() - filter_w, row.top()), vec2(filter_w, row.height()));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)), |ui| self.filter_button(ui, filter_w));
                 }
                 ui.advance_cursor_after_rect(row);
                 ui.add_space(8.0);
-                let query = self.search.trim().to_string();
-                let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
-                let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
-                let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();
-                let mut order: Vec<u64> = pinned.iter().map(|c| c.id).collect();
-                order.extend(rest.iter().map(|c| c.id));
-                self.visible = order;
-                if self.selected.is_none() {
-                    self.selected = rest.first().or(pinned.first()).map(|c| c.id);
-                }
+                self.history_banner(ui, ctx, paused);
 
                 if shown.is_empty() {
-                    ui.add_space(40.0);
                     self.history_empty(ui, clips.is_empty(), &query, &settings.hotkey_history);
                     return;
                 }
@@ -2247,26 +2096,20 @@ impl ShelfApp {
                 // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
                 // menu-bar/tray menu only.)
                 let density = crate::theme::density(ctx);
-                let heights: Vec<f32> = rows
-                    .iter()
-                    .map(|r| {
-                        let image = matches!(r, ListRow::Item { num, .. } if ordered.get(num - 1).is_some_and(|c| c.is_image()));
-                        list_row_height(*r, image, density)
-                    })
-                    .collect();
+                let heights: Vec<f32> = rows.iter().map(|r| list_row_height(*r, false, density)).collect();
                 let reveal = if std::mem::take(&mut self.scroll_to_sel) {
                     self.selected.and_then(|sel| rows.iter().position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel)))
                 } else {
                     None
                 };
-                let pal = crate::theme::pal(ctx);
                 virtual_list(ui, "history-list", &heights, reveal, |ui, i| match rows[i] {
-                    ListRow::Pinned(n) => {
-                        crate::views::section_header(ui, "PINNED", pal.pinned, Some(n));
-                    },
-                    ListRow::Recent(n) => {
-                        ui.add_space(6.0);
-                        crate::views::section_header(ui, "RECENT", pal.weak, Some(n));
+                    // One section: no header (spec §4.4).
+                    ListRow::Pinned(_) => {
+                        crate::widgets::section_header(ui, "Pinned");
+                    }
+                    ListRow::Recent(_) => {
+                        ui.add_space(RECENT_SPACE);
+                        crate::widgets::section_header(ui, "Recent");
                     }
                     ListRow::Item { id, num } => {
                         let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { return };
@@ -2291,42 +2134,159 @@ impl ShelfApp {
                     }
                 }
             });
+
+        if let Some(rect) = detail {
+            let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
+            crate::detail::contents(ui, rect, "preview", |ui| match sel {
+                Some(c) => self.history_detail(ui, ctx, &c, &settings),
+                None => {
+                    let pal = crate::theme::pal(ctx);
+                    ui.add_space(24.0);
+                    ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::t("Pick an item to see it here.")).color(pal.text_tertiary)));
+                }
+            });
+        }
     }
 
-    /// The History list with nothing to show: what to do first, or what was searched and a
-    /// way out.
+    /// The History search field (spec §4.5): a search icon, "Search history", the quiet "⌘F" while
+    /// it is empty and a ✕ that empties it while it has text. Returns whether the text changed.
+    fn history_search(&mut self, ui: &mut egui::Ui, width: f32) -> bool {
+        use crate::theme::{self as th, Step, Weight, tok};
+        let pal = th::pal(ui.ctx());
+        let id = history_search_id();
+        let key = th::sc("⌘", "F");
+        let caption = th::font_at(ui.ctx(), Step::Caption, Weight::Regular);
+        let mut cleared = false;
+        let inner = crate::widgets::field_frame(&pal, false).show(ui, |ui| {
+            ui.set_width(width - 16.0);
+            ui.set_height(tok::CONTROL_H);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, pal.text_tertiary);
+                let trail = if self.search.is_empty() { ui.painter().layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary).size().x + 8.0 } else { 24.0 + 8.0 };
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .min_size(vec2(0.0, tok::CONTROL_H))
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text(crate::i18n::t("Search history"))
+                        .desired_width((ui.available_width() - trail).max(40.0))
+                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
+                );
+                if self.search.is_empty() {
+                    ui.label(RichText::new(&key).font(caption.clone()).color(pal.text_tertiary));
+                } else {
+                    // The end of the field is for the field itself: ✕ empties it.
+                    let (rect, x) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                    let x = x.on_hover_text(crate::i18n::t("Clear search")).named(crate::i18n::t("Clear search")).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if x.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(tok::R_BADGE), pal.hover);
+                    }
+                    crate::icons::paint_at(ui.painter(), crate::icons::Icon::Close, rect.center(), 14.0, pal.text_secondary);
+                    th::focus_ring(ui.painter(), &x, rect, tok::R_BADGE);
+                    cleared = x.clicked();
+                }
+                r
+            })
+            .inner
+        });
+        let r = inner.inner;
+        th::paint_hint(ui.ctx(), inner.response.rect, &key);
+        if th::shows_focus(&r) {
+            th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
+        }
+        if self.focus_search {
+            r.request_focus();
+            self.focus_search = false;
+        }
+        if cleared {
+            self.search.clear();
+            r.request_focus();
+        }
+        r.changed() || cleared
+    }
+
+    /// At most one banner under the search field (spec §4.14), the most pressing first: pasting
+    /// blocked by macOS (with "Fix…", which opens the steps and both buttons in place), saving
+    /// paused (Resume), global shortcuts unavailable, the tray icon couldn't be created.
+    fn history_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, paused: bool) {
+        use crate::icons::Icon;
+        use crate::widgets::{BannerKind, banner};
+        let t = crate::i18n::t;
+        let shown = if self.paste_blocked && !platform::can_paste() {
+            let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
+            // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
+            if self.screenshot.is_some() && self.frames < 2 && std::env::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Ok("open") {
+                ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("banner", text)), true));
+            }
+            let mut steps = |ui: &mut egui::Ui| crate::views::paste_permission_row(ui);
+            banner(ui, BannerKind::Warning, Icon::Warning, text, Some("Fix…"), Some(&mut steps));
+            true
+        } else if paused {
+            if banner(ui, BannerKind::Warning, Icon::Pause, t("Paused. New copies aren't saved."), Some("Resume"), None).action {
+                self.toggle_saving(ctx, true);
+            }
+            true
+        } else if let Some(e) = self.hotkey_error.clone() {
+            // No shortcut works at all, or some could not be set: the first problem, and where
+            // to fix it.
+            let text = if self.hotkeys.is_none() { t("Global shortcuts are unavailable").to_string() } else { e.lines().next().unwrap_or_default().to_string() };
+            if banner(ui, BannerKind::Warning, Icon::Keyboard, &text, Some("Fix…"), None).action {
+                self.tab = Tab::Settings;
+                self.settings_section = crate::settings_ui::Section::Shortcuts;
+            }
+            true
+        } else if let Some(e) = self.tray_error.clone() {
+            if banner(ui, BannerKind::Warning, Icon::Menubar, &e, Some("Fix…"), None).action {
+                self.tab = Tab::Settings;
+                self.settings_section = crate::settings_ui::Section::Menu;
+            }
+            true
+        } else {
+            false
+        };
+        if shown {
+            ui.add_space(8.0);
+        }
+    }
+
+    /// The History list with nothing to show (spec §4.15, `01-08`, `01-09`): one centred
+    /// message with one action, and no detail panel.
     fn history_empty(&mut self, ui: &mut egui::Ui, nothing_copied: bool, query: &str, hotkey: &str) {
         use crate::i18n::{t, tf};
         use crate::icons::Icon;
-        let pal = crate::theme::pal(ui.ctx());
+        use crate::widgets::{Kind, button, empty_state};
+        ui.add_space(((ui.available_height() - 180.0) / 2.0).max(24.0));
         if nothing_copied {
             let helper = if hotkey.is_empty() {
-                t("Copy anything. Then open ClipCraft to get it back.").to_string()
+                t("Copy anything. Then open ClipCraft to get it back.")
             } else {
                 // The shortcut itself is drawn as keycaps just below.
-                t("Copy anything. Then press this shortcut in any app to get it back:").to_string()
+                t("Copy anything. Then press this shortcut in any app to get it back:")
             };
-            crate::views::empty_state(ui, Icon::Clipboard, pal.primary, t("Nothing copied yet"), &helper, |ui| {
+            empty_state(ui, Icon::History, t("Nothing copied yet"), helper, |ui| {
                 if !hotkey.is_empty() {
-                    crate::views::shortcut_keycaps(ui, hotkey);
+                    let keys = crate::views::hotkey_keys(hotkey);
+                    crate::widgets::chord(ui, &keys.iter().map(String::as_str).collect::<Vec<_>>());
                 }
             });
             return;
         }
         let kind = (self.filter != Filter::All).then(|| t(self.filter.label()));
-        let title = match (query.is_empty(), kind) {
+        let text = match (query.is_empty(), kind) {
             (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
             (false, None) => tf("Nothing matches “{}”", &[&query]),
             (true, Some(k)) => tf("Nothing in {}", &[&k]),
             (true, None) => t("Nothing here").to_string(),
         };
         let (mut clear, mut all) = (false, false);
-        crate::views::empty_state(ui, Icon::Search, pal.weak, &title, "", |ui| {
-            if !query.is_empty() && crate::theme::primary_button(ui, "Clear search").clicked() {
-                clear = true;
-            }
-            if self.filter != Filter::All && crate::theme::ghost_button(ui, "Show all", false).clicked() {
-                all = true;
+        empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
+            // One action: leave the filter, or else empty the search.
+            if self.filter != Filter::All {
+                all = button(ui, Kind::Secondary, "Show all").clicked();
+            } else if !query.is_empty() {
+                clear = button(ui, Kind::Secondary, "Clear search").clicked();
             }
         });
         if clear {
@@ -2341,159 +2301,105 @@ impl ShelfApp {
         }
     }
 
-    /// One history row. Returns the id and how to use it when clicked (None: just select it).
+    /// One History row (`widgets::list_row`, spec §4.3), with a picture's thumbnail or a colour's
+    /// swatch in its tile, the copy flash, and the pin and bin buttons while the pointer or Tab is
+    /// on it. Returns the id and how to use it when clicked (None: just select it).
     fn row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, num: usize, st: &store::Settings) -> Option<(u64, Option<How>)> {
-        use crate::theme::{self as th, alpha, anim, lerp};
+        use crate::detail::Tile;
+        use crate::icons::Icon;
+        use crate::theme::{self as th, alpha};
+        use crate::widgets::{RowSpec, TileKind};
         let pal = th::pal(ctx);
-        let h = item_height(c.is_image(), crate::theme::density(ctx));
-        let w = ui.available_width();
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
-        ui.add_space(ROW_GAP);
         let id = egui::Id::unique(("row", c.id));
         // (`virtual_list` scrolls the selected row into view, drawn or not.)
         let selected = self.selected == Some(c.id);
-        if num <= 9 {
-            crate::theme::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &crate::theme::sc("⌘", &num.to_string()));
-        }
-        // The whole row counts, also while the pointer is on its pin or bin button.
-        let over = ui.rect_contains_pointer(rect) && ui.ctx().dragged_id().is_none();
-        let hv = anim(ctx, id.with("hover"), over, if over { 0.11 } else { 0.16 });
-        let sel = anim(ctx, id.with("sel"), selected, 0.12);
-        let painter = ui.painter_at(rect.expand(8.0));
-        // Hover lifts the row by 1px (the space it takes stays the same).
-        let r = rect.shrink2(vec2(4.0, 0.0)).translate(vec2(0.0, -hv));
-        if hv > 0.0 && sel < 1.0 {
-            th::glow(&painter, r, 10, alpha(pal.primary, (40.0 * hv * pal.glow) as u8), 12, 0, [0, 0]);
-            painter.rect_filled(r, CornerRadius::same(10), alpha(pal.bg2, (255.0 * hv) as u8));
-        }
-        if sel > 0.0 {
-            for fill in th::selected_row_fills(&pal, sel, resp.is_pointer_button_down_on()) {
-                painter.rect_filled(r, CornerRadius::same(10), fill);
+        let h = item_height(c.is_image(), th::density(ctx));
+        let rect = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), h));
+        // The whole row counts, also while the pointer is on its pin or bin button; from the
+        // keyboard (Tab) they show while the row or one of them has the focus (#41).
+        let row_id = ui.next_auto_id();
+        let over = ui.rect_contains_pointer(rect) && ctx.dragged_id().is_none();
+        let keyboard = ctx.memory(|m| [row_id, id.with("pin"), id.with("bin")].iter().any(|i| m.has_focus(*i)));
+        let buttons = over || keyboard;
+
+        let revealed = self.reveal.contains_key(&c.id);
+        let title = crate::views::list_title(c, st, revealed, &self.secret_names);
+        let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
+        let tile = match &c.data {
+            ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
+            ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),
+            ClipData::Text(_) => crate::detail::text_tile(c),
+        };
+        let (icon, tile_kind) = match tile {
+            Tile::Icon(i, k) => (i, k),
+            _ => (Icon::Palette, TileKind::Neutral),
+        };
+        let time = match c.expires_at {
+            Some(exp) => crate::views::time_left(exp.saturating_sub(now_secs())),
+            None => crate::views::short_ago(c.created),
+        };
+        let badge = match (c.lang, c.sensitive) {
+            (Some(lang), None) => Some(lang.tag()),
+            _ => None,
+        };
+        let spec = RowSpec {
+            index: st.show_numbers.then_some(num),
+            icon,
+            tile: tile_kind,
+            title: &title,
+            // Secrets: the name, then dots. The value is never shown in the list.
+            masked: c.secret_id().is_some(),
+            badge,
+            // The pin and time slots make room for the row's buttons.
+            pinned: c.pinned && !buttons,
+            time: (!buttons).then_some(time.as_str()),
+            temporary: c.expires_at.is_some(),
+            selected,
+        };
+        let resp = crate::widgets::list_row_named(ui, &spec, &spoken);
+        ui.add_space(ROW_GAP);
+        let rect = resp.rect;
+        let painter = ui.painter_at(rect);
+        let tile_rect = crate::widgets::row_tile_rect(rect);
+        if c.is_image() {
+            if let Some(tex) = self.texture_for(ctx, c.id) {
+                crate::detail::paint_tile(&painter, tile_rect, &Tile::Picture(&tex));
             }
-            painter.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0, alpha(pal.primary, (70.0 * sel) as u8)), egui::StrokeKind::Inside);
-            let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 20.0 * sel));
-            th::glow(&painter, bar, 2, alpha(pal.primary, (70.0 * sel * pal.glow) as u8), 18, 1, [0, 0]);
-            painter.rect_filled(bar, CornerRadius::same(2), pal.primary);
+        } else if let Tile::Swatch(col) = tile {
+            crate::detail::paint_tile(&painter, tile_rect, &Tile::Swatch(col));
+        }
+        if num <= 9 {
+            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &th::sc("⌘", &num.to_string()));
         }
         // Copy flash: the row lights up and settles.
         if let Some((fid, t0)) = self.flash {
             let k = (ctx.input(|i| i.time) - t0) as f32 / 0.35;
             if fid == c.id && k < 1.0 {
-                painter.rect_filled(r, CornerRadius::same(10), alpha(pal.primary, (70.0 * (1.0 - k)) as u8));
+                painter.rect_filled(rect, CornerRadius::same(th::control_radius()), alpha(pal.accent_fill, (60.0 * (1.0 - k)) as u8));
                 ctx.request_repaint();
             }
         }
 
-        let cy = r.center().y;
-        let mut x = r.left() + 10.0;
-        if st.show_numbers {
-            painter.text(pos2(x + 9.0, cy), Align2::CENTER_CENTER, format!("{num}"), FontId::monospace(11.0), pal.weak);
-            x += 22.0;
-        }
-        match &c.data {
-            ClipData::Image { .. } => {
-                let thumb = egui::Rect::from_min_size(pos2(x, r.top() + 6.0), vec2(56.0, h - 12.0));
-                if let Some(tex) = self.texture_for(ctx, c.id) {
-                    let sz = tex.size_vec2();
-                    let s = (thumb.width() / sz.x).min(thumb.height() / sz.y);
-                    let ir = egui::Rect::from_center_size(thumb.center(), sz * s);
-                    painter.add(egui::epaint::RectShape::filled(ir, CornerRadius::same(6), Color32::WHITE).with_texture(
-                        tex.id(),
-                        egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    ));
-                    painter.rect_stroke(ir, CornerRadius::same(6), Stroke::new(1.0, pal.hair), egui::StrokeKind::Inside);
-                } else {
-                    painter.rect_filled(thumb, CornerRadius::same(6), pal.bg0);
-                }
-                x += 66.0;
-            }
-            ClipData::Secret { .. } => {
-                th::kind_badge(&painter, pos2(x + 12.0, cy), crate::icons::Icon::Lock, pal.secret);
-                x += 34.0;
-            }
-            ClipData::Text(_) => {
-                // The padlock is kept for saved secrets only.
-                let (glyph, col) = match c.sensitive {
-                    Some(_) if c.expires_at.is_some() => (crate::icons::Icon::Timer, pal.temp),
-                    Some(_) => (crate::icons::Icon::Eye, pal.temp),
-                    None if c.lang.is_some() => (crate::icons::Icon::Code, pal.primary),
-                    None => (crate::icons::Icon::Text, pal.primary),
-                };
-                th::kind_badge(&painter, pos2(x + 12.0, cy), glyph, col);
-                x += 34.0;
-            }
-        }
-
-        // Right side: time, pin and the countdown ring for temporary items.
-        let mut rx = r.right() - 12.0;
-        if let Some(exp) = c.expires_at {
-            let now = now_secs();
-            let left = exp.saturating_sub(now);
-            let total = st.sensitive_ttl_secs.max(1) as f32;
-            let c0 = pos2(rx - 9.0, cy);
-            let urgent = left <= 10;
-            let mut col = if urgent { pal.danger } else { pal.temp };
-            if urgent && !th::reduce_motion(ctx) {
-                let a = 0.8 + 0.2 * ((ctx.input(|i| i.time) * std::f64::consts::TAU * 2.0).sin() as f32);
-                col = col.gamma_multiply(a);
-                ctx.request_repaint_after(std::time::Duration::from_millis(50));
-            }
-            // The ring alone, and the time left beside it in readable type (#39).
-            th::ring(&painter, c0, 8.0, left as f32 / total, if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) }, col, 2.0);
-            let tl = painter.text(pos2(rx - 24.0, cy), Align2::RIGHT_CENTER, crate::views::time_left(left), FontId::proportional(11.5), col);
-            rx = tl.left() - 10.0;
-        }
-        let tr = painter.text(pos2(rx, cy), Align2::RIGHT_CENTER, crate::views::ago(c.created), FontId::proportional(11.5), pal.weak);
-        rx = tr.left() - 4.0;
-        // Pin, and a bin beside it while the pointer is on the row: real buttons (#35). The
-        // pin of a pinned item stays, and unpins it.
+        // Pin and bin: real buttons (#35) at the trailing end, over the pin and time slots.
         let mut delete = false;
-        // From the keyboard (Tab) they show while the row or one of them has the focus (#41).
-        let keyboard = ctx.memory(|m| [resp.id, id.with("pin"), id.with("bin")].iter().any(|i| m.has_focus(*i)));
-        let shown = if keyboard { 1.0 } else { hv };
-        if c.pinned || shown > 0.3 {
-            let tip = if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") };
-            let col = if c.pinned { pal.pinned } else { alpha(pal.weak, (200.0 * shown) as u8) };
-            let (pr, x0) = row_icon_button(ui, &painter, id.with("pin"), rx, cy, crate::icons::Icon::Pin, col, pal.pinned, tip);
-            if pr.on_hover_text(tip).clicked() {
+        if buttons {
+            let cy = rect.center().y;
+            let rx = rect.right() - 4.0;
+            let tip = if c.secret_id().is_some() { crate::i18n::t("Remove from history") } else { crate::i18n::t("Delete") };
+            let pin_tip = if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") };
+            let pin_color = if c.pinned { pal.accent_text } else { pal.text_tertiary };
+            // Made in reading order (the pin, then the bin) so Tab goes row → pin → bin.
+            let pin_right = rx - 28.0;
+            let (pr, _) = row_icon_button(ui, &painter, id.with("pin"), pin_right, cy, Icon::Pin, pin_color, pal.text_primary, pin_tip);
+            if pr.on_hover_text(pin_tip).clicked() {
                 self.toggle_pin(c.id);
             }
-            rx = x0;
-        }
-        if shown > 0.3 {
-            let tip = if c.secret_id().is_some() { crate::i18n::t("Remove from history") } else { crate::i18n::t("Delete") };
-            let (dr, x0) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, crate::icons::Icon::Trash, alpha(pal.weak, (200.0 * shown) as u8), pal.danger, tip);
+            let (dr, _) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, Icon::Trash, pal.text_tertiary, pal.danger, tip);
             if dr.on_hover_text(tip).clicked() {
                 delete = true;
             }
-            rx = x0;
-        }
-        rx -= 4.0;
-
-        if let (Some(lang), None) = (c.lang, c.sensitive) {
-            rx = crate::code::paint_tag(&painter, pos2(rx, cy), lang, &pal) - 8.0;
         }
 
-        let revealed = self.reveal.contains_key(&c.id);
-        let title = crate::views::list_title(c, st, revealed, &self.secret_names);
-        // The title is cut with "…" by measured width only, never mid-glyph under the time
-        // (#37: "Maximum text length" is for the menu-bar menu).
-        let room = rx - x;
-        if c.secret_id().is_some() {
-            // Secrets: the name, then dots. The value is never shown in the list.
-            let dots = painter.layout_no_wrap("••••••".to_string(), FontId::monospace(12.0), pal.weak);
-            let dots_w = dots.size().x + 10.0;
-            let tr = th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), pal.secret_text, room - dots_w);
-            if tr.right() + dots_w <= rx {
-                painter.galley(pos2(tr.right() + 10.0, cy - dots.size().y / 2.0), dots, pal.weak);
-            }
-        } else {
-            let base = if c.sensitive.is_some() && !revealed { pal.weak } else { pal.text };
-            th::text_elided(&painter, pos2(x, cy), Align2::LEFT_CENTER, &title, FontId::proportional(13.5), lerp(base, pal.strong, hv.max(sel)), room);
-        }
-
-        let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
-        th::accessible(ui, &resp, r, 10, egui::Role::ListBoxOption, &spoken, Some(selected));
         crate::keys::note_row_focus(ctx, &resp);
         if resp.gained_focus() {
             self.selected = Some(c.id);
@@ -2510,12 +2416,12 @@ impl ShelfApp {
             if let Some(how) = use_menu(ui) {
                 out = Some((c.id, Some(how)));
             }
-            ui.separator();
-            if ui.button(if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") }).clicked() {
+            crate::widgets::menu_separator(ui);
+            if crate::widgets::menu_item(ui, Some(Icon::Pin), if c.pinned { "Unpin" } else { "Pin" }, None, crate::widgets::MenuFlags::default()).clicked() {
                 self.toggle_pin(c.id);
                 ui.close();
             }
-            if ui.button(crate::i18n::t("Delete")).clicked() {
+            if crate::widgets::menu_item(ui, Some(Icon::Trash), "Delete", None, crate::widgets::MenuFlags { danger: true, ..Default::default() }).clicked() {
                 delete = true;
                 ui.close();
             }
@@ -2664,284 +2570,7 @@ impl ShelfApp {
         }
         s.touch();
     }
-
-    /// The preview of a History item (#28): what it is, one fixed row of buttons (the two use
-    /// buttons, Pin, "More ▾" and Delete at the end), the content, then the details.
-    fn preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, st: &store::Settings) {
-        if let Some(sid) = c.secret_id() {
-            self.secret_preview(ui, ctx, c, sid);
-            return;
-        }
-        use crate::theme::Hint;
-        use crate::icons::Icon;
-        let t = crate::i18n::t;
-        let weak = ui.visuals().weak_text_color();
-        let revealed = self.reveal.contains_key(&c.id);
-        let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
-        ui.horizontal(|ui| {
-            let kind = match (&c.data, c.sensitive) {
-                (ClipData::Image { .. }, _) => t("Picture").to_string(),
-                (_, Some(s)) => t(s.label()).to_string(),
-                _ if c.lang.is_some() => t("Code").to_string(),
-                _ => t("Text").to_string(),
-            };
-            ui.label(RichText::new(kind).strong().size(15.0));
-            if c.pinned {
-                crate::views::badge(ui, crate::i18n::tc("item", "Pinned"), PIN);
-            }
-            if c.expires_at.is_some() {
-                crate::views::badge(ui, crate::i18n::tc("item", "Temporary"), PRIVATE);
-            } else if c.sensitive.is_some() {
-                crate::views::badge(ui, crate::i18n::tc("item", "Hidden"), PRIVATE);
-            }
-        });
-        ui.add_space(6.0);
-
-        if let Some(exp) = c.expires_at {
-            let left = exp.saturating_sub(now_secs());
-            let total = st.sensitive_ttl_secs.max(1) as f32;
-            ui.label(RichText::new(crate::i18n::tf("Removes itself in {}", &[&crate::views::short_dur(left)])).color(crate::theme::pal(ui.ctx()).temp));
-            ui.add(egui::ProgressBar::new((left as f32 / total).clamp(0.0, 1.0)).desired_height(4.0).fill(PRIVATE));
-            ui.add_space(6.0);
-        }
-
-        // One row, the same for every item: the buttons never move.
-        let press = self.more_menu(ui, ctx, c, st.auto_paste);
-        if let Some(how) = press.how {
-            self.pick(ctx, Pick::Clip(c.id), how);
-        }
-        if press.pin {
-            self.toggle_pin(c.id);
-        }
-        if press.delete {
-            self.delete_from_list(ctx, c.id);
-            return;
-        }
-
-        // Code: its language and Format, only for an item already shown as code.
-        if let (Some(lang), None) = (c.lang, c.sensitive) {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(crate::i18n::tc("code", "Language")).color(weak));
-                let mut choice = None;
-                ui.menu_button(format!("{} ▾", lang.name()), |ui| {
-                    choice = self.lang_menu(ui, Some(lang));
-                })
-                .response
-                .hint("⌘", "E");
-                if let Some(how) = choice {
-                    self.apply_lang_choice(ctx, c.id, how);
-                }
-                if crate::theme::ghost_icon(ui, Some(Icon::Code), "Format", false).hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked() {
-                    self.format_clip(ctx, c.id);
-                }
-            });
-        }
-        ui.add_space(8.0);
-
-        // The content, straight under the buttons; it scrolls, and leaves room for the details.
-        let detail_rows = 2 + usize::from(!masked) + usize::from(c.is_image());
-        let reserve = detail_rows as f32 * (ui.spacing().interact_size.y + 6.0) + 24.0;
-        let max_h = (ui.available_height() - reserve).max(80.0);
-        egui::ScrollArea::vertical().id_salt("preview-scroll").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| match &c.data {
-            ClipData::Text(text) => {
-                let shown = match c.sensitive {
-                    Some(k) if masked => store::mask(text, k),
-                    _ => text.clone(),
-                };
-                egui::Frame::new()
-                    .fill(ui.visuals().extreme_bg_color)
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        if let (Some(lang), None) = (c.lang, c.sensitive) {
-                            let pal = crate::theme::pal(ui.ctx());
-                            let job = crate::code::highlight(&shown, lang, &pal, 13.0, ui.available_width());
-                            ui.add(egui::Label::new(job).wrap().selectable(true));
-                        } else {
-                            let rt = if st.mono_previews { RichText::new(shown).monospace().size(13.0) } else { RichText::new(shown).size(14.0) };
-                            if c.sensitive.is_some() {
-                                // Hidden text: Show / Hide sits on the text it shows, like a
-                                // password field's eye.
-                                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                    let tip = if revealed { t("Hide") } else { t("Show") };
-                                    if crate::theme::ghost_icon(ui, Some(Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).named(tip).clicked() {
-                                        self.toggle_reveal(ctx, c.id);
-                                    }
-                                    if let Some(&shown_at) = self.reveal.get(&c.id) {
-                                        crate::views::reveal_ring(ui, shown_at);
-                                    }
-                                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                                        ui.add(egui::Label::new(rt).wrap().selectable(!masked));
-                                    });
-                                });
-                            } else {
-                                ui.add(egui::Label::new(rt).wrap().selectable(true));
-                            }
-                        }
-                    });
-            }
-            ClipData::Image { .. } => {
-                if let Some(tex) = self.texture_for(ctx, c.id) {
-                    let sz = tex.size_vec2();
-                    let s = (ui.available_width() / sz.x).min(max_h / sz.y).min(1.0);
-                    ui.image((tex.id(), sz * s));
-                }
-            }
-            ClipData::Secret { .. } => {} // shown by secret_preview
-        });
-        ui.add_space(8.0);
-        ui.separator();
-
-        egui::Grid::new("details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if let ClipData::Image { width, height } = &c.data {
-                // Pictures can be renamed; the default name is "Picture W × H".
-                detail_label(ui, t("Name"), weak);
-                let mut name = c.name.clone().unwrap_or_default();
-                let r = ui.add(crate::theme::field(egui::TextEdit::singleline(&mut name).hint_text(store::default_picture_name(*width, *height)).desired_width(f32::INFINITY)));
-                if r.changed() {
-                    self.store.lock().unwrap().rename_clip(c.id, &name);
-                }
-                ui.end_row();
-            }
-            // Values wrap, so the 300-point narrow panel never grows past its edge (spec §5.3).
-            detail_label(ui, t("Copied"), weak);
-            ui.add(egui::Label::new(store::shown_date(c.created)).wrap());
-            ui.end_row();
-            detail_label(ui, t("Used"), weak);
-            ui.add(egui::Label::new(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) }).wrap());
-            ui.end_row();
-            match &c.data {
-                // While the text is hidden its size would describe it (#39).
-                ClipData::Text(_) if masked => {}
-                ClipData::Text(text) => {
-                    detail_label(ui, t("Size"), weak);
-                    ui.add(egui::Label::new(crate::views::text_size(text, true)).wrap());
-                    ui.end_row();
-                }
-                ClipData::Image { width, height } => {
-                    detail_label(ui, t("Size"), weak);
-                    ui.add(egui::Label::new(crate::i18n::tf("{} × {} pixels", &[width, height])).wrap());
-                    ui.end_row();
-                }
-                ClipData::Secret { .. } => {} // shown by secret_preview
-            }
-        });
-    }
-
-    /// The preview's row (#28) with "More ▾" holding the actions used less often.
-    fn more_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, auto_paste: bool) -> RowPress {
-        use crate::theme::sc;
-        let t = crate::i18n::t;
-        let text = c.text().is_some();
-        let folders: Vec<(u64, String)> = self.store.lock().unwrap().folders.iter().map(|f| (f.id, f.name.clone())).collect();
-        let mut secrets = false;
-        let mut temporary = false;
-        let mut lang = None;
-        let mut target: Option<Option<u64>> = None;
-        let store = self.store.clone();
-        let press = preview_row(ui, auto_paste, c.pinned, "Delete", |ui| {
-            if text {
-                if ui.add(egui::Button::new(t("Save to Secrets…")).shortcut_text(sc("⌘", "S"))).on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
-                    secrets = true;
-                    ui.close();
-                }
-                let mark = if c.sensitive.is_some() { t("Keep it (not temporary)") } else { t("Make temporary") };
-                if ui.add(egui::Button::new(mark).shortcut_text(sc("⌘", "T"))).on_hover_text(t("Temporary items delete themselves after the time set in Settings")).clicked() {
-                    temporary = true;
-                    ui.close();
-                }
-            }
-            if c.sensitive.is_none() {
-                // Add this item (text or picture) to a snippet folder of your choice.
-                ui.menu_button(t("Add to snippets"), |ui| {
-                    ui.label(RichText::new(t("Choose a folder")).strong());
-                    for (id, name) in &folders {
-                        if ui.button(name).clicked() {
-                            target = Some(Some(*id));
-                            ui.close();
-                        }
-                    }
-                    ui.separator();
-                    if ui.button(t("New folder…")).clicked() {
-                        let mut s = store.lock().unwrap();
-                        let id = s.new_id();
-                        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
-                        s.touch();
-                        target = Some(Some(id));
-                        ui.close();
-                    }
-                });
-                // Plain text can be shown as code; code has its own controls in the preview.
-                if text && c.lang.is_none() {
-                    ui.menu_button(t("Show as code"), |ui| lang = self.lang_menu(ui, None))
-                        .response
-                        .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
-                }
-            }
-        });
-        if secrets {
-            self.save_clip_to_secrets(c.id);
-        }
-        if temporary {
-            self.toggle_temporary(c.id);
-        }
-        if let Some(folder) = target {
-            self.add_clip_to_folder(ctx, c.id, folder);
-        }
-        if let Some(choice) = lang {
-            self.apply_lang_choice(ctx, c.id, choice);
-        }
-        press
-    }
-
-    /// The languages to show a text item as: "Plain text", "Detect automatically", then each
-    /// language. Returns the choice.
-    fn lang_menu(&self, ui: &mut egui::Ui, current: Option<crate::code::Lang>) -> Option<LangChoice> {
-        let mut choice = None;
-        ui.set_min_width(170.0);
-        if ui.selectable_label(current.is_none(), crate::i18n::t("Plain text")).clicked() {
-            choice = Some(LangChoice::Set(None));
-            ui.close();
-        }
-        if ui.button(crate::i18n::t("Detect automatically")).clicked() {
-            choice = Some(LangChoice::Detect);
-            ui.close();
-        }
-        ui.separator();
-        egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-            for l in crate::code::Lang::ALL {
-                if ui.selectable_label(current == Some(l), l.name()).clicked() {
-                    choice = Some(LangChoice::Set(Some(l)));
-                    ui.close();
-                }
-            }
-        });
-        choice
-    }
-
-    fn apply_lang_choice(&mut self, ctx: &egui::Context, id: u64, choice: LangChoice) {
-        match choice {
-            LangChoice::Set(lang) => self.set_clip_lang(ctx, id, lang),
-            LangChoice::Detect => self.detect_clip_lang(ctx, id),
-        }
-    }
-
 }
-
-/// A label in the details grid: weak, in an 88-point column, right-aligned against its value
-/// (the spec's details grid, #46). Also used by the secret preview.
-pub(crate) fn detail_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    let h = ui.spacing().interact_size.y;
-    ui.allocate_ui_with_layout(egui::vec2(DETAIL_LABEL_W, h), Layout::right_to_left(Align::Center), |ui| {
-        ui.set_min_width(DETAIL_LABEL_W);
-        ui.label(RichText::new(text).size(11.5).color(color));
-    });
-}
-
-/// Width of the details grid's label column (points).
-const DETAIL_LABEL_W: f32 = 88.0;
 
 #[cfg(test)]
 mod tests {
@@ -3020,28 +2649,29 @@ mod tests {
 
     #[test]
     fn list_row_heights_match_the_drawn_rows() {
-        // Comfortable: text 40, picture 52, then the 2-point gap of the spec (#37).
+        // Comfortable: every row 40 (a picture too: its thumbnail is the tile), then the 2-point
+        // gap of the spec (#37); headers 24, "Recent" with 8 above it.
         assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0), 42.0);
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0), 54.0);
-        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0), 30.0);
-        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0), 36.0);
-        // Compact: 32-point rows.
+        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0), 42.0);
+        assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0), 26.0);
+        assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0), 34.0);
+        // Compact 32, spacious 48.
         assert_eq!(item_height(false, crate::theme::density_factor(crate::theme::Density::Compact)), 32.0);
         assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8), 34.0);
-    }
-
-    /// #28: the preview's row keeps its buttons in place; when the panel is too narrow, Delete
-    /// and then the second use button go into "More" instead of overlapping.
-    #[test]
-    fn preview_row_gives_way_from_the_end() {
-        // Main 64, second 84, More 69, icon buttons 38, gaps 6: 183 / 273 / 317 points.
-        let fit = |room| RowFit::for_room(room, 64.0, 84.0, 69.0);
-        assert_eq!(fit(400.0), RowFit::All);
-        assert_eq!(fit(317.0), RowFit::All);
-        assert_eq!(fit(316.0), RowFit::NoDelete);
-        assert_eq!(fit(273.0), RowFit::NoDelete);
-        assert_eq!(fit(272.0), RowFit::Tight);
-        assert_eq!(fit(100.0), RowFit::Tight);
+        assert_eq!(item_height(true, 1.2), 48.0);
+        // What `widgets::list_row` draws is exactly that high.
+        for d in [crate::theme::Density::Compact, crate::theme::Density::Comfortable, crate::theme::Density::Spacious] {
+            let density = crate::theme::density_factor(d);
+            let ctx = egui::Context::default();
+            let mut h = 0.0;
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                crate::theme::set_prefs(ui.ctx(), crate::theme::Prefs { density: d, ..Default::default() });
+                let spec = crate::widgets::RowSpec { index: Some(1), icon: crate::icons::Icon::Text, tile: crate::widgets::TileKind::Neutral, title: "x", masked: false, badge: None, pinned: false, time: None, temporary: false, selected: false };
+                h = crate::widgets::list_row(ui, &spec).rect.height();
+            });
+            out.textures_delta.clear();
+            assert_eq!(h, item_height(false, density), "density {density}");
+        }
     }
 
     /// #27: the main button is named after what Enter does.
@@ -3065,8 +2695,8 @@ mod tests {
             ui.spacing_mut().item_spacing.y = 6.0;
             virtual_list(ui, "gap-list", &heights, None, |ui, i| {
                 if i == 1 {
-                    ui.add_space(6.0);
-                    rects.push(ui.allocate_exact_size(vec2(100.0, 28.0), Sense::hover()).0);
+                    ui.add_space(RECENT_SPACE);
+                    rects.push(crate::widgets::section_header(ui, "Recent").rect);
                 } else {
                     rects.push(ui.allocate_exact_size(vec2(100.0, 40.0), Sense::click()).0);
                 }
@@ -3075,7 +2705,7 @@ mod tests {
         });
         out.textures_delta.clear(); // nothing is painted in a test
         assert_eq!(rects.len(), 3);
-        assert_eq!(rects[1].top() - rects[0].bottom(), ROW_GAP + 6.0, "the header's own space only");
+        assert_eq!(rects[1].top() - rects[0].bottom(), ROW_GAP + RECENT_SPACE, "the header's own space only");
         assert_eq!(rects[2].top() - rects[1].bottom(), ROW_GAP);
     }
 
@@ -3294,6 +2924,139 @@ mod tests {
         // Settings files from before this change read as "not told yet".
         let old: store::Settings = serde_json::from_str("{}").unwrap();
         assert!(!old.close_hint_shown);
+    }
+
+    /// The whole window on the sample data, as a check picture draws it (never the person's own
+    /// data: `--screenshot` mode keeps everything in memory and starts no watcher).
+    fn test_app(ctx: &egui::Context) -> ShelfApp {
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        ShelfApp::new(&cc, Some(std::env::temp_dir().join("clipcraft-test-never-written.png")), false)
+    }
+
+    /// One frame of the window at `size`; returns every node of the tree and the one with the
+    /// keyboard focus, as (role, name).
+    fn app_frame(ctx: &egui::Context, app: &mut ShelfApp, size: egui::Vec2, events: Vec<egui::Event>) -> (Vec<(egui::accesskit::Role, String)>, Option<(egui::accesskit::Role, String)>) {
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.textures_delta.clear();
+        let Some(u) = out.platform_output.accesskit_update.take() else { return (Vec::new(), None) };
+        let focus = u.focus;
+        let mut focused = None;
+        let nodes = u
+            .nodes
+            .into_iter()
+            .map(|(id, n)| {
+                let named = (n.role(), n.label().unwrap_or_default().to_string());
+                if id == focus {
+                    focused = Some(named.clone());
+                }
+                named
+            })
+            .collect();
+        (nodes, focused)
+    }
+
+    fn tab_key(shift: bool) -> egui::Event {
+        egui::Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: if shift { Modifiers::SHIFT } else { Modifiers::NONE } }
+    }
+
+    /// Spec §7.1 and `12-02`: Tab walks History in reading order, sidebar → search → rows (each
+    /// with its pin and bin) → the detail panel's actions → the status bar's button, then round
+    /// to the sidebar. Before, the detail panel was drawn first, so its buttons came between the
+    /// sidebar and the search field.
+    #[test]
+    fn history_tab_order_is_reading_order() {
+        use egui::accesskit::Role;
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        let size = vec2(900.0, 600.0);
+        for _ in 0..3 {
+            app_frame(&ctx, &mut app, size, vec![]);
+        }
+        let (_, focused) = app_frame(&ctx, &mut app, size, vec![]);
+        assert_eq!(focused.as_ref().map(|f| f.0), Some(Role::TextInput), "History opens with the search field focused: {focused:?}");
+        let mut order: Vec<(Role, String)> = Vec::new();
+        for _ in 0..200 {
+            app_frame(&ctx, &mut app, size, vec![tab_key(false)]);
+            let (_, f) = app_frame(&ctx, &mut app, size, vec![]);
+            let f = f.expect("Tab gives the focus to something");
+            if f.0 == Role::TextInput {
+                break;
+            }
+            order.push(f);
+        }
+        let at = |name: &str| order.iter().position(|(_, n)| n == name).unwrap_or_else(|| panic!("Tab never reached {name:?}: {order:#?}"));
+        let history = order.iter().position(|(r, n)| *r == Role::Tab && n.starts_with("History")).expect("Tab reaches the sidebar");
+        let rows: Vec<usize> = order[..history].iter().enumerate().filter(|(_, (r, _))| *r == Role::ListItem).map(|(i, _)| i).collect();
+        assert_eq!(rows.first(), Some(&0), "right after the search field comes the first row: {order:#?}");
+        assert_eq!(order[1].1, "Unpin", "then the first row's pin (it is pinned)");
+        let paste = at("Paste");
+        let keyboard = at("Show keyboard shortcuts");
+        assert!(rows.iter().all(|&r| r < paste), "every row before the detail panel's Paste: {order:#?}");
+        assert!(paste < at("Copy only") && at("Copy only") < at("More actions"), "the action row in its order");
+        assert!(paste < keyboard, "the status bar's button after the detail panel");
+        assert!(keyboard < history, "then round to the sidebar: {order:#?}");
+        let row_names: Vec<&String> = rows.iter().map(|&i| &order[i].1).collect();
+        assert!(order[history..].iter().all(|(_, n)| !row_names.contains(&n)), "after the sidebar comes the search field again, not the list");
+    }
+
+    /// Spec §4.3, §7.1: History's rows are read by their title, a secret by its name only and a
+    /// masked item as "Hidden item" (never its value, nor its masked form), in every theme of the
+    /// row; and the pin and the time line up across rows (they keep their slots).
+    #[test]
+    fn history_rows_are_named_and_never_read_a_value() {
+        use egui::accesskit::Role;
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        let size = vec2(900.0, 600.0);
+        app_frame(&ctx, &mut app, size, vec![]);
+        let (nodes, _) = app_frame(&ctx, &mut app, size, vec![]);
+        let rows: Vec<&str> = nodes.iter().filter(|(r, _)| *r == Role::ListItem).map(|(_, n)| n.as_str()).collect();
+        assert!(rows.contains(&"GitHub token") && rows.contains(&"Bank card"), "secrets by their name: {rows:?}");
+        assert!(rows.contains(&"Hidden item"), "a masked item says so: {rows:?}");
+        assert!(rows.iter().any(|n| n.starts_with("Meeting notes")), "{rows:?}");
+        let secrets = app.store.lock().unwrap().secrets.iter().map(|x| x.id).collect::<Vec<_>>();
+        for sid in secrets {
+            let value = app.store.lock().unwrap().read_secret(sid).unwrap();
+            assert!(nodes.iter().all(|(_, n)| !n.contains(&value)), "a secret's value is never in the tree");
+        }
+        for (_, n) in &nodes {
+            assert!(!n.contains("4111") && !n.contains("1111") && !n.contains("Tr0ub4dor"), "a hidden item's text, even masked, is never read: {n:?}");
+        }
+    }
+
+    /// Spec §4.3: every row keeps its pin slot and time slot, so the times line up whether the
+    /// row is pinned, temporary, code with a badge or plain.
+    #[test]
+    fn row_slots_line_up() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut shapes_at = Vec::new();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(336.0);
+            for (pinned, badge, time) in [(true, None, "10\u{a0}min"), (false, Some("py"), "2\u{a0}min"), (false, None, "now")] {
+                let spec = crate::widgets::RowSpec { index: Some(1), icon: crate::icons::Icon::Text, tile: crate::widgets::TileKind::Neutral, title: "A rather long title that will be cut", masked: false, badge, pinned, time: Some(time), temporary: false, selected: false };
+                let r = crate::widgets::list_row(ui, &spec);
+                shapes_at.push((r.rect, pinned));
+            }
+        });
+        // The time is right-aligned 8 from the row's end in every row; the title is cut before
+        // the pin slot in every row (pinned or not).
+        let texts: Vec<(egui::Rect, String)> = out
+            .shapes
+            .iter()
+            .filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.visual_bounding_rect(), t.galley.text().to_string())) } else { None })
+            .collect();
+        out.textures_delta.clear();
+        let times: Vec<f32> = texts.iter().filter(|(_, t)| t.contains("min") || t == "now").map(|(r, _)| r.right()).collect();
+        assert_eq!(times.len(), 3);
+        assert!(times.iter().all(|x| (x - times[0]).abs() < 1.5), "times end at the same x: {times:?}");
+        let titles: Vec<f32> = texts.iter().filter(|(_, t)| t.starts_with("A rather")).map(|(r, _)| r.right()).collect();
+        let pin_left = shapes_at[0].0.right() - 8.0 - crate::theme::tok::ROW_TIME_W - 8.0 - crate::theme::tok::ROW_PIN_W;
+        assert!(titles.iter().all(|x| *x <= pin_left), "titles stop before the pin slot: {titles:?} vs {pin_left}");
     }
 
     /// #19: chips with no items are hidden, except "All" and the one that is chosen.

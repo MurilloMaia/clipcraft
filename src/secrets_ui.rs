@@ -1,12 +1,11 @@
 //! The Secrets screen (Slate, spec §6.3) and the "Save to Secrets" / "Change value…" dialogs:
 //! the list in the middle column, the selected secret on the right.
 
-use crate::app::{How, Pick, SECRET, ShelfApp};
+use crate::app::{How, Pick, ShelfApp};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::snippets_ui::{Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box};
 use crate::store;
-use crate::theme::Named as _;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2};
@@ -626,30 +625,25 @@ impl ShelfApp {
     /// "Open in Secrets") and Delete at the right end, which removes it from the history only.
     /// Show / Hide sits on the value box, like a password field's eye.
     pub(crate) fn secret_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &crate::store::Clip, sid: u64) {
-        use crate::theme::Hint;
-        let weak = ui.visuals().weak_text_color();
+        // The secret variant of History's detail panel (spec §6.1, `01-06`): its name only, the
+        // value masked until Show (masked again after 10 s, on Hide and when the window loses
+        // the focus, and never read out while masked), Open in Secrets.
+        use crate::detail::{GAP, Tile, content_box, header, meta_text, note};
+        use crate::theme::{Hint, Step, Weight};
+        use crate::widgets::{BadgeKind, Kind, MenuFlags, TileKind};
+        let t = crate::i18n::t;
+        let pal = crate::theme::pal(ctx);
         let (name, place, meta) = {
             let s = self.store.lock().unwrap();
-            (
-                s.secret_name(sid).unwrap_or("Secret").to_string(),
-                s.vault.place(),
-                s.secrets.iter().find(|x| x.id == sid).cloned(),
-            )
+            (s.secret_name(sid).unwrap_or("Secret").to_string(), s.vault.place(), s.secrets.iter().find(|x| x.id == sid).cloned())
         };
-        ui.horizontal(|ui| {
-            crate::icons::show(ui, crate::icons::Icon::Lock, 18.0, SECRET);
-            ui.label(RichText::new(&name).strong().size(15.0));
-            crate::views::badge(ui, "Secret", SECRET);
-            if c.pinned {
-                crate::views::badge(ui, crate::i18n::tc("item", "Pinned"), crate::app::PIN);
-            }
-        });
-        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
+        header(ui, &Tile::Icon(crate::icons::Icon::Lock, TileKind::Secret), &name, Some((t("Secret"), BadgeKind::Secret)));
         let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == sid).map(|(_, v)| v.clone());
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
         let mut open = false;
-        let press = crate::app::preview_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
-            if ui.add(egui::Button::new(crate::i18n::t("Open in Secrets")).shortcut_text(crate::theme::sc("⌘", "O"))).clicked() {
+        let press = crate::detail::action_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
+            if crate::widgets::menu_item(ui, Some(crate::icons::Icon::External), "Open in Secrets", Some(&crate::theme::sc("⌘", "O")), MenuFlags::default()).clicked() {
                 open = true;
                 ui.close();
             }
@@ -660,52 +654,66 @@ impl ShelfApp {
         if press.pin {
             self.toggle_pin(c.id);
         }
-        if open {
-            self.tab = crate::app::Tab::Secrets;
-            self.sel_secret = Some(sid);
-        }
         if press.delete {
             // The secret itself stays saved in Secrets.
             self.delete_from_list(ctx, c.id);
             return;
         }
-        ui.add_space(8.0);
-        egui::Frame::new()
-            .fill(ui.visuals().extreme_bg_color)
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+        let mono = crate::theme::font_at(ctx, Step::Mono, Weight::Regular);
+        content_box(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                let label = if shown.is_some() { "Hide" } else { "Show" };
+                let w = crate::widgets::button_width(ui, label) + 24.0 + if shown.is_some() { 30.0 } else { 0.0 };
+                let room = (ui.available_width() - w).max(40.0);
+                ui.allocate_ui_with_layout(egui::vec2(room, crate::theme::tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_width(room);
+                    match &shown {
+                        // Shown on purpose: it can be selected and read.
+                        Some(v) => {
+                            ui.add(egui::Label::new(RichText::new(v).font(mono.clone()).color(pal.text_primary)).wrap().selectable(true));
+                        }
+                        None => {
+                            ui.label(RichText::new("••••••••••••").font(mono.clone()).color(pal.text_primary));
+                        }
+                    }
+                });
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    let tip = if shown.is_some() { crate::i18n::t("Hide") } else { crate::i18n::t("Show") };
-                    if crate::theme::ghost_icon(ui, Some(crate::icons::Icon::Eye), "", false).hint("⌘", "I").on_hover_text(tip).named(tip).clicked() {
+                    let icon = if shown.is_some() { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye };
+                    if crate::widgets::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").on_hover_text(t(label)).clicked() {
                         self.toggle_secret_shown(ctx, sid);
                     }
                     if shown.is_some() {
                         crate::views::reveal_ring(ui, self.secret_shown_at);
                     }
-                    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                        let text = shown.clone().unwrap_or_else(|| "••••••••••••".into());
-                        ui.add(egui::Label::new(RichText::new(text).monospace().size(13.0)).wrap().selectable(shown.is_some()));
-                    });
                 });
             });
-        ui.add_space(8.0);
-        ui.separator();
-        egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if let Some(m) = &meta {
-                crate::app::detail_label(ui, crate::i18n::t("Saved on"), weak);
-                ui.add(egui::Label::new(store::shown_date(m.created)).wrap());
-                ui.end_row();
-                crate::app::detail_label(ui, crate::i18n::t("Used"), weak);
-                ui.add(egui::Label::new(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) }).wrap());
-                ui.end_row();
-            }
-            crate::app::detail_label(ui, crate::i18n::t("Stored in"), weak);
-            // Wrapped, so a long vault name never widens the 300-point narrow panel.
-            ui.add(egui::Label::new(place).wrap());
-            ui.end_row();
         });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            if let Some(m) = &meta {
+                meta_text(ui, t("Saved on"), &store::shown_date(m.created));
+                let last = if m.last_used == 0 { t("never").to_string() } else { store::shown_date(m.last_used) };
+                meta_text(ui, t("Last used"), &last);
+                meta_text(ui, t("Times used"), &m.uses.to_string());
+            }
+            meta_text(ui, t("Stored in"), &place);
+        });
+        note(ui, t("The secret itself stays saved in Secrets. When you copy a secret it never enters the history."));
+        // "Open in Secrets" beside "Remove from history" (under it in the narrow panel).
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+            if crate::widgets::button(ui, Kind::Secondary, "Remove from history").clicked() {
+                self.delete_from_list(ctx, c.id);
+            }
+            if crate::widgets::text_button(ui, "Open in Secrets", None).hint("⌘", "O").clicked() {
+                open = true;
+            }
+        });
+        if open {
+            self.tab = crate::app::Tab::Secrets;
+            self.sel_secret = Some(sid);
+        }
     }
 }
 

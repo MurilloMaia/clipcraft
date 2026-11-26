@@ -791,14 +791,6 @@ pub(crate) fn over(top: Color32, bg: Color32) -> Color32 {
     Color32::from_rgb(m(top.r(), bg.r()), m(top.g(), bg.g()), m(top.b(), bg.b()))
 }
 
-/// Fills of a selected History or Snippets row, bottom first: the opaque `selected` token
-/// (faded in with `sel`), so the row's text does not depend on the glass, grid and glows behind
-/// the list (#90); at 0.8 opacity while `pressed`. (Two layers, as the rows still paint them.)
-pub fn selected_row_fills(pal: &Pal, sel: f32, pressed: bool) -> [Color32; 2] {
-    let sel = sel.clamp(0.0, 1.0) * if pressed { 0.8 } else { 1.0 };
-    [alpha(pal.selected, (255.0 * sel).round() as u8), Color32::TRANSPARENT]
-}
-
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;

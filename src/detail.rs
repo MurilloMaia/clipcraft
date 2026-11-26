@@ -1,0 +1,766 @@
+//! The detail panel of History (spec §6.1), built to be shared with the pop-up (phase 7): a
+//! header (kind tile, kind title, one badge), one fixed row of actions (Paste · Copy only · Pin ·
+//! More actions · · · Delete), the content in a box, then the details as a definition list
+//! (Copied, Last used, Times used, Size, From).
+//!
+//! The panel is laid out in two steps so that Tab reaches it after the list (spec §7.1, `12-02`):
+//! `reserve` takes its place on the right before the list is drawn, and its content is drawn
+//! into that place once the list is done. Its width can be dragged as before (Q9), with a handle
+//! that the mouse finds but Tab skips.
+
+use crate::app::{How, LangChoice, Pick, ShelfApp, enter_label, second_use};
+use crate::icons::Icon;
+use crate::store::{self, Clip, ClipData, Folder, now_secs};
+use crate::theme::{self as th, Hint, Step, Weight, tok};
+use crate::widgets::{self, BadgeKind, Kind, MenuFlags, TileKind};
+use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
+
+/// Space between the action row's buttons and between the panel's blocks.
+pub const GAP: f32 = 8.0;
+/// The panel's padding (spec §6.1).
+pub const PAD: f32 = 16.0;
+/// The details' label column (`META_LABEL`, spec §2.3) and the gap after it.
+pub const META_LABEL: f32 = 104.0;
+pub const META_GAP: f32 = 12.0;
+
+// ------------------------------------------------------------------ where the panel goes
+
+fn width_id() -> egui::Id {
+    egui::Id::unique("detail-panel-width")
+}
+
+/// The panel's width in a content area `width` points wide: what was dragged to, or 340 (300 in
+/// a narrow window), kept between `shell::detail_size`'s bounds.
+pub fn panel_width(ctx: &egui::Context, width: f32) -> f32 {
+    let (default, min, max) = crate::shell::detail_size(width);
+    ctx.data_mut(|d| d.get_persisted::<f32>(width_id())).unwrap_or(default).clamp(min, max.max(min))
+}
+
+/// Take the detail panel's place at the right of `ui` (its fill and the hairline on its left),
+/// before the list is drawn. Returns the panel's rect; draw its content later with `contents`.
+pub fn reserve(ui: &mut Ui, id: &str) -> Rect {
+    let w = panel_width(ui.ctx(), ui.ctx().content_rect().width());
+    egui::Panel::right(id.to_owned())
+        .resizable(false)
+        .exact_size(w)
+        .frame(egui::Frame::new().fill(th::panel_fill_ctx(ui.ctx())))
+        .show(ui, |ui| ui.max_rect())
+        .inner
+}
+
+/// The panel's content, drawn into `rect` (from `reserve`) after the list, padded by 16 and
+/// scrolling when it is taller than the room above the shortcut strip. Then the drag handle on
+/// its left edge.
+pub fn contents<R>(ui: &mut Ui, rect: Rect, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(id));
+    child.shrink_clip_rect(rect);
+    let r = egui::ScrollArea::vertical()
+        .id_salt((id, "scroll"))
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(PAD as i8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let r = add(ui);
+                    // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                    crate::shell::pad_for_strip(ui);
+                    r
+                })
+                .inner
+        })
+        .inner;
+    resize_handle(ui, rect);
+    r
+}
+
+/// The drag handle on the panel's left edge: hover and drag only (not a Tab stop, so Tab goes
+/// from the list straight to the panel's buttons).
+fn resize_handle(ui: &mut Ui, panel: Rect) {
+    let ctx = ui.ctx().clone();
+    let handle = Rect::from_center_size(pos2(panel.left(), panel.center().y), vec2(6.0, panel.height()));
+    let resp = ui.interact(handle, egui::Id::unique("detail-panel-resize"), Sense::DRAG | Sense::HOVER);
+    if resp.hovered() || resp.dragged() {
+        ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        let pal = th::pal(&ctx);
+        ui.painter().with_clip_rect(handle.expand(1.0)).vline(panel.left(), panel.y_range(), Stroke::new(2.0, pal.accent_fill));
+    }
+    if let (true, Some(p)) = (resp.dragged(), resp.interact_pointer_pos()) {
+        let (_, min, max) = crate::shell::detail_size(ctx.content_rect().width());
+        let w = (panel.right() - p.x).clamp(min, max.max(min));
+        ctx.data_mut(|d| d.insert_persisted(width_id(), w));
+        ctx.request_repaint();
+    }
+}
+
+// ------------------------------------------------------------------ the action row
+
+/// What fits in the action row (#28), from least to most.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum RowFit {
+    /// The main button, Pin and More actions (which holds the second use button and Delete).
+    Tight,
+    /// Both use buttons, Pin and More actions (which holds Delete).
+    NoDelete,
+    /// Everything, with Delete at the end of the row.
+    All,
+}
+
+impl RowFit {
+    /// Which of the row fits in `room` points, given the widths of the main button, the second
+    /// one and More actions. Pin and Delete are 32-point icon buttons, 8 apart.
+    pub fn for_room(room: f32, main: f32, second: f32, more: f32) -> RowFit {
+        let icon = tok::CONTROL_H;
+        let tight = main + icon + more + 2.0 * GAP;
+        let no_delete = tight + second + GAP;
+        if room >= no_delete + icon + GAP {
+            RowFit::All
+        } else if room >= no_delete {
+            RowFit::NoDelete
+        } else {
+            RowFit::Tight
+        }
+    }
+}
+
+/// What fits in `room` points of the action row, measured with the fonts the buttons use.
+pub fn row_fit_in(ui: &Ui, room: f32, auto_paste: bool) -> RowFit {
+    let main = widgets::button_width(ui, enter_label(auto_paste));
+    let second = widgets::button_width(ui, second_use(auto_paste).0);
+    RowFit::for_room(room, main, second, tok::CONTROL_H)
+}
+
+/// What was pressed in the action row.
+#[derive(Default)]
+pub(crate) struct RowPress {
+    pub how: Option<How>,
+    pub pin: bool,
+    pub delete: bool,
+}
+
+/// The action row (#28, spec §6.1), the same for every item: Paste (Primary; "Copy" when pasting
+/// isn't automatic), Copy only (Secondary), Pin, More actions, and Delete at the far right (a
+/// neutral icon that turns danger on hover). In a narrow panel Delete, then the second use
+/// button, move into More actions. `more` adds the item's own actions to that menu; `delete` is
+/// what Delete is called ("Delete", "Remove from history").
+pub(crate) fn action_row(ui: &mut Ui, auto_paste: bool, pinned: bool, delete: &str, more: impl FnOnce(&mut Ui)) -> RowPress {
+    let t = crate::i18n::t;
+    let mut press = RowPress::default();
+    let fit = row_fit_in(ui, ui.available_width(), auto_paste);
+    let pal = th::pal(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        if widgets::button(ui, Kind::Primary, enter_label(auto_paste)).hint("", "⏎").clicked() {
+            press.how = Some(How::Use);
+        }
+        if fit >= RowFit::NoDelete {
+            let (label, how) = second_use(auto_paste);
+            let r = widgets::button(ui, Kind::Secondary, label);
+            let r = if auto_paste { r.hint("⌘", "⏎").on_hover_text(t("Copy it without pasting")) } else { r.on_hover_text(t("Copy, step aside and paste into the app you were using")) };
+            if r.clicked() {
+                press.how = Some(how);
+            }
+        }
+        let pin = if pinned { "Unpin" } else { "Pin" };
+        if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false).hint("⌘", "P").clicked() {
+            press.pin = true;
+        }
+        let button = widgets::icon_button(ui, Icon::More, "More actions");
+        egui::Popup::menu(&button)
+            .frame(widgets::menu_frame(&pal))
+            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_min_width(232.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if fit == RowFit::Tight {
+                    let (label, second) = second_use(auto_paste);
+                    let keys = auto_paste.then(|| th::sc("⌘", "⏎"));
+                    let icon = if auto_paste { Icon::Copy } else { Icon::Paste };
+                    if widgets::menu_item(ui, Some(icon), label, keys.as_deref(), MenuFlags::default()).clicked() {
+                        press.how = Some(second);
+                        ui.close();
+                    }
+                    widgets::menu_separator(ui);
+                }
+                more(ui);
+                if fit < RowFit::All {
+                    widgets::menu_separator(ui);
+                    if widgets::menu_item(ui, Some(Icon::Trash), delete, Some(&th::sc("⌘", "⌫")), MenuFlags { danger: true, ..Default::default() }).clicked() {
+                        press.delete = true;
+                        ui.close();
+                    }
+                }
+            });
+        if fit == RowFit::All {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if widgets::icon_button_with(ui, Icon::Trash, delete, false, true).hint("⌘", "⌫").clicked() {
+                    press.delete = true;
+                }
+            });
+        }
+    });
+    press
+}
+
+// ------------------------------------------------------------------ the parts of the panel
+
+/// What the header's tile shows.
+pub enum Tile<'a> {
+    Icon(Icon, TileKind),
+    Picture(&'a egui::TextureHandle),
+    Swatch(Color32),
+}
+
+/// Paint a 24-point tile: a kind tile, a picture clipped to the tile, or a colour swatch (the last
+/// two with a `border_subtle` edge).
+pub fn paint_tile(p: &egui::Painter, rect: Rect, tile: &Tile) {
+    let pal = th::pal(p.ctx());
+    let r = CornerRadius::same(th::control_radius());
+    match tile {
+        Tile::Icon(icon, kind) => widgets::kind_tile(p, rect, *icon, *kind),
+        Tile::Picture(tex) => {
+            // The middle square of the picture, so it fills the tile without stretching.
+            let sz = tex.size_vec2();
+            let side = sz.x.min(sz.y).max(1.0);
+            let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(side / sz.x.max(1.0), side / sz.y.max(1.0)));
+            p.add(egui::epaint::RectShape::filled(rect, r, Color32::WHITE).with_texture(tex.id(), uv));
+            p.rect_stroke(rect, r, Stroke::new(1.0, pal.border_subtle), StrokeKind::Inside);
+        }
+        Tile::Swatch(c) => {
+            p.rect_filled(rect, r, *c);
+            p.rect_stroke(rect, r, Stroke::new(1.0, pal.border_subtle), StrokeKind::Inside);
+        }
+    }
+}
+
+/// The header: the tile, the title (`Heading`, cut with "…") and one badge at the right.
+pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badge: Option<(&str, BadgeKind)>) {
+    let pal = th::pal(ui.ctx());
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
+    let t = Rect::from_min_size(pos2(row.left(), row.center().y - tok::TILE / 2.0), Vec2::splat(tok::TILE));
+    paint_tile(ui.painter(), t, tile);
+    let mut right = row.right();
+    if let Some((text, kind)) = badge {
+        let w = ui.painter().layout_no_wrap(text.to_string(), th::font_at(ui.ctx(), Step::Caption, Weight::Medium), pal.text_primary).size().x + 16.0;
+        let b = Rect::from_min_size(pos2(row.right() - w, row.center().y - tok::BADGE_H / 2.0), vec2(w, tok::BADGE_H));
+        ui.scope_builder(UiBuilder::new().max_rect(b), |ui| widgets::badge(ui, text, kind));
+        right = b.left() - GAP;
+    }
+    let title_rect = Rect::from_min_max(pos2(t.right() + 12.0, row.top()), pos2(right, row.bottom()));
+    let label = egui::Label::new(RichText::new(title).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary)).truncate();
+    ui.scope_builder(UiBuilder::new().max_rect(title_rect).layout(Layout::left_to_right(Align::Center)), |ui| ui.add(label));
+}
+
+/// The content box: `window` fill, radius `R_CARD`, padding 12, no edge.
+pub fn content_box<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let pal = th::pal(ui.ctx());
+    egui::Frame::new()
+        .fill(pal.window)
+        .corner_radius(CornerRadius::same(tok::R_CARD))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// One line of the details: the label (104 wide, `text_secondary`), 12, then what `add` draws.
+pub fn meta_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let pal = th::pal(ui.ctx());
+    let body = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = META_GAP;
+        ui.allocate_ui_with_layout(vec2(META_LABEL, Step::Body.line_height()), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_width(META_LABEL);
+            ui.add(egui::Label::new(RichText::new(label).font(body.clone()).color(pal.text_secondary)).truncate());
+        });
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
+/// A detail whose value is text (it wraps, so the narrow panel never grows past its edge).
+pub fn meta_text(ui: &mut Ui, label: &str, value: &str) {
+    let pal = th::pal(ui.ctx());
+    let body = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+    meta_row(ui, label, |ui| ui.add(egui::Label::new(RichText::new(value).font(body).color(pal.text_primary)).wrap()));
+}
+
+/// A note under the details (`Label`, `text_secondary`).
+pub fn note(ui: &mut Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
+}
+
+/// The countdown of a temporary item (spec §6.1): "Removes itself in 40 s" with a timer icon, then
+/// a linear bar in `temporary`, `danger` in the last 10 seconds. No pulse.
+pub fn countdown(ui: &mut Ui, left: u64, total: u64) {
+    let pal = th::pal(ui.ctx());
+    let color = countdown_color(&pal, left);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        crate::icons::show(ui, Icon::Timer, 16.0, color);
+        let text = crate::i18n::tf("Removes itself in {}", &[&crate::views::time_left(left)]);
+        ui.label(RichText::new(text).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(color));
+    });
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+    let r = CornerRadius::same(tok::R_BAR);
+    ui.painter().rect_filled(bar, r, pal.temporary_bg);
+    let frac = (left as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), r, color);
+}
+
+/// The countdown's colour: `temporary`, then `danger` once 10 seconds or less are left.
+pub fn countdown_color(pal: &th::Pal, left: u64) -> Color32 {
+    if left <= 10 { pal.danger } else { pal.temporary }
+}
+
+/// A "#4078FF" style colour code, if the text is one (the swatch tile and the colour view).
+pub fn color_code(text: &str) -> Option<Color32> {
+    let t = text.trim();
+    let hex = t.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u32::from_str_radix(hex, 16).ok()?;
+    Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
+/// Is the text one web address and nothing else? (The chain-link tile, FEATURES §14; it is still
+/// stored as plain text.)
+pub fn is_link(text: &str) -> bool {
+    let t = text.trim();
+    (t.starts_with("https://") || t.starts_with("http://")) && t.len() > 8 && !t.chars().any(char::is_whitespace)
+}
+
+/// The tile of a text item's row and header: secrets, temporary and hidden items, code, links,
+/// colour codes, plain text.
+pub fn text_tile(c: &Clip) -> Tile<'static> {
+    match (c.sensitive, c.text()) {
+        (Some(_), _) if c.expires_at.is_some() => Tile::Icon(Icon::Timer, TileKind::Temporary),
+        (Some(_), _) => Tile::Icon(Icon::EyeOff, TileKind::Temporary),
+        (None, _) if c.lang.is_some() => Tile::Icon(Icon::Code, TileKind::Neutral),
+        (None, Some(t)) => match color_code(t) {
+            Some(col) => Tile::Swatch(col),
+            None if is_link(t) => Tile::Icon(Icon::Link, TileKind::Neutral),
+            None => Tile::Icon(Icon::Text, TileKind::Neutral),
+        },
+        (None, None) => Tile::Icon(Icon::Text, TileKind::Neutral),
+    }
+}
+
+// ------------------------------------------------------------------ History's detail panel
+
+impl ShelfApp {
+    /// The detail panel of a History item: header, countdown (temporary items), the action row,
+    /// the language row (code), the content, Keep / Save to Secrets (temporary items) and the
+    /// details. Secrets have their own (`secret_preview`).
+    pub(crate) fn history_detail(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, st: &store::Settings) {
+        if let Some(sid) = c.secret_id() {
+            self.secret_preview(ui, ctx, c, sid);
+            return;
+        }
+        let t = crate::i18n::t;
+        let pal = th::pal(ctx);
+        ui.spacing_mut().item_spacing.y = 12.0;
+        let revealed = self.reveal.contains_key(&c.id);
+        let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
+        let texture = if c.is_image() { self.texture_for(ctx, c.id) } else { None };
+        let tile = match &texture {
+            Some(tex) => Tile::Picture(tex),
+            None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
+            None => text_tile(c),
+        };
+        let title = match (&c.data, c.sensitive, &tile) {
+            (ClipData::Image { .. }, _, _) => t("Picture"),
+            (_, Some(k), _) => t(k.label()),
+            _ if c.lang.is_some() => t("Code"),
+            (_, _, Tile::Swatch(_)) => t("Color"),
+            (_, _, Tile::Icon(Icon::Link, _)) => t("Link"),
+            _ => t("Text"),
+        };
+        let badge = if c.expires_at.is_some() {
+            Some((crate::i18n::tc("item", "Temporary"), BadgeKind::Temporary))
+        } else if c.sensitive.is_some() {
+            Some((crate::i18n::tc("item", "Hidden"), BadgeKind::Temporary))
+        } else if c.pinned {
+            Some((crate::i18n::tc("item", "Pinned"), BadgeKind::Pinned))
+        } else {
+            None
+        };
+        header(ui, &tile, title, badge);
+
+        if let Some(exp) = c.expires_at {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = GAP;
+                countdown(ui, exp.saturating_sub(now_secs()), st.sensitive_ttl_secs.max(1) as u64);
+            });
+        }
+
+        // One row, the same for every item: the buttons never move.
+        let press = self.history_actions(ui, ctx, c, st.auto_paste);
+        if let Some(how) = press.how {
+            self.pick(ctx, Pick::Clip(c.id), how);
+        }
+        if press.pin {
+            self.toggle_pin(c.id);
+        }
+        if press.delete {
+            self.delete_from_list(ctx, c.id);
+            return;
+        }
+
+        // Code: its language and Format, only for an item already shown as code.
+        if let (Some(lang), None) = (c.lang, c.sensitive) {
+            // Format sits at the right end of the row, or on the next line when the narrow panel
+            // has no room for it beside the select (it must never cover the select).
+            let format_w = widgets::button_width(ui, "Format") + 24.0;
+            let mut format = false;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = GAP;
+                let room = ui.allocate_ui_with_layout(vec2(ui.available_width(), tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    ui.label(RichText::new(crate::i18n::tc("code", "Language")).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_secondary));
+                    let mut choice = None;
+                    let r = widgets::select(ui, "detail-language", lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
+                    r.hint("⌘", "E");
+                    if let Some(how) = choice {
+                        self.apply_lang_choice(ctx, c.id, how);
+                    }
+                    let room = ui.available_width() >= format_w;
+                    if room {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
+                        });
+                    }
+                    room
+                })
+                .inner;
+                if !room {
+                    ui.horizontal(|ui| {
+                        format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
+                    });
+                }
+            });
+            if format {
+                self.format_clip(ctx, c.id);
+            }
+        }
+
+        // The content; it scrolls, and leaves room for the details.
+        let detail_rows = 3 + usize::from(!masked) + usize::from(c.source.is_some()) + 2 * usize::from(c.is_image());
+        let reserve = detail_rows as f32 * (Step::Body.line_height() + 12.0) + 48.0;
+        let max_h = (ui.available_height() - reserve).max(96.0);
+        match &c.data {
+            ClipData::Text(text) => self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h),
+            ClipData::Image { .. } => {
+                if let Some(tex) = &texture {
+                    content_box(ui, |ui| {
+                        let sz = tex.size_vec2();
+                        let s = (ui.available_width() / sz.x).min(max_h / sz.y).min(1.0);
+                        ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
+                    });
+                }
+            }
+            ClipData::Secret { .. } => {} // secret_preview
+        }
+
+        // Temporary text: keep it, or put it in the vault (spec §6.1). Not for an item that is
+        // only hidden: "Keep" would un-hide it (More actions still offers both).
+        if c.expires_at.is_some() && c.text().is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                if widgets::button(ui, Kind::Secondary, "Keep").hint("⌘", "T").on_hover_text(t("Keep it (not temporary)")).clicked() {
+                    self.toggle_temporary(c.id);
+                }
+                if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Lock), "Save to Secrets…").hint("⌘", "S").on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
+                    self.save_clip_to_secrets(c.id);
+                }
+            });
+        }
+
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            if let ClipData::Image { width, height } = &c.data {
+                // Pictures can be renamed; the default name is "Picture W × H".
+                meta_row(ui, t("Name"), |ui| {
+                    let mut name = c.name.clone().unwrap_or_default();
+                    let r = widgets::boxed(ui, ui.available_width(), false, |ui| {
+                        ui.add(egui::TextEdit::singleline(&mut name).frame(egui::Frame::NONE).hint_text(store::default_picture_name(*width, *height)).desired_width(ui.available_width()))
+                    });
+                    if r.inner.changed() {
+                        self.store.lock().unwrap().rename_clip(c.id, &name);
+                    }
+                });
+            }
+            meta_text(ui, t("Copied"), &store::shown_date(c.created));
+            let last = if c.last_used == 0 { t("never").to_string() } else { store::shown_date(c.last_used) };
+            meta_text(ui, t("Last used"), &last);
+            meta_text(ui, t("Times used"), &c.uses.to_string());
+            match &c.data {
+                // While the text is hidden its size would describe it (#39).
+                ClipData::Text(_) if masked => {}
+                ClipData::Text(text) => meta_text(ui, t("Size"), &crate::views::text_size(text, c.lang.is_some() || text.lines().count() > 1)),
+                ClipData::Image { width, height } => meta_text(ui, t("Dimensions"), &crate::i18n::tf("{} × {} pixels", &[width, height])),
+                ClipData::Secret { .. } => {}
+            }
+            if let Some(app) = &c.source {
+                meta_text(ui, t("From"), &app.name);
+            }
+        });
+        if c.sensitive.is_some() {
+            note(ui, t("These temporary items stay in memory only: they are never saved to disk."));
+        }
+    }
+
+    /// A text item's content box: coloured code, a colour's swatch, hidden text with Show / Hide
+    /// (masked again after 10 s), or the text.
+    #[allow(clippy::too_many_arguments)]
+    fn text_content(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, text: &str, masked: bool, revealed: bool, mono: bool, max_h: f32) {
+        let t = crate::i18n::t;
+        let pal = th::pal(ctx);
+        let body = th::font_at(ctx, Step::Body, Weight::Regular);
+        let code_font = th::font_at(ctx, Step::Mono, Weight::Regular);
+        content_box(ui, |ui| {
+            if c.sensitive.is_some() {
+                // Hidden text: Show / Hide sits on the text it shows, like a password field's eye.
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    let label = if revealed { "Hide" } else { "Show" };
+                    let w = widgets::button_width(ui, label) + 24.0 + if revealed { 30.0 } else { 0.0 };
+                    let room = (ui.available_width() - w).max(40.0);
+                    ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(room);
+                        if masked {
+                            // The masked form is painted, never read out: a screen reader hears
+                            // "Hidden item" (spec §7.1).
+                            let k = c.sensitive.unwrap_or(store::Sensitive::Manual);
+                            let g = ui.painter().layout(store::mask(text, k), code_font.clone(), pal.text_primary, room);
+                            let (r, resp) = ui.allocate_exact_size(vec2(room, g.size().y.max(tok::CONTROL_H)), Sense::hover());
+                            ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, pal.text_primary);
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, crate::i18n::t("Hidden item")));
+                        } else {
+                            egui::ScrollArea::vertical().id_salt("detail-content").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                                ui.add(egui::Label::new(RichText::new(text).font(code_font.clone()).color(pal.text_primary)).wrap().selectable(true));
+                            });
+                        }
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        let icon = if revealed { Icon::EyeOff } else { Icon::Eye };
+                        if widgets::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").on_hover_text(t(label)).clicked() {
+                            self.toggle_reveal(ctx, c.id);
+                        }
+                        if let Some(&shown_at) = self.reveal.get(&c.id) {
+                            crate::views::reveal_ring(ui, shown_at);
+                        }
+                    });
+                });
+                return;
+            }
+            egui::ScrollArea::vertical().id_salt("detail-content").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                if let Some(lang) = c.lang {
+                    let job = crate::code::highlight(text, lang, &pal, Step::Mono.size(), ui.available_width());
+                    ui.add(egui::Label::new(job).wrap().selectable(true));
+                } else if let Some(col) = color_code(text) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+                        paint_tile(ui.painter(), r, &Tile::Swatch(col));
+                        ui.add(egui::Label::new(RichText::new(text.trim()).font(code_font.clone()).color(pal.text_primary)).selectable(true));
+                    });
+                } else {
+                    let font = if mono { code_font.clone() } else { body.clone() };
+                    ui.add(egui::Label::new(RichText::new(text).font(font).color(pal.text_primary)).wrap().selectable(true));
+                }
+            });
+        });
+    }
+
+    /// The action row of a History item, with More actions holding what is used less often:
+    /// Save to Secrets…, Make temporary / Keep, Add to snippets ▸, Show as code ▸.
+    fn history_actions(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, auto_paste: bool) -> RowPress {
+        use th::sc;
+        let t = crate::i18n::t;
+        let text = c.text().is_some();
+        let folders: Vec<(u64, String)> = self.store.lock().unwrap().folders.iter().map(|f| (f.id, f.name.clone())).collect();
+        let mut secrets = false;
+        let mut temporary = false;
+        let mut lang = None;
+        let mut target: Option<Option<u64>> = None;
+        let store = self.store.clone();
+        let press = action_row(ui, auto_paste, c.pinned, "Delete", |ui| {
+            if text {
+                if widgets::menu_item(ui, Some(Icon::Lock), "Save to Secrets…", Some(&sc("⌘", "S")), MenuFlags::default()).on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
+                    secrets = true;
+                    ui.close();
+                }
+                let mark = if c.sensitive.is_some() { "Keep it (not temporary)" } else { "Make temporary" };
+                if widgets::menu_item(ui, Some(Icon::Timer), mark, Some(&sc("⌘", "T")), MenuFlags::default()).on_hover_text(t("Temporary items delete themselves after the time set in Settings")).clicked() {
+                    temporary = true;
+                    ui.close();
+                }
+            }
+            if c.sensitive.is_none() {
+                // Add this item (text or picture) to a snippet folder of your choice.
+                let sub = widgets::menu_item(ui, Some(Icon::Snippet), "Add to snippets", Some(&sc("⇧⌘", "S")), MenuFlags { submenu: true, ..Default::default() });
+                egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.set_min_width(200.0);
+                    widgets::menu_header(ui, "Choose a folder");
+                    for (id, name) in &folders {
+                        // A folder's name is shown as the person wrote it.
+                        if widgets::menu_item(ui, Some(Icon::Folder), name, None, MenuFlags::default()).clicked() {
+                            target = Some(Some(*id));
+                            ui.close();
+                        }
+                    }
+                    widgets::menu_separator(ui);
+                    if widgets::menu_item(ui, Some(Icon::Plus), "New folder…", None, MenuFlags::default()).clicked() {
+                        let mut s = store.lock().unwrap();
+                        let id = s.new_id();
+                        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
+                        s.touch();
+                        target = Some(Some(id));
+                        ui.close();
+                    }
+                });
+                // Plain text can be shown as code; code has its own Language control.
+                if text && c.lang.is_none() {
+                    let sub = widgets::menu_item(ui, Some(Icon::Code), "Show as code", Some(&sc("⌘", "E")), MenuFlags { submenu: true, ..Default::default() })
+                        .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
+                    egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| lang = self.lang_menu(ui, None));
+                }
+            }
+        });
+        if secrets {
+            self.save_clip_to_secrets(c.id);
+        }
+        if temporary {
+            self.toggle_temporary(c.id);
+        }
+        if let Some(folder) = target {
+            self.add_clip_to_folder(ctx, c.id, folder);
+        }
+        if let Some(choice) = lang {
+            self.apply_lang_choice(ctx, c.id, choice);
+        }
+        press
+    }
+
+    /// The languages to show a text item as: "Plain text", "Detect automatically", then each
+    /// language (the current one checked). Returns the choice.
+    pub(crate) fn lang_menu(&self, ui: &mut Ui, current: Option<crate::code::Lang>) -> Option<LangChoice> {
+        let mut choice = None;
+        ui.set_min_width(200.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let check = |on: bool| MenuFlags { checked: Some(on), ..Default::default() };
+        if widgets::menu_item(ui, None, "Plain text", None, check(current.is_none())).clicked() {
+            choice = Some(LangChoice::Set(None));
+            ui.close();
+        }
+        if widgets::menu_item(ui, None, "Detect automatically", None, check(false)).clicked() {
+            choice = Some(LangChoice::Detect);
+            ui.close();
+        }
+        widgets::menu_separator(ui);
+        egui::ScrollArea::vertical().max_height(256.0).show(ui, |ui| {
+            for l in crate::code::Lang::ALL {
+                if widgets::menu_item(ui, None, l.name(), None, check(current == Some(l))).clicked() {
+                    choice = Some(LangChoice::Set(Some(l)));
+                    ui.close();
+                }
+            }
+        });
+        choice
+    }
+
+    pub(crate) fn apply_lang_choice(&mut self, ctx: &egui::Context, id: u64, choice: LangChoice) {
+        match choice {
+            LangChoice::Set(lang) => self.set_clip_lang(ctx, id, lang),
+            LangChoice::Detect => self.detect_clip_lang(ctx, id),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #28: the action row keeps its buttons in place; when the panel is too narrow, Delete and
+    /// then the second use button go into More actions instead of overlapping.
+    #[test]
+    fn action_row_gives_way_from_the_end() {
+        // Main 64, second 84, More 32, icon buttons 32, gaps 8: 144 / 236 / 276 points.
+        let fit = |room| RowFit::for_room(room, 64.0, 84.0, 32.0);
+        assert_eq!(fit(400.0), RowFit::All);
+        assert_eq!(fit(276.0), RowFit::All);
+        assert_eq!(fit(275.0), RowFit::NoDelete);
+        assert_eq!(fit(236.0), RowFit::NoDelete);
+        assert_eq!(fit(235.0), RowFit::Tight);
+        assert_eq!(fit(100.0), RowFit::Tight);
+    }
+
+    /// Spec §7.4: the whole action row fits the 340-point panel, and at least both use buttons
+    /// fit the 300-point narrow one, in English and in Portuguese ("Apenas copiar"), measured with
+    /// the fonts the app draws with.
+    #[test]
+    fn detail_actions_fit_in_both_languages() {
+        use crate::i18n::{Language, set_language};
+        let ctx = egui::Context::default();
+        th::install_fonts(&ctx);
+        th::apply_style(&ctx);
+        for lang in [Language::English, Language::Portuguese] {
+            set_language(lang);
+            for auto_paste in [true, false] {
+                let mut got = Vec::new();
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    got.push(row_fit_in(ui, tok::DETAIL_W - 2.0 * PAD, auto_paste));
+                    got.push(row_fit_in(ui, tok::DETAIL_W_NARROW - 2.0 * PAD, auto_paste));
+                });
+                out.textures_delta.clear();
+                assert_eq!(got[0], RowFit::All, "{lang:?} at 340 (auto paste {auto_paste})");
+                assert!(got[1] >= RowFit::NoDelete, "{lang:?} at 300 (auto paste {auto_paste}): {:?}", got[1]);
+            }
+        }
+        set_language(Language::English);
+    }
+
+    /// FEATURES §14: text that is one web address gets the chain-link tile; a colour code its
+    /// swatch; code, hidden and temporary items their own tiles.
+    #[test]
+    fn a_single_url_text_gets_the_link_tile() {
+        let mut s = crate::store::Store::empty(None);
+        for t in ["https://example.com/docs/getting-started", "see https://example.com", "#4078FF", "plain words"] {
+            s.add_text(t.into());
+        }
+        let tile = |text: &str| {
+            let c = s.clips.iter().find(|c| c.text() == Some(text)).unwrap();
+            match text_tile(c) {
+                Tile::Icon(i, _) => format!("{i:?}"),
+                Tile::Swatch(_) => "swatch".into(),
+                Tile::Picture(_) => "picture".into(),
+            }
+        };
+        assert_eq!(tile("https://example.com/docs/getting-started"), "Link");
+        assert_eq!(tile("see https://example.com"), "Text");
+        assert_eq!(tile("#4078FF"), "swatch");
+        assert_eq!(tile("plain words"), "Text");
+        assert!(is_link("http://a.b/c") && !is_link("https://") && !is_link("ftp://x"));
+        assert_eq!(color_code("#4078ff"), Some(Color32::from_rgb(0x40, 0x78, 0xff)));
+        assert_eq!(color_code("4078FF"), None);
+    }
+
+    #[test]
+    fn the_countdown_turns_danger_in_its_last_ten_seconds() {
+        let pal = th::palette_for(false, &th::Prefs::default());
+        assert_eq!(countdown_color(&pal, 11), pal.temporary);
+        assert_eq!(countdown_color(&pal, 10), pal.danger);
+        assert_eq!(countdown_color(&pal, 0), pal.danger);
+    }
+}
