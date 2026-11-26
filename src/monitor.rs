@@ -79,7 +79,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     let excluded = s.excluded_copy(front.as_ref(), before.as_ref(), &marks.types);
                     let from = front.as_ref().map(|a| a.name.clone());
                     let (skip, reason) = if let Some(app) = &excluded {
-                        s.last_copy = crate::store::LastCopy { app: Some(app.clone()), saved: false, reason: "excluded app" };
+                        s.last_copy = crate::store::LastCopy { app: Some(app.clone()), saved: false, reason: "excluded app", at: crate::store::now_secs() };
                         (true, "")
                     } else if marks.transient {
                         (true, "marked short-lived")
@@ -89,7 +89,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                         (false, if marks.confidential { "marked confidential" } else { "" })
                     };
                     if excluded.is_none() {
-                        s.last_copy = crate::store::LastCopy { app: from, saved: !skip, reason };
+                        s.last_copy = crate::store::LastCopy { app: from, saved: !skip, reason, at: crate::store::now_secs() };
                     }
                     (skip, marks.confidential)
                 };

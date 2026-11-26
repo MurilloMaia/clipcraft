@@ -7,9 +7,9 @@ use crate::platform;
 use crate::store::{self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice, TrayIconStyle};
 use crate::views::paste_permission_row;
 use crate::theme::ColorTheme;
-use eframe::egui::{self, Align, CornerRadius, Layout, Margin, Panel, RichText, pos2, vec2};
+use eframe::egui::{self, Align, CornerRadius, Layout, Margin, RichText, pos2, vec2};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
     General,
     Appearance,
@@ -24,7 +24,7 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 10] = [
+    pub const ALL: [Section; 10] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
@@ -52,7 +52,7 @@ impl Section {
             .unwrap_or(Section::General)
     }
 
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Section::General => crate::i18n::t("General"),
             Section::Appearance => crate::i18n::t("Appearance"),
@@ -67,7 +67,7 @@ impl Section {
         }
     }
 
-    fn icon(self) -> crate::icons::Icon {
+    pub(crate) fn icon(self) -> crate::icons::Icon {
         use crate::icons::Icon;
         match self {
             Section::General => Icon::Gear,
@@ -78,7 +78,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Shortcuts => Icon::Keyboard,
             Section::Privacy => Icon::Shield,
-            Section::Advanced => Icon::Sliders,
+            Section::Advanced => Icon::Wrench,
             Section::About => Icon::Info,
         }
     }
@@ -598,61 +598,20 @@ impl ShelfApp {
     }
 
     pub(crate) fn settings_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let update_dot = self.update_available().is_some();
-        Panel::left("settings-nav")
-            .resizable(false)
-            .exact_size(190.0)
-            .frame(egui::Frame::new().fill(crate::theme::glass_fill(&crate::theme::pal(ui.ctx()), crate::theme::Panel::Sidebar, crate::theme::prefs(ui.ctx()).glass)).inner_margin(Margin::same(10)))
-            .show(ui, |ui| {
-                // Scrolls when the window is too short for every section (#17).
-                egui::ScrollArea::vertical().id_salt("settings-nav-scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.add_space(4.0);
-                    use crate::theme::{self as th, anim, follow, lerp};
-                    let pal = th::pal(ui.ctx());
-                    let bar_idx = ui.painter().add(egui::Shape::Noop);
-                    let mut active_y = None;
-                    for sec in Section::ALL {
-                        let on = self.settings_section == sec;
-                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
-                        let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-                        let p = ui.painter();
-                        if on {
-                            p.rect_filled(rect, CornerRadius::same(9), pal.selected);
-                            active_y = Some(rect.center().y);
-                        } else if h > 0.0 {
-                            p.rect_filled(rect, CornerRadius::same(9), th::list_hover_fill(&pal, h));
-                        }
-                        let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
-                        crate::icons::paint_at(p, sec.icon(), pos2(rect.left() + 18.0, rect.center().y), 15.0, if on { pal.primary } else { pal.weak });
-                        let tr = p.text(pos2(rect.left() + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, sec.title(), egui::FontId::proportional(13.5), col);
-                        if sec == Section::Privacy {
-                            new_tag(p, pos2(tr.right() + 6.0, rect.center().y), rect.right() + 8.0, &pal);
-                        }
-                        if sec == Section::About && update_dot {
-                            crate::views::update_dot_at(p, pos2(tr.right() + 9.0, rect.center().y), &pal);
-                        }
-                        th::accessible(ui, &resp, rect, 9, egui::Role::Tab, sec.title(), Some(on));
-                        if resp.clicked() {
-                            self.settings_section = sec;
-                            self.recording = None;
-                        }
-                        ui.add_space(2.0);
-                    }
-                    if let Some(y) = active_y {
-                        // The neon bar slides between items.
-                        let y = follow(ui.ctx(), egui::Id::unique("settings-bar"), y, 0.20);
-                        let x = ui.min_rect().left();
-                        let bar = egui::Rect::from_center_size(pos2(x + 1.5, y), vec2(3.0, 18.0));
-                        th::glow(ui.painter(), bar, 2, th::glow_color(&pal), 18, 1, [0, 0]);
-                        ui.painter().set(bar_idx, egui::Shape::rect_filled(bar, CornerRadius::same(2), pal.primary));
-                    }
-                });
-            });
-
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT).inner_margin(Margin::symmetric(20, 16)))
             .show(ui, |ui| {
+                // The sections are in the sidebar (spec §5.1), or behind the section button in the
+                // narrow layout; the "NEW" tag moved from the list to the Privacy page title.
+                if self.rail {
+                    self.section_button(ui);
+                    ui.add_space(8.0);
+                }
                 let title = ui.label(RichText::new(self.settings_section.title()).size(20.0).strong());
+                if self.settings_section == Section::Privacy {
+                    let pal = crate::theme::pal(ui.ctx());
+                    new_tag(ui.painter(), pos2(title.rect.right() + 8.0, title.rect.center().y), ui.max_rect().right() + 8.0, &pal);
+                }
                 crate::theme::paint_hint(ui.ctx(), title.rect.expand2(vec2(40.0, 0.0)), &format!("{} {}", crate::theme::sc("⌥⌘", "↑"), crate::theme::sc("⌥⌘", "↓")));
                 ui.add_space(10.0);
                 let out = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

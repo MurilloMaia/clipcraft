@@ -19,7 +19,7 @@ pub const PRIVATE: Color32 = Color32::from_rgb(232, 112, 64);
 pub const PIN: Color32 = Color32::from_rgb(240, 180, 40);
 pub const SECRET: Color32 = Color32::from_rgb(168, 130, 255);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Tab {
     History,
     Snippets,
@@ -27,7 +27,7 @@ pub enum Tab {
     Settings,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Filter {
     All,
     Text,
@@ -37,13 +37,46 @@ pub enum Filter {
     Secrets,
 }
 
-/// Is this kind's chip shown above the History list? "All" always; the others only when they
+/// Is this filter shown under History in the sidebar? "All" always; the others only when they
 /// have items, or when they are the one chosen (so it can be seen, and left).
 pub fn chip_shown(f: Filter, count: usize, chosen: Filter) -> bool {
     f == Filter::All || count > 0 || f == chosen
 }
 
 impl Filter {
+    pub const ALL: [Filter; 6] = [Filter::All, Filter::Text, Filter::Images, Filter::Pinned, Filter::Temporary, Filter::Secrets];
+
+    /// Is `c` one of this filter's items?
+    pub fn matches(self, c: &Clip) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Text => c.text().is_some(),
+            Filter::Secrets => c.secret_id().is_some(),
+            Filter::Images => c.is_image(),
+            Filter::Pinned => c.pinned,
+            Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
+        }
+    }
+
+    /// Its kind icon in the sidebar (spec §5.1).
+    pub fn icon(self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self {
+            Filter::All => Icon::Rows,
+            Filter::Text => Icon::Text,
+            Filter::Images => Icon::Image,
+            Filter::Pinned => Icon::Pin,
+            Filter::Temporary => Icon::Timer,
+            Filter::Secrets => Icon::Lock,
+        }
+    }
+
+    /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "pinned", "temporary" or
+    /// "secrets".
+    pub fn from_name(n: &str) -> Option<Filter> {
+        Filter::ALL.into_iter().find(|f| format!("{f:?}").eq_ignore_ascii_case(n))
+    }
+
     /// The chip's name (in English; pass it through `t`).
     pub fn label(self) -> &'static str {
         match self {
@@ -199,8 +232,8 @@ pub fn first_close(st: &mut store::Settings) -> bool {
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
 
-/// Smallest window, in points at "Normal" interface size. Below about 760 points the three
-/// columns and the top bar no longer fit (#17); a larger Interface size raises it in step.
+/// Smallest window, in points at "Normal" interface size. Below about 760 points the rail, the
+/// list and the detail panel no longer fit (#17); a larger Interface size raises it in step.
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
 
 /// Room left around the smallest window, in screen points: the title bar, the menu bar or
@@ -641,6 +674,12 @@ pub struct ShelfApp {
     pub(crate) gallery: bool,
     /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
     pub(crate) demo_toast: Option<String>,
+    /// The status bar's keyboard button keeps the shortcut strip open.
+    pub(crate) strip_on: bool,
+    /// Where the content starts: the sidebar's width (0 in the pop-up). Toasts centre on the rest.
+    pub(crate) content_left: f32,
+    /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
+    pub(crate) rail: bool,
 }
 
 impl ShelfApp {
@@ -661,7 +700,7 @@ impl ShelfApp {
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
             }
-            // Saving paused, as the top-bar pill (or ⌥⌘P) would leave it.
+            // Saving paused, as the sidebar's Saving row (or ⌥⌘P) would leave it.
             if std::env::var_os("CLIPCRAFT_PAUSED").is_some() {
                 s.paused = true;
             }
@@ -746,6 +785,9 @@ impl ShelfApp {
             updates: Default::default(),
             gallery: screenshot.is_some() && std::env::var("CLIPCRAFT_GALLERY").as_deref() == Ok("1"),
             demo_toast: screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_TOAST").ok()),
+            strip_on: false,
+            content_left: 0.0,
+            rail: false,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -754,6 +796,11 @@ impl ShelfApp {
             Ok(t) if t.starts_with("settings") => Tab::Settings,
             _ => Tab::History,
         };
+        // Check pictures only: CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets opens
+        // History on that filter.
+        if let Some(f) = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_FILTER").ok()).as_deref().and_then(Filter::from_name) {
+            app.filter = f;
+        }
         crate::i18n::set_language(store.lock().unwrap().settings.language);
         if std::env::var("CLIPCRAFT_LANG").as_deref() == Ok("pt") {
             crate::i18n::set_language(crate::i18n::Language::Portuguese);
@@ -1627,11 +1674,13 @@ impl eframe::App for ShelfApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
-        // frame), to show the keyboard focus ring (#41).
+        // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
+        // times (from the search field that has the focus at start, back into the sidebar).
         if self.screenshot.is_some() && self.frames >= 60 && self.frames % 2 == 0 {
-            let presses = std::env::var("CLIPCRAFT_TAB").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-            if (self.frames - 60) / 2 < presses {
-                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::Next)); 
+            let presses = std::env::var("CLIPCRAFT_TAB").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+            if (self.frames - 60) / 2 < presses.unsigned_abs() {
+                let dir = if presses < 0 { egui::FocusDirection::Previous } else { egui::FocusDirection::Next };
+                ctx.memory_mut(|m| m.move_focus(dir));
             }
         }
         let (reduce, mode, prefs, emoji, scale) = {
@@ -1684,6 +1733,7 @@ impl eframe::App for ShelfApp {
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         if self.popup.is_some() {
+            self.content_left = 0.0;
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
@@ -1696,15 +1746,22 @@ impl eframe::App for ShelfApp {
         }
         self.demo_toasts(&ctx);
         self.global_keys(&ctx);
-        self.top_bar(ui);
-        self.status_bar(ui);
-        self.shortcut_card(ui, false);
+        // The shell (spec §5): the status bar under everything, the sidebar (or its rail) on the
+        // left, the screen in what is left, then the status bar's button (last in Tab order)
+        // and the shortcut strip over the content.
+        let mode = self.sidebar_mode(&ctx);
+        self.rail = mode == crate::shell::SidebarMode::Rail;
+        let keyboard_button = self.status_bar(ui);
+        self.sidebar(ui, mode);
+        let content = ui.available_rect_before_wrap();
         match self.tab {
             Tab::History => self.history_tab(ui, &ctx),
             Tab::Snippets => self.snippets_tab(ui, &ctx),
             Tab::Secrets => self.secrets_tab(ui, &ctx),
             Tab::Settings => self.settings_tab(ui, &ctx),
         }
+        self.status_keyboard_button(ui, keyboard_button);
+        self.shortcut_strip(&ctx, content);
         self.draw_toast(&ctx);
         self.draw_undo(&ctx);
         self.clear_dialog(&ctx);
@@ -1724,15 +1781,7 @@ impl eframe::App for ShelfApp {
 
 impl ShelfApp {
     fn matching(&self, c: &Clip, query: &str) -> bool {
-        let ok_filter = match self.filter {
-            Filter::All => true,
-            Filter::Text => c.text().is_some(),
-            Filter::Secrets => c.secret_id().is_some(),
-            Filter::Images => c.is_image(),
-            Filter::Pinned => c.pinned,
-            Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
-        };
-        ok_filter && self.query_match(c, query)
+        self.filter.matches(c) && self.query_match(c, query)
     }
 
     /// Does the item match the search text? (Private items match only by kind, secrets by name.)
@@ -1795,7 +1844,6 @@ impl ShelfApp {
         if self.recording.is_some() || self.dialog_open() {
             return;
         }
-        const TABS: [Tab; 4] = [Tab::History, Tab::Snippets, Tab::Secrets, Tab::Settings];
         let am = Modifiers::ALT | Modifiers::COMMAND;
         let (clear_mods, clear_key) = clear_keys();
         let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx.input_mut(|i| {
@@ -1821,31 +1869,15 @@ impl ShelfApp {
                 jump = Some(n);
             }
         }
-        let cur = TABS.iter().position(|t| *t == self.tab).unwrap_or(0);
-        let target = if let Some(n) = jump {
-            Some(n)
-        } else if left || ctrl_tab_back {
-            Some((cur + TABS.len() - 1) % TABS.len())
-        } else if right || ctrl_tab {
-            Some((cur + 1) % TABS.len())
-        } else if settings {
-            Some(3)
-        } else {
-            None
-        };
-        if let Some(n) = target {
-            self.tab = TABS[n];
+        if let Some(tab) = crate::shell::tab_after_keys(self.tab, jump, left || ctrl_tab_back, right || ctrl_tab, settings) {
+            self.tab = tab;
             self.focus_search = true;
         }
         if (up || down) && self.tab == Tab::Settings {
             self.settings_section = self.settings_section.step(if up { -1 } else { 1 });
         }
         if pause {
-            let mut s = self.store.lock().unwrap();
-            s.paused = !s.paused;
-            drop(s);
-            let msg = if self.store.lock().unwrap().paused { "Paused: new copies aren't saved" } else { "Saving copies again" };
-            self.toast_info(ctx, crate::i18n::t(msg));
+            self.toggle_saving(ctx, true);
         }
         if clear {
             self.request_clear(ctx);
@@ -1865,7 +1897,8 @@ impl ShelfApp {
     /// The shortcuts strip's height besides its list: the title row, the margins and the border.
     const STRIP_CHROME_H: f32 = 48.0;
 
-    /// Hold ⌘ (Ctrl) for a moment to see the shortcuts for this screen. It is a strip docked at
+    /// The quick pop-up's shortcut strip (the window's is `shell::strip_overlay`, over the
+    /// content). Hold ⌘ (Ctrl) for a moment to see the shortcuts. It is a strip docked at
     /// the bottom that pushes the content up — it never floats over other windows or dialogs —
     /// and it can be switched off in Settings → Shortcuts. It takes at most a quarter of the
     /// window (scrolling past that), and Settings → Shortcuts has the full list (#32).
@@ -2061,12 +2094,12 @@ impl ShelfApp {
             }
         }
 
-        // The list keeps at least ~380 points; the preview gives way first on a narrow window.
-        let preview_max = (ui.available_width() - 380.0).max(240.0);
+        // 340 by default, 300 in a narrow window; the list keeps at least 320 (spec §5.3).
+        let (preview_default, preview_min, preview_max) = crate::shell::detail_size(ctx.content_rect().width());
         Panel::right("preview")
             .resizable(true)
-            .default_size(340.0f32.min(preview_max))
-            .min_size(240.0)
+            .default_size(preview_default)
+            .min_size(preview_min)
             .max_size(preview_max)
             .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(14)))
             .show(ui, |ui| {
@@ -2102,8 +2135,16 @@ impl ShelfApp {
                         });
                     ui.add_space(6.0);
                 }
-                // Search: glass box whose border and glow light up on focus.
+                // Search: glass box whose border and glow light up on focus. In the narrow layout the
+                // filter button sits beside it (the sidebar's filters are in the rail's way).
                 let pal = crate::theme::pal(ctx);
+                let filter_w = if self.rail && !clips.is_empty() { self.filter_button_width(ui) } else { 0.0 };
+                // The row is split by hand (the field first, so Tab reaches it before the
+                // button), and the field is held to its part, so it can never widen the column.
+                let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 34.0));
+                let field_w = row.width() - if filter_w > 0.0 { filter_w + 8.0 } else { 0.0 };
+                let field_rect = egui::Rect::from_min_size(row.min, vec2(field_w, row.height()));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| {
                 let search_id = history_search_id();
                 let focused = ctx.memory(|m| m.has_focus(search_id));
                 let f = crate::theme::anim(ctx, search_id.with("focus"), focused, 0.14);
@@ -2117,7 +2158,7 @@ impl ShelfApp {
                         ui.set_height(26.0);
                         ui.horizontal_centered(|ui| {
                             crate::icons::show(ui, crate::icons::Icon::Search, 15.0, pal.weak);
-                            let w = ui.available_width() - 70.0;
+                            let w = (ui.available_width() - 70.0).max(40.0);
                             let r = ui.add(
                                 egui::TextEdit::singleline(&mut self.search)
                                     .id(search_id)
@@ -2162,63 +2203,13 @@ impl ShelfApp {
                     };
                     ui.painter().set(glow_idx, shadow.as_shape(rect, CornerRadius::same(10)));
                 }
-                ui.add_space(8.0);
-                let count = |f: Filter| clips.iter().filter(|c| match f {
-                    Filter::All => true,
-                    Filter::Text => c.text().is_some(),
-                    Filter::Images => c.is_image(),
-                    Filter::Pinned => c.pinned,
-                    Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
-                    Filter::Secrets => c.secret_id().is_some(),
-                }).count();
-                // Filter chips: always one row. Icons go first when it is tight, then the row
-                // scrolls sideways (#17). Only kinds that have items are shown, plus "All" and
-                // the one chosen (#19); no chips at all while nothing is copied.
-                use crate::icons::Icon;
-                let chips: Vec<_> = [
-                    (Filter::All, None, pal.primary),
-                    (Filter::Text, Some(Icon::Text), pal.primary),
-                    (Filter::Images, Some(Icon::Image), pal.primary),
-                    (Filter::Pinned, Some(Icon::Pin), pal.pinned),
-                    (Filter::Temporary, Some(Icon::Timer), pal.temp),
-                    (Filter::Secrets, Some(Icon::Lock), pal.secret),
-                ]
-                .into_iter()
-                .map(|(f, icon, color)| (f, icon, color, count(f)))
-                .filter(|(f, _, _, n)| chip_shown(*f, *n, self.filter))
-                .collect();
-                if !clips.is_empty() {
-                    let chip_gap = 6.0;
-                    let chips_w = |icons: bool| -> f32 {
-                        chips
-                            .iter()
-                            .map(|(f, icon, _, n)| {
-                                let text = format!("{}  {}", crate::i18n::t(f.label()), n);
-                                let w = ui.painter().layout_no_wrap(text, FontId::proportional(12.5), pal.text).size().x;
-                                w + 18.0 + if icons && icon.is_some() { 17.0 } else { 0.0 } + chip_gap
-                            })
-                            .sum()
-                    };
-                    let chip_icons = chips_w(true) <= ui.available_width();
-                    // Scrolls sideways when even without icons the chips don't fit; a fade and a
-                    // › button at the edge say so.
-                    crate::theme::hscroll_row(ui, "filter-chips", |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(chip_gap, 6.0);
-                            for &(f, icon, color, n) in &chips {
-                                let icon = if chip_icons { icon } else { None };
-                                let r = crate::theme::chip_icon(ui, self.filter == f, icon, f.label(), Some(n), color);
-                                if r.clicked() {
-                                    self.filter = f;
-                                    self.selected = None;
-                                    r.scroll_to_me(None);
-                                }
-                            }
-                        });
-                    });
+                });
+                if filter_w > 0.0 {
+                    let r = egui::Rect::from_min_size(egui::pos2(row.right() - filter_w, row.top()), vec2(filter_w, row.height()));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)), |ui| self.filter_button(ui, filter_w));
                 }
-                ui.add_space(6.0);
-
+                ui.advance_cursor_after_rect(row);
+                ui.add_space(8.0);
                 let query = self.search.trim().to_string();
                 let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
                 let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
@@ -2803,23 +2794,24 @@ impl ShelfApp {
                 }
                 ui.end_row();
             }
+            // Values wrap, so the 300-point narrow panel never grows past its edge (spec §5.3).
             detail_label(ui, t("Copied"), weak);
-            ui.label(store::shown_date(c.created));
+            ui.add(egui::Label::new(store::shown_date(c.created)).wrap());
             ui.end_row();
             detail_label(ui, t("Used"), weak);
-            ui.label(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) });
+            ui.add(egui::Label::new(if c.uses == 0 { t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&c.uses]) }).wrap());
             ui.end_row();
             match &c.data {
                 // While the text is hidden its size would describe it (#39).
                 ClipData::Text(_) if masked => {}
                 ClipData::Text(text) => {
                     detail_label(ui, t("Size"), weak);
-                    ui.label(crate::views::text_size(text, true));
+                    ui.add(egui::Label::new(crate::views::text_size(text, true)).wrap());
                     ui.end_row();
                 }
                 ClipData::Image { width, height } => {
                     detail_label(ui, t("Size"), weak);
-                    ui.label(crate::i18n::tf("{} × {} pixels", &[width, height]));
+                    ui.add(egui::Label::new(crate::i18n::tf("{} × {} pixels", &[width, height])).wrap());
                     ui.end_row();
                 }
                 ClipData::Secret { .. } => {} // shown by secret_preview

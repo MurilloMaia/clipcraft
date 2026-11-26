@@ -101,7 +101,7 @@ impl ShelfApp {
             }
         }
         let mut new_snippet = keys.new;
-        let mut new_folder = keys.new_folder;
+        let new_folder = keys.new_folder;
         // Deleting asks first, like folders and secrets: the first ⌘⌫ (or Delete) asks, the
         // second one deletes. "Undo" is offered afterwards too.
         let mut delete_snippet: Option<u64> = None;
@@ -130,77 +130,9 @@ impl ShelfApp {
             }
         }
 
-        // ---------------------------------------------------------------- folders (left)
-        // Column widths: the folders keep a fixed width (they never collapse), the editor
-        // gives way so the list keeps at least ~300 points (#16, #17).
-        let full_w = ui.available_width();
-        let folders_w = 210.0;
-        let details_max = (full_w - folders_w - 300.0).max(250.0);
-        Panel::left("folders")
-            .resizable(false)
-            .exact_size(folders_w)
-            .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(12)))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if th::ghost_icon(ui, Some(Icon::Plus), "", false).hint("⇧⌘", "N").on_hover_text(t("New folder")).named(t("New folder")).clicked() {
-                            new_folder = true;
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            crate::views::section_header(ui, "FOLDERS", pal.weak, Some(folders.len()));
-                        });
-                    });
-                });
-                ui.add_space(4.0);
-                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.horizontal(|ui| {
-                        if th::ghost_button(ui, "Import…", false).on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
-                            if let Some(path) = rfd::FileDialog::new().add_filter("Snippets", &["json", "xml"]).pick_file() {
-                                // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
-                                match crate::importer::read_snippets_file(&path) {
-                                    Ok(found) => {
-                                        let (f, n) = crate::importer::add_folders(&mut self.store.lock().unwrap(), found);
-                                        toast = Some((ToastKind::Success, crate::importer::added_message(f, n), None));
-                                    }
-                                    Err(e) => toast = Some((ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e))),
-                                }
-                            }
-                        }
-                        if th::ghost_button(ui, "Export…", false).clicked() {
-                            if let Some(path) = rfd::FileDialog::new().set_file_name("snippets.json").save_file() {
-                                let written = serde_json::to_vec_pretty(&folders).map_err(|e| e.to_string()).and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()));
-                                toast = Some(match written {
-                                    Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
-                                    Err(e) => (ToastKind::Error, t("Couldn't export the snippets. Try another folder.").to_string(), Some(e)),
-                                });
-                            }
-                        }
-                    });
-                    ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
-                        egui::ScrollArea::vertical().id_salt("folders").show(ui, |ui| {
-                            let total: usize = folders.iter().map(|f| f.snippets.len()).sum();
-                            let r = folder_item(ui, self.snip_all, Icon::Stack, t("All snippets"), total, &general_hotkey, true);
-                            if r.clicked() {
-                                self.snip_all = true;
-                                self.sel_snippet = None;
-                            }
-                            ui.add_space(4.0);
-                            for f in &folders {
-                                let on = !self.snip_all && self.sel_folder == Some(f.id);
-                                let r = folder_item(ui, on, Icon::Folder, &f.name, f.snippets.len(), &f.hotkey, f.enabled);
-                                if on && self.scroll_to_sel {
-                                    r.scroll_to_me(None);
-                                }
-                                if r.clicked() {
-                                    self.snip_all = false;
-                                    self.sel_folder = Some(f.id);
-                                    self.sel_snippet = None;
-                                }
-                            }
-                        });
-                    });
-                });
-            });
+        // The folders are in the sidebar (spec §5.1), or behind the folder button in the narrow
+        // layout. The editor gives way so the list keeps at least 320 points (spec §5.3).
+        let (details_default, details_min, details_max) = crate::shell::detail_size(ctx.content_rect().width());
 
         // ---------------------------------------------------------------- details (right)
         let selected: Option<(Folder, Snippet)> = self
@@ -208,8 +140,8 @@ impl ShelfApp {
             .and_then(|id| shown.iter().find(|(_, sn)| sn.id == id).map(|(f, sn)| ((*f).clone(), (*sn).clone())));
         Panel::right("snippet-details")
             .resizable(true)
-            .default_size(300.0f32.min(details_max))
-            .min_size(250.0)
+            .default_size(details_default)
+            .min_size(details_min)
             .max_size(details_max)
             .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(14)))
             .show(ui, |ui| match &selected {
@@ -406,6 +338,36 @@ impl ShelfApp {
                 ui.set_max_width(col_w);
                 // Room for a shortcut box next to its ▾ and ✕ buttons.
                 let rec_w = (col_w - 80.0).clamp(100.0, 160.0);
+                // The narrow layout: the folders behind a pop-up button above the list.
+                if self.rail {
+                    self.folder_button(ui);
+                    ui.add_space(6.0);
+                }
+                // Import… and Export… (in the folder column until the sidebar took its place).
+                ui.horizontal(|ui| {
+                    if th::ghost_button(ui, "Import…", false).on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
+                        if let Some(path) = rfd::FileDialog::new().add_filter("Snippets", &["json", "xml"]).pick_file() {
+                            // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
+                            match crate::importer::read_snippets_file(&path) {
+                                Ok(found) => {
+                                    let (f, n) = crate::importer::add_folders(&mut self.store.lock().unwrap(), found);
+                                    toast = Some((ToastKind::Success, crate::importer::added_message(f, n), None));
+                                }
+                                Err(e) => toast = Some((ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e))),
+                            }
+                        }
+                    }
+                    if th::ghost_button(ui, "Export…", false).clicked() {
+                        if let Some(path) = rfd::FileDialog::new().set_file_name("snippets.json").save_file() {
+                            let written = serde_json::to_vec_pretty(&folders).map_err(|e| e.to_string()).and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()));
+                            toast = Some(match written {
+                                Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
+                                Err(e) => (ToastKind::Error, t("Couldn't export the snippets. Try another folder.").to_string(), Some(e)),
+                            });
+                        }
+                    }
+                });
+                ui.add_space(4.0);
                 // What this view is, and its shortcut.
                 let cur_folder = if self.snip_all { None } else { folders.iter().find(|f| Some(f.id) == self.sel_folder) };
                 match cur_folder {
@@ -567,14 +529,7 @@ impl ShelfApp {
         // ---------------------------------------------------------------- apply
         self.scroll_to_sel = false;
         if new_folder {
-            let mut s = self.store.lock().unwrap();
-            let id = s.new_id();
-            s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
-            s.touch();
-            drop(s);
-            self.snip_all = false;
-            self.sel_folder = Some(id);
-            self.sel_snippet = None;
+            self.new_folder();
         }
         if new_snippet {
             let folder = if self.snip_all { None } else { self.sel_folder };
@@ -629,6 +584,19 @@ impl ShelfApp {
         if let Some((id, how)) = use_now {
             self.pick(ctx, Pick::Snippet(id), how);
         }
+    }
+
+    /// Make a folder and show it (⇧⌘N, the sidebar's "New folder").
+    pub(crate) fn new_folder(&mut self) {
+        let mut s = self.store.lock().unwrap();
+        let id = s.new_id();
+        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
+        s.touch();
+        drop(s);
+        self.tab = crate::app::Tab::Snippets;
+        self.snip_all = false;
+        self.sel_folder = Some(id);
+        self.sel_snippet = None;
     }
 
     fn edit_snippet(&mut self, id: u64, f: impl FnOnce(&mut Snippet)) {
@@ -739,35 +707,6 @@ impl ShelfApp {
         // Resting the pointer on a row shows its description here too.
         if sn.description.trim().is_empty() { resp } else { resp.on_hover_text(sn.description.trim()) }
     }
-}
-
-/// A folder in the left list: icon, name, how many snippets, and its shortcut if it has one.
-fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize, hotkey: &str, enabled: bool) -> egui::Response {
-    let pal = th::pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0 * th::density(ui.ctx())), Sense::click());
-    let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
-    let p = ui.painter();
-    if on {
-        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, th::SELECTED_TINT));
-        let bar = egui::Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
-        th::glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
-        p.rect_filled(bar, CornerRadius::same(2), pal.primary);
-    } else if h > 0.0 {
-        p.rect_filled(rect, CornerRadius::same(9), th::list_hover_fill(&pal, h));
-    }
-    let dim = if enabled { 1.0 } else { 0.5 };
-    crate::icons::paint_at(p, icon, pos2(rect.left() + 18.0, rect.center().y), 14.0, if on { pal.primary } else { pal.weak.gamma_multiply(dim) });
-    // Right: shortcut (if any), else the count.
-    let mut rx = rect.right() - 8.0;
-    let right_text = if hotkey.is_empty() { count.to_string() } else { crate::platform::pretty_hotkey(hotkey) };
-    let rc = if hotkey.is_empty() { pal.weak } else { pal.primary };
-    let tr = p.text(pos2(rx, rect.center().y), Align2::RIGHT_CENTER, right_text, FontId::monospace(11.0), rc);
-    rx = tr.left() - 6.0;
-    let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h).gamma_multiply(dim) };
-    th::text_elided(p, pos2(rect.left() + 34.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(13.5), col, rx - rect.left() - 34.0);
-    th::accessible(ui, &resp, rect, 9, egui::Role::ListItem, name, Some(on));
-    ui.add_space(2.0);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Put `placeholder` into `text` at character `at` (the end when `at` is past it). Returns the

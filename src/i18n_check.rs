@@ -75,7 +75,6 @@ const TRANSLATING: &[&str] = &[
     "state_column",
     "section_label",
     "section_header",
-    "dot_label",
     "heading",
     "row",
     "note",

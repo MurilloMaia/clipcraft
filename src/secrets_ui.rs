@@ -560,14 +560,15 @@ impl ShelfApp {
         egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if let Some(m) = &meta {
                 crate::app::detail_label(ui, crate::i18n::t("Saved on"), weak);
-                ui.label(store::shown_date(m.created));
+                ui.add(egui::Label::new(store::shown_date(m.created)).wrap());
                 ui.end_row();
                 crate::app::detail_label(ui, crate::i18n::t("Used"), weak);
-                ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
+                ui.add(egui::Label::new(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) }).wrap());
                 ui.end_row();
             }
             crate::app::detail_label(ui, crate::i18n::t("Stored in"), weak);
-            ui.label(place);
+            // Wrapped, so a long vault name never widens the 300-point narrow panel.
+            ui.add(egui::Label::new(place).wrap());
             ui.end_row();
         });
     }

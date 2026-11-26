@@ -331,12 +331,15 @@ impl AppRef {
     }
 }
 
-/// What happened to the last copy (shown in Settings → Exclude apps).
+/// What happened to the last copy (shown in Settings → Exclude apps, and for a few seconds in
+/// the status bar).
 #[derive(Clone, Debug, Default)]
 pub struct LastCopy {
     pub app: Option<String>,
     pub saved: bool,
     pub reason: &'static str,
+    /// When (`now_secs`); 0 before the first copy.
+    pub at: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

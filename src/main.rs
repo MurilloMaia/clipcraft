@@ -20,6 +20,7 @@ mod search;
 mod secrets;
 mod secrets_ui;
 mod settings_ui;
+mod shell;
 mod shortcuts;
 mod snippets_ui;
 mod store;
