@@ -335,6 +335,11 @@ pub fn field_frame(pal: &Pal, error: bool) -> egui::Frame {
 /// A search field: a leading 16-point search icon in `text_tertiary`, the text, and a quiet key
 /// ("⌘F") while it is empty. `hint` is translated.
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, quiet_key: Option<&str>, width: f32) -> Response {
+    search_field_with_id(ui, text, hint, quiet_key, width, None)
+}
+
+/// `search_field` with the text box's own id (for a screen whose keys look at its focus).
+pub fn search_field_with_id(ui: &mut Ui, text: &mut String, hint: &str, quiet_key: Option<&str>, width: f32, id: Option<Id>) -> Response {
     let pal = th::pal(ui.ctx());
     let hint = crate::i18n::t(hint);
     let inner = field_frame(&pal, false).show(ui, |ui| {
@@ -344,6 +349,10 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, quiet_key: Optio
             icons::show(ui, Icon::Search, 16.0, pal.text_tertiary);
             let key_w = if text.is_empty() { quiet_key.map_or(0.0, |k| galley(ui, k, font(ui, Step::Caption, Weight::Regular)).size().x + 8.0) } else { 0.0 };
             let edit = egui::TextEdit::singleline(text).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).hint_text(hint).desired_width(ui.available_width() - key_w).font(font(ui, Step::Body, Weight::Regular));
+            let edit = match id {
+                Some(id) => edit.id(id),
+                None => edit,
+            };
             let r = ui.add(edit);
             if let (true, Some(k)) = (text.is_empty(), quiet_key) {
                 ui.label(egui::RichText::new(k).font(font(ui, Step::Caption, Weight::Regular)).color(pal.text_tertiary));
@@ -1156,6 +1165,15 @@ pub fn row_tile_rect(rect: Rect) -> Rect {
     Rect::from_min_size(pos2(x, rect.center().y - tok::TILE / 2.0), Vec2::splat(tok::TILE))
 }
 
+/// Where the title of a row drawn in `rect` may go (left and right x): after the tile, up to the
+/// badge (`badge_w` wide with its padding, when there is one), the pin slot and the time slot.
+pub fn row_title_span(rect: Rect, badge_w: Option<f32>) -> (f32, f32) {
+    let left = row_tile_rect(rect).right() + 8.0;
+    let pin_left = rect.right() - 8.0 - tok::ROW_TIME_W - 8.0 - tok::ROW_PIN_W;
+    let right = pin_left - 8.0 - badge_w.map_or(0.0, |w| w + 8.0);
+    (left, right)
+}
+
 /// `list_row`, read by `name` instead of its title: "Hidden item" for a masked item, whose title
 /// (even masked) is never read out (spec §7.1).
 pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
@@ -1180,7 +1198,12 @@ pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
     let caption = font(ui, Step::Caption, Weight::Regular);
     let mut x = rect.left() + 4.0 + tok::ROW_BAR.0 + 4.0;
     if let Some(i) = row.index {
-        p.text(pos2(x + tok::ROW_INDEX_W, cy), Align2::RIGHT_CENTER, i.to_string(), caption.clone(), pal.text_tertiary);
+        // While ⌘ / Ctrl is held, rows 1–9 show a keycap in this slot instead (spec §4.3,
+        // `theme::paint_hint_in`): the digit fades out as the keycap fades in.
+        let a = if i <= 9 { th::row_index_alpha(ui.ctx()) } else { 1.0 };
+        if a > 0.02 {
+            p.text(pos2(x + tok::ROW_INDEX_W, cy), Align2::RIGHT_CENTER, i.to_string(), caption.clone(), th::alpha(pal.text_tertiary, (255.0 * a) as u8));
+        }
     }
     x += tok::ROW_INDEX_W + 8.0;
     kind_tile(&p, row_tile_rect(rect), row.icon, row.tile);

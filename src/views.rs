@@ -215,13 +215,6 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
     }
 }
 
-/// An empty screen that says what to do next: `widgets::empty_state` (a 24-point line icon in
-/// `text_tertiary`, a Heading title, one helper line, then the actions, centred). `color` was the
-/// icon's tint before Slate; the icon is quiet now.
-pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, _color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
-    crate::widgets::empty_state(ui, icon, title, helper, actions);
-}
-
 /// Shows whether macOS lets us paste for the person, with the steps and the buttons to fix it
 /// (#92, #94): what to switch on, to quit and reopen after, what to do when the switch already
 /// shows on, then "Ask for permission" and "Open Accessibility settings" (System Settings opened
@@ -393,16 +386,9 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
     parts.join(" · ")
 }
 
-/// A small tag: `widgets::badge`, its kind picked by the colour the callers pass (the palette's,
-/// or the old fixed, pinned / temporary / secret / danger / success colour; the accent; anything
-/// else is neutral). The text is shown as given (it can be a folder's or a language's name), so
-/// pass interface words through `t` / `tc`.
-pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
-    let kind = badge_kind(col, &crate::theme::pal(ui.ctx()));
-    crate::widgets::badge(ui, text, kind);
-}
-
-/// The Slate badge kind for a colour a caller passes to `badge`.
+/// The Slate badge kind for a colour (the palette's, or the old fixed pinned / temporary / secret
+/// colours): the contrast test checks every such pairing.
+#[cfg(test)]
 pub(crate) fn badge_kind(col: Color32, pal: &crate::theme::Pal) -> crate::widgets::BadgeKind {
     use crate::widgets::BadgeKind;
     if col == pal.pinned || col == crate::app::PIN {

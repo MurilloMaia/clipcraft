@@ -5,8 +5,8 @@ use crate::store::{
     hash_image, hash_text, now_secs,
 };
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, Panel,
-    RichText, Sense, Stroke, TextureHandle, ViewportCommand, pos2, vec2,
+    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers,
+    RichText, Sense, TextureHandle, ViewportCommand, pos2, vec2,
 };
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -1074,7 +1074,7 @@ impl ShelfApp {
     }
 
     /// ⌘Z (Ctrl+Z) while "Undo" is offered, unless the person is editing text.
-    fn undo_keys(&mut self, ctx: &egui::Context) {
+    pub(crate) fn undo_keys(&mut self, ctx: &egui::Context) {
         if !self.undo_open(ctx) || self.recording.is_some() || self.dialog_open() {
             return;
         }
@@ -1222,6 +1222,15 @@ impl ShelfApp {
             Pick::Clip(id) => self.use_clip(ctx, id, paste),
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
+        }
+        // From the pop-up (a row, a key or its detail panel): make sure it is out of the way
+        // (pasting already stepped aside, so it lands in the app you were using), then put the
+        // full window back behind the scenes.
+        if self.popup.is_some() {
+            if !paste {
+                self.hide_window(ctx);
+            }
+            self.restore_full_layout(ctx);
         }
     }
 
@@ -1662,10 +1671,11 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
-        } else {
+        } else if self.popup.is_none() {
             // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
             // same room for the layout instead of squeezing it (sent once the zoom applies),
-            // as far as the screen allows (#64). Sent again when the window changes monitor.
+            // as far as the screen allows (#64). Sent again when the window changes monitor,
+            // and when the pop-up (whose own minimum is smaller) hands the window back.
             let monitor = ctx.input(|i| i.viewport().monitor_size);
             let min = min_inner_size(scale, monitor);
             if self.min_size_sent != Some(min) {
@@ -1842,60 +1852,6 @@ impl ShelfApp {
             || self.welcome.is_some()
             || self.reset_dialog.is_some()
             || self.close_hint
-    }
-
-    /// The shortcuts strip's height besides its list: the title row, the margins and the border.
-    const STRIP_CHROME_H: f32 = 48.0;
-
-    /// The quick pop-up's shortcut strip (the window's is `shell::strip_overlay`, over the
-    /// content). Hold ⌘ (Ctrl) for a moment to see the shortcuts. It is a strip docked at
-    /// the bottom that pushes the content up — it never floats over other windows or dialogs —
-    /// and it can be switched off in Settings → Shortcuts. It takes at most a quarter of the
-    /// window (scrolling past that), and Settings → Shortcuts has the full list (#32).
-    pub(crate) fn shortcut_card(&mut self, ui: &mut egui::Ui, popup: bool) {
-        let ctx = ui.ctx().clone();
-        let now = ctx.input(|i| i.time);
-        let wanted = crate::theme::hint_prefs(&ctx).1 && crate::theme::command_held(&ctx) && !self.dialog_open() && self.recording.is_none();
-        if !wanted {
-            return;
-        }
-        if !crate::theme::hints_forced() {
-            match crate::theme::hold(&ctx).strip_in(now) {
-                None => return,
-                Some(left) if left > 0.0 => {
-                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(0.1)));
-                    return;
-                }
-                Some(_) => {}
-            }
-        }
-        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
-        let lines = crate::keys::strip_lines(self.tab, popup, auto_paste);
-        let pal = crate::theme::pal(&ctx);
-        // The whole strip (its title row and margins too) takes at most a quarter of the window.
-        let body_h = crate::keys::strip_body_height(lines.len(), ui.max_rect().width() - 28.0, ctx.content_rect().height() * 0.25 - Self::STRIP_CHROME_H);
-        Panel::bottom(if popup { "shortcut-card-popup" } else { "shortcut-card" })
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(pal.bg2)
-                    .stroke(Stroke::new(1.0, crate::theme::alpha(pal.primary, 90)))
-                    .inner_margin(Margin::symmetric(14, 6)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(12.0).strong().color(pal.strong));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(crate::i18n::t("Full list: Settings → Shortcuts")).size(11.0).color(pal.weak)).truncate());
-                    });
-                });
-                egui::ScrollArea::vertical()
-                    .id_salt("shortcut-card-scroll")
-                    .min_scrolled_height(body_h)
-                    .max_height(body_h)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| crate::keys::shortcut_grid(ui, &lines, crate::keys::STRIP_MIN_COL));
-            });
     }
 
     fn history_keys(&mut self, ctx: &egui::Context) {

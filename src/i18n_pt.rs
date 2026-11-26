@@ -982,4 +982,11 @@ pub const PT: &[(&str, &str)] = &[
     ("Handy", "Úteis"),
     ("Credits", "Créditos"),
     ("Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Slate” design.", "Inspirado nos gerenciadores de área de transferência de código aberto Clipy e Maccy. Feito com Rust e egui. O visual é o design “Slate”."),
+    // Slate P7
+    ("Search {}", "Buscar em {}"),
+    ("Clear filter", "Limpar o filtro"),
+    ("{} + number pastes that row", "{} + número cola essa linha"),
+    ("{} + number copies that row", "{} + número copia essa linha"),
+    ("All shortcuts…", "Todos os atalhos…"),
+    ("Resume saving", "Retomar o salvamento"),
 ];

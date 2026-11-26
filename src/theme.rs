@@ -1418,28 +1418,111 @@ fn dialog_open(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(Id::unique("dialog-open"))).unwrap_or(false)
 }
 
-/// Paint a small shortcut badge on the top-right corner of `rect` while ⌘ is held
-/// (for things drawn in the window itself, like rows and tabs).
+/// Paint the shortcut badge of a wide control (a sidebar item, a search field) while ⌘ is held:
+/// inside its trailing end, vertically centred, where these controls keep free room (`01-12`).
+/// A narrow one (a rail item) gets it on its top edge like a button.
 pub fn paint_hint(ctx: &egui::Context, rect: Rect, text: &str) {
-    paint_hint_on(ctx, egui::Order::Background, rect, text);
+    let at = if rect.width() >= TRAILING_MIN_W { BadgeAt::Trailing } else { BadgeAt::TopCentre };
+    paint_badge(ctx, egui::Order::Background, rect, text, at);
 }
 
-/// The same, for a widget on a given layer: badges of the window sit just above its panels
-/// (so a dialog covers them), badges inside a dialog or menu sit above that dialog.
+/// The narrowest control whose badge goes inside its trailing end.
+const TRAILING_MIN_W: f32 = 120.0;
+
+/// The badge of a control on a given layer, centred on its top edge (spec §4.12): badges of the
+/// window sit just above its panels (so a dialog covers them), badges inside a dialog or menu
+/// sit above that dialog.
 pub fn paint_hint_on(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str) {
-    paint_badge(ctx, widget_order, rect, text, BadgeAt::TopRight);
+    paint_badge(ctx, widget_order, rect, text, BadgeAt::TopCentre);
 }
 
-fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str, place: BadgeAt) {
-    if !hint_prefs(ctx).0 {
-        return;
+/// How visible the shortcut badges and row keycaps are this frame (0 hidden … 1 shown): ⌘ (Ctrl)
+/// held, badges on in Settings → Shortcuts, no dialog over the window. A fade, so it stays (at
+/// `MOTION_FAST`) when motion is reduced.
+pub fn hints_alpha(ctx: &egui::Context) -> f32 {
+    let on = hint_prefs(ctx).0 && command_held(ctx);
+    fade(ctx, Id::unique("shortcut-hints"), on, tok::MOTION_FAST)
+}
+
+/// The same for the window's own rows and controls, which a dialog hides.
+fn window_hints_alpha(ctx: &egui::Context) -> f32 {
+    if dialog_open(ctx) { 0.0 } else { hints_alpha(ctx) }
+}
+
+/// Where the shortcut strip is (spec §5.3), so no badge or keycap is drawn over it: the strip of
+/// the last frame (it is drawn after the content). `None` while it is hidden.
+pub fn set_hint_block(ctx: &egui::Context, strip: Option<Rect>) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique("hint-block"), strip));
+}
+
+fn hint_block(ctx: &egui::Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::unique("hint-block"))).flatten()
+}
+
+/// The last key of a chord as `sc` shows it: "⇧⌘F" → "F", "Ctrl+Shift+F" → "F", "⌃Space" →
+/// "Space", "⌘1–9" → "1–9".
+pub fn last_key(chord: &str) -> &str {
+    if let Some((_, k)) = chord.rsplit_once('+').filter(|(_, k)| !k.is_empty()) {
+        return k;
     }
+    chord.trim_start_matches(['⌘', '⌥', '⇧', '⌃'])
+}
+
+/// What a badge on a control `control_w` wide says (spec §4.12): the whole chord when its badge
+/// fits on the control, else only its last key, else nothing (the strip names it). The widths
+/// are the badges' (text and padding).
+pub fn badge_label<'a>(chord: &'a str, chord_w: f32, last: &'a str, last_w: f32, control_w: f32) -> Option<&'a str> {
+    if chord_w <= control_w {
+        Some(chord)
+    } else if last_w <= control_w {
+        Some(last)
+    } else {
+        None
+    }
+}
+
+/// Where a badge `size` sits on `control`: centred on its top edge (y = top − 8), or inside the
+/// trailing end of a wide control; then moved into `screen` if it would leave it.
+pub fn badge_rect(control: Rect, size: Vec2, at: BadgeAt, screen: Rect) -> Rect {
+    let r = match at {
+        BadgeAt::TopCentre => Rect::from_center_size(pos2(control.center().x, control.top()), size),
+        BadgeAt::Trailing => Rect::from_center_size(pos2(control.right() - 8.0 - size.x / 2.0, control.center().y), size),
+        BadgeAt::RowIndex => Rect::from_center_size(row_index_center(control), size),
+    };
+    let dx = (screen.left() + 1.0 - r.left()).max(0.0) + (screen.right() - 1.0 - r.right()).min(0.0);
+    let dy = (screen.top() + 1.0 - r.top()).max(0.0) + (screen.bottom() - 1.0 - r.bottom()).min(0.0);
+    r.translate(vec2(dx, dy))
+}
+
+/// The middle of a row's index slot, for a row whose rect was shrunk by (4, 6) as the callers of
+/// `paint_hint_in` pass it: the slot is 20 wide after the 4-point padding and the selection bar
+/// (`widgets::list_row`).
+fn row_index_center(r: Rect) -> Pos2 {
+    pos2(r.left() - 4.0 + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W / 2.0, r.center().y)
+}
+
+/// May a badge go at `r`? Not over a badge already placed this frame on its layer, nor over the
+/// strip (#32: two badges used to sit on top of each other, and row badges over the strip).
+/// Badges never move away from their control to make room: one that would overlap is left out.
+pub fn badge_spot(r: Rect, placed: &[Rect], block: Option<Rect>) -> Option<Rect> {
+    let clear = !placed.iter().any(|p| p.expand(1.0).intersects(r)) && !block.is_some_and(|b| b.intersects(r));
+    clear.then_some(r)
+}
+
+/// Where a badge sits on the thing it labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeAt {
+    /// Centred on the control's top edge (buttons, fields, segments; spec §4.12).
+    TopCentre,
+    /// Inside the trailing end, vertically centred (sidebar items, the search field).
+    Trailing,
+    /// A keycap in place of a list row's index (spec §4.3): nothing moves.
+    RowIndex,
+}
+
+fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str, at: BadgeAt) {
     // Badges of the window don't show through a dialog that is open over it.
-    if widget_order == egui::Order::Background && dialog_open(ctx) {
-        return;
-    }
-    // A fade, so it stays (at MOTION_FAST) when motion is reduced.
-    let a = fade(ctx, Id::unique("shortcut-hints"), command_held(ctx), tok::MOTION_FAST);
+    let a = if widget_order == egui::Order::Background { window_hints_alpha(ctx) } else { hints_alpha(ctx) };
     if a <= 0.02 || text.is_empty() {
         return;
     }
@@ -1451,31 +1534,38 @@ fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text:
     };
     let painter = ctx.layer_painter(layer);
     // Proportional letters: in the mono font "⌘O" reads as "⌘0" (#32).
-    // The Slate shortcut badge (spec §4.12): `surface` text on `text_primary`, Caption Medium,
-    // 16 high, radius 4. (Where it sits changes in phase 7.)
-    let galley = painter.layout_no_wrap(text.to_string(), font_at(ctx, Step::Caption, Weight::Medium), pal.surface);
-    let size = vec2(galley.size().x + 8.0, tok::HINT_H);
-    let center = match place {
-        BadgeAt::TopRight => pos2(rect.right() - size.x / 2.0 + 4.0, rect.top() - 2.0),
-        BadgeAt::Left => pos2(rect.left() + size.x / 2.0, rect.center().y),
+    let font = font_at(ctx, Step::Caption, Weight::Medium);
+    let width = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), pal.surface).size().x + 8.0;
+    let (label, size) = if at == BadgeAt::RowIndex {
+        // A keycap with the digit, in the row's 20-point index slot.
+        let k = last_key(text);
+        (k, vec2(width(k).max(tok::KEYCAP_H), tok::KEYCAP_H))
+    } else {
+        let last = last_key(text);
+        let room = if at == BadgeAt::Trailing { rect.width() - 16.0 } else { rect.width() };
+        let Some(label) = badge_label(text, width(text), last, width(last), room) else { return };
+        (label, vec2(width(label), tok::HINT_H))
     };
-    let r = place_badge(ctx, layer, Rect::from_center_size(center, size));
-    painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(pal.text_primary, (255.0 * a) as u8));
-    painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.surface, (255.0 * a) as u8));
+    let Some(r) = place_badge(ctx, layer, badge_rect(rect, size, at, ctx.content_rect())) else { return };
+    let galley = painter.layout_no_wrap(label.to_string(), font, pal.surface);
+    let k = (255.0 * a) as u8;
+    if at == BadgeAt::RowIndex {
+        // A neutral keycap (spec §4.12), opaque so the index under it is gone.
+        painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(over(pal.hover, pal.surface), k));
+        if pal.theme == ColorTheme::HighContrast {
+            painter.rect_stroke(r, CornerRadius::same(tok::R_BADGE), Stroke::new(1.0, alpha(pal.border_control, k)), StrokeKind::Inside);
+        }
+        painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.text_secondary, k));
+    } else {
+        // The shortcut badge (spec §4.12): `surface` text on `text_primary`, 16 high, radius 4.
+        painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(pal.text_primary, k));
+        painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.surface, k));
+    }
 }
 
-/// Where a badge sits on the thing it labels.
-#[derive(Clone, Copy)]
-enum BadgeAt {
-    /// Hanging off the top-right corner (buttons, fields, tabs).
-    TopRight,
-    /// Over the left edge, on the row number (list rows, whose right side holds text).
-    Left,
-}
-
-/// Move a badge so it stays inside the window and clear of the badges already placed on its
-/// layer this frame (#32: two badges used to sit on top of each other).
-fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Rect {
+/// Note a badge on its layer for this frame, or leave it out when it would overlap one already
+/// there or the strip.
+fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Option<Rect> {
     let key = Id::unique("badges-placed").with(layer.order);
     let frame = ctx.cumulative_pass_nr();
     let mut placed = ctx
@@ -1483,35 +1573,17 @@ fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Rect {
         .filter(|(f, _)| *f == frame)
         .map(|(_, v)| v)
         .unwrap_or_default();
-    let r = badge_spot(r, &placed, ctx.content_rect());
+    let block = if layer.order == egui::Order::Middle { hint_block(ctx) } else { None };
+    let r = badge_spot(r, &placed, block)?;
     placed.push(r);
     ctx.data_mut(|d| d.insert_temp(key, (frame, placed)));
-    r
+    Some(r)
 }
 
-/// The first spot for badge `r` that is inside `screen` and overlaps none of `placed`: it moves
-/// left past a badge in the way (or right, when there is no room on the left).
-pub fn badge_spot(r: Rect, placed: &[Rect], screen: Rect) -> Rect {
-    let keep_in = |r: Rect| {
-        let dx = (screen.left() + 1.0 - r.left()).max(0.0) + (screen.right() - 1.0 - r.right()).min(0.0);
-        let dy = (screen.top() + 1.0 - r.top()).max(0.0) + (screen.bottom() - 1.0 - r.bottom()).min(0.0);
-        r.translate(vec2(dx, dy))
-    };
-    let free = |r: Rect| !placed.iter().any(|p| p.expand(1.0).intersects(r));
-    let start = keep_in(r);
-    // Step left past each badge in the way; if that runs out of window, step right instead.
-    for dir in [-1.0_f32, 1.0] {
-        let mut c = start;
-        for _ in 0..=placed.len() {
-            let Some(hit) = placed.iter().find(|p| p.expand(1.0).intersects(c)) else { break };
-            let dx = if dir < 0.0 { hit.left() - 3.0 - c.right() } else { hit.right() + 3.0 - c.left() };
-            c = c.translate(vec2(dx, 0.0));
-        }
-        if free(c) && screen.contains_rect(c) {
-            return c;
-        }
-    }
-    start
+/// The badges and keycaps placed on the window's badge layer in the last frame (for tests).
+#[cfg(test)]
+pub fn placed_badges(ctx: &egui::Context) -> Vec<Rect> {
+    ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::unique("badges-placed").with(egui::Order::Middle))).map(|(_, v)| v).unwrap_or_default()
 }
 
 /// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
@@ -1529,12 +1601,19 @@ impl Hint for Response {
     }
 }
 
-/// A badge for a row of a scrolling list: over the row's left edge (where its number is), so it
-/// never covers the title or the time on the right; only while the row is in view.
+/// The keycap of a list row (⌘1–9): while ⌘ / Ctrl is held the row's index becomes a keycap with
+/// its digit in the same slot (spec §4.3, §6.9), so nothing moves; only while the row is in view
+/// and clear of the strip. `rect` is the row shrunk by (4, 6).
 pub fn paint_hint_in(ui: &egui::Ui, rect: Rect, text: &str) {
-    if ui.clip_rect().contains(rect.left_center()) {
-        paint_badge(ui.ctx(), egui::Order::Background, rect, text, BadgeAt::Left);
+    if ui.clip_rect().contains(row_index_center(rect)) {
+        paint_badge(ui.ctx(), egui::Order::Background, rect, text, BadgeAt::RowIndex);
     }
+}
+
+/// How much of a row's index shows (1 − the keycap's fade): `widgets::list_row` fades the digit
+/// out while its keycap fades in.
+pub fn row_index_alpha(ctx: &egui::Context) -> f32 {
+    1.0 - window_hints_alpha(ctx)
 }
 
 #[cfg(test)]
@@ -1587,19 +1666,68 @@ mod tests {
         out.textures_delta.clear();
     }
 
+    /// Spec §4.12 (rewrite of the #32 test): a badge is centred on its control's top edge, moved
+    /// into the window when it would leave it, never wider than its control, and never on top of
+    /// another badge or the strip.
     #[test]
     fn badges_never_overlap_and_stay_in_the_window() {
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
-        let badge = |x: f32| Rect::from_min_size(pos2(x, 10.0), vec2(30.0, 16.0));
-        let mut placed = Vec::new();
-        for x in [100.0, 105.0, 110.0, 2.0, 380.0, -5.0] {
-            let r = badge_spot(badge(x), &placed, screen);
+        let size = vec2(30.0, tok::HINT_H);
+        // Buttons in a row 8 apart (the detail panel's action row), and one at each window edge.
+        let controls: Vec<Rect> = [2.0, 60.0, 100.0, 140.0, 366.0]
+            .iter()
+            .map(|x| Rect::from_min_size(pos2(*x, 4.0), vec2(32.0, 32.0)))
+            .collect();
+        let strip = Rect::from_min_max(pos2(0.0, 240.0), pos2(400.0, 300.0));
+        let mut placed: Vec<Rect> = Vec::new();
+        for c in &controls {
+            let r = badge_rect(*c, size, BadgeAt::TopCentre, screen);
             assert!(screen.contains_rect(r), "{r:?} leaves the window");
-            assert!(placed.iter().all(|p: &Rect| !p.intersects(r)), "{r:?} overlaps");
-            placed.push(r);
+            assert!(r.width() <= c.width(), "{r:?} is wider than its control");
+            // Centred on the top edge, only moved down into the window.
+            assert_eq!(r.center().x, c.center().x);
+            assert!(r.center().y >= c.top() && r.top() <= c.top());
+            if let Some(r) = badge_spot(r, &placed, Some(strip)) {
+                placed.push(r);
+            }
         }
+        // 8 apart, every badge fits: all five are shown, none on another.
+        assert_eq!(placed.len(), controls.len());
+        for (i, a) in placed.iter().enumerate() {
+            assert!(placed.iter().skip(i + 1).all(|b| !a.intersects(*b)), "{a:?} overlaps");
+        }
+        // A badge that would sit on another one, or on the strip, is left out (never moved).
+        assert_eq!(badge_spot(placed[1].translate(vec2(5.0, 0.0)), &placed, None), None);
+        let low = badge_rect(Rect::from_min_size(pos2(200.0, 236.0), vec2(32.0, 32.0)), size, BadgeAt::TopCentre, screen);
+        assert_eq!(badge_spot(low, &[], Some(strip)), None);
         // A badge with nothing in the way stays where it was.
-        assert_eq!(badge_spot(badge(200.0), &[], screen), badge(200.0));
+        let free = badge_rect(Rect::from_min_size(pos2(200.0, 100.0), vec2(32.0, 32.0)), size, BadgeAt::TopCentre, screen);
+        assert_eq!(free.center(), pos2(216.0, 100.0));
+        assert_eq!(badge_spot(free, &placed, Some(strip)), Some(free));
+    }
+
+    /// Spec §4.12: a chord too wide for its control shows its last key; when even that doesn't
+    /// fit, no badge (the strip names it).
+    #[test]
+    fn a_badge_is_never_wider_than_its_control() {
+        assert_eq!(badge_label("⌘⏎", 30.0, "⏎", 18.0, 32.0), Some("⌘⏎"));
+        assert_eq!(badge_label("⇧⌘F", 40.0, "F", 16.0, 32.0), Some("F"));
+        assert_eq!(badge_label("Ctrl+Backspace", 90.0, "Backspace", 64.0, 32.0), None);
+        for (chord, last) in [("⇧⌘F", "F"), ("Ctrl+Shift+F", "F"), ("⌃Space", "Space"), ("Ctrl+Space", "Space"), ("⌘1–9", "1–9"), ("⌘⌫", "⌫"), ("⏎", "⏎"), ("esc", "esc")] {
+            assert_eq!(last_key(chord), last, "{chord}");
+        }
+    }
+
+    /// Spec §4.3: a row's keycap sits in its 20-point index slot, centred on the row, so nothing
+    /// moves while it shows.
+    #[test]
+    fn row_keycaps_sit_in_the_index_slot() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+        let row = Rect::from_min_size(pos2(10.0, 50.0), vec2(300.0, 40.0));
+        let r = badge_rect(row.shrink2(vec2(4.0, 6.0)), vec2(tok::KEYCAP_H, tok::KEYCAP_H), BadgeAt::RowIndex, screen);
+        let slot_left = row.left() + 4.0 + tok::ROW_BAR.0 + 4.0;
+        assert_eq!(r.center(), pos2(slot_left + tok::ROW_INDEX_W / 2.0, row.center().y));
+        assert!(r.left() >= slot_left - 0.01 && r.right() <= slot_left + tok::ROW_INDEX_W + 0.01);
     }
 
 
