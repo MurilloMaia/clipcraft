@@ -192,6 +192,7 @@ pub fn hotkey_keys(hotkey: &str) -> Vec<String> {
 }
 
 /// A shortcut drawn as keycaps, in a row.
+#[allow(dead_code)] // no caller since P6; phase 9 removes it
 pub fn shortcut_keycaps(ui: &mut egui::Ui, hotkey: &str) {
     ui.spacing_mut().item_spacing.x = 4.0;
     for k in hotkey_keys(hotkey) {
@@ -347,12 +348,14 @@ pub fn short_dur(s: u64) -> String {
 /// ("Pinned", "Recent": the callers still pass the old capitals, which keep their translations),
 /// `Caption` Medium in `text_tertiary`, no rule. Counts and colours go (spec §4.4: counts live in
 /// the sidebar from phase 3); `color` and `count` are kept for the callers' sake.
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
 pub fn section_header(ui: &mut egui::Ui, text: &str, _color: Color32, _count: Option<usize>) -> egui::Response {
     crate::widgets::section_heading(ui, &spoken_case(crate::i18n::t(text)))
 }
 
 /// "RECENTLY USED" as a screen reader should say it: "Recently used" (written in capitals,
 /// a short word could be spelled out letter by letter).
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
 pub fn spoken_case(text: &str) -> String {
     let lower = text.to_lowercase();
     let mut c = lower.chars();

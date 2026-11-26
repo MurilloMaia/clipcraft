@@ -165,6 +165,7 @@ fn page_dots(ui: &mut egui::Ui, n: usize, current: usize) -> egui::Response {
 
 /// What the welcome's footer drew.
 struct WelcomeFooter {
+    #[cfg_attr(not(test), allow(dead_code))] // the tests check it never touches a button
     dots: egui::Response,
     skip: egui::Response,
     back: Option<egui::Response>,

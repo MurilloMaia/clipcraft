@@ -1208,6 +1208,7 @@ pub fn field_scope<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -
 // every screen picks up the Slate components at once (spec §4.1). Phase 9 removes them.
 
 /// The one filled button of a window or dialog: `widgets::button(Kind::Primary)`.
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
     crate::widgets::button(ui, crate::widgets::Kind::Primary, text)
 }
@@ -1257,6 +1258,7 @@ pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fon
 }
 
 /// A keyboard key, like ⌘ or V: `widgets::keycap`.
+#[allow(dead_code)] // no caller since P6; phase 9 removes it
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
     crate::widgets::keycap(ui, text);
 }
