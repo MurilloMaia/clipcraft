@@ -641,7 +641,7 @@ impl ShelfApp {
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
             ClipData::Text(text) => {
-                self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h)
+                self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h);
             }
             ClipData::Image { .. } => {
                 if let Some(tex) = &texture {
@@ -733,7 +733,10 @@ impl ShelfApp {
 
     /// A text item's content box: coloured code, a colour's swatch, hidden text with Show / Hide
     /// (masked again after 10 s), or the text.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn text_content(
         &mut self,
         ui: &mut Ui,

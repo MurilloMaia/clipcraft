@@ -152,7 +152,7 @@ fn starts_string(b: &[char], i: usize) -> bool {
         '"' => true,
         // r"…" or r#"…"#, but not the end of a name like `bar"`.
         'r' => {
-            matches!(b.get(i + 1), Some('"') | Some('#'))
+            matches!(b.get(i + 1), Some('"' | '#'))
                 && !(i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_'))
         }
         _ => false,
@@ -539,7 +539,7 @@ fn per_os_sentences_need_both_entries() {
 
 #[test]
 fn the_scanner_sees_what_it_should() {
-    let src = r##"
+    let src = r#"
         fn f(ui: &mut Ui) {
             ui.label("Raw text");
             ui.label(t("History"));
@@ -554,7 +554,7 @@ fn the_scanner_sees_what_it_should() {
         #[cfg(test)]
         mod tests { fn g() { ui.label("in a test"); } }
         fn h() { ui.label("after the tests"); }
-    "##;
+    "#;
     let code = code_only(src);
     assert!(!code.contains("in a comment") && !code.contains("in a test"));
     assert!(code.contains("after a char literal") && code.contains("after the tests"));

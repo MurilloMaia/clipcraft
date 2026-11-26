@@ -539,7 +539,10 @@ pub fn grid_line(pal: &Pal, major: bool) -> Color32 {
 
 /// The size, radius, stroke and motion tokens of spec §2.1–2.4. One definition each, used by the
 /// drawing code (`crate::widgets`) and the tests.
-#[allow(dead_code)] // the whole table, so later phases find every value here
+#[allow(
+    dead_code,
+    reason = "the whole table, so later phases find every value here"
+)]
 pub mod tok {
     /// The only gaps and paddings (spec §2.1).
     pub const SPACE: [f32; 8] = [2.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0];
@@ -1843,7 +1846,12 @@ mod tests {
 
     #[test]
     fn ctrl_must_be_held_alone_outside_the_mac() {
-        assert!(slow_copy(true).iter().skip(1).all(|s| s.is_none()));
+        assert!(
+            slow_copy(true)
+                .iter()
+                .skip(1)
+                .all(std::option::Option::is_none)
+        );
         // Let go and hold it alone: the strip comes after the usual wait.
         let mut h = HoldToShow::default();
         h.update(true, true, true, 0.0);
@@ -1873,7 +1881,7 @@ mod tests {
             assert!(other);
         }
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            assert!(!ui.input(other_input))
+            assert!(!ui.input(other_input));
         });
         out.textures_delta.clear();
     }
@@ -2496,7 +2504,7 @@ mod contrast_tests {
             );
             ctx.set_theme(egui::ThemePreference::Dark);
             let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| {
-                background(ui, ui.max_rect())
+                background(ui, ui.max_rect());
             });
             out.textures_delta.clear();
             assert_eq!(out.shapes.len(), 1, "{backdrop:?}: only the window fill");
@@ -2510,7 +2518,7 @@ mod contrast_tests {
                 },
             );
             let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| {
-                background(ui, ui.max_rect())
+                background(ui, ui.max_rect());
             });
             out.textures_delta.clear();
             assert!(
@@ -3064,7 +3072,7 @@ mod a11y_tests {
             let (_, ring) = frame(&ctx, input(vec![]), &mut draw);
             assert!(ring, "the focused control shows its ring");
             order.push(
-                ctx.memory(|m| m.focused())
+                ctx.memory(eframe::egui::Memory::focused)
                     .expect("Tab gave the focus to something"),
             );
         }

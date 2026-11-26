@@ -1,3 +1,15 @@
+//! The application: [`ShelfApp`], the `eframe::App` that owns the window, and what every
+//! screen shares.
+//!
+//! [`ShelfApp`] holds the UI state of the whole app (tab, selection, search, dialogs, the pop-up,
+//! shortcut recording) and the [`Store`] behind an `Arc<Mutex<_>>`, shared with the clipboard
+//! watcher (`monitor`) and the update check (`update`). Each screen adds its own
+//! `impl ShelfApp` block in its module (`views`, `detail`, `popup`, `snippets_ui`,
+//! `secrets_ui`, `settings_ui`, `about_ui`, `onboarding`, `shell`, ...); this file has the
+//! frame loop ([`eframe::App::ui`] and `logic`), global shortcuts, the tray and window
+//! commands, saving, and the review-only `CLIPCRAFT_*` hooks read by [`ShelfApp::new`] for
+//! `--screenshot` runs.
+
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Sensitive, Store, hash_image, hash_text, now_secs};
 use crate::theme::Named as _;
@@ -236,7 +248,7 @@ pub fn virtual_list(
                     |ui| {
                         // Rows are placed by `heights` alone, with no item spacing inside (#37).
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        draw(ui, i)
+                        draw(ui, i);
                     },
                 );
             }
@@ -485,7 +497,10 @@ pub(crate) fn second_use(auto_paste: bool) -> (&'static str, How) {
 /// A row's hover button (pin or bin, #35): a 24-point square with a 16-point icon, in a 32-point
 /// high target that ends at `right`. Shown while the pointer is on the row or Tab is on it, so
 /// Tab still reaches it. Returns its response and where the next one to its left ends.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a drawing helper: each part comes from a different place in the caller"
+)]
 fn row_icon_button(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
@@ -876,13 +891,13 @@ impl ShelfApp {
                     app.hotkey_error = Some(crate::i18n::tf(
                         "Global shortcuts are unavailable here: {}",
                         &[&SAMPLE_ERROR],
-                    ))
+                    ));
                 }
                 Ok("tray") => {
                     app.tray_error = Some(crate::i18n::tf(
                         "The tray icon couldn't be created: {}",
                         &[&SAMPLE_ERROR],
-                    ))
+                    ));
                 }
                 _ => {}
             }
@@ -981,7 +996,7 @@ impl ShelfApp {
                             .iter()
                             .any(|c| c.id == id && c.text().is_some()) =>
                     {
-                        app.save_clip_to_secrets(id)
+                        app.save_clip_to_secrets(id);
                     }
                     _ => app.open_secret_dialog(None, "", ""),
                 },
@@ -1016,7 +1031,7 @@ impl ShelfApp {
                     app.hotkey_error = Some(crate::i18n::tf(
                         "Global shortcuts are unavailable here: {}",
                         &[&e],
-                    ))
+                    ));
                 }
             }
             let pending = app.pending_hotkeys.clone();
@@ -1091,7 +1106,7 @@ impl ShelfApp {
                         hk.registered.push((h, target));
                     }
                     Err(e) => {
-                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)))
+                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
                     }
                 },
                 Err(e) => errors.push(format!("{label}: {e}")),
@@ -1235,7 +1250,7 @@ impl ShelfApp {
                     match kind {
                         "success" => self.toast(ctx, crate::i18n::t("Copied")),
                         "info" => {
-                            self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved"))
+                            self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved"));
                         }
                         _ => self.toast_error(
                             ctx,
@@ -1497,7 +1512,7 @@ impl ShelfApp {
             let Some((content, is_image)) = found else {
                 return;
             };
-            for f in s.folders.iter_mut() {
+            for f in &mut s.folders {
                 if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == id) {
                     sn.uses += 1;
                 }
@@ -2263,7 +2278,7 @@ impl ShelfApp {
                 .clips
                 .iter()
                 .find(|c| c.id == id)
-                .and_then(|c| c.secret_id());
+                .and_then(super::store::Clip::secret_id);
             if k_snip {
                 self.save_clip_as_snippet(ctx, id);
             }
@@ -3142,7 +3157,7 @@ impl ShelfApp {
             (_, Err(e)) => self.toast_error(
                 ctx,
                 crate::i18n::t("Couldn't format it: the code may have a mistake."),
-                Some(e.to_string()),
+                Some(e.clone()),
             ),
         }
     }

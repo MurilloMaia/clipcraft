@@ -348,7 +348,7 @@ impl ShelfApp {
                     None if !text.starts_with(t("ClipCraft checks for updates once a day."))
                         && st.check_updates =>
                     {
-                        small(ui, t("ClipCraft checks for updates once a day."))
+                        small(ui, t("ClipCraft checks for updates once a day."));
                     }
                     None => {}
                 }

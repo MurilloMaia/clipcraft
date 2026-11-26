@@ -54,7 +54,7 @@ fn fuzzy(text: &str, q: &str) -> Option<Vec<Range<usize>>> {
     let mut wanted = q
         .chars()
         .filter(|c| !c.is_whitespace())
-        .flat_map(|c| c.to_lowercase())
+        .flat_map(char::to_lowercase)
         .peekable();
     let mut out: Vec<Range<usize>> = Vec::new();
     for (i, ch) in text.char_indices() {

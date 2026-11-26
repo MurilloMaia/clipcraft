@@ -56,7 +56,7 @@ pub fn read_clipy_prefs(path: &Path) -> Option<ClipyPrefs> {
     let value = plist::Value::from_file(path).ok()?;
     let dict = value.as_dictionary()?;
     let mut p = ClipyPrefs::default();
-    for (k, v) in dict.iter() {
+    for (k, v) in dict {
         let key = k.to_lowercase();
         let has = |s: &str| key.contains(s);
         if has("maxhistorysize") {
@@ -503,36 +503,31 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
                 .find(|x| x.name.trim().to_lowercase() == name)
                 .map(|x| x.id)
         });
-        let ti = match target.and_then(|id| store.folders.iter().position(|x| x.id == id)) {
-            Some(i) => i,
-            None => {
-                f.id = store.new_id();
-                claim_shortcut(&mut f.hotkey, &mut used, &mut out.cleared_shortcuts);
-                let snippets = std::mem::take(&mut f.snippets);
-                store.folders.push(f);
-                out.new_folders += 1;
-                for mut sn in snippets {
-                    // Duplicates inside the file itself are skipped too.
-                    if store
-                        .folders
-                        .last()
-                        .unwrap()
-                        .snippets
-                        .iter()
-                        .any(|x| same_snippet(x, &sn))
-                    {
-                        out.skipped += 1;
-                        continue;
-                    }
-                    let png = pictures.remove(&sn.id);
-                    sn.id = store.new_id();
-                    save_picture(store, &mut sn, png);
-                    claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
-                    store.folders.last_mut().unwrap().snippets.push(sn);
-                    out.snippets += 1;
+        let Some(ti) = target.and_then(|id| store.folders.iter().position(|x| x.id == id)) else {
+            f.id = store.new_id();
+            claim_shortcut(&mut f.hotkey, &mut used, &mut out.cleared_shortcuts);
+            let snippets = std::mem::take(&mut f.snippets);
+            store.folders.push(f);
+            let new = store.folders.len() - 1;
+            out.new_folders += 1;
+            for mut sn in snippets {
+                // Duplicates inside the file itself are skipped too.
+                if store.folders[new]
+                    .snippets
+                    .iter()
+                    .any(|x| same_snippet(x, &sn))
+                {
+                    out.skipped += 1;
+                    continue;
                 }
-                continue;
+                let png = pictures.remove(&sn.id);
+                sn.id = store.new_id();
+                save_picture(store, &mut sn, png);
+                claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
+                store.folders[new].snippets.push(sn);
+                out.snippets += 1;
             }
+            continue;
         };
         for mut sn in f.snippets {
             if store.folders[ti]

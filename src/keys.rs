@@ -315,7 +315,7 @@ pub fn note_row_focus(ctx: &egui::Context, resp: &egui::Response) {
 /// button, tab or chip (#41): Enter presses that, as Space does. A text field (the search box)
 /// and a list row leave it to the list.
 pub fn enter_for_list(ctx: &egui::Context) -> bool {
-    let Some(focused) = ctx.memory(|m| m.focused()) else {
+    let Some(focused) = ctx.memory(eframe::egui::Memory::focused) else {
         return true;
     };
     ctx.text_edit_focused() || ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(focused)
@@ -415,9 +415,9 @@ mod tests {
             let s = ui.add(egui::TextEdit::singleline(search).id(id));
             let o = ui.add(egui::TextEdit::singleline(other));
             if focus_search {
-                s.request_focus()
+                s.request_focus();
             } else {
-                o.request_focus()
+                o.request_focus();
             }
         });
         out.textures_delta.clear();
@@ -587,7 +587,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut k = crate::app::ListKeys::default();
         let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| {
-            k = take_list_keys(ui.ctx(), None, "")
+            k = take_list_keys(ui.ctx(), None, "");
         });
         out.textures_delta.clear();
         assert!(k.left);
@@ -608,7 +608,7 @@ mod tests {
             let l = lines(screen, true);
             assert!(!l.is_empty());
             let mut keys: Vec<&str> = l.iter().map(|(k, _)| k.as_str()).collect();
-            keys.sort();
+            keys.sort_unstable();
             let n = keys.len();
             keys.dedup();
             assert_eq!(keys.len(), n, "{screen:?} lists a key twice");

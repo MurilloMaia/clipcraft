@@ -293,7 +293,7 @@ impl ShelfApp {
                         d.error = Some((
                             t("Couldn't save the secret in the system vault.").to_string(),
                             e,
-                        ))
+                        ));
                     }
                 }
             }
@@ -397,7 +397,7 @@ impl ShelfApp {
                 .clips
                 .iter()
                 .filter(|c| c.pinned)
-                .filter_map(|c| c.secret_id())
+                .filter_map(super::store::Clip::secret_id)
                 .collect();
             (
                 s.secrets.clone(),
@@ -534,7 +534,7 @@ impl ShelfApp {
                         auto_paste,
                         wipe,
                         ttl,
-                    )
+                    );
                 });
         }
 
@@ -663,7 +663,10 @@ impl ShelfApp {
     /// The selected secret (`03-01` … `03-03`): name, Paste · Copy only · Pin · Delete (asks in
     /// place), the name field, the masked value with Show / Hide and its countdown, "Change
     /// value…", the details and the note.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn secret_detail(
         &mut self,
         ui: &mut egui::Ui,

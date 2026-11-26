@@ -246,7 +246,7 @@ pub fn hotkey_keys(hotkey: &str) -> Vec<String> {
         pretty
             .split('+')
             .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect()
     }
 }
@@ -587,7 +587,7 @@ pub fn demo_store() -> Store {
     {
         c.pinned = true;
     }
-    for c in s.clips.iter_mut() {
+    for c in &mut s.clips {
         if let Some(e) = c.expires_at.as_mut() {
             *e = now + 42;
         }
@@ -662,7 +662,7 @@ pub fn demo_store() -> Store {
         let at = 3.min(s.clips.len());
         s.clips.insert(at, c);
     }
-    for c in s.clips.iter_mut() {
+    for c in &mut s.clips {
         if let Some(t) = c.text() {
             if t.starts_with("SELECT") {
                 c.lang = Some(crate::code::Lang::Sql);
@@ -861,7 +861,7 @@ mod tests {
         let mut choice = None;
         let mut out = ctx.run_ui(input, |ui| {
             egui::Modal::new(id).show(ui.ctx(), |ui| {
-                choice = super::clear_dialog_body(ui, true, id)
+                choice = super::clear_dialog_body(ui, true, id);
             });
         });
         out.textures_delta.clear();

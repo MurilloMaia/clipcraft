@@ -136,7 +136,10 @@ pub fn held_modifiers(m: Mods) -> String {
 /// macOS key codes (positions on the keyboard) → key names. Shortcuts are registered by key
 /// position, so this works the same on every keyboard layout.
 // Only the macOS key recorder calls these; the tests run them everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
 pub fn mac_key_name(code: u16) -> Option<&'static str> {
     Some(match code {
         0 => "A",
@@ -253,7 +256,10 @@ pub fn manual_keys() -> Vec<String> {
 }
 
 /// Turn a raw macOS key press into a capture result.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
 fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
     let name = mac_key_name(code)?;
     if name == "Escape" && !m.any_real() {
@@ -264,6 +270,10 @@ fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
 
 /// Install the system-level key monitor (macOS). Call once, on the main thread. It lets every
 /// key through untouched unless a box is recording.
+#[cfg_attr(
+    target_os = "macos",
+    allow(unsafe_code, reason = "an AppKit event monitor (objc2)")
+)]
 pub fn install(ctx: &egui::Context) {
     #[cfg(target_os = "macos")]
     {
@@ -274,6 +284,7 @@ pub fn install(ctx: &egui::Context) {
             if !ACTIVE.load(Ordering::Relaxed) {
                 return event.as_ptr();
             }
+            // SAFETY: AppKit hands the handler a valid NSEvent that lives for the whole call.
             let ev = unsafe { event.as_ref() };
             let flags = ev.modifierFlags();
             let m = Mods {
@@ -304,6 +315,8 @@ pub fn install(ctx: &egui::Context) {
             ACTIVE.store(true, Ordering::Relaxed);
         }
         // The monitor stays for the life of the app.
+        // SAFETY: called on the main thread (see above); the block returns either the event it
+        // was given or null, as AppKit expects, and the monitor is never removed.
         let token = unsafe {
             NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
         };
@@ -393,7 +406,7 @@ impl ShelfApp {
                     println!("captured {text}");
                     std::process::exit(0);
                 }
-                self.recorded = Some(text)
+                self.recorded = Some(text);
             }
             None => {}
         }
@@ -869,7 +882,7 @@ mod tests {
         let run = |m: &mut Manual, events: Vec<egui::Event>| {
             let mut got = None;
             let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| {
-                got = type_shortcut(ui, m)
+                got = type_shortcut(ui, m);
             });
             out.textures_delta.clear();
             let nodes: Vec<(Role, Option<String>, bool, Option<egui::Rect>)> = out

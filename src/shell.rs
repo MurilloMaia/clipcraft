@@ -446,7 +446,7 @@ fn sidebar_arrows(ui: &Ui) {
         .data(|d| d.get_temp(sidebar_ids_key()))
         .unwrap_or_default();
     let Some(pos) = ctx
-        .memory(|m| m.focused())
+        .memory(eframe::egui::Memory::focused)
         .and_then(|f| ids.iter().position(|id| *id == f))
     else {
         return;
@@ -613,9 +613,9 @@ pub struct StatusModel {
 /// Where the status bar put its parts.
 #[derive(Clone, Copy, Debug)]
 pub struct StatusOut {
-    #[cfg_attr(not(test), allow(dead_code))] // read by the layout test
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the layout test"))]
     pub left: Rect,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     pub right: Rect,
     /// The keyboard button's place: drawn last (`status_button`), so Tab reaches it last.
     pub button: Rect,
@@ -1850,7 +1850,7 @@ mod tests {
         let run = |events: Vec<egui::Event>| {
             frame(&ctx, sized(900.0, 1200.0, events), draw);
             frame(&ctx, sized(900.0, 1200.0, vec![]), draw);
-            ctx.memory(|m| m.focused())
+            ctx.memory(eframe::egui::Memory::focused)
         };
         let ids = |ctx: &egui::Context| -> Vec<egui::Id> {
             ctx.data(|d| d.get_temp(sidebar_ids_key())).unwrap()

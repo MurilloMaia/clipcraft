@@ -5,7 +5,10 @@
 //! into clipcraft.icns with `iconutil -c icns`; scripts/make-icons.sh does both steps).
 
 #[path = "../src/app_icon.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the example uses only the icon drawing, not the whole module"
+)]
 mod app_icon;
 
 use std::path::Path;

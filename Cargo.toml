@@ -9,6 +9,44 @@ description = "Clipboard manager with history, snippets and secrets"
 license = "MIT OR Apache-2.0"
 authors = ["Murillo Maia"]
 
+# Lints for the whole crate (cargo clippy --all-targets -- -D warnings must stay clean).
+[lints.rust]
+# Unsafe code only in the few FFI calls into macOS and Windows, each with its own
+# #[allow(unsafe_code, reason = "...")] and a // SAFETY: comment.
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+# Every #[allow] says why.
+allow_attributes_without_reason = "warn"
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "warn"
+# Left-over debugging and unfinished code.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# A curated part of clippy::pedantic: the lints that catch real mistakes or needless work,
+# not the ones about taste (casts, long functions, literal separators). See
+# docs/reviews/code-review-2026-11.md for the counts of the full set.
+borrow_as_ptr = "warn"
+cloned_instead_of_copied = "warn"
+explicit_iter_loop = "warn"
+flat_map_option = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+manual_string_new = "warn"
+match_wildcard_for_single_variants = "warn"
+needless_for_each = "warn"
+needless_raw_string_hashes = "warn"
+ptr_as_ptr = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+stable_sort_primitive = "warn"
+unnested_or_patterns = "warn"
+uninlined_format_args = "warn"
+
 [dependencies]
 arboard = "3.7.0"
 auto-launch = "0.6.0"

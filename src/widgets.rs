@@ -1182,7 +1182,7 @@ fn segmented_any<T: PartialEq + Copy>(
                         horizontal_arrows: true,
                         ..Default::default()
                     },
-                )
+                );
             });
             let (l, r) = ui.input(|inp| {
                 (
@@ -1208,7 +1208,7 @@ fn segmented_any<T: PartialEq + Copy>(
                 j,
                 track.min.x as i32,
                 track.min.y as i32,
-            )))
+            )));
         });
     }
     changed
@@ -1409,11 +1409,11 @@ pub enum TileKind {
     Neutral,
     // No row shows a pinned or danger tile since the pop-up's rows became list rows (P7); the
     // tests still draw every kind.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     Pinned,
     Temporary,
     Secret,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     Danger,
     Success,
 }
@@ -2469,7 +2469,7 @@ fn gallery_controls(ui: &mut Ui, pal: &Pal) {
                 state_column(ui, pal, "Default", 0);
                 with_forced(ui, Forced::Hover, |ui| state_column(ui, pal, "Hover", 1));
                 with_forced(ui, Forced::Pressed, |ui| {
-                    state_column(ui, pal, "Pressed", 2)
+                    state_column(ui, pal, "Pressed", 2);
                 });
             });
             ui.horizontal(|ui| {
@@ -3192,7 +3192,7 @@ mod tests {
             out.textures_delta.clear();
             let ring_color = th::pal(&ctx).focus_ring;
             let focused = ctx
-                .memory(|m| m.focused())
+                .memory(eframe::egui::Memory::focused)
                 .expect("Tab gave the focus to something");
             let at = ids
                 .borrow()

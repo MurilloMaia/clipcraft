@@ -1088,10 +1088,10 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
         );
     });
     row(ui, "Items per folder", |ui| {
-        number(ui, &mut st.group_size, 5..=100, "items")
+        number(ui, &mut st.group_size, 5..=100, "items");
     });
     row(ui, "Characters shown per item", |ui| {
-        number(ui, &mut st.title_length, 10..=200, "")
+        number(ui, &mut st.title_length, 10..=200, "");
     });
 
     group(ui, "Menu items");
@@ -2257,7 +2257,7 @@ impl ShelfApp {
                     "Enter · double-click · a click in the pop-up or the menu · Ctrl+1–9 · its own shortcut",
                 )),
                 "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes.",
-            )
+            );
         });
         row(ui, "Copy only", |ui| {
             keys_and_what(
@@ -2267,14 +2267,14 @@ impl ShelfApp {
                     "Ctrl+Enter · Ctrl-click · the Copy only button",
                 )),
                 "Copies without pasting.",
-            )
+            );
         });
         row(ui, "Open a folder", |ui| {
             keys_and_what(
                 ui,
                 t("the folder's shortcut"),
                 "Opens what “Shortcut opens” says (pop-up or window), on that folder.",
-            )
+            );
         });
         row(ui, "While choosing", |ui| {
             keys_and_what(
@@ -2284,7 +2284,7 @@ impl ShelfApp {
                     "hold Alt · hold Shift",
                 )),
                 "In the window, the first deletes the item from the history after using it; the second pastes it and then deletes it. Turn them on in Advanced.",
-            )
+            );
         });
 
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
@@ -3183,7 +3183,7 @@ mod tests {
         let mut out = ctx.run_ui(tall(events), |ui| {
             ui.set_max_width(COL_W);
             ui.spacing_mut().item_spacing.y = 8.0;
-            draw(ui, st)
+            draw(ui, st);
         });
         out.textures_delta.clear();
         out.platform_output
@@ -3277,7 +3277,7 @@ mod tests {
             (
                 "menu",
                 Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| {
-                    menu(ui, st, Some("The tray icon couldn't be created."))
+                    menu(ui, st, Some("The tray icon couldn't be created."));
                 }),
             ),
             (

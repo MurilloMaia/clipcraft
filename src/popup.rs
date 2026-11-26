@@ -567,7 +567,7 @@ impl ShelfApp {
                             || (!description.is_empty()
                                 && crate::search::matches(description, &q, self.search_mode))
                     }
-                    _ => true,
+                    Entry::Clip(_) => true,
                 })
                 .collect(),
         }
@@ -1207,7 +1207,10 @@ impl ShelfApp {
     /// picture's thumbnail, a colour's swatch, the source app's icon over its corner), the title
     /// with its matches highlighted and cut with "…", the time (a timer and the countdown for a
     /// temporary item), and the keycap that replaces the index while ⌘ is held.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn popup_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -1290,7 +1293,7 @@ impl ShelfApp {
                         title.clone(),
                         title,
                         tile,
-                        lang.map(|l| l.tag()),
+                        lang.map(super::code::Lang::tag),
                         None,
                         false,
                         false,
@@ -1505,7 +1508,10 @@ impl ShelfApp {
 
     /// A snippet in the detail panel (`05-03`): tile, title and folder badge; Paste and Copy only;
     /// the description; the content (code in colour, a picture or the text).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn popup_snippet_detail(
         &mut self,
         ui: &mut egui::Ui,
@@ -2383,9 +2389,9 @@ mod tests {
                         w[1].0
                     );
                 }
-                rows.iter().for_each(|(b, _)| {
+                for (b, _) in &rows {
                     heights.insert((b.y1 - b.y0).round() as i32);
-                });
+                }
                 let (b, _) = rows.iter().find(|(_, s)| *s).expect("a selected row");
                 assert!(
                     b.y0 >= 40.0 && b.y1 <= footer_top + 0.5,

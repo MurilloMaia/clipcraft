@@ -7,7 +7,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, vec
 /// that go through every icon.
 macro_rules! icon_set {
     ($($name:ident),* $(,)?) => {
-        #[allow(dead_code)] // the full set, so new screens can use any of them
+        #[allow(dead_code, reason = "the full set, so new screens can use any of them")]
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum Icon {
             $($name),*
@@ -716,7 +716,7 @@ mod tests {
                 let rect =
                     egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(size, size));
                 let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    super::paint(ui.painter(), *icon, rect, egui::Color32::WHITE)
+                    super::paint(ui.painter(), *icon, rect, egui::Color32::WHITE);
                 });
                 out.textures_delta.clear();
                 let mut shapes = Vec::new();
@@ -730,8 +730,8 @@ mod tests {
                 );
                 let bounds = shapes
                     .iter()
-                    .map(|s| s.visual_bounding_rect())
-                    .fold(egui::Rect::NOTHING, |a, b| a.union(b));
+                    .map(eframe::egui::Shape::visual_bounding_rect)
+                    .fold(egui::Rect::NOTHING, eframe::egui::Rect::union);
                 assert!(
                     rect.expand(1.5).contains_rect(bounds),
                     "{icon:?} at {size} leaves its square: {bounds:?}"
@@ -752,7 +752,7 @@ mod tests {
         super::set_use_emoji(&ctx, true);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(16.0, 16.0));
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            super::paint(ui.painter(), Icon::Pause, rect, egui::Color32::WHITE)
+            super::paint(ui.painter(), Icon::Pause, rect, egui::Color32::WHITE);
         });
         out.textures_delta.clear();
         assert!(out.shapes.iter().any(|c| matches!(c.shape, Shape::Text(_))));

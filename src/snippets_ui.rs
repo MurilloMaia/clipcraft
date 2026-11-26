@@ -788,7 +788,7 @@ impl ShelfApp {
                         ToastKind::Info,
                         t("Couldn't tell the language — choose one in “Show as”").to_string(),
                         None,
-                    ))
+                    ));
                 }
             }
         }
@@ -1148,7 +1148,10 @@ impl ShelfApp {
 
     /// The editor panel (`02-01`, `02-02`, `02-10`): header, the action row (Paste · Copy only ·
     /// Delete, which asks in place), then the fields.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn snippet_editor(
         &mut self,
         ui: &mut egui::Ui,
@@ -1471,7 +1474,7 @@ impl ShelfApp {
     fn move_snippet(&mut self, id: u64, to_folder: u64) {
         let mut s = self.store.lock().unwrap();
         let mut taken = None;
-        for f in s.folders.iter_mut() {
+        for f in &mut s.folders {
             if let Some(pos) = f.snippets.iter().position(|x| x.id == id) {
                 taken = Some(f.snippets.remove(pos));
             }
@@ -1513,7 +1516,7 @@ impl ShelfApp {
             Icon::Snippet
         };
         let hotkey = (!sn.hotkey.is_empty()).then(|| crate::platform::pretty_hotkey(&sn.hotkey));
-        let tag = sn.lang.map(|l| l.tag());
+        let tag = sn.lang.map(super::code::Lang::tag);
         let resp = w::list_row(
             ui,
             &RowSpec {

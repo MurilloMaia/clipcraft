@@ -71,7 +71,10 @@ fn is_web_link(url: &str) -> bool {
 }
 
 /// The System Settings page where Accessibility (needed to paste) is switched on.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
 const ACCESSIBILITY_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
@@ -126,7 +129,10 @@ pub fn show(ctx: &egui::Context) {
             let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
             app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Regular);
             app.unhide(None);
-            #[allow(deprecated)]
+            #[allow(
+                deprecated,
+                reason = "its replacement, activate(), needs macOS 14; ClipCraft supports macOS 11"
+            )]
             app.activateIgnoringOtherApps(true);
         }
     }
@@ -151,13 +157,13 @@ pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
         match p.trim().to_ascii_lowercase().as_str() {
             "cmdorctrl" | "commandorcontrol" | "cmdorcontrol" | "commandorctrl" => {
                 if mac {
-                    slots[3] = Some("⌘")
+                    slots[3] = Some("⌘");
                 } else {
-                    slots[0] = Some("Ctrl")
+                    slots[0] = Some("Ctrl");
                 }
             }
             "cmd" | "command" | "super" | "meta" => {
-                slots[3] = Some(if mac { "⌘" } else { "Win" })
+                slots[3] = Some(if mac { "⌘" } else { "Win" });
             }
             "ctrl" | "control" => slots[0] = Some(if mac { "⌃" } else { "Ctrl" }),
             "shift" => slots[2] = Some(if mac { "⇧" } else { "Shift" }),
@@ -252,12 +258,14 @@ pub fn force_paste_blocked() {
 }
 
 /// Whether this app may press keys in other apps (macOS: Accessibility permission).
+#[allow(unsafe_code, reason = "calls the macOS Accessibility API (FFI)")]
 pub fn can_paste() -> bool {
     if FORCE_NO_PASTE.load(std::sync::atomic::Ordering::Relaxed) {
         return false;
     }
     #[cfg(target_os = "macos")]
     {
+        // SAFETY: AXIsProcessTrusted takes no arguments and only reads the process's trust.
         unsafe { AXIsProcessTrusted() }
     }
     #[cfg(not(target_os = "macos"))]
@@ -267,6 +275,7 @@ pub fn can_paste() -> bool {
 }
 
 /// Ask macOS to show its "allow this app to control your computer" prompt.
+#[allow(unsafe_code, reason = "calls the macOS Accessibility API (FFI)")]
 pub fn ask_paste_permission() {
     #[cfg(target_os = "macos")]
     {
@@ -278,8 +287,9 @@ pub fn ask_paste_permission() {
             CFString::new("AXTrustedCheckOptionPrompt"),
             CFBoolean::true_value(),
         )]);
+        // SAFETY: `opts` is a valid CFDictionary that outlives the call, which only reads it.
         unsafe {
-            AXIsProcessTrustedWithOptions(opts.as_concrete_TypeRef() as _);
+            AXIsProcessTrustedWithOptions(opts.as_concrete_TypeRef().cast());
         }
     }
 }
@@ -295,6 +305,10 @@ pub fn open_paste_permission_settings() -> bool {
 
 #[cfg(target_os = "macos")]
 #[link(name = "ApplicationServices", kind = "framework")]
+#[allow(
+    unsafe_code,
+    reason = "declares the two Accessibility functions from ApplicationServices"
+)]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
     fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
@@ -330,6 +344,10 @@ pub fn permission_app_name() -> String {
 }
 
 /// The app in front right now (name and bundle id / program path), if it can be told.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "Win32 calls (FFI)")
+)]
 pub fn frontmost_app() -> Option<crate::store::AppRef> {
     #[cfg(target_os = "macos")]
     {
@@ -363,20 +381,23 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetForegroundWindow, GetWindowThreadProcessId,
         };
+        // SAFETY: plain Win32 calls. `pid`, `buf` and `len` are live locals the calls write
+        // into, `len` holds `buf`'s size, and the process handle is closed before returning.
         unsafe {
             let hwnd = GetForegroundWindow();
             if hwnd as usize == 0 {
                 return None;
             }
             let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
+            GetWindowThreadProcessId(hwnd, &raw mut pid);
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h as usize == 0 {
                 return None;
             }
             let mut buf = [0u16; 1024];
             let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+            let ok =
+                QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &raw mut len);
             CloseHandle(h);
             if ok == 0 {
                 return None;
@@ -400,7 +421,10 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
         }
         return crate::x11_front::frontmost();
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     None
 }
 
@@ -412,6 +436,10 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
 ///
 /// Neither eframe nor winit exposes this setting, so each system is asked directly. Read once
 /// (on first run and on a factory reset), not watched.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "a Win32 call (FFI)")
+)]
 pub fn system_reduces_motion() -> Option<bool> {
     #[cfg(target_os = "macos")]
     {
@@ -426,12 +454,7 @@ pub fn system_reduces_motion() -> Option<bool> {
         let mut on: i32 = 1;
         // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to the pointer given.
         let ok = unsafe {
-            SystemParametersInfoW(
-                SPI_GETCLIENTAREAANIMATION,
-                0,
-                (&mut on as *mut i32).cast(),
-                0,
-            )
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0)
         };
         return if ok != 0 { Some(on == 0) } else { None };
     }
@@ -449,7 +472,10 @@ pub fn system_reduces_motion() -> Option<bool> {
         };
         return gnome.or_else(kde);
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     None
 }
 
@@ -484,7 +510,10 @@ fn output_within(
 }
 
 /// `gsettings get org.gnome.desktop.interface enable-animations` prints "true" or "false".
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 fn gnome_animations_reduce(out: &str) -> Option<bool> {
     match out.trim() {
         "false" => Some(true),
@@ -494,7 +523,10 @@ fn gnome_animations_reduce(out: &str) -> Option<bool> {
 }
 
 /// KDE keeps `AnimationDurationFactor` in the `[KDE]` group of kdeglobals; 0 means "instant".
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 fn kde_animations_reduce(kdeglobals: &str) -> Option<bool> {
     let mut in_kde = false;
     for line in kdeglobals.lines().map(str::trim) {
@@ -578,7 +610,10 @@ mod motion_tests {
 
 /// Whether this computer can tell which app is in front (for Exclude apps and "copied from").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 pub enum FrontAppSupport {
     Available,
     /// A Wayland session: other apps' windows are private there.
@@ -603,7 +638,10 @@ pub fn front_app_support() -> FrontAppSupport {
             }
         });
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     FrontAppSupport::Available
 }
 
@@ -617,13 +655,19 @@ pub fn x11_session() -> bool {
         let wayland = std::env::var("WAYLAND_DISPLAY").ok();
         return !session_is_wayland(session.as_deref(), wayland.as_deref());
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     false
 }
 
 /// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
 /// answer would only cover the older apps that run through XWayland, so it is not used at all.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 fn session_is_wayland(session_type: Option<&str>, wayland_display: Option<&str>) -> bool {
     match session_type.map(str::trim) {
         Some(t) if t.eq_ignore_ascii_case("wayland") => true,
@@ -634,7 +678,10 @@ fn session_is_wayland(session_type: Option<&str>, wayland_display: Option<&str>)
 
 /// The app behind an X11 window: named by its class (the second part of `WM_CLASS`,
 /// "instance\0Class\0"), identified by its program path, like on Windows.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 pub fn linux_app_ref(
     wm_class: &[u8],
     exe: Option<&std::path::Path>,
@@ -667,7 +714,10 @@ pub fn linux_app_ref(
 }
 
 /// Name and program of a Linux .desktop file, unless it is hidden from menus.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used on Linux only; the tests run it everywhere")
+)]
 pub fn desktop_entry(text: &str) -> Option<(String, Option<String>)> {
     let (mut name, mut exec, mut in_entry) = (None, None, false);
     for line in text.lines().map(str::trim) {
@@ -729,7 +779,7 @@ pub fn clipboard_marks() -> Marks {
                     match t.as_str() {
                         "org.nspasteboard.ConcealedType" => m.confidential = true,
                         "org.nspasteboard.TransientType" | "org.nspasteboard.AutoGeneratedType" => {
-                            m.transient = true
+                            m.transient = true;
                         }
                         "com.apple.is-remote-clipboard" => m.remote = true,
                         _ => {}
@@ -740,7 +790,10 @@ pub fn clipboard_marks() -> Marks {
             m
         });
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     Marks::default()
 }
 
@@ -832,7 +885,10 @@ pub fn app_from_path(path: &std::path::Path) -> crate::store::AppRef {
             path: path.to_string_lossy().to_string(),
         };
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     crate::store::AppRef {
         name: stem,
         id: String::new(),
@@ -974,6 +1030,10 @@ mod tests {
 }
 
 /// An app's icon as RGBA pixels (about 64×64), if this system can give one.
+#[cfg_attr(
+    target_os = "macos",
+    allow(unsafe_code, reason = "two AppKit methods objc2 marks unsafe")
+)]
 pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
     if path.is_empty() {
         return None;
@@ -986,9 +1046,12 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
         let png = objc2::rc::autoreleasepool(|_| {
             let icon = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
             let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(64.0, 64.0));
-            let cg = unsafe { icon.CGImageForProposedRect_context_hints(&mut rect, None, None) }?;
+            // SAFETY: `rect` is a live local; no context or hints are passed.
+            let cg =
+                unsafe { icon.CGImageForProposedRect_context_hints(&raw mut rect, None, None) }?;
             let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg);
             let props = NSDictionary::new();
+            // SAFETY: `rep` was just made from a valid CGImage, and `props` is an empty dictionary.
             let data = unsafe {
                 rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props)
             }?;
@@ -1004,11 +1067,18 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
         };
         return Some((img.width() as usize, img.height() as usize, img.into_raw()));
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     None
 }
 
 /// Where the mouse pointer is on screen, in points from the top-left of the main display.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "a Win32 call (FFI)")
+)]
 pub fn cursor_position(pixels_per_point: f32) -> Option<eframe::egui::Pos2> {
     #[cfg(target_os = "macos")]
     {
@@ -1029,13 +1099,17 @@ pub fn cursor_position(pixels_per_point: f32) -> Option<eframe::egui::Pos2> {
         use windows_sys::Win32::Foundation::POINT;
         use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
         let mut pt = POINT { x: 0, y: 0 };
-        if unsafe { GetCursorPos(&mut pt) } == 0 {
+        // SAFETY: GetCursorPos writes one POINT into the live local `pt`.
+        if unsafe { GetCursorPos(&raw mut pt) } == 0 {
             return None;
         }
         let k = pixels_per_point.max(0.5);
         return Some(eframe::egui::pos2(pt.x as f32 / k, pt.y as f32 / k));
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     {
         let _ = pixels_per_point;
         None
@@ -1044,6 +1118,10 @@ pub fn cursor_position(pixels_per_point: f32) -> Option<eframe::egui::Pos2> {
 
 /// The usable area (without menu bar / Dock / taskbar) of the screen the pointer is on,
 /// in the same top-left, points-based coordinates as `cursor_position`.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "Win32 calls (FFI)")
+)]
 pub fn screen_under_cursor(pixels_per_point: f32) -> Option<eframe::egui::Rect> {
     #[cfg(target_os = "macos")]
     {
@@ -1081,15 +1159,17 @@ pub fn screen_under_cursor(pixels_per_point: f32) -> Option<eframe::egui::Rect> 
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        // SAFETY: plain Win32 calls writing into live locals. MONITORINFO is plain data, so
+        // all-zero is a valid value, and cbSize is set before GetMonitorInfoW reads it.
         unsafe {
             let mut pt = POINT { x: 0, y: 0 };
-            if GetCursorPos(&mut pt) == 0 {
+            if GetCursorPos(&raw mut pt) == 0 {
                 return None;
             }
             let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
             let mut info: MONITORINFO = std::mem::zeroed();
             info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-            if GetMonitorInfoW(mon, &mut info) == 0 {
+            if GetMonitorInfoW(mon, &raw mut info) == 0 {
                 return None;
             }
             let k = pixels_per_point.max(0.5);
@@ -1100,7 +1180,10 @@ pub fn screen_under_cursor(pixels_per_point: f32) -> Option<eframe::egui::Rect> 
             ));
         }
     }
-    #[allow(unreachable_code)]
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
     {
         let _ = pixels_per_point;
         None

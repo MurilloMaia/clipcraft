@@ -843,7 +843,7 @@ fn tidy_lines(code: &str, indent: usize, expand_tabs: bool) -> String {
             out.push(trimmed.to_string());
         }
     }
-    while out.last().is_some_and(|l| l.is_empty()) {
+    while out.last().is_some_and(std::string::String::is_empty) {
         out.pop();
     }
     out.join("\n")
@@ -899,7 +899,7 @@ fn format_braces(code: &str, lang: Lang, indent: usize) -> String {
         out.push(format!("{}{}", " ".repeat(level * indent), line));
         depth = (depth + delta).max(0);
     }
-    while out.last().is_some_and(|l| l.is_empty()) {
+    while out.last().is_some_and(std::string::String::is_empty) {
         out.pop();
     }
     out.join("\n")
@@ -1013,7 +1013,7 @@ fn format_sql(code: &str, indent: usize) -> String {
         rest = &rest[ch.len_utf8()..];
     }
     out.lines()
-        .map(|l| l.trim_end())
+        .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n")
 }
