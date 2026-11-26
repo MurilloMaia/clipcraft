@@ -51,6 +51,11 @@ the installers and attaches them to a draft release on GitHub for review.
   (#110)
 - ⌘-click (Ctrl-click) on a History row copies the item without pasting, as in the pop-up.
   (#110)
+- Picture snippets keep their picture when exported and imported back: the export now
+  includes the picture, and a full backup's snippets and folders can be imported too.
+  Export files from earlier versions still import. (#120)
+- With ⌘ held long enough to show the shortcut strip, a ⌘-click on a row under the strip now
+  reaches the row instead of the strip.
 
 ## [0.4.4] - 2026-11-26
 
