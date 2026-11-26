@@ -833,9 +833,13 @@ pub fn badge(ui: &mut Ui, text: &str, kind: BadgeKind) -> Response {
 pub enum TileKind {
     /// Text, code, link, picture: `hover` fill, the icon in `text_secondary`.
     Neutral,
+    // No row shows a pinned or danger tile since the pop-up's rows became list rows (P7); the
+    // tests still draw every kind.
+    #[cfg_attr(not(test), allow(dead_code))]
     Pinned,
     Temporary,
     Secret,
+    #[cfg_attr(not(test), allow(dead_code))]
     Danger,
     Success,
 }

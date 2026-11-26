@@ -867,35 +867,6 @@ pub fn glow(p: &egui::Painter, rect: Rect, radius: u8, color: Color32, blur: u8,
     p.add(s.as_shape(rect, CornerRadius::same(radius)));
 }
 
-/// Rounded rectangle filled with a left-to-right gradient (triangle fan).
-pub fn gradient_rrect(p: &egui::Painter, rect: Rect, radius: f32, c0: Color32, c1: Color32) {
-    let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
-    let mut outline: Vec<Pos2> = Vec::new();
-    let corners = [
-        (pos2(rect.right() - r, rect.top() + r), -90.0f32),
-        (pos2(rect.right() - r, rect.bottom() - r), 0.0),
-        (pos2(rect.left() + r, rect.bottom() - r), 90.0),
-        (pos2(rect.left() + r, rect.top() + r), 180.0),
-    ];
-    for (c, start) in corners {
-        for k in 0..=8 {
-            let a = (start + 90.0 * k as f32 / 8.0).to_radians();
-            outline.push(c + vec2(a.cos(), a.sin()) * r);
-        }
-    }
-    let color_at = |x: f32| lerp(c0, c1, (x - rect.left()) / rect.width().max(1.0));
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.center(), color_at(rect.center().x));
-    for pt in &outline {
-        mesh.colored_vertex(*pt, color_at(pt.x));
-    }
-    let n = outline.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
-    }
-    p.add(Shape::mesh(mesh));
-}
-
 /// Circular progress ring, clockwise from 12 o'clock.
 pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Color32, color: Color32, width: f32) {
     p.circle_stroke(center, radius, Stroke::new(width, track));
@@ -1214,6 +1185,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
 }
 
 /// A Secondary button; `danger` makes it the Danger (outline) button.
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
 pub fn ghost_button(ui: &mut egui::Ui, text: &str, danger: bool) -> Response {
     ghost_icon(ui, None, text, danger)
 }
@@ -1221,6 +1193,7 @@ pub fn ghost_button(ui: &mut egui::Ui, text: &str, danger: bool) -> Response {
 /// A Secondary (or Danger outline) button with an optional line icon before the text. With no
 /// text it is an icon button (name it with `.named`); a `danger` icon button (Delete) stays
 /// neutral at rest and turns danger on hover and focus (spec §4.1, critique M8).
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
 pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, danger: bool) -> Response {
     match icon {
         Some(icon) if text.is_empty() => crate::widgets::icon_button_with(ui, icon, "", false, danger),
@@ -1230,11 +1203,13 @@ pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &st
 
 /// A filter or option chip (`widgets::chip_with`): `hover` fill, `selected` with `accent_text`
 /// when on. `color` was the chip's own tint before Slate; chips are quiet now and ignore it.
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
 pub fn chip(ui: &mut egui::Ui, on: bool, text: &str, count: Option<usize>, color: Color32) -> Response {
     chip_icon(ui, on, None, text, count, color)
 }
 
 /// `chip` with an optional line icon.
+#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
 pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, text: &str, count: Option<usize>, _color: Color32) -> Response {
     crate::widgets::chip_with(ui, icon, text, count, on)
 }
@@ -1261,26 +1236,6 @@ pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fon
 #[allow(dead_code)] // no caller since P6; phase 9 removes it
 pub fn keycap(ui: &mut egui::Ui, text: &str) {
     crate::widgets::keycap(ui, text);
-}
-
-/// A kind tile (`widgets::kind_tile`) centred on `center`. The colour picks the kind: the
-/// palette's (or the old fixed) pinned, temporary, secret or danger colour gives that kind's
-/// tile; anything else is a neutral kind (text, code, picture).
-pub fn kind_badge(p: &egui::Painter, center: Pos2, icon: crate::icons::Icon, color: Color32) {
-    use crate::widgets::TileKind;
-    let pal = pal(p.ctx());
-    let kind = if color == pal.secret || color == crate::app::SECRET {
-        TileKind::Secret
-    } else if color == pal.pinned || color == crate::app::PIN {
-        TileKind::Pinned
-    } else if color == pal.temporary || color == crate::app::PRIVATE {
-        TileKind::Temporary
-    } else if color == pal.danger {
-        TileKind::Danger
-    } else {
-        TileKind::Neutral
-    };
-    crate::widgets::kind_tile(p, Rect::from_center_size(center, Vec2::splat(tok::TILE)), icon, kind);
 }
 
 /// A list item like the settings navigation (`widgets::sidebar_item`, as a list item). The icon

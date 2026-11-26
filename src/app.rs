@@ -15,8 +15,12 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
+// The fixed kind colours before Slate (the contrast tests still check them).
+#[cfg_attr(not(test), allow(dead_code))]
 pub const PRIVATE: Color32 = Color32::from_rgb(232, 112, 64);
+#[cfg_attr(not(test), allow(dead_code))]
 pub const PIN: Color32 = Color32::from_rgb(240, 180, 40);
+#[cfg_attr(not(test), allow(dead_code))]
 pub const SECRET: Color32 = Color32::from_rgb(168, 130, 255);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
