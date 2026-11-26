@@ -1,0 +1,279 @@
+# #83: local dates as chrono 0.4.45 wrote and showed them (ClipCraft 0.4.3), one section per
+# TZ zone, made by store::tests::local_dates_in_one_zone with CLIPCRAFT_TEST_PRINT=1 before the
+# switch to jiff. Checked by local_dates_are_pinned_in_every_zone: never regenerate them.
+=== UTC
+0 export=1970-01-01 00:00 placeholders=1970-01-01 00:00 c
+1774745999 export=2026-03-29 00:59 placeholders=2026-03-29 00:59 c
+1774746000 export=2026-03-29 01:00 placeholders=2026-03-29 01:00 c
+1792889999 export=2026-10-25 00:59 placeholders=2026-10-25 00:59 c
+1792890000 export=2026-10-25 01:00 placeholders=2026-10-25 01:00 c
+1541300399 export=2018-11-04 02:59 placeholders=2018-11-04 02:59 c
+1541300400 export=2018-11-04 03:00 placeholders=2018-11-04 03:00 c
+1550368799 export=2019-02-17 01:59 placeholders=2019-02-17 01:59 c
+1550368800 export=2019-02-17 02:00 placeholders=2019-02-17 02:00 c
+1798757999 export=2026-12-31 22:59 placeholders=2026-12-31 22:59 c
+1798758000 export=2026-12-31 23:00 placeholders=2026-12-31 23:00 c
+1795549020 export=2026-11-24 19:37 placeholders=2026-11-24 19:37 c
+1795563000 export=2026-11-24 23:30 placeholders=2026-11-24 23:30 c
+1800000000 export=2027-01-15 08:00 placeholders=2027-01-15 08:00 c
+0 day=1 Jan 1970
+1774745999 day=29 Mar 2026
+1774746000 day=29 Mar 2026
+1792889999 day=25 Oct 2026
+1792890000 day=25 Oct 2026
+1541300399 day=4 Nov 2018
+1541300400 day=4 Nov 2018
+1550368799 day=17 Feb 2019
+1550368800 day=17 Feb 2019
+1798757999 day=31 Dec 2026
+1798758000 day=31 Dec 2026
+1795549020 day=24 Nov 2026
+1795563000 day=24 Nov 2026
+1800000000 day=15 Jan 2027
+1798757999@1798758000 shown=Today 22:59
+1798757999@1798761600 shown=Yesterday 22:59
+1550368799@1550372400 shown=Today 01:59
+1541300399@1541300400 shown=Today 02:59
+1774745999@1774832400 shown=Yesterday 00:59
+1792889999@1792972800 shown=Yesterday 00:59
+1795549020@1795563000 shown=Today 19:37
+1795549020@1800000000 shown=24 Nov 2026
+0 day=1 de jan. de 1970
+1774745999 day=29 de mar. de 2026
+1774746000 day=29 de mar. de 2026
+1792889999 day=25 de out. de 2026
+1792890000 day=25 de out. de 2026
+1541300399 day=4 de nov. de 2018
+1541300400 day=4 de nov. de 2018
+1550368799 day=17 de fev. de 2019
+1550368800 day=17 de fev. de 2019
+1798757999 day=31 de dez. de 2026
+1798758000 day=31 de dez. de 2026
+1795549020 day=24 de nov. de 2026
+1795563000 day=24 de nov. de 2026
+1800000000 day=15 de jan. de 2027
+1798757999@1798758000 shown=Hoje 22:59
+1798757999@1798761600 shown=Ontem 22:59
+1550368799@1550372400 shown=Hoje 01:59
+1541300399@1541300400 shown=Hoje 02:59
+1774745999@1774832400 shown=Ontem 00:59
+1792889999@1792972800 shown=Ontem 00:59
+1795549020@1795563000 shown=Hoje 19:37
+1795549020@1800000000 shown=24 de nov. de 2026
+old data:
+update_last_check=1792889999 shown=25 Oct 2026
+update due at 1798761600: true
+secret 40 created=1541300399 last_used=1550368800 shown=4 Nov 2018
+clip 7 created=1798757999 first_copied=1774745999 last_used=1798758000 expires_at=None shown=Yesterday 22:59 first=29 Mar 2026 day=31 Dec 2026 older than 30 days: false
+clip 6 created=1550368800 first_copied=0 last_used=0 expires_at=None shown=17 Feb 2019 first=1 Jan 1970 day=17 Feb 2019 older than 30 days: true
+clip 5 created=1795563000 first_copied=0 last_used=0 expires_at=None shown=24 Nov 2026 first=1 Jan 1970 day=24 Nov 2026 older than 30 days: true
+export: [   [     "2026-12-31 22:59",     "newest",     true   ],   [     "2019-02-17 02:00",     "older",     false   ] ]
+backup: [{"text":"newest","copied":"2026-12-31 22:59","pinned":true},{"text":"older","copied":"2019-02-17 02:00","pinned":false}]
+===
+=== Europe/Berlin
+0 export=1970-01-01 01:00 placeholders=1970-01-01 01:00 c
+1774745999 export=2026-03-29 01:59 placeholders=2026-03-29 01:59 c
+1774746000 export=2026-03-29 03:00 placeholders=2026-03-29 03:00 c
+1792889999 export=2026-10-25 02:59 placeholders=2026-10-25 02:59 c
+1792890000 export=2026-10-25 02:00 placeholders=2026-10-25 02:00 c
+1541300399 export=2018-11-04 03:59 placeholders=2018-11-04 03:59 c
+1541300400 export=2018-11-04 04:00 placeholders=2018-11-04 04:00 c
+1550368799 export=2019-02-17 02:59 placeholders=2019-02-17 02:59 c
+1550368800 export=2019-02-17 03:00 placeholders=2019-02-17 03:00 c
+1798757999 export=2026-12-31 23:59 placeholders=2026-12-31 23:59 c
+1798758000 export=2027-01-01 00:00 placeholders=2027-01-01 00:00 c
+1795549020 export=2026-11-24 20:37 placeholders=2026-11-24 20:37 c
+1795563000 export=2026-11-25 00:30 placeholders=2026-11-25 00:30 c
+1800000000 export=2027-01-15 09:00 placeholders=2027-01-15 09:00 c
+0 day=1 Jan 1970
+1774745999 day=29 Mar 2026
+1774746000 day=29 Mar 2026
+1792889999 day=25 Oct 2026
+1792890000 day=25 Oct 2026
+1541300399 day=4 Nov 2018
+1541300400 day=4 Nov 2018
+1550368799 day=17 Feb 2019
+1550368800 day=17 Feb 2019
+1798757999 day=31 Dec 2026
+1798758000 day=1 Jan 2027
+1795549020 day=24 Nov 2026
+1795563000 day=25 Nov 2026
+1800000000 day=15 Jan 2027
+1798757999@1798758000 shown=Yesterday 23:59
+1798757999@1798761600 shown=Yesterday 23:59
+1550368799@1550372400 shown=Today 02:59
+1541300399@1541300400 shown=Today 03:59
+1774745999@1774832400 shown=Yesterday 01:59
+1792889999@1792972800 shown=Yesterday 02:59
+1795549020@1795563000 shown=Yesterday 20:37
+1795549020@1800000000 shown=24 Nov 2026
+0 day=1 de jan. de 1970
+1774745999 day=29 de mar. de 2026
+1774746000 day=29 de mar. de 2026
+1792889999 day=25 de out. de 2026
+1792890000 day=25 de out. de 2026
+1541300399 day=4 de nov. de 2018
+1541300400 day=4 de nov. de 2018
+1550368799 day=17 de fev. de 2019
+1550368800 day=17 de fev. de 2019
+1798757999 day=31 de dez. de 2026
+1798758000 day=1 de jan. de 2027
+1795549020 day=24 de nov. de 2026
+1795563000 day=25 de nov. de 2026
+1800000000 day=15 de jan. de 2027
+1798757999@1798758000 shown=Ontem 23:59
+1798757999@1798761600 shown=Ontem 23:59
+1550368799@1550372400 shown=Hoje 02:59
+1541300399@1541300400 shown=Hoje 03:59
+1774745999@1774832400 shown=Ontem 01:59
+1792889999@1792972800 shown=Ontem 02:59
+1795549020@1795563000 shown=Ontem 20:37
+1795549020@1800000000 shown=24 de nov. de 2026
+old data:
+update_last_check=1792889999 shown=25 Oct 2026
+update due at 1798761600: true
+secret 40 created=1541300399 last_used=1550368800 shown=4 Nov 2018
+clip 7 created=1798757999 first_copied=1774745999 last_used=1798758000 expires_at=None shown=Yesterday 23:59 first=29 Mar 2026 day=31 Dec 2026 older than 30 days: false
+clip 6 created=1550368800 first_copied=0 last_used=0 expires_at=None shown=17 Feb 2019 first=1 Jan 1970 day=17 Feb 2019 older than 30 days: true
+clip 5 created=1795563000 first_copied=0 last_used=0 expires_at=None shown=25 Nov 2026 first=1 Jan 1970 day=25 Nov 2026 older than 30 days: true
+export: [   [     "2026-12-31 23:59",     "newest",     true   ],   [     "2019-02-17 03:00",     "older",     false   ] ]
+backup: [{"text":"newest","copied":"2026-12-31 23:59","pinned":true},{"text":"older","copied":"2019-02-17 03:00","pinned":false}]
+===
+=== America/Sao_Paulo
+0 export=1969-12-31 21:00 placeholders=1969-12-31 21:00 c
+1774745999 export=2026-03-28 21:59 placeholders=2026-03-28 21:59 c
+1774746000 export=2026-03-28 22:00 placeholders=2026-03-28 22:00 c
+1792889999 export=2026-10-24 21:59 placeholders=2026-10-24 21:59 c
+1792890000 export=2026-10-24 22:00 placeholders=2026-10-24 22:00 c
+1541300399 export=2018-11-03 23:59 placeholders=2018-11-03 23:59 c
+1541300400 export=2018-11-04 01:00 placeholders=2018-11-04 01:00 c
+1550368799 export=2019-02-16 23:59 placeholders=2019-02-16 23:59 c
+1550368800 export=2019-02-16 23:00 placeholders=2019-02-16 23:00 c
+1798757999 export=2026-12-31 19:59 placeholders=2026-12-31 19:59 c
+1798758000 export=2026-12-31 20:00 placeholders=2026-12-31 20:00 c
+1795549020 export=2026-11-24 16:37 placeholders=2026-11-24 16:37 c
+1795563000 export=2026-11-24 20:30 placeholders=2026-11-24 20:30 c
+1800000000 export=2027-01-15 05:00 placeholders=2027-01-15 05:00 c
+0 day=31 Dec 1969
+1774745999 day=28 Mar 2026
+1774746000 day=28 Mar 2026
+1792889999 day=24 Oct 2026
+1792890000 day=24 Oct 2026
+1541300399 day=3 Nov 2018
+1541300400 day=4 Nov 2018
+1550368799 day=16 Feb 2019
+1550368800 day=16 Feb 2019
+1798757999 day=31 Dec 2026
+1798758000 day=31 Dec 2026
+1795549020 day=24 Nov 2026
+1795563000 day=24 Nov 2026
+1800000000 day=15 Jan 2027
+1798757999@1798758000 shown=Today 19:59
+1798757999@1798761600 shown=Today 19:59
+1550368799@1550372400 shown=Yesterday 23:59
+1541300399@1541300400 shown=Yesterday 23:59
+1774745999@1774832400 shown=Yesterday 21:59
+1792889999@1792972800 shown=Yesterday 21:59
+1795549020@1795563000 shown=Today 16:37
+1795549020@1800000000 shown=24 Nov 2026
+0 day=31 de dez. de 1969
+1774745999 day=28 de mar. de 2026
+1774746000 day=28 de mar. de 2026
+1792889999 day=24 de out. de 2026
+1792890000 day=24 de out. de 2026
+1541300399 day=3 de nov. de 2018
+1541300400 day=4 de nov. de 2018
+1550368799 day=16 de fev. de 2019
+1550368800 day=16 de fev. de 2019
+1798757999 day=31 de dez. de 2026
+1798758000 day=31 de dez. de 2026
+1795549020 day=24 de nov. de 2026
+1795563000 day=24 de nov. de 2026
+1800000000 day=15 de jan. de 2027
+1798757999@1798758000 shown=Hoje 19:59
+1798757999@1798761600 shown=Hoje 19:59
+1550368799@1550372400 shown=Ontem 23:59
+1541300399@1541300400 shown=Ontem 23:59
+1774745999@1774832400 shown=Ontem 21:59
+1792889999@1792972800 shown=Ontem 21:59
+1795549020@1795563000 shown=Hoje 16:37
+1795549020@1800000000 shown=24 de nov. de 2026
+old data:
+update_last_check=1792889999 shown=24 Oct 2026
+update due at 1798761600: true
+secret 40 created=1541300399 last_used=1550368800 shown=3 Nov 2018
+clip 7 created=1798757999 first_copied=1774745999 last_used=1798758000 expires_at=None shown=Today 19:59 first=28 Mar 2026 day=31 Dec 2026 older than 30 days: false
+clip 6 created=1550368800 first_copied=0 last_used=0 expires_at=None shown=16 Feb 2019 first=31 Dec 1969 day=16 Feb 2019 older than 30 days: true
+clip 5 created=1795563000 first_copied=0 last_used=0 expires_at=None shown=24 Nov 2026 first=31 Dec 1969 day=24 Nov 2026 older than 30 days: true
+export: [   [     "2026-12-31 19:59",     "newest",     true   ],   [     "2019-02-16 23:00",     "older",     false   ] ]
+backup: [{"text":"newest","copied":"2026-12-31 19:59","pinned":true},{"text":"older","copied":"2019-02-16 23:00","pinned":false}]
+===
+=== Asia/Kolkata
+0 export=1970-01-01 05:30 placeholders=1970-01-01 05:30 c
+1774745999 export=2026-03-29 06:29 placeholders=2026-03-29 06:29 c
+1774746000 export=2026-03-29 06:30 placeholders=2026-03-29 06:30 c
+1792889999 export=2026-10-25 06:29 placeholders=2026-10-25 06:29 c
+1792890000 export=2026-10-25 06:30 placeholders=2026-10-25 06:30 c
+1541300399 export=2018-11-04 08:29 placeholders=2018-11-04 08:29 c
+1541300400 export=2018-11-04 08:30 placeholders=2018-11-04 08:30 c
+1550368799 export=2019-02-17 07:29 placeholders=2019-02-17 07:29 c
+1550368800 export=2019-02-17 07:30 placeholders=2019-02-17 07:30 c
+1798757999 export=2027-01-01 04:29 placeholders=2027-01-01 04:29 c
+1798758000 export=2027-01-01 04:30 placeholders=2027-01-01 04:30 c
+1795549020 export=2026-11-25 01:07 placeholders=2026-11-25 01:07 c
+1795563000 export=2026-11-25 05:00 placeholders=2026-11-25 05:00 c
+1800000000 export=2027-01-15 13:30 placeholders=2027-01-15 13:30 c
+0 day=1 Jan 1970
+1774745999 day=29 Mar 2026
+1774746000 day=29 Mar 2026
+1792889999 day=25 Oct 2026
+1792890000 day=25 Oct 2026
+1541300399 day=4 Nov 2018
+1541300400 day=4 Nov 2018
+1550368799 day=17 Feb 2019
+1550368800 day=17 Feb 2019
+1798757999 day=1 Jan 2027
+1798758000 day=1 Jan 2027
+1795549020 day=25 Nov 2026
+1795563000 day=25 Nov 2026
+1800000000 day=15 Jan 2027
+1798757999@1798758000 shown=Today 04:29
+1798757999@1798761600 shown=Today 04:29
+1550368799@1550372400 shown=Today 07:29
+1541300399@1541300400 shown=Today 08:29
+1774745999@1774832400 shown=Yesterday 06:29
+1792889999@1792972800 shown=Yesterday 06:29
+1795549020@1795563000 shown=Today 01:07
+1795549020@1800000000 shown=25 Nov 2026
+0 day=1 de jan. de 1970
+1774745999 day=29 de mar. de 2026
+1774746000 day=29 de mar. de 2026
+1792889999 day=25 de out. de 2026
+1792890000 day=25 de out. de 2026
+1541300399 day=4 de nov. de 2018
+1541300400 day=4 de nov. de 2018
+1550368799 day=17 de fev. de 2019
+1550368800 day=17 de fev. de 2019
+1798757999 day=1 de jan. de 2027
+1798758000 day=1 de jan. de 2027
+1795549020 day=25 de nov. de 2026
+1795563000 day=25 de nov. de 2026
+1800000000 day=15 de jan. de 2027
+1798757999@1798758000 shown=Hoje 04:29
+1798757999@1798761600 shown=Hoje 04:29
+1550368799@1550372400 shown=Hoje 07:29
+1541300399@1541300400 shown=Hoje 08:29
+1774745999@1774832400 shown=Ontem 06:29
+1792889999@1792972800 shown=Ontem 06:29
+1795549020@1795563000 shown=Hoje 01:07
+1795549020@1800000000 shown=25 de nov. de 2026
+old data:
+update_last_check=1792889999 shown=25 Oct 2026
+update due at 1798761600: true
+secret 40 created=1541300399 last_used=1550368800 shown=4 Nov 2018
+clip 7 created=1798757999 first_copied=1774745999 last_used=1798758000 expires_at=None shown=Today 04:29 first=29 Mar 2026 day=1 Jan 2027 older than 30 days: false
+clip 6 created=1550368800 first_copied=0 last_used=0 expires_at=None shown=17 Feb 2019 first=1 Jan 1970 day=17 Feb 2019 older than 30 days: true
+clip 5 created=1795563000 first_copied=0 last_used=0 expires_at=None shown=25 Nov 2026 first=1 Jan 1970 day=25 Nov 2026 older than 30 days: true
+export: [   [     "2027-01-01 04:29",     "newest",     true   ],   [     "2019-02-17 07:30",     "older",     false   ] ]
+backup: [{"text":"newest","copied":"2027-01-01 04:29","pinned":true},{"text":"older","copied":"2019-02-17 07:30","pinned":false}]
+===
