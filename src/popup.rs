@@ -568,7 +568,6 @@ impl ShelfApp {
             }
             if tab_key {
                 pp.tab = if pp.tab == PopupTab::History { PopupTab::Snippets } else { PopupTab::History };
-                pp.folder = None;
                 pp.sel = 0;
                 // egui would also move the focus on Tab: typing goes on in the search field.
                 pp.focus_search = true;
@@ -1462,9 +1461,11 @@ mod tests {
             assert_eq!((pp.tab, pp.folder), (PopupTab::Snippets, Some(folder.0)));
             assert_eq!(app.popup_entries().len(), folder.2, "only that folder's snippets");
             assert_eq!(search_hint(PopupTab::Snippets, app.popup_folder_name().as_deref()), crate::i18n::tf("Search {}", &[&folder.1]));
-            // Choosing History (or Tab) leaves the folder.
+            // Tab goes to History and back to that folder.
             frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
-            assert_eq!(app.popup.as_ref().unwrap().folder, None);
+            assert_eq!(app.popup.as_ref().unwrap().tab, PopupTab::History);
+            frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
+            assert_eq!(app.popup_entries().len(), folder.2, "back on the folder");
         }
 
         fn app_on_folder(ctx: &egui::Context, folder: u64) -> ShelfApp {
