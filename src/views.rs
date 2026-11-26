@@ -200,30 +200,25 @@ impl ShelfApp {
         let left = (until - now) as f32;
         let mut undo = false;
         egui::Area::new(egui::Id::unique("undo-toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -46.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, crate::toast::TOAST_Y))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(th::alpha(pal.bg2, 245))
-                    .stroke(Stroke::new(1.0, th::alpha(pal.primary, 90)))
-                    .corner_radius(CornerRadius::same(18))
-                    .inner_margin(Margin::symmetric(16, 7))
-                    .shadow(egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            crate::icons::show(ui, crate::icons::Icon::Trash, 15.0, pal.weak);
-                            ui.label(RichText::new(crate::i18n::t("Deleted")).color(pal.strong));
-                            ui.label(RichText::new("·").color(pal.weak));
-                            let b = egui::Button::new(RichText::new(crate::i18n::t("Undo")).strong().color(pal.primary)).frame(false);
-                            if ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand).hint("⌘", "Z").clicked() {
-                                undo = true;
-                            }
-                            // How long "Undo" is still offered.
-                            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                            let track = if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) };
-                            th::ring(ui.painter(), r.center(), 6.0, left / crate::undo::UNDO_SECS as f32, track, pal.weak, 1.5);
-                        });
+                // The Slate toast (spec §4.13, `08-01`): its card and shadow come from the theme's
+                // palette (no shadow in High contrast).
+                crate::widgets::toast_frame(&pal).show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (icon, color) = crate::widgets::toast_icon(&pal, crate::widgets::ToastLook::Deleted);
+                        crate::widgets::toast_leading_icon(ui, icon, color);
+                        crate::widgets::toast_text(ui, crate::i18n::t("Deleted"), None);
+                        if crate::widgets::text_button(ui, "Undo", Some(&th::sc("⌘", "Z"))).hint("⌘", "Z").clicked() {
+                            undo = true;
+                        }
+                        // How long "Undo" is still offered.
+                        let (r, _) = ui.allocate_exact_size(vec2(16.0, th::tok::CONTROL_H), Sense::hover());
+                        th::ring(ui.painter(), r.center(), 6.0, left / crate::undo::UNDO_SECS as f32, pal.border_subtle, pal.text_tertiary, 1.5);
                     });
+                });
             });
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         if undo {
@@ -237,7 +232,6 @@ impl ShelfApp {
             forget_focus(ctx, modal_id);
             return;
         }
-        let pal = crate::theme::pal(ctx);
         let wipes_clipboard = self.store.lock().unwrap().settings.clear_system_clipboard;
         let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(470.0);
@@ -246,27 +240,31 @@ impl ShelfApp {
             if wipes_clipboard {
                 ui.label(crate::i18n::t("What is on the system clipboard now is cleared too."));
             }
-            ui.label(RichText::new(crate::i18n::t("This can't be undone.")).strong().color(pal.danger));
-            ui.add_space(10.0);
-            // Cancel (safe, and focused: Enter or Space presses it) … Clear everything (danger)
-            // … Keep pinned, clear the rest.
-            ui.horizontal(|ui| {
-                let cancel = crate::theme::Hint::hint(crate::theme::ghost_button(ui, "Cancel", false), "", "esc");
-                focus_once(ui, modal_id, &cancel);
-                if cancel.clicked() {
-                    self.confirm_clear = false;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::theme::primary_button(ui, "Keep pinned, clear the rest").clicked() {
-                        self.clear_history(true);
-                        self.confirm_clear = false;
-                    }
-                    if crate::theme::ghost_button(ui, "Clear everything", true).clicked() {
-                        self.clear_history(false);
-                        self.confirm_clear = false;
-                    }
-                });
-            });
+            crate::widgets::status(ui, crate::widgets::StatusKind::Danger, crate::i18n::t("This can't be undone."));
+            ui.add_space(8.0);
+            // `07-01`: Clear everything (Danger outline) at the far left, then Cancel and Keep
+            // pinned, clear the rest (Danger fill) in this system's order. Cancel is the safe
+            // default: it has the focus, so Enter or Space presses it.
+            let b = crate::widgets::dialog_buttons(
+                ui,
+                "Cancel",
+                "Keep pinned, clear the rest",
+                crate::widgets::Kind::DangerFill,
+                Some(("Clear everything", crate::widgets::Kind::Danger)),
+            );
+            let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
+            focus_once(ui, modal_id, &cancel);
+            if cancel.clicked() {
+                self.confirm_clear = false;
+            }
+            if b.confirm.clicked() {
+                self.clear_history(true);
+                self.confirm_clear = false;
+            }
+            if b.extra.is_some_and(|r| r.clicked()) {
+                self.clear_history(false);
+                self.confirm_clear = false;
+            }
         });
         if resp.should_close() {
             self.confirm_clear = false;
@@ -303,7 +301,7 @@ pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
     let left = (REVEAL_SECS - (now - shown_at)).clamp(0.0, REVEAL_SECS);
     let secs = left.ceil() as u64;
     let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-    let track = if pal.dark { Color32::from_white_alpha(20) } else { Color32::from_black_alpha(20) };
+    let track = pal.border_subtle;
     crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temp, 2.0);
     ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(11.0), pal.temp);
     resp.on_hover_text(crate::i18n::tf("Hidden again in {} s", &[&secs]));
@@ -351,20 +349,11 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
     }
 }
 
-/// An empty screen that says what to do next: an icon, one bold line, one helper line, then
-/// any buttons (`actions`), all centered. Same look as the Secrets screen with nothing chosen.
-pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
-    let weak = ui.visuals().weak_text_color();
-    ui.vertical_centered(|ui| {
-        crate::icons::show(ui, icon, 40.0, color);
-        ui.add_space(4.0);
-        ui.add(egui::Label::new(RichText::new(title).strong()).wrap());
-        if !helper.is_empty() {
-            ui.add(egui::Label::new(RichText::new(helper).color(weak)).wrap());
-        }
-        ui.add_space(8.0);
-        centered_row(ui, egui::Id::unique(("empty-actions", title)), actions);
-    });
+/// An empty screen that says what to do next: `widgets::empty_state` (a 24-point line icon in
+/// `text_tertiary`, a Heading title, one helper line, then the actions, centred). `color` was the
+/// icon's tint before Slate; the icon is quiet now.
+pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, _color: Color32, title: &str, helper: &str, actions: impl FnOnce(&mut egui::Ui)) {
+    crate::widgets::empty_state(ui, icon, title, helper, actions);
 }
 
 /// Shows whether macOS lets us paste for the person, with buttons to fix it.
@@ -494,15 +483,12 @@ pub fn short_dur(s: u64) -> String {
     }
 }
 
-/// Height of a section header (the spec's 28 points).
-pub const SECTION_HEADER_H: f32 = 28.0;
-
-/// The one section header of the app (#36), for every list and folding part: the label in
-/// capitals with a little letter spacing, in its color (PINNED in amber, the rest weak), a
-/// hairline that fades out to the right, and the count at the right when there is one.
-/// The text goes through `t` and is shown in capitals.
-pub fn section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Option<usize>) -> egui::Response {
-    paint_section_header(ui, text, color, count, None)
+/// The one section header of the app (#36): `widgets::section_heading`, in sentence case
+/// ("Pinned", "Recent": the callers still pass the old capitals, which keep their translations),
+/// `Caption` Medium in `text_tertiary`, no rule. Counts and colours go (spec §4.4: counts live in
+/// the sidebar from phase 3); `color` and `count` are kept for the callers' sake.
+pub fn section_header(ui: &mut egui::Ui, text: &str, _color: Color32, _count: Option<usize>) -> egui::Response {
+    crate::widgets::section_heading(ui, &spoken_case(crate::i18n::t(text)))
 }
 
 /// "RECENTLY USED" as a screen reader should say it: "Recently used" (written in capitals,
@@ -513,61 +499,19 @@ pub fn spoken_case(text: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-/// The same header with a chevron that turns as it opens (`openness` from 0 shut to 1
-/// open); it is clickable.
-fn paint_section_header(ui: &mut egui::Ui, text: &str, color: Color32, count: Option<usize>, openness: Option<f32>) -> egui::Response {
-    // Read out as the word it is; painted in capitals with the letter spacing (#41).
-    let text = crate::i18n::t(text).to_uppercase();
-    let name = spoken_case(&text);
-    let pal = crate::theme::pal(ui.ctx());
-    let sense = if openness.is_some() { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), SECTION_HEADER_H), sense);
-    // Lit when hovered, or focused from the keyboard (Space / Enter toggles it, as egui's
-    // collapsing header did).
-    let hover = openness.is_some() && (resp.hovered() || resp.has_focus());
-    let color = if hover { crate::theme::lerp(color, pal.strong, 0.5) } else { color };
-    let p = ui.painter();
-    let cy = rect.center().y;
-    let mut left = rect.left() + 6.0;
-    if let Some(t) = openness {
-        // ▸ turning to ▾ (0 to 90 degrees).
-        let c = pos2(left + 4.0, cy);
-        let a = t * std::f32::consts::FRAC_PI_2;
-        let rot = |x: f32, y: f32| c + vec2(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
-        p.add(egui::Shape::convex_polygon(vec![rot(-2.5, -4.0), rot(3.5, 0.0), rot(-2.5, 4.0)], color, Stroke::NONE));
-        left += 16.0;
-    }
-    let mut job = egui::text::LayoutJob::default();
-    job.append(&text, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(11.0), color, extra_letter_spacing: 1.2, ..Default::default() });
-    let galley = p.layout_job(job);
-    let tr = egui::Rect::from_min_size(pos2(left, cy - galley.size().y / 2.0), galley.size());
-    p.galley(tr.min, galley, color);
-    let line_end = match count {
-        Some(n) => p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, n.to_string(), egui::FontId::monospace(11.0), pal.weak).left() - 10.0,
-        None => rect.right() - 8.0,
-    };
-    if line_end > tr.right() + 20.0 {
-        crate::theme::fade_line(p, pos2(tr.right() + 10.0, cy), pos2(line_end, cy), crate::theme::alpha(color, 90));
-    }
-    if let Some(t) = openness {
-        // Its name is the word as written ("Pinned", not "P I N N E D": the spacing is drawn).
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, ui.is_enabled(), t > 0.5, &name));
-        crate::theme::focus_ring(p, &resp, rect, 6);
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &name));
-        resp
-    }
-}
-
 /// A part that folds away under a section header with a chevron (#36), in place of egui's
-/// own collapsing header. The open state is kept under `id_salt`.
+/// own collapsing header: the Slate disclosure (`widgets::disclosure_header`, 32 high, Space /
+/// Enter toggles it). The open state is kept under `id_salt`; the text goes through `t`.
 pub fn fold_section<R>(ui: &mut egui::Ui, id_salt: &str, text: &str, count: Option<usize>, default_open: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
     let id = ui.make_persistent_id(id_salt);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
     let openness = state.openness(ui.ctx());
-    let weak = crate::theme::pal(ui.ctx()).weak;
-    if paint_section_header(ui, text, weak, count, Some(openness)).clicked() {
+    let text = crate::i18n::t(text);
+    let label = match count {
+        Some(n) => format!("{text}  {n}"),
+        None => text.to_string(),
+    };
+    if crate::widgets::disclosure_header(ui, &label, openness).clicked() {
         state.toggle(ui);
     }
     state.show_body_unindented(ui, add).map(|r| r.inner)
@@ -586,42 +530,42 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
     parts.join(" · ")
 }
 
-/// A small tinted tag. The text is shown as given (it can be a folder's or a language's name),
-/// so pass interface words through `t` / `tc`.
+/// A small tag: `widgets::badge`, its kind picked by the colour the callers pass (the palette's,
+/// or the old fixed, pinned / temporary / secret / danger / success colour; the accent; anything
+/// else is neutral). The text is shown as given (it can be a folder's or a language's name), so
+/// pass interface words through `t` / `tc`.
 pub fn badge(ui: &mut egui::Ui, text: &str, col: Color32) {
-    let pal = crate::theme::pal(ui.ctx());
-    let fill = badge_fill(col);
-    // The badge sits on a panel (bg1); its text must stay readable on the tint (#53).
-    let text_col = badge_text(col, crate::theme::over(fill, pal.bg1), &pal);
-    egui::Frame::new()
-        .fill(fill)
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(text_col));
-        });
+    let kind = badge_kind(col, &crate::theme::pal(ui.ctx()));
+    crate::widgets::badge(ui, text, kind);
 }
 
-/// A badge's tint.
-pub(crate) fn badge_fill(col: Color32) -> Color32 {
-    col.gamma_multiply(0.18)
+/// The Slate badge kind for a colour a caller passes to `badge`.
+pub(crate) fn badge_kind(col: Color32, pal: &crate::theme::Pal) -> crate::widgets::BadgeKind {
+    use crate::widgets::BadgeKind;
+    if col == pal.pinned || col == crate::app::PIN {
+        BadgeKind::Pinned
+    } else if col == pal.temporary || col == crate::app::PRIVATE {
+        BadgeKind::Temporary
+    } else if col == pal.secret || col == crate::app::SECRET {
+        BadgeKind::Secret
+    } else if col == pal.danger {
+        BadgeKind::Danger
+    } else if col == pal.success {
+        BadgeKind::Success
+    } else if col == pal.accent_fill || col == pal.accent_text {
+        BadgeKind::Accent
+    } else {
+        BadgeKind::Neutral
+    }
 }
 
-/// A badge's text color on its (opaque, composed) tint: its own color, darkened in the light
-/// theme (or lightened in the dark one) only as far as 4.5:1 needs.
-pub(crate) fn badge_text(col: Color32, fill: Color32, pal: &crate::theme::Pal) -> Color32 {
-    crate::theme::readable_on(col, fill, pal)
-}
 
-
-
-
-
-/// The quiet "a new version is out" dot (#74), on the Settings tab and beside About. Ringed in
-/// the bar's color so it stays a separate dot on the tab's pill.
+/// The quiet "a new version is out" dot (#74), on the Settings tab and beside About: the 6-point
+/// `accent_fill` dot (`widgets::update_dot`), ringed in the bar's colour so it stays a separate
+/// dot on the tab's pill.
 pub(crate) fn update_dot_at(p: &egui::Painter, center: egui::Pos2, pal: &crate::theme::Pal) {
-    p.circle_filled(center, 4.5, pal.bg1);
-    p.circle_filled(center, 3.2, pal.primary);
+    p.circle_filled(center, 4.5, pal.surface);
+    crate::widgets::update_dot(p, center);
 }
 
 /// Width of a tab drawn as its icon alone.
@@ -726,7 +670,7 @@ fn saving_pill(ui: &mut egui::Ui, on: bool, label: bool) -> egui::Response {
     let h = th::anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     let rect = if resp.is_pointer_button_down_on() { rect.translate(vec2(0.0, 1.0)) } else { rect };
     let p = ui.painter();
-    let hover_fill = if pal.dark { Color32::from_white_alpha(14) } else { Color32::from_black_alpha(10) };
+    let hover_fill = pal.hover;
     p.rect_filled(rect, CornerRadius::same(13), th::alpha(pal.bg0, 160));
     p.rect_filled(rect, CornerRadius::same(13), th::lerp(Color32::TRANSPARENT, hover_fill, h));
     p.rect_stroke(rect, CornerRadius::same(13), Stroke::new(1.0, th::lerp(pal.hair_strong, pal.weak, h)), egui::StrokeKind::Inside);
@@ -772,7 +716,7 @@ fn paused_note(ui: &mut egui::Ui) -> egui::Response {
     let text = crate::i18n::t("Paused: new copies aren't saved");
     let g = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(11.5), pal.temp);
     let (rect, resp) = ui.allocate_exact_size(vec2(12.0 + g.size().x, 14.0), Sense::click());
-    let col = if resp.hovered() { pal.strong } else { th::readable_on(pal.temp, pal.bg0, &pal) };
+    let col = if resp.hovered() { pal.strong } else { pal.temporary };
     ui.painter().circle_stroke(pos2(rect.left() + 4.0, rect.center().y), 3.0, Stroke::new(1.2, col));
     ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(11.5), col);
     th::accessible(ui, &resp, rect.expand2(vec2(3.0, 2.0)), 4, egui::Role::Button, text, None);
@@ -1052,17 +996,19 @@ mod tests {
         let mut cancelled = false;
         let mut out = ctx.run_ui(input, |ui| {
             egui::Modal::new(id).show(ui.ctx(), |ui| {
-                let cancel = crate::theme::ghost_button(ui, "Cancel", false);
-                super::focus_once(ui, id, &cancel);
-                cancelled = cancel.clicked();
-                let _ = crate::theme::ghost_button(ui, "Clear everything", true);
+                // As `clear_dialog` draws its buttons (the confirm comes before or after Cancel
+                // by system; Cancel keeps the focus either way).
+                let b = crate::widgets::dialog_buttons(ui, "Cancel", "Keep pinned, clear the rest", crate::widgets::Kind::DangerFill, Some(("Clear everything", crate::widgets::Kind::Danger)));
+                super::focus_once(ui, id, &b.cancel);
+                cancelled = b.cancel.clicked();
+                assert!(!b.confirm.clicked() && !b.extra.unwrap().clicked(), "Enter presses only Cancel");
             });
         });
         out.textures_delta.clear();
         cancelled
     }
 
-    /// #36: one header for every section, 28 points high, and a folding part that shows its
+    /// #36: one header for every section, 24 points high (Slate), and a folding part that shows its
     /// body only when open (and opens on a click on its header).
     #[test]
     fn section_header_and_fold() {
@@ -1074,13 +1020,13 @@ mod tests {
                 let top = ui.cursor().top();
                 out.1 = super::fold_section(ui, "closed", "Code", None, false, |_| 1);
                 out.2 = super::fold_section(ui, "open", "Details", None, true, |_| 2);
-                out.3 = egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), egui::vec2(ui.available_width(), super::SECTION_HEADER_H));
+                out.3 = egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), egui::vec2(ui.available_width(), crate::theme::tok::SECTION_HEADER_H));
             });
             full.textures_delta.clear();
             out
         };
         let (h, closed, open, header) = run(&ctx, egui::RawInput::default());
-        assert_eq!(h, super::SECTION_HEADER_H);
+        assert_eq!(h, crate::theme::tok::SECTION_HEADER_H);
         assert_eq!(closed, None);
         assert_eq!(open, Some(2));
         // A click on the closed part's header opens it.

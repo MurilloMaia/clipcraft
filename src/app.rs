@@ -637,15 +637,17 @@ pub struct ShelfApp {
     pub(crate) close_hint: bool,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
+    /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
+    pub(crate) gallery: bool,
+    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
+    pub(crate) demo_toast: Option<String>,
 }
 
 impl ShelfApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool) -> Self {
         let ctx = cc.egui_ctx.clone();
-        // Symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
-        if !cfg!(target_os = "macos") {
-            ctx.set_fonts(crate::fonts::with_symbols());
-        }
+        // Inter on every system; symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
+        crate::theme::install_fonts(&ctx);
         crate::theme::apply_style(&ctx);
         crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(screenshot.is_some(), std::env::var_os("CLIPCRAFT_TAB").as_deref()));
 
@@ -742,6 +744,8 @@ impl ShelfApp {
             min_size_sent: None,
             close_hint: false,
             updates: Default::default(),
+            gallery: screenshot.is_some() && std::env::var("CLIPCRAFT_GALLERY").as_deref() == Ok("1"),
+            demo_toast: screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_TOAST").ok()),
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -994,6 +998,40 @@ impl ShelfApp {
     }
 
     /// Is "Undo" still offered? Not after its 5 s, and never once the history was cleared.
+    /// Check pictures only (CLIPCRAFT_TOAST): keep a success, info or error toast, or the
+    /// "Deleted · Undo" toast of a real deletion of a sample item, on screen until the picture.
+    fn demo_toasts(&mut self, ctx: &egui::Context) {
+        let Some(which) = self.demo_toast.clone() else { return };
+        let now = ctx.input(|i| i.time);
+        for kind in which.split(',') {
+            match kind {
+                "undo" if self.undo.is_none() && self.frames > 2 => {
+                    let id = self.store.lock().unwrap().clips.iter().find(|c| !c.pinned).map(|c| c.id);
+                    if let Some(id) = id {
+                        self.delete_clip(ctx, id);
+                    }
+                    self.demo_toast = Some(which.replace("undo", "undone"));
+                }
+                "undone" => {
+                    if let Some(u) = &mut self.undo {
+                        u.until = now + 3600.0;
+                    }
+                }
+                "success" | "info" | "error" if self.toast.is_none() => {
+                    match kind {
+                        "success" => self.toast(ctx, crate::i18n::t("Copied")),
+                        "info" => self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved")),
+                        _ => self.toast_error(ctx, crate::i18n::t("Couldn't reach the clipboard"), Some("The operation couldn't be completed (os error 35)".into())),
+                    }
+                    if let Some(t) = &mut self.toast {
+                        t.until = now + 3600.0;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
         self.undo.as_ref().is_some_and(|u| self.undo_open_for(u, ctx))
     }
@@ -1652,6 +1690,11 @@ impl eframe::App for ShelfApp {
             return;
         }
         crate::theme::background(ui, ui.max_rect());
+        if self.gallery {
+            crate::widgets::gallery(ui);
+            return;
+        }
+        self.demo_toasts(&ctx);
         self.global_keys(&ctx);
         self.top_bar(ui);
         self.status_bar(ui);

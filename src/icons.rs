@@ -26,6 +26,10 @@ icon_set! {
     File, Ban, Keyboard, Shield, Sliders, Info, Sun, Moon, Auto, Search, Check, Close,
     Clipboard, Folder, Palette, Plus, Minus, Copy, History, Snippet, Key, Stack, Bookmark,
     Code, Warning,
+    // The rest of the Slate set (docs/wireframes/png/00-design-system/00-04-icons.png).
+    EyeOff, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, Paste, More, Pause, Play,
+    External, Window, Panel, Undo, Import, Export, Link, Funnel, Contrast, Rows, Menubar, Help,
+    Wifi, Wrench, Indent, Dot, Square, App,
 }
 
 impl Icon {
@@ -68,6 +72,33 @@ impl Icon {
             Icon::Key => "🔑",
             Icon::Bookmark => "🔖",
             Icon::Warning => "⚠",
+            Icon::EyeOff => "🙈",
+            Icon::ChevronRight => "›",
+            Icon::ChevronLeft => "‹",
+            Icon::ChevronDown => "▾",
+            Icon::ChevronUp => "▴",
+            Icon::Paste => "📋",
+            Icon::More => "⋯",
+            Icon::Pause => "⏸",
+            Icon::Play => "▶",
+            Icon::External => "↗",
+            Icon::Window => "🗔",
+            Icon::Panel => "◨",
+            Icon::Undo => "↩",
+            Icon::Import => "📥",
+            Icon::Export => "📤",
+            Icon::Link => "🔗",
+            Icon::Funnel => "🔻",
+            Icon::Contrast => "◑",
+            Icon::Rows => "▤",
+            Icon::Menubar => "▔",
+            Icon::Help => "❓",
+            Icon::Wifi => "📶",
+            Icon::Wrench => "🔧",
+            Icon::Indent => "⇥",
+            Icon::Dot => "•",
+            Icon::Square => "□",
+            Icon::App => "🖥",
         }
     }
 }
@@ -91,7 +122,8 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
     let s = rect.width().min(rect.height()) / 16.0;
     let o = rect.center() - vec2(8.0, 8.0) * s;
     let at = |x: f32, y: f32| -> Pos2 { o + vec2(x, y) * s };
-    let w = (1.4 * s).max(1.0);
+    // STROKE_ICON (spec §2.1).
+    let w = (1.5 * s).max(1.0);
     let st = Stroke::new(w, color);
     let line = |pts: &[(f32, f32)]| {
         p.add(Shape::line(pts.iter().map(|(x, y)| at(*x, *y)).collect(), st));
@@ -203,7 +235,7 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
             line(&[(4.5, 8.0), (11.5, 8.0)]);
             line(&[(4.5, 10.5), (9.0, 10.5)]);
         }
-        Icon::Menu | Icon::Stack => {
+        Icon::Menu => {
             line(&[(2.5, 4.0), (13.5, 4.0)]);
             line(&[(2.5, 8.0), (13.5, 8.0)]);
             line(&[(2.5, 12.0), (13.5, 12.0)]);
@@ -276,7 +308,7 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
             line(&[(3.8, 3.8), (12.2, 12.2)]);
             line(&[(12.2, 3.8), (3.8, 12.2)]);
         }
-        Icon::Clipboard => {
+        Icon::Clipboard | Icon::App => {
             rrect(3.0, 3.0, 13.0, 14.5, 1.5);
             rrect(5.8, 1.5, 10.2, 4.3, 1.0);
             line(&[(5.5, 8.0), (10.5, 8.0)]);
@@ -321,6 +353,132 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
             line(&[(8.0, 6.0), (8.0, 9.6)]);
             dot(8.0, 11.7, 0.9);
         }
+        Icon::Stack => {
+            closed(&[(8.0, 2.2), (14.0, 5.2), (8.0, 8.2), (2.0, 5.2)]);
+            line(&[(2.0, 8.2), (8.0, 11.2), (14.0, 8.2)]);
+            line(&[(2.0, 11.2), (8.0, 14.2), (14.0, 11.2)]);
+        }
+        Icon::EyeOff => {
+            let top: Vec<(f32, f32)> = (0..=12).map(|i| {
+                let t = i as f32 / 12.0;
+                (1.8 + 12.4 * t, 8.0 - 4.2 * (std::f32::consts::PI * t).sin())
+            }).collect();
+            let bottom: Vec<(f32, f32)> = top.iter().rev().map(|(x, y)| (*x, 16.0 - *y)).collect();
+            let mut all = top;
+            all.extend(bottom);
+            closed(&all);
+            circle(8.0, 8.0, 2.0);
+            line(&[(2.5, 2.5), (13.5, 13.5)]);
+        }
+        Icon::ChevronRight => line(&[(6.0, 3.5), (10.5, 8.0), (6.0, 12.5)]),
+        Icon::ChevronLeft => line(&[(10.0, 3.5), (5.5, 8.0), (10.0, 12.5)]),
+        Icon::ChevronDown => line(&[(3.5, 6.0), (8.0, 10.5), (12.5, 6.0)]),
+        Icon::ChevronUp => line(&[(3.5, 10.0), (8.0, 5.5), (12.5, 10.0)]),
+        Icon::Paste => {
+            rrect(3.0, 3.0, 13.0, 14.5, 1.5);
+            rrect(5.8, 1.5, 10.2, 4.3, 1.0);
+        }
+        Icon::More => {
+            for x in [3.8, 8.0, 12.2] {
+                dot(x, 8.0, 1.15);
+            }
+        }
+        Icon::Pause => {
+            line(&[(5.8, 3.5), (5.8, 12.5)]);
+            line(&[(10.2, 3.5), (10.2, 12.5)]);
+        }
+        Icon::Play => closed(&[(5.0, 3.2), (12.8, 8.0), (5.0, 12.8)]),
+        Icon::External => {
+            line(&[(7.0, 3.0), (3.0, 3.0), (3.0, 13.0), (13.0, 13.0), (13.0, 9.0)]);
+            line(&[(9.0, 3.0), (13.0, 3.0), (13.0, 7.0)]);
+            line(&[(13.0, 3.0), (7.5, 8.5)]);
+        }
+        Icon::Window => {
+            rrect(2.0, 3.0, 14.0, 13.0, 1.5);
+            line(&[(2.0, 6.0), (14.0, 6.0)]);
+        }
+        Icon::Panel => {
+            rrect(2.0, 3.0, 14.0, 13.0, 1.5);
+            line(&[(9.5, 3.0), (9.5, 13.0)]);
+        }
+        Icon::Undo => {
+            line(&[(5.6, 3.4), (3.0, 6.0), (5.6, 8.6)]);
+            line(&[(3.0, 6.0), (9.5, 6.0)]);
+            arc(9.5, 9.5, 3.5, -90.0, 90.0);
+            line(&[(9.5, 13.0), (6.0, 13.0)]);
+        }
+        Icon::Import => {
+            line(&[(8.0, 2.5), (8.0, 10.5)]);
+            line(&[(4.5, 7.0), (8.0, 10.5), (11.5, 7.0)]);
+            line(&[(3.0, 13.5), (13.0, 13.5)]);
+        }
+        Icon::Export => {
+            line(&[(8.0, 11.0), (8.0, 3.0)]);
+            line(&[(4.5, 6.5), (8.0, 3.0), (11.5, 6.5)]);
+            line(&[(3.0, 13.5), (13.0, 13.5)]);
+        }
+        Icon::Link => {
+            // Two links of a chain at 45 degrees, overlapping in the middle.
+            let d = std::f32::consts::FRAC_1_SQRT_2;
+            for (cx, cy) in [(5.9, 10.1), (10.1, 5.9)] {
+                let (h, r) = (1.9, 2.3);
+                let mut pts = Vec::new();
+                for (end, a0) in [(1.0_f32, -90.0_f32), (-1.0, 90.0)] {
+                    let (ex, ey) = (cx + d * h * end, cy - d * h * end);
+                    for k in 0..=9 {
+                        let a = (a0 + 180.0 * k as f32 / 9.0 - 45.0).to_radians();
+                        pts.push((ex + r * a.cos(), ey + r * a.sin()));
+                    }
+                }
+                closed(&pts);
+            }
+        }
+        Icon::Funnel => closed(&[(2.5, 3.0), (13.5, 3.0), (9.3, 8.4), (9.3, 13.2), (6.7, 11.9), (6.7, 8.4)]),
+        Icon::Contrast => {
+            circle(8.0, 8.0, 5.8);
+            // Right half filled.
+            let pts: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let a = (-90.0 + 180.0 * i as f32 / 16.0).to_radians();
+                    at(8.0 + 5.8 * a.cos(), 8.0 + 5.8 * a.sin())
+                })
+                .collect();
+            p.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+        }
+        Icon::Rows => {
+            rrect(2.5, 3.0, 13.5, 7.2, 1.0);
+            rrect(2.5, 8.8, 13.5, 13.0, 1.0);
+        }
+        Icon::Menubar => {
+            rrect(2.0, 3.0, 14.0, 13.0, 1.5);
+            p.rect_filled(Rect::from_min_max(at(2.0, 3.0), at(14.0, 6.0)), egui::CornerRadius::same((1.5 * s).round() as u8), color);
+        }
+        Icon::Help => {
+            circle(8.0, 8.0, 6.0);
+            arc(8.0, 6.4, 2.1, 180.0, 400.0);
+            line(&[(9.6, 7.75), (8.0, 8.9), (8.0, 9.8)]);
+            dot(8.0, 11.8, 0.9);
+        }
+        Icon::Wifi => {
+            for r in [3.0, 6.0, 9.0] {
+                arc(8.0, 13.0, r, 225.0, 315.0);
+            }
+            dot(8.0, 12.6, 1.1);
+        }
+        Icon::Wrench => {
+            arc(10.6, 5.4, 3.3, 95.0, 345.0);
+            line(&[(2.6, 12.0), (7.7, 6.9)]);
+            line(&[(4.0, 13.4), (9.1, 8.3)]);
+            line(&[(2.6, 12.0), (4.0, 13.4)]);
+        }
+        Icon::Indent => {
+            line(&[(2.5, 3.5), (13.5, 3.5)]);
+            line(&[(7.5, 8.0), (13.5, 8.0)]);
+            line(&[(2.5, 12.5), (13.5, 12.5)]);
+            line(&[(2.5, 6.0), (5.0, 8.0), (2.5, 10.0)]);
+        }
+        Icon::Dot => circle(8.0, 8.0, 2.4),
+        Icon::Square => rrect(3.5, 3.5, 12.5, 12.5, 1.0),
     }
 }
 
@@ -348,6 +506,63 @@ mod tests {
         }
         assert_eq!(Icon::ALL.last().map(|i| *i as usize + 1), Some(Icon::ALL.len()));
         assert!(Icon::ALL.iter().all(|i| !i.glyph().is_empty()));
+    }
+
+    /// The Slate set of `00-04-icons.png` is all here (by its names in the frame).
+    #[test]
+    fn the_slate_icon_set_is_complete() {
+        use Icon::*;
+        let frame = [
+            History, Snippet, Lock, Sliders, Search, Pin, Trash, Eye, EyeOff, Plus, Minus, Close, Check, ChevronRight,
+            ChevronLeft, ChevronDown, ChevronUp, Folder, Image, Text, Code, Timer, Copy, Paste, More, Info, Warning,
+            Pause, Play, External, Keyboard, Window, Panel, Undo, Palette, Shield, Ban, Menu, File, Popup, Import,
+            Export, Pencil, Sun, Moon, Square, Gear, Bookmark, Stack, Wifi, App, Help, Link, Wrench, Menubar, Funnel,
+            Contrast, Indent, Rows, Dot,
+        ];
+        assert_eq!(frame.len(), 60, "the frame's six rows of ten");
+        for icon in frame {
+            assert!(Icon::ALL.contains(&icon));
+        }
+    }
+
+    /// Every icon draws as lines (shapes, never a text glyph that could fall back to an emoji or
+    /// a box), inside its square, at 16 and 24 points; and in Icons → Emoji mode its glyph is in
+    /// a font the app installs, so it never shows as an empty box.
+    #[test]
+    fn every_icon_renders_as_lines_and_its_emoji_is_covered() {
+        use eframe::egui::{self, Shape, epaint::text::{Fonts, TextOptions}};
+        fn flatten(s: &Shape, out: &mut Vec<Shape>) {
+            match s {
+                Shape::Vec(v) => v.iter().for_each(|s| flatten(s, out)),
+                other => out.push(other.clone()),
+            }
+        }
+        let ctx = egui::Context::default();
+        for size in [16.0, 24.0] {
+            for icon in Icon::ALL {
+                let rect = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(size, size));
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::paint(ui.painter(), *icon, rect, egui::Color32::WHITE));
+                out.textures_delta.clear();
+                let mut shapes = Vec::new();
+                out.shapes.iter().for_each(|c| flatten(&c.shape, &mut shapes));
+                assert!(!shapes.is_empty(), "{icon:?} draws nothing");
+                assert!(!shapes.iter().any(|s| matches!(s, Shape::Text(_))), "{icon:?} draws text");
+                let bounds = shapes.iter().map(|s| s.visual_bounding_rect()).fold(egui::Rect::NOTHING, |a, b| a.union(b));
+                assert!(rect.expand(1.5).contains_rect(bounds), "{icon:?} at {size} leaves its square: {bounds:?}");
+            }
+        }
+        let mut fonts = Fonts::new(TextOptions::default(), crate::fonts::definitions(true));
+        for icon in Icon::ALL {
+            for c in icon.glyph().chars() {
+                assert!(fonts.has_glyph(&egui::FontId::proportional(13.0), c), "{icon:?}: no font has U+{:04X} {c}", c as u32);
+            }
+        }
+        // Emoji mode draws the glyph as text instead.
+        super::set_use_emoji(&ctx, true);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(16.0, 16.0));
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::paint(ui.painter(), Icon::Pause, rect, egui::Color32::WHITE));
+        out.textures_delta.clear();
+        assert!(out.shapes.iter().any(|c| matches!(c.shape, Shape::Text(_))));
     }
 }
 
