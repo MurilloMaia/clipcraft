@@ -234,12 +234,107 @@ fn blocks<'a>(s: &'a str, tag: &str) -> Vec<&'a str> {
     out
 }
 
-/// Read a snippets file exported from Clipy (folders → snippets with title and content).
-/// Also accepts ClipCraft's own JSON export.
-pub fn read_snippets_file(path: &Path) -> Result<Vec<Folder>, String> {
+// ------------------------------------------------------------------ ClipCraft's own files
+
+/// The key a picture snippet's PNG is kept under in an export (base64), next to its `image`
+/// size. Files without it (made before #120) still import; their pictures just stay behind.
+const PNG_KEY: &str = "png_base64";
+
+/// A snippets file as read: its folders, and the pictures that came with their picture snippets.
+#[derive(Debug, Default)]
+pub struct SnippetsFile {
+    pub folders: Vec<Folder>,
+    /// PNG bytes by the snippet's id in `folders`. Snippet ids are numbered from 1 as the file is
+    /// read (they are file-local: `merge_folders` gives every snippet a fresh one).
+    pub pictures: std::collections::HashMap<u64, Vec<u8>>,
+}
+
+impl From<Vec<Folder>> for SnippetsFile {
+    fn from(folders: Vec<Folder>) -> Self {
+        Self { folders, pictures: Default::default() }
+    }
+}
+
+/// The PNG of a picture snippet: its file in the data folder, else the decoded picture in memory.
+fn snippet_png(store: &Store, id: u64) -> Option<Vec<u8>> {
+    if let Some(bytes) = store.image_path(id).and_then(|p| std::fs::read(p).ok()) {
+        return Some(bytes);
+    }
+    let img = store.images.get(&id)?;
+    let buf = image::RgbaImage::from_raw(img.0 as u32, img.1 as u32, img.2.clone())?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    buf.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+/// `folders` as JSON, the way an export and a backup write them: each folder with its snippets,
+/// and each picture snippet with its PNG under `PNG_KEY`. (Snippets never hold secret values.)
+pub fn folders_json(store: &Store, folders: &[Folder]) -> serde_json::Value {
+    use base64::Engine;
+    let mut v = serde_json::to_value(folders).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
+    let Some(list) = v.as_array_mut() else { return v };
+    for (f, fv) in folders.iter().zip(list.iter_mut()) {
+        let Some(snips) = fv.get_mut("snippets").and_then(|x| x.as_array_mut()) else { continue };
+        for (sn, sv) in f.snippets.iter().zip(snips.iter_mut()) {
+            if sn.image.is_none() {
+                continue;
+            }
+            if let (Some(png), Some(obj)) = (snippet_png(store, sn.id), sv.as_object_mut()) {
+                obj.insert(PNG_KEY.into(), base64::engine::general_purpose::STANDARD.encode(png).into());
+            }
+        }
+    }
+    v
+}
+
+/// ClipCraft's export of `folders` (a JSON list of folders, read back by `read_snippets_file`).
+pub fn export_json(store: &Store, folders: &[Folder]) -> Result<Vec<u8>, String> {
+    serde_json::to_vec_pretty(&folders_json(store, folders)).map_err(|e| e.to_string())
+}
+
+/// Folders from ClipCraft's JSON: an export (a list of folders) or the `snippets` of a backup.
+/// Each snippet gets a file-local id, and the picture it carries goes to `pictures`.
+fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, String> {
+    use base64::Engine;
+    let mut out = SnippetsFile::default();
+    let mut next = 1;
+    for mut fv in list {
+        let mut pictures = Vec::new();
+        if let Some(snips) = fv.get_mut("snippets").and_then(|x| x.as_array_mut()) {
+            for sv in snips.iter_mut() {
+                let png = sv.as_object_mut().and_then(|o| o.remove(PNG_KEY));
+                pictures.push(png.and_then(|p| p.as_str().and_then(|b| base64::engine::general_purpose::STANDARD.decode(b.trim()).ok())));
+            }
+        }
+        let mut f: Folder = serde_json::from_value(fv).map_err(|e| e.to_string())?;
+        for (sn, png) in f.snippets.iter_mut().zip(pictures) {
+            sn.id = next;
+            next += 1;
+            if let Some(png) = png {
+                out.pictures.insert(sn.id, png);
+            }
+        }
+        out.folders.push(f);
+    }
+    Ok(out)
+}
+
+/// Read a snippets file: ClipCraft's own JSON export, the snippets of a ClipCraft backup (and
+/// nothing else from it: no history, settings or secrets), or Clipy's XML export (folders →
+/// snippets with title and content).
+pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    if text.trim_start().starts_with('[') {
-        return serde_json::from_str::<Vec<Folder>>(&text).map_err(|e| e.to_string());
+    let start = text.trim_start();
+    if start.starts_with('[') {
+        let list: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        return folders_from_json(list);
+    }
+    if start.starts_with('{') {
+        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        return match v.get_mut("snippets").map(serde_json::Value::take) {
+            Some(serde_json::Value::Array(list)) => folders_from_json(list),
+            _ => Err(crate::i18n::t("No folders or snippets were found in that file.").to_string()),
+        };
     }
     let mut folders = Vec::new();
     for f in blocks(&text, "folder") {
@@ -260,7 +355,7 @@ pub fn read_snippets_file(path: &Path) -> Result<Vec<Folder>, String> {
     if folders.is_empty() {
         Err(crate::i18n::t("No folders or snippets were found in that file.").to_string())
     } else {
-        Ok(folders)
+        Ok(folders.into())
     }
 }
 
@@ -334,7 +429,8 @@ fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
 /// Either way a snippet that is already in the target folder is skipped, every new item gets a
 /// fresh id, and a shortcut that something else already uses is left empty, so an export read
 /// back in never makes two folders or snippets answer the same keys.
-pub fn merge_folders(store: &mut Store, folders: Vec<Folder>, into: Option<u64>) -> Imported {
+pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -> Imported {
+    let SnippetsFile { folders, mut pictures } = file;
     let mut out = Imported::default();
     let mut used = shortcuts_in_use(store);
     let into = into.filter(|id| store.folders.iter().any(|f| f.id == *id));
@@ -357,7 +453,9 @@ pub fn merge_folders(store: &mut Store, folders: Vec<Folder>, into: Option<u64>)
                         out.skipped += 1;
                         continue;
                     }
+                    let png = pictures.remove(&sn.id);
                     sn.id = store.new_id();
+                    save_picture(store, &mut sn, png);
                     claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
                     store.folders.last_mut().unwrap().snippets.push(sn);
                     out.snippets += 1;
@@ -370,7 +468,9 @@ pub fn merge_folders(store: &mut Store, folders: Vec<Folder>, into: Option<u64>)
                 out.skipped += 1;
                 continue;
             }
+            let png = pictures.remove(&sn.id);
             sn.id = store.new_id();
+            save_picture(store, &mut sn, png);
             claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
             store.folders[ti].snippets.push(sn);
             out.snippets += 1;
@@ -378,6 +478,40 @@ pub fn merge_folders(store: &mut Store, folders: Vec<Folder>, into: Option<u64>)
     }
     store.touch();
     out
+}
+
+/// Save the picture that came with an imported picture snippet as `images/<its new id>.png`
+/// (and keep it decoded, like a picture just added). A picture that isn't a readable PNG is
+/// dropped: the snippet comes in with its size only, as from a file made before #120.
+fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
+    let Some(png) = png.filter(|_| sn.image.is_some()) else { return };
+    let Some(img) = decode_picture(&png) else { return };
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    if let Some(path) = store.image_path(sn.id) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if img.save(&path).is_err() {
+            return;
+        }
+    }
+    sn.image = Some((w, h));
+    store.images.insert(sn.id, std::sync::Arc::new((w, h, img.into_raw())));
+}
+
+/// The most pixels an imported picture may have (an 8K screen has 33 million). A PNG compresses
+/// a plain picture to almost nothing, so without this a small file could ask for gigabytes.
+const MAX_PICTURE_PIXELS: u64 = 50_000_000;
+
+/// An imported PNG as RGBA, if it is one and not larger than `MAX_PICTURE_PIXELS`. The size is
+/// read from the header first, so an oversized picture is never decoded.
+fn decode_picture(png: &[u8]) -> Option<image::RgbaImage> {
+    let reader = || image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let (w, h) = reader().into_dimensions().ok()?;
+    if u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS {
+        return None;
+    }
+    Some(reader().decode().ok()?.to_rgba8())
 }
 
 /// The message after an import: what was added, then what was skipped or left without its
@@ -426,7 +560,8 @@ pub fn backup_json(store: &Store) -> String {
         "app": "ClipCraft",
         "version": env!("CARGO_PKG_VERSION"),
         "settings": store.settings,
-        "snippets": store.folders,
+        // With each picture snippet's PNG, so a backup's snippets import whole (#120).
+        "snippets": folders_json(store, &store.folders),
         "history": history,
         "secret_names": secrets,
     }))
@@ -465,13 +600,169 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let p = dir.join("snippets.xml");
         std::fs::write(&p, xml).unwrap();
-        let f = read_snippets_file(&p).unwrap();
+        let f = read_snippets_file(&p).unwrap().folders;
         assert_eq!(f.len(), 2);
         assert_eq!(f[0].name, "python");
         assert_eq!(f[0].snippets.len(), 2);
         assert_eq!(f[0].snippets[0].content, "if __name__ == \"__main__\":\n    main()");
         assert_eq!(f[0].snippets[1].title, "a & b");
         assert_eq!(f[1].name, "personal-information");
+    }
+
+    /// #120: run `picture_snippets_in_one_data_dir` in a process of its own, with
+    /// CLIPCRAFT_DATA_DIR set to a fresh temporary folder (setting it here would race the other
+    /// tests).
+    #[test]
+    fn picture_snippets_survive_export_import_and_backups() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-snippet-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "importer::tests::picture_snippets_in_one_data_dir", "--ignored", "--test-threads=1"])
+            .env("CLIPCRAFT_DATA_DIR", &dir)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// Run by `picture_snippets_survive_export_import_and_backups`, with CLIPCRAFT_DATA_DIR set.
+    #[test]
+    #[ignore = "run by picture_snippets_survive_export_import_and_backups with CLIPCRAFT_DATA_DIR set"]
+    fn picture_snippets_in_one_data_dir() {
+        let dir = std::path::PathBuf::from(std::env::var_os("CLIPCRAFT_DATA_DIR").expect("run by picture_snippets_survive_export_import_and_backups"));
+        assert_eq!(Store::default_dir().as_deref(), Some(dir.as_path()), "the store uses the temporary folder");
+        // A store on that folder (with secrets in memory: no system vault is touched).
+        let open = |sub: &str| {
+            let d = if sub.is_empty() { dir.clone() } else { dir.join(sub) };
+            std::fs::create_dir_all(d.join("images")).unwrap(); // as Store::load does
+            Store::empty(Some(d))
+        };
+        let files = |s: &Store| std::fs::read_dir(s.data_dir.as_ref().unwrap().join("images")).unwrap().count();
+        let pixels = |s: &Store, id: u64| image::open(s.image_path(id).unwrap()).unwrap().to_rgba8();
+        let picture_of = |f: &Folder| f.snippets.iter().find(|sn| sn.image.is_some()).unwrap().clone();
+        let write = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+
+        // A folder with a picture snippet (3 × 2, every pixel different, some see-through) and a
+        // text snippet with a shortcut; and some history and a secret's name besides.
+        let mut a = Store::empty(Store::default_dir());
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        let rgba: Vec<u8> = (0..3 * 2 * 4).map(|i| (i * 37 % 256) as u8).collect();
+        assert!(a.add_image(3, 2, rgba.clone(), 7));
+        let fid = a.new_id();
+        a.folders.push(Folder { id: fid, name: "Pictures".into(), enabled: true, hotkey: "CmdOrCtrl+Alt+P".into(), ..Default::default() });
+        let pic = a.add_snippet_from_clip(a.clips[0].id, Some(fid)).unwrap();
+        let text = a.add_text_snippet(Some(fid), "Hello", "Hello there");
+        a.snippet_mut(text).unwrap().hotkey = "CmdOrCtrl+Alt+H".into();
+        a.add_text("some history".into());
+        a.secrets.push(crate::secrets::SecretMeta { id: 99, name: "Wi-Fi".into(), created: 1, last_used: 0, uses: 0, fp: None });
+        let original = pixels(&a, pic);
+        assert_eq!(original.as_raw(), &rgba);
+
+        // Export, delete the folder (its picture file goes too), import: the picture comes back
+        // under the snippet's new id, pixel for pixel.
+        let export = write("pictures.json", &export_json(&a, &a.folders).unwrap());
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&export).unwrap()).unwrap();
+        assert!(json[0]["snippets"].as_array().unwrap().iter().any(|s| s[PNG_KEY].is_string()), "the export carries the picture");
+        a.remove_snippet(pic);
+        a.remove_snippet(text);
+        a.folders.retain(|f| f.id != fid);
+        let before = files(&a);
+        let r = merge_folders(&mut a, read_snippets_file(&export).unwrap(), None);
+        assert_eq!(r, Imported { new_folders: 1, snippets: 2, skipped: 0, cleared_shortcuts: 0 });
+        let back = picture_of(a.folders.last().unwrap());
+        assert_ne!(back.id, pic, "a fresh id");
+        assert_eq!(back.image, Some((3, 2)));
+        assert!(a.image_path(back.id).unwrap().exists(), "images/<new id>.png is written");
+        assert_eq!(pixels(&a, back.id), original, "the same pixels");
+        assert_eq!(a.image(back.id).unwrap().2, rgba, "and the same picture in memory");
+        assert_eq!(files(&a), before + 1);
+        assert_eq!(a.folders.last().unwrap().hotkey, "CmdOrCtrl+Alt+P", "the shortcuts come along");
+
+        // Export → import twice more: nothing doubles, no picture file is left behind.
+        let snippets = |s: &Store| s.folders.iter().map(|f| f.snippets.len()).sum::<usize>();
+        let (folders_now, snippets_now, files_now) = (a.folders.len(), snippets(&a), files(&a));
+        for _ in 0..2 {
+            let again = write("again.json", &export_json(&a, &a.folders).unwrap());
+            let r = merge_folders(&mut a, read_snippets_file(&again).unwrap(), None);
+            assert_eq!((r.new_folders, r.snippets, r.cleared_shortcuts), (0, 0, 0));
+            assert_eq!((a.folders.len(), snippets(&a), files(&a)), (folders_now, snippets_now, files_now));
+        }
+
+        // An export made before #120 (a plain list of folders, no picture data) still imports:
+        // the picture snippet comes with its size only, as it always did.
+        let mut old_folder = a.folders.last().unwrap().clone();
+        old_folder.name = "Old pictures".into();
+        let old = write("old.json", &serde_json::to_vec_pretty(&[old_folder]).unwrap());
+        let read = read_snippets_file(&old).unwrap();
+        assert!(read.pictures.is_empty());
+        let r = merge_folders(&mut a, read, None);
+        assert_eq!((r.new_folders, r.snippets), (1, 2));
+        assert_eq!(picture_of(a.folders.last().unwrap()).image, Some((3, 2)));
+        assert_eq!(files(&a), files_now, "no picture to write");
+
+        // A full backup: its snippets (and folders) come in, with their pictures, and nothing
+        // else: no history, settings or secret names.
+        let backup = write("backup.json", backup_json(&a).as_bytes());
+        let mut c = open("restored");
+        c.settings.max_history = 123;
+        let r = merge_folders(&mut c, read_snippets_file(&backup).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets), (a.folders.len(), snippets(&a)));
+        assert!(c.clips.is_empty() && c.secrets.is_empty() && c.settings.max_history == 123, "snippets only");
+        let restored = picture_of(c.folders.iter().find(|f| f.name == "Pictures").unwrap());
+        assert_eq!(pixels(&c, restored.id), original);
+        assert_eq!(files(&c), 1, "the one picture that had its data");
+        // The backup again, with the folder's name in other capitals: no duplicates.
+        c.folders.iter_mut().for_each(|f| f.name = f.name.to_uppercase());
+        let r = merge_folders(&mut c, read_snippets_file(&backup).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets), (0, 0));
+        assert_eq!(files(&c), 1);
+        // And into the store it came from: all already there.
+        let r = merge_folders(&mut a, read_snippets_file(&backup).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets), (0, 0));
+
+        // A backup without snippets, or any other JSON object, says so.
+        let empty = write("not-a-backup.json", br#"{"app":"ClipCraft","history":[]}"#);
+        assert_eq!(read_snippets_file(&empty).unwrap_err(), "No folders or snippets were found in that file.");
+    }
+
+    /// An imported picture larger than `MAX_PICTURE_PIXELS` is dropped from its header alone, so
+    /// a small file can't make an import decode (and keep in memory) a huge picture.
+    #[test]
+    fn oversized_imported_pictures_are_dropped() {
+        let png = |w: u32, h: u32| {
+            let mut out = Vec::new();
+            image::RgbaImage::new(1, 1).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            // Give the 1 × 1 picture a larger size in its header (IHDR, after the 8-byte
+            // signature and the chunk's length), with that chunk's checksum fixed to match.
+            out[16..20].copy_from_slice(&w.to_be_bytes());
+            out[20..24].copy_from_slice(&h.to_be_bytes());
+            let crc = out[12..29].iter().fold(!0u32, |mut c, &b| {
+                c ^= u32::from(b);
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+                }
+                c
+            });
+            out[29..33].copy_from_slice(&(!crc).to_be_bytes());
+            out
+        };
+        assert!(decode_picture(&png(1, 1)).is_some(), "an ordinary picture is read");
+        assert!(decode_picture(b"not a png").is_none());
+        let huge = png(20_000, 20_000);
+        assert_eq!(image::ImageReader::with_format(std::io::Cursor::new(&huge), image::ImageFormat::Png).into_dimensions().unwrap(), (20_000, 20_000));
+        assert!(decode_picture(&huge).is_none(), "400 million pixels is too many");
+
+        let mut store = Store::empty(None);
+        let mut sn = Snippet { id: store.new_id(), image: Some((20_000, 20_000)), ..Default::default() };
+        save_picture(&mut store, &mut sn, Some(huge));
+        assert!(store.images.is_empty(), "nothing kept for the oversized picture");
+        assert_eq!(sn.image, Some((20_000, 20_000)), "the snippet comes in as from an older file");
     }
 
     #[test]

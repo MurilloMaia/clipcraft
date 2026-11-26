@@ -210,9 +210,10 @@ fn delete_folder_question(empty: bool) -> &'static str {
     if empty { t("Delete this folder? You can't undo this.") } else { t("Delete this folder and its snippets? You can't undo this.") }
 }
 
-/// Write `folders` to `path` as ClipCraft's JSON export (read back by `importer`).
-pub(crate) fn export_to(path: &std::path::Path, folders: &[Folder]) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(folders).map_err(|e| e.to_string())?;
+/// Write `folders` to `path` as ClipCraft's JSON export (read back by `importer`), each picture
+/// snippet with its picture (#120).
+pub(crate) fn export_to(path: &std::path::Path, store: &crate::store::Store, folders: &[Folder]) -> Result<(), String> {
+    let bytes = crate::importer::export_json(store, folders)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
@@ -638,7 +639,8 @@ impl ShelfApp {
     /// Export `folders` to a file the person chooses.
     fn export_snippets(&mut self, folders: &[Folder], file_name: &str) -> Option<(ToastKind, String, Option<String>)> {
         let path = rfd::FileDialog::new().set_file_name(file_name).save_file()?;
-        Some(match export_to(&path, folders) {
+        let done = export_to(&path, &self.store.lock().unwrap(), folders);
+        Some(match done {
             Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
             Err(e) => (ToastKind::Error, t("Couldn't export the snippets. Try another folder.").to_string(), Some(e)),
         })
@@ -1565,8 +1567,8 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("one.json");
         let folders = crate::views::demo_store().folders;
-        super::export_to(&path, &folders[..1]).unwrap();
-        let back = crate::importer::read_snippets_file(&path).unwrap();
+        super::export_to(&path, &crate::views::demo_store(), &folders[..1]).unwrap();
+        let back = crate::importer::read_snippets_file(&path).unwrap().folders;
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].name, folders[0].name);
         assert_eq!(back[0].snippets.len(), folders[0].snippets.len());
@@ -1586,7 +1588,7 @@ mod tests {
         let mut store = crate::views::demo_store();
         let first = store.folders[0].clone();
         assert!(!first.hotkey.is_empty(), "the sample folder has a shortcut to collide with");
-        super::export_to(&path, std::slice::from_ref(&first)).unwrap();
+        super::export_to(&path, &store, std::slice::from_ref(&first)).unwrap();
         let folders_before = store.folders.len();
         let snippets_before = store.folders[0].snippets.len();
         let shortcuts = |s: &crate::store::Store| {
@@ -1615,7 +1617,7 @@ mod tests {
         // Into another folder: the snippets are copied, but their shortcuts are not.
         let other = store.folders[1].id;
         let back = crate::importer::read_snippets_file(&path).unwrap();
-        let had_keys = back[0].snippets.iter().filter(|sn| !sn.hotkey.is_empty()).count();
+        let had_keys = back.folders[0].snippets.iter().filter(|sn| !sn.hotkey.is_empty()).count();
         let r = merge_folders(&mut store, back, Some(other));
         assert_eq!(r.snippets, snippets_before);
         assert_eq!(r.cleared_shortcuts, had_keys);
@@ -1625,7 +1627,7 @@ mod tests {
 
         // A renamed copy is a new folder, still without the taken shortcuts.
         let mut renamed = crate::importer::read_snippets_file(&path).unwrap();
-        renamed[0].name = "Replies (copy)".into();
+        renamed.folders[0].name = "Replies (copy)".into();
         let r = merge_folders(&mut store, renamed, None);
         assert_eq!(r.new_folders, 1);
         assert_eq!(r.cleared_shortcuts, had_keys + 1);
