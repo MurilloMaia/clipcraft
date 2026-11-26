@@ -193,6 +193,24 @@ pub fn title_bar_theme(theme: ThemeChoice, color: ColorTheme, x11: bool, resolve
     }
 }
 
+/// What decides the title bar's theme: the card, and on X11 for the System card the base egui
+/// resolved. When it changes, `ViewportCommand::SetTheme` is sent again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TitleBarKey {
+    pub theme: ThemeChoice,
+    pub color: ColorTheme,
+    /// Only on X11 with the System card: the resolved base (dark or not).
+    pub resolved_dark: Option<bool>,
+}
+
+/// The `TitleBarKey` for a card. Off X11, or with a card that pins its base, the resolved base
+/// plays no part (macOS, Windows and Wayland follow the system themselves once handed
+/// `SystemDefault`).
+pub fn title_bar_key(theme: ThemeChoice, color: ColorTheme, x11: bool, resolved_dark: bool) -> TitleBarKey {
+    let follows_system = egui_theme(theme, color) == egui::ThemePreference::System;
+    TitleBarKey { theme, color, resolved_dark: (x11 && follows_system).then_some(resolved_dark) }
+}
+
 /// The look hooks of check pictures (`--screenshot` runs only), read through `var`:
 /// `CLIPCRAFT_THEME` (system, light, dark, midnight, sepia, forest, high-contrast),
 /// `CLIPCRAFT_ACCENT` (cyan, blue, violet, emerald, amber, rose), `CLIPCRAFT_FX` (on: glow 1.0,
@@ -247,21 +265,33 @@ fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let label = t(label);
     let pal = th::pal(ui.ctx());
     let font = body_font(ui);
+    // The drop-downs and number fields on this line take its label as their accessible name.
+    w::set_form_label(ui.ctx(), Some(label));
     if ui.available_width() < LABEL_W + STACK_BELOW {
         if !label.is_empty() {
             ui.add(egui::Label::new(RichText::new(label).font(font).color(pal.text_primary)).wrap());
         }
         ui.vertical(add);
-        return;
-    }
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(LABEL_W - ui.spacing().item_spacing.x, tok::CONTROL_H), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(LABEL_W - ui.spacing().item_spacing.x);
-            ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
-            ui.add(egui::Label::new(RichText::new(label).font(font).color(pal.text_primary)).wrap());
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(LABEL_W - ui.spacing().item_spacing.x, tok::CONTROL_H), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(LABEL_W - ui.spacing().item_spacing.x);
+                ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
+                ui.add(egui::Label::new(RichText::new(label).font(font).color(pal.text_primary)).wrap());
+            });
+            ui.vertical(add);
         });
-        ui.vertical(add);
-    });
+    }
+    w::set_form_label(ui.ctx(), None);
+}
+
+/// Controls named for a screen reader by `name` (translated), like a form line's: for a
+/// drop-down under a group title rather than on a `row`.
+fn named<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    w::set_form_label(ui.ctx(), Some(t(name)));
+    let r = add(ui);
+    w::set_form_label(ui.ctx(), None);
+    r
 }
 
 /// Helper text: `Label` in `text_secondary`, wrapped. Translated.
@@ -334,7 +364,7 @@ fn number(ui: &mut egui::Ui, v: &mut usize, range: std::ops::RangeInclusive<usiz
     ui.horizontal(|ui| {
         th::field_scope(ui, |ui| {
             ui.spacing_mut().interact_size.x = 56.0;
-            ui.add(egui::DragValue::new(v).range(range))
+            w::name_control(ui.add(egui::DragValue::new(v).range(range)), None)
         });
         if !unit.is_empty() {
             unit_label(ui, t(unit));
@@ -362,7 +392,7 @@ where
     let mut draft = ui.data(|d| d.get_temp::<T>(key)).unwrap_or(current);
     let resp = th::field_scope(ui, |ui| {
         ui.spacing_mut().interact_size.x = 56.0;
-        ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false))
+        w::name_control(ui.add(egui::DragValue::new(&mut draft).range(range).suffix(suffix).update_while_editing(false)), None)
     });
     if resp.dragged() || resp.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, draft));
@@ -602,7 +632,7 @@ fn slider_with_field_parts(ui: &mut egui::Ui, slider: egui::Slider<'_>, shown: f
     let mut v = shown;
     let r = th::field_scope(ui, |ui| {
         ui.spacing_mut().interact_size.x = 64.0;
-        ui.add(egui::DragValue::new(&mut v).range(0.0..=100.0).suffix(" %").speed(1.0).max_decimals(0))
+        w::name_control(ui.add(egui::DragValue::new(&mut v).range(0.0..=100.0).suffix(" %").speed(1.0).max_decimals(0)), None)
     });
     (r.changed() && v != shown).then_some(v)
 }
@@ -616,17 +646,17 @@ const PICTURE_HEIGHTS: [(u32, &str); 3] = [(28, "Small"), (40, "Medium"), (72, "
 fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
     use store::{Highlight, PopupPosition};
     group(ui, "Position");
-    pick(
+    named(ui, "Position", |ui| pick(
         ui,
         &mut st.popup_position,
         &[
             (PopupPosition::Cursor, "At the pointer"),
-            (PopupPosition::MenuIcon, "Under the menu-bar icon"),
+            (PopupPosition::MenuIcon, th::per_os("Under the menu-bar icon", "Under the tray icon")),
             (PopupPosition::ScreenCenter, "In the middle of the screen"),
             (PopupPosition::LastPosition, "Where it was last time"),
         ],
         240.0,
-    );
+    ));
     note(ui, "The middle of the screen means the screen the pointer is on.");
     note(ui, "Whether the shortcut opens the pop-up or the full window, and how search works, are set in General.");
 
@@ -694,7 +724,7 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
     checkbox(ui, &mut st.tray_show_icons, "Show icons for pinned and temporary items", None);
     checkbox(ui, &mut st.show_numbers, "Number the items", None);
     nested(ui, st.show_numbers, |ui| checkbox(ui, &mut st.numbers_from_zero, "Start numbering at 0", None));
-    checkbox(ui, &mut st.tray_number_shortcuts, "Use number keys as shortcuts (⌘/Ctrl + number)", None);
+    checkbox(ui, &mut st.tray_number_shortcuts, th::per_os("Use number keys as shortcuts (⌘ + number)", "Use number keys as shortcuts (Ctrl + number)"), None);
     checkbox(ui, &mut st.tray_show_snippets, "Show snippet folders", None);
     nested(ui, st.tray_show_snippets, |ui| checkbox(ui, &mut st.snippets_above_history, "Show snippets above the history", None));
     note(ui, "Secrets always show with a lock and their name only.");
@@ -710,9 +740,9 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
             ui.horizontal(|ui| {
                 th::field_scope(ui, |ui| {
                     ui.spacing_mut().interact_size.x = 64.0;
-                    ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px"));
+                    w::name_control(ui.add(egui::DragValue::new(&mut st.tray_image_w).range(16..=300).suffix(" px")), Some(t("Picture width")));
                     unit_label(ui, "×");
-                    ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px"));
+                    w::name_control(ui.add(egui::DragValue::new(&mut st.tray_image_h).range(8..=200).suffix(" px")), Some(t("Picture height")));
                 });
             });
             if cfg!(target_os = "macos") {
@@ -780,7 +810,7 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
 /// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).
 fn search_mode(ui: &mut egui::Ui, st: &mut store::Settings) {
     use store::SearchMode;
-    pick(
+    named(ui, "Search", |ui| pick(
         ui,
         &mut st.search_mode,
         &[
@@ -790,7 +820,7 @@ fn search_mode(ui: &mut egui::Ui, st: &mut store::Settings) {
             (SearchMode::Regex, "Pattern (for experts)"),
         ],
         240.0,
-    );
+    ));
     note(ui, match st.search_mode {
         SearchMode::Exact => t("Finds the words just as you type them."),
         SearchMode::Fuzzy => t("Finds the letters in order with gaps: “mtng nts” finds “meeting notes”."),
@@ -835,7 +865,11 @@ fn how_it_works(ui: &mut egui::Ui) {
                 "They are never written to disk and stay hidden until you press Show; search only matches their type.",
             ]);
             para(ui, "3. Secrets", &[
-                "The value goes into your system's vault (Keychain / Credential Manager / Secret Service); ClipCraft keeps only the name.",
+                match th::os() {
+                    th::Os::Mac => "The value goes into your macOS Keychain; ClipCraft keeps only the name.",
+                    th::Os::Windows => "The value goes into Windows Credential Manager; ClipCraft keeps only the name.",
+                    th::Os::Gnome | th::Os::Kde => "The value goes into your system keyring (Secret Service); ClipCraft keeps only the name.",
+                },
                 "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set below.",
                 "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
             ]);
@@ -1173,7 +1207,7 @@ impl ShelfApp {
         }
         nested(ui, st.clear_every != ClearEvery::Never, |ui| {
             let mut every = if st.clear_every == ClearEvery::Never { ClearEvery::Day } else { st.clear_every };
-            if pick(ui, &mut every, &[(ClearEvery::Hour, "Every hour"), (ClearEvery::Day, "Every day"), (ClearEvery::Week, "Every week")], 160.0)
+            if named(ui, "Clear history periodically", |ui| pick(ui, &mut every, &[(ClearEvery::Hour, "Every hour"), (ClearEvery::Day, "Every day"), (ClearEvery::Week, "Every week")], 160.0))
                 && st.clear_every != ClearEvery::Never
             {
                 st.clear_every = every;
@@ -1438,7 +1472,7 @@ impl ShelfApp {
         note(ui, "Snippet folders and single snippets get their own shortcuts on the Snippets screen.");
 
         group(ui, "Discover them");
-        note(ui, "Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:");
+        note(ui, th::per_os("Hold ⌘ on any screen, in the pop-up or in a dialog:", "Hold Ctrl on any screen, in the pop-up or in a dialog:"));
         checkbox(ui, &mut st.shortcut_badges, "Show each action's shortcut as a badge on its button", None);
         checkbox(ui, &mut st.shortcut_card, "Show a strip at the bottom listing the screen's shortcuts", None);
         note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
@@ -1468,7 +1502,7 @@ impl ShelfApp {
                 });
                 th::field_scope(ui, |ui| {
                     ui.spacing_mut().interact_size.x = 72.0;
-                    ui.add(egui::DragValue::new(&mut st.sensitive_ttl_secs).range(10..=3600).suffix(" s"))
+                    w::name_control(ui.add(egui::DragValue::new(&mut st.sensitive_ttl_secs).range(10..=3600).suffix(" s")), None)
                 });
             });
         });
@@ -1544,11 +1578,11 @@ impl ShelfApp {
         group(ui, "Clearing the history");
         checkbox(ui, &mut st.clear_system_clipboard, "Also clear the system clipboard", None);
         group(ui, "Skip one copy");
-        note(ui, "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.");
+        note(ui, th::per_os("Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.", "Use “Ignore next copy” in the tray menu before copying something you don't want saved."));
         group(ui, "While choosing an item");
-        checkbox(ui, &mut st.alt_deletes, "Hold ⌥ Option / Alt to delete it from the history", None);
+        checkbox(ui, &mut st.alt_deletes, th::per_os("Hold ⌥ Option to delete it from the history", "Hold Alt to delete it from the history"), None);
         checkbox(ui, &mut st.shift_paste_deletes, "Hold ⇧ Shift to paste it and then delete it", None);
-        note(ui, "Works with Enter and clicks in the window (Shift with a double-click).");
+        note(ui, th::per_os("Works with Return and clicks in the window (Shift with a double-click).", "Works with Enter and clicks in the window (Shift with a double-click)."));
     }
 }
 
@@ -1887,6 +1921,23 @@ mod tests {
         }
     }
 
+    /// Phase 8 (spec §5.2, the X11 quirk): with the System card on X11 the title bar pins the
+    /// base egui resolved, so when the system's theme changes later the key changes and
+    /// `SetTheme` is sent again; elsewhere, and for cards with a fixed base, the resolved base
+    /// plays no part (nothing is re-sent, macOS keeps following the system on its own).
+    #[test]
+    fn x11_title_bar_follows_a_later_system_change() {
+        let (sys, def) = (ThemeChoice::System, ColorTheme::Default);
+        let (before, after) = (title_bar_key(sys, def, true, false), title_bar_key(sys, def, true, true));
+        assert_ne!(before, after, "X11: the key changes with the system's theme");
+        assert_eq!(title_bar_theme(sys, def, true, true), egui::SystemTheme::Dark);
+        assert_eq!(title_bar_key(sys, def, false, false), title_bar_key(sys, def, false, true), "not X11: nothing to re-send");
+        for card in ThemeCard::ALL.into_iter().filter(|c| *c != ThemeCard::System) {
+            let (theme, color) = card.fields();
+            assert_eq!(title_bar_key(theme, color, true, false), title_bar_key(theme, color, true, true), "{card:?}");
+        }
+    }
+
     /// Slate §3.5 test 7 and §8.2: the look hooks of check pictures.
     #[test]
     fn look_hooks_set_the_right_fields() {
@@ -2155,6 +2206,40 @@ mod tests {
         find(&nodes, "Show keyboard shortcuts");
         let nodes = probe(&ctx, vec![], &mut st, &|ui, st| search_mode(ui, st));
         assert!(nodes.iter().any(|n| [n.label.as_deref(), n.value.as_deref()].into_iter().flatten().any(|l| l.contains("Letters in order") || l.contains("Letras em ordem"))), "the select says its choice");
+    }
+
+    /// Phase 8: every drop-down and number field has an accessible name (its form line's label,
+    /// or the group's) besides its value; egui gave a drop-down only its value and a number
+    /// field nothing. The drop-downs draw the spec's chevron, not egui's triangle (seen on the
+    /// renders; the name is what a test can read).
+    #[test]
+    fn drop_downs_and_number_fields_have_names() {
+        use egui::accesskit::Role;
+        let ctx = crate::theme::a11y_check::context();
+        let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        let pages: [(&str, &dyn Fn(&mut egui::Ui, &mut store::Settings)); 5] = [
+            ("pop-up", &|ui, st| {
+                popup_settings(ui, st);
+            }),
+            ("menu", &|ui, st| menu(ui, st, None)),
+            ("types", &|ui, st| types(ui, st)),
+            ("search", &|ui, st| search_mode(ui, st)),
+            ("appearance", &|ui, st| appearance(ui, st)),
+        ];
+        let mut seen = 0;
+        for (page, draw) in pages {
+            let nodes = probe(&ctx, vec![], &mut st, draw);
+            for n in nodes.iter().filter(|n| matches!(n.role, Role::ComboBox | Role::SpinButton)) {
+                assert!(n.label.as_deref().is_some_and(|l| !l.is_empty()), "{page}: a {:?} without a name (value {:?})", n.role, n.value);
+                seen += 1;
+            }
+        }
+        assert!(seen >= 6, "drop-downs and number fields found: {seen}");
+        // The names are the lines' labels.
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| search_mode(ui, st));
+        assert!(nodes.iter().any(|n| n.role == Role::ComboBox && n.label.as_deref() == Some(t("Search"))));
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| menu(ui, st, None));
+        assert!(nodes.iter().any(|n| n.role == Role::SpinButton && n.label.as_deref() == Some(t("Items per folder"))));
     }
 
     /// Picking from a drop-down and a segmented control writes the setting (and only it).

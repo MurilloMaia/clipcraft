@@ -652,7 +652,7 @@ mod tests {
         let keys = super::hotkey_keys("CmdOrCtrl+Shift+V");
         let f5 = super::hotkey_keys("CmdOrCtrl+F5");
         if cfg!(target_os = "macos") {
-            assert_eq!(keys, ["⌘", "⇧", "V"]);
+            assert_eq!(keys, ["⇧", "⌘", "V"], "Apple order (10-05)");
             assert_eq!(f5, ["⌘", "F5"]);
         } else {
             assert_eq!(keys, ["Ctrl", "Shift", "V"]);
@@ -683,7 +683,7 @@ mod tests {
         }
         let left = super::hotkey_keys("CmdOrCtrl+Shift+ArrowLeft");
         if cfg!(target_os = "macos") {
-            assert_eq!(left, ["⌘", "⇧", "←"]);
+            assert_eq!(left, ["⇧", "⌘", "←"]);
         } else {
             assert_eq!(left, ["Ctrl", "Shift", "←"]);
         }

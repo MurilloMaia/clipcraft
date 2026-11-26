@@ -116,15 +116,9 @@ impl Vault {
     pub fn place(&self) -> &'static str {
         match self {
             Vault::Memory(_) => crate::i18n::t("memory only (sample data)"),
-            Vault::System => {
-                if cfg!(target_os = "macos") {
-                    "your macOS Keychain"
-                } else if cfg!(target_os = "windows") {
-                    "Windows Credential Manager"
-                } else {
-                    "your system keyring (Secret Service)"
-                }
-            }
+            // "your macOS Keychain", "Windows Credential Manager" or "your system keyring
+            // (Secret Service)" (spec §5.2, `07-13`).
+            Vault::System => crate::theme::os_word(crate::theme::Word::Vault),
         }
     }
 }

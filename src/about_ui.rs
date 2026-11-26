@@ -368,13 +368,13 @@ impl ShelfApp {
                 status(ui, StatusKind::Warning, e, None);
             }
             (None, true, true) => {
-                status(ui, StatusKind::Success, t("The menu-bar / tray icon is showing."), None);
+                status(ui, StatusKind::Success, t(th::per_os("The menu-bar icon is showing.", "The tray icon is showing.")), None);
             }
             (None, false, _) => {
-                status(ui, StatusKind::Warning, t("The menu-bar / tray icon is switched off."), None);
+                status(ui, StatusKind::Warning, t(th::per_os("The menu-bar icon is switched off.", "The tray icon is switched off.")), None);
             }
             _ => {
-                status(ui, StatusKind::Info, t("The menu-bar / tray icon isn't available here."), None);
+                status(ui, StatusKind::Info, t(th::per_os("The menu-bar icon isn't available here.", "The tray icon isn't available here.")), None);
             }
         }
         let active = self.hotkey_count();
@@ -430,7 +430,7 @@ impl ShelfApp {
                 "Temporary items that delete themselves after the time you choose",
                 "Secrets kept in your system's vault, shown only by name",
                 "Snippets that hold text or pictures, with a shortcut per folder and per snippet",
-                "Shortcuts for everything: hold ⌘ / Ctrl to see them",
+                th::per_os("Shortcuts for everything: hold ⌘ to see them", "Shortcuts for everything: hold Ctrl to see them"),
                 "Themes, accent colors, density and interface size",
                 "The same app on macOS, Windows and Linux, in English and Portuguese",
             ] {
