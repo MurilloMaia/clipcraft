@@ -1947,7 +1947,7 @@ impl eframe::App for ShelfApp {
         // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
         // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
         // times (from the search field that has the focus at start, back into the sidebar).
-        if self.screenshot.is_some() && self.frames >= 60 && self.frames % 2 == 0 {
+        if self.screenshot.is_some() && self.frames >= 60 && self.frames.is_multiple_of(2) {
             let presses = std::env::var("CLIPCRAFT_TAB")
                 .ok()
                 .and_then(|v| v.parse::<i32>().ok())
@@ -2279,11 +2279,9 @@ impl ShelfApp {
                     None => self.toggle_reveal(ctx, id),
                 }
             }
-            if k_open {
-                if let Some(sid) = secret {
-                    self.tab = Tab::Secrets;
-                    self.sel_secret = Some(sid);
-                }
+            if k_open && let Some(sid) = secret {
+                self.tab = Tab::Secrets;
+                self.sel_secret = Some(sid);
             }
             if k_copy {
                 self.pick(ctx, Pick::Clip(id), How::CopyOnly);
@@ -2296,10 +2294,11 @@ impl ShelfApp {
                 i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
-        if let Some(id) = self.selected {
-            if (alt_enter || shift_enter) && self.modified_use(ctx, id, alt_enter, shift_enter) {
-                return;
-            }
+        if let Some(id) = self.selected
+            && (alt_enter || shift_enter)
+            && self.modified_use(ctx, id, alt_enter, shift_enter)
+        {
+            return;
         }
         if up || down {
             self.scroll_to_sel = true;
@@ -2342,22 +2341,18 @@ impl ShelfApp {
         if let Some(id) = use_sel {
             self.pick(ctx, Pick::Clip(id), How::Use);
         }
-        if del {
-            if let Some(id) = self.selected {
-                let next = pos.and_then(|p| {
-                    self.visible
-                        .get(p + 1)
-                        .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
-                        .copied()
-                });
-                self.delete_clip(ctx, id);
-                self.selected = next;
-            }
+        if del && let Some(id) = self.selected {
+            let next = pos.and_then(|p| {
+                self.visible
+                    .get(p + 1)
+                    .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
+                    .copied()
+            });
+            self.delete_clip(ctx, id);
+            self.selected = next;
         }
-        if pin {
-            if let Some(id) = self.selected {
-                self.toggle_pin(id);
-            }
+        if pin && let Some(id) = self.selected {
+            self.toggle_pin(id);
         }
         if find {
             self.focus_search = true;
@@ -2384,10 +2379,10 @@ impl ShelfApp {
                 s.paused,
             )
         };
-        if let Some(sel) = self.selected {
-            if !clips.iter().any(|c| c.id == sel) {
-                self.selected = None;
-            }
+        if let Some(sel) = self.selected
+            && !clips.iter().any(|c| c.id == sel)
+        {
+            self.selected = None;
         }
         // What the list shows, pinned items first (as `visible`, which the keys walk).
         let query = self.search.trim().to_string();
@@ -2520,10 +2515,10 @@ impl ShelfApp {
                     // Alt-click deletes and Shift-double-click pastes and deletes (when on);
                     // the right-click menu does just what it says.
                     let use_it = how == Some(How::Use);
-                    if (m.alt && how.is_none()) || (m.shift && use_it) {
-                        if self.modified_use(ctx, id, m.alt && how.is_none(), m.shift && use_it) {
-                            return;
-                        }
+                    if ((m.alt && how.is_none()) || (m.shift && use_it))
+                        && self.modified_use(ctx, id, m.alt && how.is_none(), m.shift && use_it)
+                    {
+                        return;
                     }
                     if let Some(how) = click_how(how, m) {
                         self.pick(ctx, Pick::Clip(id), how);
@@ -3706,6 +3701,9 @@ mod tests {
         )
     }
 
+    /// An AccessKit node as the checks compare it: its role and name.
+    type Node = (egui::accesskit::Role, String);
+
     /// One frame of the window at `size`; returns every node of the tree and the one with the
     /// keyboard focus, as (role, name).
     fn app_frame(
@@ -3713,10 +3711,7 @@ mod tests {
         app: &mut ShelfApp,
         size: egui::Vec2,
         events: Vec<egui::Event>,
-    ) -> (
-        Vec<(egui::accesskit::Role, String)>,
-        Option<(egui::accesskit::Role, String)>,
-    ) {
+    ) -> (Vec<Node>, Option<Node>) {
         let mut frame = eframe::Frame::_new_kittest();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),

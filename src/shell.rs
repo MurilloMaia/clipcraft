@@ -2323,12 +2323,12 @@ mod tests {
     fn command_click_under_the_strip_reaches_the_row() {
         use egui::{Event, Modifiers, PointerButton};
         let lines = crate::keys::strip_lines(Tab::History, false, true);
+        /// Picks where to click from the strip, its button (if shown) and the rows.
+        type PickPoint = dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2;
         // Click at the point `at` picks (from the strip, its button and the rows), holding `mods`.
         // Gives the rows that were clicked, the row under the point, and whether the strip's
         // button was pressed.
-        let click = |mods: Modifiers,
-                     with_link: bool,
-                     at: &dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2| {
+        let click = |mods: Modifiers, with_link: bool, at: &PickPoint| {
             let ctx = context();
             let mut rows: Vec<Rect> = Vec::new();
             let mut clicked: Vec<usize> = Vec::new();

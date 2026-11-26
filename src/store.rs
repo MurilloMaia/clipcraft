@@ -702,10 +702,10 @@ impl Store {
         let mut s = Self::empty(dir.clone());
         s.vault = crate::secrets::Vault::System;
         if let Some(dir) = &dir {
-            if let Ok(b) = std::fs::read(dir.join("secrets.json")) {
-                if let Ok(v) = serde_json::from_slice(&b) {
-                    s.secrets = v;
-                }
+            if let Ok(b) = std::fs::read(dir.join("secrets.json"))
+                && let Ok(v) = serde_json::from_slice(&b)
+            {
+                s.secrets = v;
             }
             let _ = std::fs::create_dir_all(dir.join("images"));
             s.first_run = !dir.join("settings.json").exists();
@@ -744,11 +744,11 @@ impl Store {
                 Err(e) => {
                     // Couldn't open the database: keep using the plain file.
                     eprintln!("history database unavailable ({e}); using history.json");
-                    if let Ok(b) = std::fs::read(&old_json) {
-                        if let Ok(v) = serde_json::from_slice::<HistoryFile>(&b) {
-                            s.clips = v.clips;
-                            s.next_id = v.next_id.max(1);
-                        }
+                    if let Ok(b) = std::fs::read(&old_json)
+                        && let Ok(v) = serde_json::from_slice::<HistoryFile>(&b)
+                    {
+                        s.clips = v.clips;
+                        s.next_id = v.next_id.max(1);
                     }
                 }
             }
@@ -924,12 +924,12 @@ impl Store {
     /// filling in its fingerprint if it had none.
     pub fn read_secret(&mut self, id: u64) -> Result<String, String> {
         let v = self.vault.get(id)?;
-        if let (Some(key), Some(m)) = (self.fp_key, self.secrets.iter_mut().find(|x| x.id == id)) {
-            if m.fp.is_none() {
-                m.fp = Some(crate::secrets::fingerprint(&key, &v));
-                self.absorb_plain_copies();
-                self.touch();
-            }
+        if let (Some(key), Some(m)) = (self.fp_key, self.secrets.iter_mut().find(|x| x.id == id))
+            && m.fp.is_none()
+        {
+            m.fp = Some(crate::secrets::fingerprint(&key, &v));
+            self.absorb_plain_copies();
+            self.touch();
         }
         Ok(v)
     }
@@ -1131,12 +1131,11 @@ impl Store {
             ClipData::Image { width, height } => {
                 let img = self.image(clip_id)?;
                 let id = self.new_id();
-                if let Some(path) = self.image_path(id) {
-                    if let Some(buf) =
+                if let Some(path) = self.image_path(id)
+                    && let Some(buf) =
                         image::RgbaImage::from_raw(*width as u32, *height as u32, img.2.clone())
-                    {
-                        let _ = buf.save(path);
-                    }
+                {
+                    let _ = buf.save(path);
                 }
                 self.images.insert(id, img);
                 let idx = self.folder_index(folder);
@@ -1384,11 +1383,10 @@ impl Store {
             return true;
         }
         let id = self.new_id();
-        if let Some(path) = self.image_path(id) {
-            if let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone())
-            {
-                let _ = buf.save(path);
-            }
+        if let Some(path) = self.image_path(id)
+            && let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone())
+        {
+            let _ = buf.save(path);
         }
         self.images.insert(id, Arc::new((width, height, rgba)));
         self.clips.insert(
@@ -1506,8 +1504,8 @@ impl Store {
         let mut v: Vec<&Clip> = self.clips.iter().collect();
         match self.settings.sort_by {
             SortBy::LastUsed => {}
-            SortBy::Copied => v.sort_by(|a, b| b.created.cmp(&a.created)),
-            SortBy::MostUsed => v.sort_by(|a, b| b.uses.cmp(&a.uses)),
+            SortBy::Copied => v.sort_by_key(|c| std::cmp::Reverse(c.created)),
+            SortBy::MostUsed => v.sort_by_key(|c| std::cmp::Reverse(c.uses)),
         }
         v
     }
@@ -1707,10 +1705,10 @@ pub fn local_zone() -> jiff::tz::TimeZone {
     // TZ isn't parsed again for every date on screen.
     static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
     let mut fallback = FALLBACK.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, tz)) = &*fallback {
-        if at.elapsed() < Duration::from_secs(300) {
-            return tz.clone();
-        }
+    if let Some((at, tz)) = &*fallback
+        && at.elapsed() < Duration::from_secs(300)
+    {
+        return tz.clone();
     }
     match jiff::tz::TimeZone::try_system() {
         Ok(tz) => {
@@ -1731,10 +1729,10 @@ fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
     const LOCALTIME: &str = "/etc/localtime";
     if let Ok(target) = std::fs::read_link(LOCALTIME) {
         let target = target.to_string_lossy();
-        if let Some(i) = target.rfind("zoneinfo/") {
-            if let Ok(tz) = jiff::tz::TimeZone::get(&target[i + "zoneinfo/".len()..]) {
-                return Some(tz);
-            }
+        if let Some(i) = target.rfind("zoneinfo/")
+            && let Ok(tz) = jiff::tz::TimeZone::get(&target[i + "zoneinfo/".len()..])
+        {
+            return Some(tz);
         }
     }
     jiff::tz::TimeZone::tzif("Local", &std::fs::read(LOCALTIME).ok()?).ok()

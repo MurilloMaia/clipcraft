@@ -48,11 +48,16 @@ pub fn rgba(n: u32) -> Vec<u8> {
                     }
                 }
             }
-            if hits > 0 {
+            // No sample hit the shape: the pixel stays transparent.
+            if let (Some(r), Some(g), Some(b)) = (
+                r.checked_div(hits),
+                g.checked_div(hits),
+                b.checked_div(hits),
+            ) {
                 let i = (py as usize * n_us + px as usize) * 4;
-                out[i] = (r / hits) as u8;
-                out[i + 1] = (g / hits) as u8;
-                out[i + 2] = (b / hits) as u8;
+                out[i] = r as u8;
+                out[i + 1] = g as u8;
+                out[i + 2] = b as u8;
                 out[i + 3] = (hits * 255 / (S * S)) as u8;
             }
         }

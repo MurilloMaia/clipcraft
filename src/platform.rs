@@ -308,19 +308,18 @@ pub fn permission_app_name() -> String {
         #[cfg(unix)]
         {
             let ppid = std::os::unix::process::parent_id();
-            if ppid > 1 {
-                if let Ok(out) = std::process::Command::new("ps")
+            if ppid > 1
+                && let Ok(out) = std::process::Command::new("ps")
                     .args(["-o", "comm=", "-p", &ppid.to_string()])
                     .output()
-                {
-                    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    if let Some(i) = path.find(".app/") {
-                        let app = &path[..i];
-                        if let Some(name) = app.rsplit('/').next() {
-                            if !name.is_empty() {
-                                return name.to_string();
-                            }
-                        }
+            {
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if let Some(i) = path.find(".app/") {
+                    let app = &path[..i];
+                    if let Some(name) = app.rsplit('/').next()
+                        && !name.is_empty()
+                    {
+                        return name.to_string();
                     }
                 }
             }
@@ -501,10 +500,8 @@ fn kde_animations_reduce(kdeglobals: &str) -> Option<bool> {
     for line in kdeglobals.lines().map(str::trim) {
         if line.starts_with('[') {
             in_kde = line == "[KDE]";
-        } else if in_kde {
-            if let Some(v) = line.strip_prefix("AnimationDurationFactor=") {
-                return v.trim().parse::<f32>().ok().map(|f| f <= 0.0);
-            }
+        } else if in_kde && let Some(v) = line.strip_prefix("AnimationDurationFactor=") {
+            return v.trim().parse::<f32>().ok().map(|f| f <= 0.0);
         }
     }
     None

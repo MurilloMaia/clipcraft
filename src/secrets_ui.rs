@@ -307,19 +307,19 @@ impl ShelfApp {
                 let mut st = self.store.lock().unwrap();
                 // add_secret already replaced matching plain copies; if the value was edited,
                 // the item it came from still becomes the secret's entry.
-                if let Some(cid) = d.from_clip {
-                    if st.clips.iter().any(|c| c.id == cid && c.text().is_some()) {
-                        let others: Vec<u64> = st
-                            .clips
-                            .iter()
-                            .filter(|c| c.secret_id() == Some(id))
-                            .map(|c| c.id)
-                            .collect();
-                        for o in others {
-                            st.remove(o);
-                        }
-                        st.convert_to_secret_ref(cid, id);
+                if let Some(cid) = d.from_clip
+                    && st.clips.iter().any(|c| c.id == cid && c.text().is_some())
+                {
+                    let others: Vec<u64> = st
+                        .clips
+                        .iter()
+                        .filter(|c| c.secret_id() == Some(id))
+                        .map(|c| c.id)
+                        .collect();
+                    for o in others {
+                        st.remove(o);
                     }
+                    st.convert_to_secret_ref(cid, id);
                 }
             }
             self.sel_secret = Some(id);
@@ -437,20 +437,20 @@ impl ShelfApp {
             self.revealed_secret = None;
             self.scroll_to_sel = true;
         }
-        if let Some(n) = keys.quick {
-            if let Some(id) = ids.get(n) {
-                self.sel_secret = Some(*id);
-                self.pick(ctx, Pick::Secret(*id), How::Use);
-            }
+        if let Some(n) = keys.quick
+            && let Some(id) = ids.get(n)
+        {
+            self.sel_secret = Some(*id);
+            self.pick(ctx, Pick::Secret(*id), How::Use);
         }
-        if keys.enter || keys.copy_only {
-            if let Some(id) = self.sel_secret {
-                self.pick(
-                    ctx,
-                    Pick::Secret(id),
-                    if keys.enter { How::Use } else { How::CopyOnly },
-                );
-            }
+        if (keys.enter || keys.copy_only)
+            && let Some(id) = self.sel_secret
+        {
+            self.pick(
+                ctx,
+                Pick::Secret(id),
+                if keys.enter { How::Use } else { How::CopyOnly },
+            );
         }
         // ⌘N new, ⌘I show / hide, ⌘P pin in history, ⌘⌫ delete (press twice to confirm).
         if keys.new {
@@ -964,7 +964,7 @@ impl ShelfApp {
                 meta_text(ui, t("Last used"), &last);
                 meta_text(ui, t("Times used"), &m.uses.to_string());
             }
-            meta_text(ui, t("Stored in"), &place);
+            meta_text(ui, t("Stored in"), place);
         });
         note(
             ui,

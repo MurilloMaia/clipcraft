@@ -91,17 +91,17 @@ pub fn read_clipy_prefs(path: &Path) -> Option<ClipyPrefs> {
             p.icons_in_menu = flag(v);
         } else if has("showstatusitem") {
             p.show_icon = flag(v);
-        } else if has("storetypes") {
-            if let Some(types) = v.as_dictionary() {
-                let on = |names: &[&str]| {
-                    types
-                        .iter()
-                        .filter(|(t, _)| names.iter().any(|n| t.to_lowercase().contains(n)))
-                        .any(|(_, v)| flag(v).unwrap_or(false))
-                };
-                p.save_text = Some(on(&["string", "rtf", "url", "html"]));
-                p.save_images = Some(on(&["tiff", "png", "pdf", "image"]));
-            }
+        } else if has("storetypes")
+            && let Some(types) = v.as_dictionary()
+        {
+            let on = |names: &[&str]| {
+                types
+                    .iter()
+                    .filter(|(t, _)| names.iter().any(|n| t.to_lowercase().contains(n)))
+                    .any(|(_, v)| flag(v).unwrap_or(false))
+            };
+            p.save_text = Some(on(&["string", "rtf", "url", "html"]));
+            p.save_images = Some(on(&["tiff", "png", "pdf", "image"]));
         }
     }
     Some(p)
@@ -463,11 +463,11 @@ fn claim_shortcut(
     used: &mut std::collections::HashSet<String>,
     cleared: &mut usize,
 ) {
-    if let Some(k) = shortcut_key(hotkey) {
-        if !used.insert(k) {
-            hotkey.clear();
-            *cleared += 1;
-        }
+    if let Some(k) = shortcut_key(hotkey)
+        && !used.insert(k)
+    {
+        hotkey.clear();
+        *cleared += 1;
     }
 }
 

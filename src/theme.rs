@@ -2568,7 +2568,7 @@ mod contrast_tests {
     }
 
     /// 7. egui's own style after `apply_style`, in every theme and accent: secondary text in the
-    /// tertiary token, and control edges at 3:1 on the window, surface and raised fills.
+    ///    tertiary token, and control edges at 3:1 on the window, surface and raised fills.
     #[test]
     fn egui_style_uses_the_tokens() {
         for (label, prefs, p) in palettes() {
@@ -2761,8 +2761,8 @@ mod contrast_tests {
     }
 
     /// 8. The Rust tokens are the design's: every value of `T` and `ACCENTS` in
-    /// docs/wireframes/tools/tokens.py equals the palette `palette_for` gives. Change a colour
-    /// in both files in the same PR (and run `python3 docs/wireframes/tools/tokens.py`).
+    ///    docs/wireframes/tools/tokens.py equals the palette `palette_for` gives. Change a colour
+    ///    in both files in the same PR (and run `python3 docs/wireframes/tools/tokens.py`).
     #[test]
     fn rust_tokens_equal_tokens_py() {
         let py = include_str!("../docs/wireframes/tools/tokens.py");

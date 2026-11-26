@@ -251,14 +251,15 @@ mod tests {
     /// The character a backslash escape stands for (None for ASCII-only ones such as `\n`), and
     /// how many characters the escape takes, from the backslash on.
     fn escape(s: &[char]) -> (Option<char>, usize) {
-        if s.get(1) == Some(&'u') && s.get(2) == Some(&'{') {
-            if let Some(close) = s.iter().position(|&c| c == '}') {
-                let hex: String = s[3..close].iter().filter(|&&c| c != '_').collect();
-                return (
-                    u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32),
-                    close + 1,
-                );
-            }
+        if s.get(1) == Some(&'u')
+            && s.get(2) == Some(&'{')
+            && let Some(close) = s.iter().position(|&c| c == '}')
+        {
+            let hex: String = s[3..close].iter().filter(|&&c| c != '_').collect();
+            return (
+                u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32),
+                close + 1,
+            );
         }
         (None, 2)
     }

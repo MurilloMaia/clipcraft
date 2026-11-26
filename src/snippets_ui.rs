@@ -452,16 +452,16 @@ impl ShelfApp {
             self.scroll_to_sel = true;
         }
         let mut use_now: Option<(u64, How)> = None;
-        if let Some(n) = keys.quick {
-            if let Some(id) = ids.get(n) {
-                self.sel_snippet = Some(*id);
-                use_now = Some((*id, How::Use));
-            }
+        if let Some(n) = keys.quick
+            && let Some(id) = ids.get(n)
+        {
+            self.sel_snippet = Some(*id);
+            use_now = Some((*id, How::Use));
         }
-        if keys.enter || keys.copy_only {
-            if let Some(id) = self.sel_snippet {
-                use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
-            }
+        if (keys.enter || keys.copy_only)
+            && let Some(id) = self.sel_snippet
+        {
+            use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
         }
         let mut new_snippet = keys.new;
         let mut new_folder = keys.new_folder;
@@ -482,14 +482,13 @@ impl ShelfApp {
         let mut set_lang: Option<(u64, Option<crate::code::Lang>)> = None;
         let mut detect_lang: Option<u64> = None;
         let mut format_now: Option<u64> = if k_format { self.sel_snippet } else { None };
-        if k_code {
-            if let Some((_, sn)) = shown.iter().find(|(_, sn)| Some(sn.id) == self.sel_snippet) {
-                if sn.image.is_none() {
-                    match sn.lang {
-                        Some(_) => set_lang = Some((sn.id, None)),
-                        None => detect_lang = Some(sn.id),
-                    }
-                }
+        if k_code
+            && let Some((_, sn)) = shown.iter().find(|(_, sn)| Some(sn.id) == self.sel_snippet)
+            && sn.image.is_none()
+        {
+            match sn.lang {
+                Some(_) => set_lang = Some((sn.id, None)),
+                None => detect_lang = Some(sn.id),
             }
         }
 
@@ -1541,24 +1540,24 @@ impl ShelfApp {
         );
         let p = ui.painter_at(rect);
         // A picture snippet shows the picture in its tile.
-        if sn.image.is_some() {
-            if let Some(tex) = self.texture_for(ctx, sn.id) {
-                let sz = tex.size_vec2();
-                let s = (tile.width() / sz.x).max(tile.height() / sz.y);
-                let full = Rect::from_center_size(tile.center(), sz * s);
-                ui.painter_at(tile).image(
-                    tex.id(),
-                    full,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-                p.rect_stroke(
-                    tile,
-                    CornerRadius::same(th::control_radius()),
-                    Stroke::new(1.0, pal.border_subtle),
-                    egui::StrokeKind::Inside,
-                );
-            }
+        if sn.image.is_some()
+            && let Some(tex) = self.texture_for(ctx, sn.id)
+        {
+            let sz = tex.size_vec2();
+            let s = (tile.width() / sz.x).max(tile.height() / sz.y);
+            let full = Rect::from_center_size(tile.center(), sz * s);
+            ui.painter_at(tile).image(
+                tex.id(),
+                full,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            p.rect_stroke(
+                tile,
+                CornerRadius::same(th::control_radius()),
+                Stroke::new(1.0, pal.border_subtle),
+                egui::StrokeKind::Inside,
+            );
         }
         // Then the first line of the text after the title, where there is room.
         let line = sn

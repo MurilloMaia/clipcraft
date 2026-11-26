@@ -95,6 +95,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "one match: `find` gives a Vec with one range"
+    )]
     fn modes() {
         let t = "Meeting notes for Thursday";
         assert_eq!(find(t, "notes", SearchMode::Exact), Some(vec![8..13]));

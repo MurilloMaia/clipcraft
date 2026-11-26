@@ -664,16 +664,16 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
             continue;
         }
         // Comments.
-        if let Some((open, close)) = lang.block_comment() {
-            if starts(i, open) {
-                let end = code[i + open.len()..]
-                    .find(close)
-                    .map(|k| i + open.len() + k + close.len())
-                    .unwrap_or(n);
-                push(Tok::Comment, i..end);
-                i = end;
-                continue;
-            }
+        if let Some((open, close)) = lang.block_comment()
+            && starts(i, open)
+        {
+            let end = code[i + open.len()..]
+                .find(close)
+                .map(|k| i + open.len() + k + close.len())
+                .unwrap_or(n);
+            push(Tok::Comment, i..end);
+            i = end;
+            continue;
         }
         if lang.line_comment().iter().any(|c| starts(i, c)) {
             let end = code[i..].find('\n').map(|k| i + k).unwrap_or(n);
@@ -695,12 +695,7 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
                     continue;
                 }
                 if triple {
-                    if j + 2 < n + 0
-                        && b[j] == c
-                        && j + 2 <= n - 1
-                        && b[j + 1] == c
-                        && b[j + 2] == c
-                    {
+                    if j + 2 < n && b[j] == c && j + 2 < n && b[j + 1] == c && b[j + 2] == c {
                         j += 3;
                         closed = true;
                         break;

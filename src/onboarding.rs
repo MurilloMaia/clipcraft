@@ -461,20 +461,17 @@ impl ShelfApp {
             "Import snippets file…",
         )
         .clicked()
-        {
-            if let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = rfd::FileDialog::new()
                 .add_filter("Snippets", &["xml", "json"])
                 .pick_file()
-            {
-                match importer::read_snippets_file(&path) {
-                    Ok(folders) => {
-                        let r =
-                            importer::merge_folders(&mut self.store.lock().unwrap(), folders, None);
-                        self.apply_hotkeys();
-                        wl.message = Some(Ok(importer::imported_message(r, None)));
-                    }
-                    Err(e) => wl.message = Some(Err(e)),
+        {
+            match importer::read_snippets_file(&path) {
+                Ok(folders) => {
+                    let r = importer::merge_folders(&mut self.store.lock().unwrap(), folders, None);
+                    self.apply_hotkeys();
+                    wl.message = Some(Ok(importer::imported_message(r, None)));
                 }
+                Err(e) => wl.message = Some(Err(e)),
             }
         }
         match &wl.message {
@@ -599,15 +596,14 @@ impl ShelfApp {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Save a backup first…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
+                if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Save a backup first…").clicked()
+                    && let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
                         let json = importer::backup_json(&self.store.lock().unwrap());
                         match std::fs::write(&path, json) {
                             Ok(()) => self.toast(ctx, t("Backup saved")),
                             Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
                         }
                     }
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let restore = |ui: &mut egui::Ui| ui.add_enabled_ui(ok, |ui| w::button(ui, Kind::DangerFill, "Restore")).inner;
                     let (cancel, confirm) = if w::cancel_first(th::os()) {

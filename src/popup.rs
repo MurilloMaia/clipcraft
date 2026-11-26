@@ -835,10 +835,10 @@ impl ShelfApp {
             return;
         }
         let mut pick: Option<(usize, How)> = None;
-        if let Some(k) = quick {
-            if k < n {
-                pick = Some((k, How::Use));
-            }
+        if let Some(k) = quick
+            && k < n
+        {
+            pick = Some((k, How::Use));
         }
         if (enter || cmd_enter) && n > 0 {
             pick = Some((sel, if enter { How::Use } else { How::CopyOnly }));
@@ -927,15 +927,14 @@ impl ShelfApp {
                                     }
                                     if resp.hovered()
                                         && ctx.input(|inp| inp.pointer.delta() != egui::Vec2::ZERO)
+                                        && let Some(pp) = &mut self.popup
                                     {
-                                        if let Some(pp) = &mut self.popup {
-                                            pp.sel = i;
-                                        }
+                                        pp.sel = i;
                                     }
-                                    if resp.gained_focus() {
-                                        if let Some(pp) = &mut self.popup {
-                                            pp.sel = i;
-                                        }
+                                    if resp.gained_focus()
+                                        && let Some(pp) = &mut self.popup
+                                    {
+                                        pp.sel = i;
                                     }
                                     if resp.clicked() {
                                         // ⌘-click copies only, like Maccy.
@@ -976,10 +975,10 @@ impl ShelfApp {
             th::set_hint_block(ctx, Some(out.rect));
             // The list ends with room for the strip, and the selection moves above it.
             let covered = (out.rect.height() - footer.map_or(0.0, |f| f.height())).max(0.0);
-            if crate::shell::set_strip_reserve(ctx, covered) {
-                if let Some(pp) = &mut self.popup {
-                    pp.reveal_sel = true;
-                }
+            if crate::shell::set_strip_reserve(ctx, covered)
+                && let Some(pp) = &mut self.popup
+            {
+                pp.reveal_sel = true;
             }
             if out.link {
                 ask = Some(Ask::AllShortcuts);
@@ -1024,10 +1023,10 @@ impl ShelfApp {
             }
             None => {}
         }
-        if let Some((i, how)) = pick {
-            if let Some(e) = entries.into_iter().nth(i) {
-                self.popup_pick(ctx, e, how);
-            }
+        if let Some((i, how)) = pick
+            && let Some(e) = entries.into_iter().nth(i)
+        {
+            self.popup_pick(ctx, e, how);
         }
     }
 
@@ -1076,13 +1075,12 @@ impl ShelfApp {
                         (PopupTab::History, Icon::History, "History"),
                         (PopupTab::Snippets, Icon::Snippet, "Snippets"),
                     ],
-                ) {
-                    if let Some(pp) = &mut self.popup {
-                        pp.tab = chosen;
-                        pp.folder = None;
-                        pp.sel = 0;
-                        pp.focus_search = true;
-                    }
+                ) && let Some(pp) = &mut self.popup
+                {
+                    pp.tab = chosen;
+                    pp.folder = None;
+                    pp.sel = 0;
+                    pp.focus_search = true;
                 }
                 let tip = if cfg!(target_os = "macos") {
                     crate::i18n::t("Preview (⌃Space)")
@@ -1162,11 +1160,9 @@ impl ShelfApp {
                 clear = resp.clicked();
             },
         );
-        if clear {
-            if let Some(pp) = &mut self.popup {
-                pp.search.clear();
-                pp.sel = 0;
-            }
+        if clear && let Some(pp) = &mut self.popup {
+            pp.search.clear();
+            pp.sel = 0;
         }
     }
 
@@ -1200,12 +1196,10 @@ impl ShelfApp {
                 clear = widgets::button(ui, Kind::Secondary, "Clear search").clicked();
             }
         });
-        if clear {
-            if let Some(pp) = &mut self.popup {
-                pp.search.clear();
-                pp.sel = 0;
-                pp.focus_search = true;
-            }
+        if clear && let Some(pp) = &mut self.popup {
+            pp.search.clear();
+            pp.sel = 0;
+            pp.focus_search = true;
         }
     }
 
@@ -1351,22 +1345,20 @@ impl ShelfApp {
             TileFill::Icon(..) => {}
         }
         // The source app's icon over the tile's corner, with a 1-point edge in the window colour.
-        if let Entry::Clip(c) = e {
-            if st.popup_app_icons && c.secret_id().is_none() {
-                if let Some(tex) = c.source.as_ref().and_then(|a| self.app_icon(ctx, &a.path)) {
-                    let r = Rect::from_center_size(
-                        tile_rect.right_bottom() - vec2(3.0, 3.0),
-                        vec2(12.0, 12.0),
-                    );
-                    p.rect_filled(r.expand(1.0), CornerRadius::same(3), pal.window);
-                    p.image(
-                        tex.id(),
-                        r,
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                }
-            }
+        if let Entry::Clip(c) = e
+            && st.popup_app_icons
+            && c.secret_id().is_none()
+            && let Some(tex) = c.source.as_ref().and_then(|a| self.app_icon(ctx, &a.path))
+        {
+            let r =
+                Rect::from_center_size(tile_rect.right_bottom() - vec2(3.0, 3.0), vec2(12.0, 12.0));
+            p.rect_filled(r.expand(1.0), CornerRadius::same(3), pal.window);
+            p.image(
+                tex.id(),
+                r,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
         }
         // The title, highlighted (never inside a hidden item, whose title is only its kind).
         let badge_w = badge.map(|b| {

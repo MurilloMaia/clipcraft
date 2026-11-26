@@ -1983,12 +1983,11 @@ impl ShelfApp {
                 if w::icon_button(ui, Icon::Plus, "Choose apps to exclude").clicked() {
                     self.open_app_picker();
                 }
-                if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked() {
-                    if let Some(i) = self.exclude_sel.take() {
-                        if i < st.excluded_apps.len() {
-                            st.excluded_apps.remove(i);
-                        }
-                    }
+                if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked()
+                    && let Some(i) = self.exclude_sel.take()
+                    && i < st.excluded_apps.len()
+                {
+                    st.excluded_apps.remove(i);
                 }
                 let button = w::button(ui, Kind::Secondary, "Recent apps ▾");
                 egui::Popup::menu(&button)
@@ -2434,15 +2433,12 @@ impl ShelfApp {
                 "Export history…",
             )
             .clicked()
-            {
-                if let Some(path) = rfd::FileDialog::new()
+                && let Some(path) = rfd::FileDialog::new()
                     .set_file_name("history.json")
                     .save_file()
-                {
-                    if let Ok(b) = self.store.lock().unwrap().history_export() {
-                        let _ = std::fs::write(path, b);
-                    }
-                }
+                && let Ok(b) = self.store.lock().unwrap().history_export()
+            {
+                let _ = std::fs::write(path, b);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {
                 self.confirm_clear = true;
@@ -3261,10 +3257,12 @@ mod tests {
         probe(ctx, vec![], st, draw);
     }
 
-    fn sections() -> Vec<(
-        &'static str,
-        Box<dyn Fn(&mut egui::Ui, &mut store::Settings)>,
-    )> {
+    /// Draws one Settings page into `ui`.
+    type Page = Box<dyn Fn(&mut egui::Ui, &mut store::Settings)>;
+    /// The same, borrowed.
+    type PageRef = dyn Fn(&mut egui::Ui, &mut store::Settings);
+
+    fn sections() -> Vec<(&'static str, Page)> {
         vec![
             (
                 "appearance",
@@ -3480,7 +3478,7 @@ mod tests {
         use egui::accesskit::Role;
         let ctx = crate::theme::a11y_check::context();
         let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
-        let pages: [(&str, &dyn Fn(&mut egui::Ui, &mut store::Settings)); 5] = [
+        let pages: [(&str, &PageRef); 5] = [
             ("pop-up", &|ui, st| {
                 popup_settings(ui, st);
             }),

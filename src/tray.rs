@@ -56,10 +56,9 @@ pub fn parse(id: &str) -> Option<Action> {
                 Action::Clip(n.parse().ok()?)
             } else if let Some(n) = other.strip_prefix("secret:") {
                 Action::Secret(n.parse().ok()?)
-            } else if let Some(n) = other.strip_prefix("snip:") {
-                Action::Snippet(n.parse().ok()?)
             } else {
-                return None;
+                let n = other.strip_prefix("snip:")?;
+                Action::Snippet(n.parse().ok()?)
             }
         }
     })

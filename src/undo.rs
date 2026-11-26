@@ -108,10 +108,10 @@ impl Store {
         if self.clips.iter().any(|c| c.id == clip.id) {
             return false;
         }
-        if let Some(sid) = clip.secret_id() {
-            if !self.secrets.iter().any(|x| x.id == sid) {
-                return false;
-            }
+        if let Some(sid) = clip.secret_id()
+            && !self.secrets.iter().any(|x| x.id == sid)
+        {
+            return false;
         }
         // Copied again in the meantime: when the history keeps one copy of each thing, the
         // restored item takes the new copy's place. `remove` also deletes a picture's file.
@@ -207,13 +207,13 @@ impl Store {
 
     /// Keep a picture in memory and write it back to disk.
     fn put_picture(&mut self, id: u64, p: Picture) {
-        if let Some(path) = self.image_path(id) {
-            if let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone()) {
-                if let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = buf.save(path);
+        if let Some(path) = self.image_path(id)
+            && let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone())
+        {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
             }
+            let _ = buf.save(path);
         }
         self.images.insert(id, p);
     }
@@ -389,7 +389,7 @@ mod tests {
         let id = s.clips[0].id;
         assert!(matches!(s.clips[0].data, ClipData::Image { .. }));
         let d = s.take_clip(id).unwrap();
-        assert!(s.images.get(&id).is_none());
+        assert!(!s.images.contains_key(&id));
         assert!(s.restore_clip(d));
         assert_eq!(s.image(id).unwrap().2, rgba);
         // It is on disk again too, so it survives a restart.

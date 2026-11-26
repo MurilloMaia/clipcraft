@@ -401,10 +401,11 @@ fn title_up_to(
             .cloned()
             .unwrap_or_else(|| "Secret".into()),
         ClipData::Text(t) => {
-            if let Some(k) = c.sensitive {
-                if st.mask_sensitive && !revealed {
-                    return format!("{} — {}", k.label(), store::mask(t, k));
-                }
+            if let Some(k) = c.sensitive
+                && st.mask_sensitive
+                && !revealed
+            {
+                return format!("{} — {}", k.label(), store::mask(t, k));
             }
             let line = t
                 .trim()

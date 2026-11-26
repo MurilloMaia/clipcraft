@@ -321,14 +321,13 @@ impl ShelfApp {
                     )
                     .on_hover_text(&r.url)
                     .clicked()
+                    && !crate::platform::open_url(&r.url)
                 {
-                    if !crate::platform::open_url(&r.url) {
-                        self.toast_error(
-                            ctx,
-                            t("Couldn't open the release page in your browser."),
-                            None,
-                        );
-                    }
+                    self.toast_error(
+                        ctx,
+                        t("Couldn't open the release page in your browser."),
+                        None,
+                    );
                 }
                 ui.add_enabled_ui(!state.checking, |ui| {
                     if w::button(ui, Kind::Secondary, "Check for updates").clicked() {
@@ -524,10 +523,9 @@ impl ShelfApp {
                             "Open Accessibility settings",
                         )
                         .clicked()
+                            && !crate::platform::open_paste_permission_settings()
                         {
-                            if !crate::platform::open_paste_permission_settings() {
-                                self.toast_error(ctx, crate::toast::settings_open_failed(), None);
-                            }
+                            self.toast_error(ctx, crate::toast::settings_open_failed(), None);
                         }
                     });
                     crate::views::paste_permission_hints(ui, &who);
@@ -700,13 +698,11 @@ impl ShelfApp {
         heading(ui, "Handy");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            if let Some(dir) = &data_dir {
-                if w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Open the data folder").clicked() {
-                    if !crate::platform::open_folder(dir) {
+            if let Some(dir) = &data_dir
+                && w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Open the data folder").clicked()
+                    && !crate::platform::open_folder(dir) {
                         self.toast_error(ctx, t("Couldn't open the data folder."), None);
                     }
-                }
-            }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details").clicked() {
                 let details = format!(
                     "ClipCraft {} · {} {} · language {:?}\nhistory: {} items ({} pinned, {} temporary), limit {} · snippets: {} in {} folders · secrets: {}\nopens: {:?} · paste automatically: {} · can paste: {} · tray: {} · global shortcuts: {}{}\nstorage: {} · {} on disk",

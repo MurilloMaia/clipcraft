@@ -76,10 +76,10 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
 
 /// The text in the current language (the English text itself when there's no translation).
 pub fn t(s: &str) -> &str {
-    if current() == PT {
-        if let Some(tr) = table().get(s) {
-            return tr;
-        }
+    if current() == PT
+        && let Some(tr) = table().get(s)
+    {
+        return tr;
     }
     s
 }
@@ -88,10 +88,10 @@ pub fn t(s: &str) -> &str {
 /// "context|text": the "Pinned" badge on one item is "item|Pinned" ("Fixado"), while the
 /// "Pinned" filter is plain "Pinned" ("Fixados"). Falls back to `t(text)`.
 pub fn tc<'a>(context: &str, text: &'a str) -> &'a str {
-    if current() == PT {
-        if let Some(tr) = table().get(format!("{context}|{text}").as_str()) {
-            return tr;
-        }
+    if current() == PT
+        && let Some(tr) = table().get(format!("{context}|{text}").as_str())
+    {
+        return tr;
     }
     t(text)
 }

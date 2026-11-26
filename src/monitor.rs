@@ -41,12 +41,12 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     });
                     if !hashes.is_empty() {
                         // Clear the system clipboard if it still holds an expired secret.
-                        if let Ok(t) = cb.get_text() {
-                            if hashes.contains(&hash_text(&t)) {
-                                let _ = cb.clear();
-                                s.last_seen = 0;
-                                changed = true;
-                            }
+                        if let Ok(t) = cb.get_text()
+                            && hashes.contains(&hash_text(&t))
+                        {
+                            let _ = cb.clear();
+                            s.last_seen = 0;
+                            changed = true;
                         }
                     }
                     if changed {
@@ -112,46 +112,44 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     (skip, marks.confidential)
                 };
 
-                if let Ok(text) = cb.get_text() {
-                    if !text.is_empty() {
-                        let h = hash_text(&text);
-                        if h != last_seen {
-                            let mut s = store.lock().unwrap();
-                            s.last_seen = h;
-                            let (skip, confidential) = decide(&mut s);
-                            let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
-                            if !paused && !skip && fresh {
-                                if std::mem::take(&mut s.ignore_next) {
-                                    ctx.request_repaint();
-                                } else {
-                                    s.copy_source = front.clone();
-                                    s.add_text_marked(text, confidential);
-                                    s.copy_source = None;
-                                    ctx.request_repaint();
-                                }
-                            }
-                        }
-                        first = false;
-                        continue;
-                    }
-                }
-                if save_images {
-                    if let Ok(img) = cb.get_image() {
-                        let h = hash_image(img.width, img.height, &img.bytes);
-                        if h != last_seen {
-                            let mut s = store.lock().unwrap();
-                            s.last_seen = h;
-                            let (skip, _) = decide(&mut s);
-                            if !paused
-                                && !skip
-                                && s.clips.first().is_none_or(|c| c.hash != h)
-                                && !std::mem::take(&mut s.ignore_next)
-                            {
+                if let Ok(text) = cb.get_text()
+                    && !text.is_empty()
+                {
+                    let h = hash_text(&text);
+                    if h != last_seen {
+                        let mut s = store.lock().unwrap();
+                        s.last_seen = h;
+                        let (skip, confidential) = decide(&mut s);
+                        let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
+                        if !paused && !skip && fresh {
+                            if std::mem::take(&mut s.ignore_next) {
+                                ctx.request_repaint();
+                            } else {
                                 s.copy_source = front.clone();
-                                s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+                                s.add_text_marked(text, confidential);
                                 s.copy_source = None;
                                 ctx.request_repaint();
                             }
+                        }
+                    }
+                    first = false;
+                    continue;
+                }
+                if save_images && let Ok(img) = cb.get_image() {
+                    let h = hash_image(img.width, img.height, &img.bytes);
+                    if h != last_seen {
+                        let mut s = store.lock().unwrap();
+                        s.last_seen = h;
+                        let (skip, _) = decide(&mut s);
+                        if !paused
+                            && !skip
+                            && s.clips.first().is_none_or(|c| c.hash != h)
+                            && !std::mem::take(&mut s.ignore_next)
+                        {
+                            s.copy_source = front.clone();
+                            s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+                            s.copy_source = None;
+                            ctx.request_repaint();
                         }
                     }
                 }
