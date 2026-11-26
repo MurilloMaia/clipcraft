@@ -1696,7 +1696,6 @@ impl eframe::App for ShelfApp {
         if self.popup.is_some() {
             self.content_left = 0.0;
             self.toast_column = None;
-            let _ = crate::shell::set_strip_reserve(&ctx, 0.0);
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);

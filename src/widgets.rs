@@ -1181,8 +1181,15 @@ pub fn row_title_span(rect: Rect, badge_w: Option<f32>) -> (f32, f32) {
 /// `list_row`, read by `name` instead of its title: "Hidden item" for a masked item, whose title
 /// (even masked) is never read out (spec §7.1).
 pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
-    let pal = th::pal(ui.ctx());
     let h = (tok::ROW_H * th::density(ui.ctx())).max(tok::CONTROL_H);
+    list_row_sized(ui, row, name, h, true)
+}
+
+/// `list_row_named` `height` points high (a taller picture row in the pop-up), everything
+/// vertically centred; `tile` false leaves the tile's place empty for a thumbnail drawn there.
+pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile: bool) -> Response {
+    let pal = th::pal(ui.ctx());
+    let h = height.max(tok::CONTROL_H);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -1210,7 +1217,9 @@ pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
         }
     }
     x += tok::ROW_INDEX_W + 8.0;
-    kind_tile(&p, row_tile_rect(rect), row.icon, row.tile);
+    if tile {
+        kind_tile(&p, row_tile_rect(rect), row.icon, row.tile);
+    }
     x += tok::TILE + 8.0;
     // From the right: time 44, pin 12, badge.
     let time_left = rect.right() - 8.0 - tok::ROW_TIME_W;

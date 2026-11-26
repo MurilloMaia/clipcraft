@@ -110,6 +110,28 @@ pub fn popup_size(preview: bool) -> egui::Vec2 {
     vec2(if preview { LIST_W + PREVIEW_W } else { LIST_W }, POPUP_H)
 }
 
+/// How tall a pop-up row is: `ROW_H` × density, and for a picture tall enough for its thumbnail
+/// at the size chosen in Settings → Pop-up → Pictures in the list (`image_h`, Small 28, Medium
+/// 40, Large 72 or a custom size, kept between 24 and 120) with 4 points above and below.
+pub fn popup_row_height(image: bool, image_h: u32, density: f32) -> f32 {
+    let base = (tok::ROW_H * density).max(tok::CONTROL_H);
+    if image { base.max(picture_height(image_h) + 8.0) } else { base }
+}
+
+/// The thumbnail's height for the picture-size setting.
+fn picture_height(image_h: u32) -> f32 {
+    (image_h as f32).clamp(24.0, 120.0)
+}
+
+/// Where a picture row's thumbnail goes: from the tile's left edge, `image_h` tall (never taller
+/// than the row allows), its aspect kept and at most 160 wide, vertically centred.
+pub fn thumbnail_rect(tile: Rect, row: Rect, size: egui::Vec2, image_h: u32) -> Rect {
+    let h = picture_height(image_h).min(row.height() - 8.0).max(tok::TILE);
+    let s = (h / size.y.max(1.0)).min(160.0 / size.x.max(1.0));
+    let sz = vec2((size.x * s).max(8.0), (size.y * s).max(8.0));
+    Rect::from_min_size(pos2(tile.left(), row.center().y - sz.y / 2.0), sz)
+}
+
 /// The six keys of the pop-up's strip, in two columns (spec §6.9, `05-06`); the rest are in
 /// Settings → Shortcuts ("All shortcuts…").
 pub fn strip_lines(auto_paste: bool) -> Vec<(String, &'static str)> {
@@ -149,6 +171,8 @@ pub struct Popup {
     pub auto_side: bool,
     /// How far the window moved sideways to make room for the side panel (to move it back).
     pub side_shift: f32,
+    /// Bring the selected row into view on the next frame (the strip appeared or changed).
+    pub reveal_sel: bool,
 }
 
 impl Popup {
@@ -271,6 +295,7 @@ impl ShelfApp {
             rest_since: ctx.input(|i| i.time),
             auto_side: false,
             side_shift: 0.0,
+            reveal_sel: false,
         });
         self.popup_check_picture_hooks();
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
@@ -324,6 +349,19 @@ impl ShelfApp {
         if let (Ok(q), Some(p)) = (std::env::var("CLIPCRAFT_SEARCH"), self.popup.as_mut()) {
             p.search = q;
         }
+        // CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>: Settings → Pop-up → Pictures in
+        // the list.
+        if let Ok(v) = std::env::var("CLIPCRAFT_POPUP_PICTURES") {
+            let h = match v.as_str() {
+                "small" => Some(28),
+                "medium" => Some(40),
+                "large" => Some(72),
+                other => other.parse().ok(),
+            };
+            if let Some(h) = h {
+                self.store.lock().unwrap().settings.popup_image_height = h;
+            }
+        }
         let kind = std::env::var("CLIPCRAFT_SELECT").unwrap_or_default();
         let code = std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some();
         let at = self.popup_entries().iter().position(|e| match e {
@@ -348,6 +386,7 @@ impl ShelfApp {
     pub(crate) fn restore_full_layout(&mut self, ctx: &egui::Context) {
         let Some(closed) = self.popup.take() else { return };
         th::set_hint_block(ctx, None);
+        let _ = crate::shell::set_strip_reserve(ctx, 0.0);
         // Remember where the pop-up was ("Last position"). A side panel that opened on its own
         // may have pushed the window left from the screen's edge; that push is not part of where
         // the person put it.
@@ -558,6 +597,7 @@ impl ShelfApp {
         }
         let mut scroll_sel = false;
         if let Some(pp) = &mut self.popup {
+            scroll_sel = std::mem::take(&mut pp.reveal_sel);
             if down && n > 0 {
                 pp.sel = (pp.sel + 1).min(n - 1);
                 scroll_sel = true;
@@ -663,7 +703,7 @@ impl ShelfApp {
 
         // The detail panel and the footer take their places first; they are drawn after the
         // list, so Tab goes header → rows → detail actions → footer (spec §7.1).
-        let side = side_on.then(|| {
+        let side = (side_on && n > 0).then(|| {
             egui::Panel::right("popup-preview")
                 .exact_size(PREVIEW_W)
                 .resizable(false)
@@ -699,7 +739,8 @@ impl ShelfApp {
                         for (i, e) in entries.iter().enumerate() {
                             let resp = self.popup_row(ui, ctx, e, i, i == sel, &query, &st);
                             if i == sel && scroll_sel {
-                                resp.scroll_to_me(None);
+                                // Rows differ in height (pictures); this one ends above the strip.
+                                crate::shell::reveal_above_strip(ui, resp.rect);
                             }
                             if resp.hovered() && ctx.input(|inp| inp.pointer.delta() != egui::Vec2::ZERO) {
                                 if let Some(pp) = &mut self.popup {
@@ -717,6 +758,8 @@ impl ShelfApp {
                                 pick = Some((i, if cmd { How::CopyOnly } else { How::Use }));
                             }
                         }
+                        // Room at the end while the strip covers the bottom (spec §5.3).
+                        crate::shell::pad_for_strip(ui);
                     });
                 });
                 // The row cut off at the bottom fades out, so the list says it goes on (#36).
@@ -740,11 +783,19 @@ impl ShelfApp {
             let extras = crate::shell::StripExtras { note: Some(&note), link: Some("All shortcuts…"), columns: Some(2) };
             let out = crate::shell::strip_overlay_with(ctx, whole, &lines, &extras);
             th::set_hint_block(ctx, Some(out.rect));
+            // The list ends with room for the strip, and the selection moves above it.
+            let covered = (out.rect.height() - footer.map_or(0.0, |f| f.height())).max(0.0);
+            if crate::shell::set_strip_reserve(ctx, covered) {
+                if let Some(pp) = &mut self.popup {
+                    pp.reveal_sel = true;
+                }
+            }
             if out.link {
                 ask = Some(Ask::AllShortcuts);
             }
         } else {
             th::set_hint_block(ctx, None);
+            let _ = crate::shell::set_strip_reserve(ctx, 0.0);
         }
         // The borderless window's edge.
         let edge = if pal.theme == th::ColorTheme::HighContrast { pal.border_control } else { pal.border_subtle };
@@ -940,11 +991,21 @@ impl ShelfApp {
             temporary,
             selected,
         };
-        let resp = widgets::list_row_named(ui, &spec, &spoken);
+        // A picture item: a taller row with its thumbnail at the size set in Settings → Pop-up.
+        let picture = matches!(e, Entry::Clip(c) if c.is_image());
+        let height = popup_row_height(picture, st.popup_image_height, th::density(ctx));
+        let thumb = picture && matches!(tile, TileFill::Picture(_));
+        let resp = widgets::list_row_sized(ui, &spec, &spoken, height, !thumb);
         let rect = resp.rect;
         let p = ui.painter_at(rect);
-        let tile_rect = widgets::row_tile_rect(rect);
+        let mut tile_rect = widgets::row_tile_rect(rect);
         match &tile {
+            TileFill::Picture(tex) if thumb => {
+                tile_rect = thumbnail_rect(tile_rect, rect, tex.size_vec2(), st.popup_image_height);
+                let r = CornerRadius::same(th::control_radius());
+                p.add(egui::epaint::RectShape::filled(tile_rect, r, Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
+                p.rect_stroke(tile_rect, r, Stroke::new(1.0, pal.border_subtle), StrokeKind::Inside);
+            }
             TileFill::Picture(tex) => crate::detail::paint_tile(&p, tile_rect, &Tile::Picture(tex)),
             TileFill::Swatch(col) => crate::detail::paint_tile(&p, tile_rect, &Tile::Swatch(*col)),
             TileFill::Icon(..) => {}
@@ -962,6 +1023,8 @@ impl ShelfApp {
         // The title, highlighted (never inside a hidden item, whose title is only its kind).
         let badge_w = badge.map(|b| p.layout_no_wrap(b.to_string(), th::font_at(ctx, Step::Caption, Weight::Medium), Color32::PLACEHOLDER).size().x + 16.0);
         let (left, right) = widgets::row_title_span(rect, badge_w);
+        // After a thumbnail wider than the tile.
+        let left = left.max(tile_rect.right() + 8.0);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
         let q = if hidden { "" } else { query };
         let job = highlighted(&title, q, st, body.clone(), pal.text_primary, pal.accent_text, right - left);
@@ -1217,6 +1280,7 @@ mod tests {
             rest_since: 0.0,
             auto_side: false,
             side_shift: 0.0,
+            reveal_sel: false,
         };
         // Landing on a snippet starts the wait.
         assert_eq!(pp.rest(Some(7), 10.0), 0.0);
@@ -1253,6 +1317,32 @@ mod tests {
         assert_eq!(s.snippet(id).unwrap().1.description, "");
         let old: store::Snippet = serde_json::from_str(r#"{"id":1,"title":"a","content":"b"}"#).unwrap();
         assert_eq!(old.description, "");
+    }
+
+
+    /// Settings → Pop-up → Pictures in the list (FEATURES §5, §6): Small, Medium and Large give
+    /// picture rows of different heights (Small keeps the 40-point row); other rows stay at
+    /// `ROW_H` × density whatever the setting; the thumbnail fits its row.
+    #[test]
+    fn picture_rows_follow_the_picture_size_setting() {
+        let heights: Vec<f32> = [28, 40, 72].iter().map(|h| popup_row_height(true, *h, 1.0)).collect();
+        assert_eq!(heights, vec![40.0, 48.0, 80.0]);
+        assert_eq!(popup_row_height(true, 300, 1.0), 128.0, "a custom size is kept under 120");
+        for density in [0.8, 1.0, 1.2] {
+            for h in [28, 40, 72, 55] {
+                assert_eq!(popup_row_height(false, h, density), (tok::ROW_H * density).max(tok::CONTROL_H));
+                assert!(popup_row_height(true, h, density) >= popup_row_height(false, h, density));
+            }
+        }
+        for h in [28, 40, 72] {
+            let row = egui::Rect::from_min_size(pos2(0.0, 100.0), vec2(360.0, popup_row_height(true, h, 1.0)));
+            let tile = crate::widgets::row_tile_rect(row);
+            let r = thumbnail_rect(tile, row, vec2(320.0, 200.0), h);
+            assert!(row.contains_rect(r), "{h}: {r:?} leaves its row");
+            assert_eq!(r.center().y, row.center().y);
+            assert!((r.height() - (h as f32).max(tok::TILE)).abs() < 0.01, "{h}: {r:?}");
+            assert!((r.width() / r.height() - 1.6).abs() < 0.01, "aspect kept");
+        }
     }
 
     #[test]
@@ -1511,6 +1601,63 @@ mod tests {
             assert!(has(&nodes, crate::i18n::t(crate::app::enter_label(st.auto_paste))));
             assert!(has(&nodes, crate::i18n::t("Show")));
             assert!(has(&nodes, crate::i18n::t("Open ClipCraft")) && has(&nodes, crate::i18n::t("Settings…")));
+        }
+
+        /// Rows of different heights (a Large picture row among 40-point rows): ↓ through the
+        /// whole list keeps the selected row in view, rows never overlap, and while the strip
+        /// shows the selected row ends above it.
+        #[test]
+        fn keyboard_scrolling_lands_on_rows_of_any_height() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            app.store.lock().unwrap().settings.popup_image_height = 72;
+            app.store.lock().unwrap().settings.popup_preview = false;
+            app.open_popup(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.0, vec![]);
+            let n = app.popup_entries().len();
+            assert!(n > 12, "the list is longer than the pop-up");
+            let footer_top = 600.0 - (tok::CONTROL_H as f64 + 9.0);
+            let rows_of = |nodes: &Nodes| {
+                let mut v: Vec<(accesskit::Rect, bool)> = nodes
+                    .iter()
+                    .filter(|(_, n)| n.role() == accesskit::Role::ListItem)
+                    .filter_map(|(_, n)| n.bounds().map(|b| (b, n.is_selected() == Some(true))))
+                    .collect();
+                v.sort_by(|a, b| a.0.y0.total_cmp(&b.0.y0));
+                v
+            };
+            let mut t = 1.1;
+            let mut heights = std::collections::BTreeSet::new();
+            for step in 1..n {
+                frame(&ctx, &mut app, t, vec![press(Key::ArrowDown, Modifiers::NONE)]);
+                // The scroll is animated: let it settle.
+                frame(&ctx, &mut app, t + 0.3, vec![]);
+                let nodes = frame(&ctx, &mut app, t + 0.6, vec![]);
+                t += 0.7;
+                assert_eq!(sel(&app), step);
+                let rows = rows_of(&nodes);
+                for w in rows.windows(2) {
+                    assert!(w[0].0.y1 <= w[1].0.y0 + 0.5, "rows overlap: {:?} {:?}", w[0].0, w[1].0);
+                }
+                rows.iter().for_each(|(b, _)| {
+                    heights.insert((b.y1 - b.y0).round() as i32);
+                });
+                let (b, _) = rows.iter().find(|(_, s)| *s).expect("a selected row");
+                assert!(b.y0 >= 40.0 && b.y1 <= footer_top + 0.5, "row {step} at {b:?} is out of view");
+            }
+            assert!(heights.len() >= 2, "a taller picture row among the others: {heights:?}");
+            // Hold ⌘ past the delay: the strip shows and the selected row moves above it.
+            app.popup.as_mut().unwrap().sel = n - 1;
+            app.popup.as_mut().unwrap().reveal_sel = true;
+            let mut nodes = Vec::new();
+            let until = t + 1.5;
+            while t < until {
+                nodes = frame_with(&ctx, &mut app, t, Modifiers::COMMAND, vec![]);
+                t += 0.1;
+            }
+            let strip = ctx.memory(|m| m.area_rect(egui::Id::unique("shortcut-strip"))).expect("the strip shows");
+            let (b, _) = rows_of(&nodes).into_iter().find(|(_, s)| *s).unwrap();
+            assert!(b.y1 <= strip.top() as f64 + 0.5, "the selected row {b:?} is under the strip at {}", strip.top());
         }
 
         /// Spec §4.3, §6.9: while ⌘ is held the row numbers become keycaps in place (the digit
