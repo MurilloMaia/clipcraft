@@ -10,6 +10,23 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-26
+
+### Security
+- Replaced the unmaintained chrono date library (RUSTSEC-2026-0543) with jiff. Your saved
+  history, snippets and settings are unchanged, and dates look the same as before. (#83, #97)
+
+### Fixed
+- A selected row in History and Snippets keeps its text easy to read (4.5:1 contrast),
+  whatever is behind the window. (#90, #96)
+- When opening a link, the data folder or System Settings fails, an error message now says
+  so. (#99)
+- The data-folder button opens only real folders. (#99)
+
+### Changed
+- The README's steps for fixing the paste permission now follow the troubleshooting order.
+  (#99)
+
 ## [0.4.3] - 2026-11-25
 
 ### Changed
