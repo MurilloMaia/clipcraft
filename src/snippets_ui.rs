@@ -23,10 +23,10 @@ fn popover_key() -> egui::Id {
     egui::Id::unique("folder-popover-open")
 }
 
-/// The folder name being typed in the pop-over (committed on Enter, on focus loss and when the
-/// pop-over closes, as the header field did before).
-fn rename_key(folder: u64) -> egui::Id {
-    egui::Id::unique(("folder-rename", folder))
+/// The folder name being typed in the pop-over, with the folder it is for: committed on Enter,
+/// on focus loss and when the pop-over closes (as the header field did before), dropped on Esc.
+fn rename_key() -> egui::Id {
+    egui::Id::unique("folder-rename")
 }
 
 /// The check-picture hooks run once.
@@ -638,11 +638,12 @@ impl ShelfApp {
         })
     }
 
-    /// Commit a folder name typed in the pop-over (an empty name keeps the old one).
-    fn commit_folder_name(&mut self, ctx: &egui::Context, id: u64) {
-        let Some(name) = ctx.data_mut(|d| d.remove_temp::<String>(rename_key(id))) else { return };
+    /// Commit the folder name typed in the pop-over to the folder it was typed for (an empty
+    /// name keeps the old one). With `cancel` (Esc), the typed name is dropped instead.
+    fn commit_folder_name(&mut self, ctx: &egui::Context, cancel: bool) {
+        let Some((id, name)) = ctx.data_mut(|d| d.remove_temp::<(u64, String)>(rename_key())) else { return };
         let name = name.trim().to_string();
-        if !name.is_empty() {
+        if !cancel && !name.is_empty() {
             self.edit_folder(id, |f| f.name = name);
         }
     }
@@ -661,9 +662,7 @@ impl ShelfApp {
             open = !open;
         }
         if !open {
-            if let View::Folder(id) = view {
-                self.commit_folder_name(&ctx, id);
-            }
+            self.commit_folder_name(&ctx, false);
             set_popover_open(&ctx, false);
             return out;
         }
@@ -694,14 +693,17 @@ impl ShelfApp {
                 ui.label(RichText::new(title).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
                 if let Some(f) = folder {
                     field_label(ui, t("Folder name"));
-                    let mut name = ui.data(|d| d.get_temp::<String>(rename_key(f.id))).unwrap_or_else(|| f.name.clone());
+                    let typed = ui.data(|d| d.get_temp::<(u64, String)>(rename_key())).filter(|(id, _)| *id == f.id);
+                    let mut name = typed.map_or_else(|| f.name.clone(), |(_, n)| n);
                     let r = ui.add(th::field(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
                     name_field(&r, t("Folder name"));
                     if r.changed() {
-                        ui.data_mut(|d| d.insert_temp(rename_key(f.id), name));
+                        ui.data_mut(|d| d.insert_temp(rename_key(), (f.id, name)));
                     }
                     if r.lost_focus() {
-                        self.commit_folder_name(ui.ctx(), f.id);
+                        // Esc gives up the focus too: it cancels the rename.
+                        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        self.commit_folder_name(ui.ctx(), esc);
                     }
                 }
                 field_label(ui, if folder.is_some() { t("Shortcut to open this folder") } else { t("Shortcut to open them") });
@@ -774,11 +776,8 @@ impl ShelfApp {
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !asking_before;
         let close = out.deleted || (!recording && !nested_before && (outside || esc));
         if close {
-            if let View::Folder(id) = view {
-                if !out.deleted {
-                    self.commit_folder_name(&ctx, id);
-                }
-            }
+            // A click outside keeps the typed name (for the folder it was typed for); Esc drops it.
+            self.commit_folder_name(&ctx, esc);
             self.confirm_delete_folder = None;
             if recording {
                 self.recording = None;
@@ -1305,6 +1304,10 @@ mod tests {
         app.store.lock().unwrap().folders.iter().find(|f| f.id == id).cloned().unwrap()
     }
 
+    fn folder_named(app: &ShelfApp, id: u64) -> String {
+        app.store.lock().unwrap().folders.iter().find(|f| f.id == id).map(|f| f.name.clone()).unwrap()
+    }
+
     /// Open the Folder pop-over with its "···" button, and let it lay itself out.
     fn open_popover(ctx: &egui::Context, app: &mut ShelfApp, t: &mut f64) -> Nodes {
         let nodes = frame(ctx, app, *t, vec![], draw);
@@ -1317,8 +1320,9 @@ mod tests {
         nodes
     }
 
-    /// The Folder pop-over: its switch shows or hides the folder, a typed name is kept when it
-    /// closes (Esc), and All snippets keeps Import… / Export… (and no Delete folder).
+    /// The Folder pop-over: its switch shows or hides the folder; a typed name is committed on
+    /// Enter and on a click outside, and dropped on Esc; All snippets keeps Import… / Export…
+    /// (and no Delete folder).
     #[test]
     fn folder_popover_actions() {
         let ctx = crate::theme::a11y_check::context();
@@ -1336,16 +1340,55 @@ mod tests {
         assert!(!folder(&app).enabled, "the checkbox hides the folder from the menus");
         assert!(super::popover_open(&ctx), "and the pop-over stays open");
 
-        // A name typed in the field is committed when the pop-over closes.
-        ctx.data_mut(|d| d.insert_temp(super::rename_key(before.id), "Answers".to_string()));
+        // Type a new name into the field (select all, then type).
+        let type_name = |app: &mut ShelfApp, t: &mut f64, nodes: &Nodes, text: &str| {
+            let field = named(nodes, crate::i18n::t("Folder name"));
+            let focus = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: field, data: None });
+            *t += 0.1;
+            frame(&ctx, app, *t, vec![focus], draw);
+            let select_all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+            *t += 0.1;
+            frame(&ctx, app, *t, vec![select_all, egui::Event::Text(text.to_string())], draw);
+        };
+        // Esc cancels a rename: the typed name is dropped and the pop-over closes.
+        let nodes = frame(&ctx, &mut app, t, vec![], draw);
+        type_name(&mut app, &mut t, &nodes, "Typo");
+        assert_eq!(folder(&app).name, before.name, "nothing is saved while typing");
         t += 0.1;
         frame(&ctx, &mut app, t, vec![key(egui::Key::Escape)], draw);
         assert!(!super::popover_open(&ctx), "Esc closes it");
-        assert_eq!(folder(&app).name, "Answers");
+        assert_eq!(folder(&app).name, before.name, "Esc doesn't save the typed name");
+        // Enter commits it, and the pop-over stays open.
+        let nodes = open_popover(&ctx, &mut app, &mut t);
+        assert!(has(&nodes, &before.name), "the field shows the saved name again, not the cancelled one");
+        type_name(&mut app, &mut t, &nodes, "Answers");
+        t += 0.1;
+        frame(&ctx, &mut app, t, vec![key(egui::Key::Enter)], draw);
+        assert_eq!(folder(&app).name, "Answers", "Enter commits the name");
+        assert!(super::popover_open(&ctx));
+        // A click outside commits it too.
+        t += 0.1;
+        let nodes = frame(&ctx, &mut app, t, vec![], draw);
+        type_name(&mut app, &mut t, &nodes, "Replies 2");
+        t += 0.1;
+        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
+        assert!(!super::popover_open(&ctx), "a click outside closes it");
+        assert_eq!(folder(&app).name, "Replies 2", "and keeps the typed name");
         // An empty name keeps the old one.
-        ctx.data_mut(|d| d.insert_temp(super::rename_key(before.id), "   ".to_string()));
-        app.commit_folder_name(&ctx, before.id);
-        assert_eq!(folder(&app).name, "Answers");
+        ctx.data_mut(|d| d.insert_temp(super::rename_key(), (before.id, "   ".to_string())));
+        app.commit_folder_name(&ctx, false);
+        assert_eq!(folder(&app).name, "Replies 2");
+        // A name typed for one folder goes to that folder, even if another is in view by the
+        // time the pop-over closes.
+        let other = app.store.lock().unwrap().folders.iter().find(|f| f.id != before.id).map(|f| f.id).unwrap();
+        open_popover(&ctx, &mut app, &mut t);
+        ctx.data_mut(|d| d.insert_temp(super::rename_key(), (before.id, "Kept".to_string())));
+        app.sel_folder = Some(other);
+        t += 0.1;
+        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
+        assert_eq!(folder_named(&app, before.id), "Kept");
+        assert_ne!(folder_named(&app, other), "Kept");
+        app.sel_folder = Some(before.id);
 
         // All snippets: Import… and Export…, no folder name and no Delete folder.
         app.snip_all = true;
