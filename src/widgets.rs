@@ -1218,6 +1218,8 @@ pub struct SidebarItem<'a> {
     pub role: Option<egui::Role>,
     /// What a screen reader says, when it is more than the label ("History, 18 items").
     pub name: Option<&'a str>,
+    /// Dimmed: label and icon in `text_tertiary` (a folder left out of the menu and pop-up).
+    pub muted: bool,
 }
 
 /// A sidebar item (or any list item drawn like one): full width, 32 high (44 with a second line),
@@ -1245,7 +1247,14 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
     let mut x = rect.left() + 12.0 + indent;
     let first_y = if item.second.is_some() { rect.top() + 14.0 } else { rect.center().y };
     if let (Some(ic), false) = (item.icon, item.hide_icon) {
-        icons::paint_at(&p, ic, pos2(x + 8.0, first_y), 16.0, if strong { pal.accent_text } else { pal.text_secondary });
+        let icon_fg = if strong {
+            pal.accent_text
+        } else if item.muted {
+            pal.text_tertiary
+        } else {
+            pal.text_secondary
+        };
+        icons::paint_at(&p, ic, pos2(x + 8.0, first_y), 16.0, icon_fg);
         x += 24.0;
     }
     let mut right = rect.right() - 8.0;
@@ -1253,7 +1262,13 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
         right = p.text(pos2(right, first_y), Align2::RIGHT_CENTER, n.to_string(), font(ui, Step::Caption, Weight::Regular), pal.text_tertiary).left() - 8.0;
     }
     let label_font = font(ui, Step::Body, if strong { Weight::Medium } else { Weight::Regular });
-    let fg = if strong { pal.text_primary } else { th::lerp(pal.text_secondary, pal.text_primary, t.hover) };
+    let fg = if strong {
+        pal.text_primary
+    } else if item.muted {
+        pal.text_tertiary
+    } else {
+        th::lerp(pal.text_secondary, pal.text_primary, t.hover)
+    };
     let lr = th::text_elided(&p, pos2(x, first_y), Align2::LEFT_CENTER, item.label, label_font, fg, right - x - if item.dot { 12.0 } else { 0.0 });
     if item.dot {
         update_dot(&p, pos2(lr.right() + 8.0, first_y));

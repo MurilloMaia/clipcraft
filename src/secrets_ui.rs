@@ -364,7 +364,7 @@ impl ShelfApp {
                     for x in secrets.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q)) {
                         let r = crate::theme::nav_item(ui, self.sel_secret == Some(x.id), crate::icons::Icon::Lock, &x.name, SECRET);
                         if self.sel_secret == Some(x.id) && self.scroll_to_sel {
-                            r.scroll_to_me(None);
+                            crate::shell::reveal_above_strip(ui, r.rect);
                             self.scroll_to_sel = false;
                         }
                         crate::keys::note_row_focus(ctx, &r);
@@ -383,6 +383,8 @@ impl ShelfApp {
                             self.pick(ctx, Pick::Secret(x.id), how);
                         }
                     }
+                    // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                    crate::shell::pad_for_strip(ui);
                 });
             });
 

@@ -78,6 +78,8 @@ pub struct FolderInfo {
     pub name: String,
     pub count: usize,
     pub hotkey: String,
+    /// Shown in the menu and the pop-up ("In the menu and pop-up"); dimmed in the sidebar if not.
+    pub enabled: bool,
 }
 
 /// Everything the sidebar needs to know, copied from the app.
@@ -114,6 +116,8 @@ pub struct NavEntry {
     pub dot: bool,
     /// The shortcut badge shown while ⌘ / Ctrl is held.
     pub hint: Option<String>,
+    /// Dimmed (a folder left out of the menu and the pop-up).
+    pub muted: bool,
 }
 
 impl NavEntry {
@@ -130,6 +134,7 @@ impl NavEntry {
             child: false,
             dot: false,
             hint: None,
+            muted: false,
         }
     }
 
@@ -253,6 +258,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                     c.child = true;
                     c.count = Some(f.count);
                     c.current = !m.snip_all && m.sel_folder == Some(f.id);
+                    c.muted = !f.enabled;
                     if !f.hotkey.is_empty() {
                         c.second = Some(crate::platform::pretty_hotkey(&f.hotkey));
                     }
@@ -407,7 +413,7 @@ fn sidebar_arrows(ui: &Ui) {
 /// for an open group), then a hairline and the Saving row pinned at the foot. In the rail only
 /// the four tabs show, as icons, and the Saving row is a dot. `keys` is false while a dialog or a
 /// recording box has the keyboard.
-pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, saving: bool, icons: bool, keys: bool) -> SidebarOut {
+pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, saving: bool, icons: bool, keys: bool, reveal_current: bool) -> SidebarOut {
     let pal = th::pal(ui.ctx());
     if keys {
         sidebar_arrows(ui);
@@ -442,6 +448,7 @@ pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, sa
                                     hide_icon: !icons,
                                     role: None,
                                     name: Some(&e.name),
+                                    muted: e.muted,
                                 },
                             ),
                             SidebarMode::Rail => ui.vertical_centered(|ui| widgets::rail_item(ui, e.icon, &e.label, &e.name, e.current || e.open, e.dot)).inner,
@@ -450,7 +457,7 @@ pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, sa
                     if let Some(h) = &e.hint {
                         th::paint_hint(ui.ctx(), resp.rect, h);
                     }
-                    if resp.gained_focus() {
+                    if resp.gained_focus() || (reveal_current && e.current) {
                         resp.scroll_to_me(None);
                     }
                     if resp.clicked() {
@@ -593,7 +600,7 @@ pub const LAST_COPY_SECS: u64 = 6;
 /// The shortcut strip over the bottom of `content` (from the sidebar's right edge to the window's,
 /// just above the status bar): an `Area`, so it never changes the size of what is under it. At
 /// most a quarter of the window high; what doesn't fit scrolls.
-pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'static str)]) {
+pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'static str)]) -> Rect {
     let pal = th::pal(ctx);
     let margin = Margin::symmetric(16, 8);
     let inner_w = content.width() - margin.sum().x;
@@ -623,7 +630,48 @@ pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'sta
                     .auto_shrink([false, true])
                     .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, crate::keys::STRIP_MIN_COL));
             });
-        });
+        })
+        .response
+        .rect
+}
+
+fn strip_reserve_key() -> egui::Id {
+    egui::Id::unique("shortcut-strip-reserve")
+}
+
+/// How much of the bottom of the content the strip covers (its height on the last frame it was
+/// drawn; 0 while it is hidden). The scroll areas under it end with this much empty room and
+/// reveal their selection this far above their bottom, so nothing they hold is out of reach
+/// while the strip shows; their own size never changes (spec §5.3).
+pub fn strip_reserve(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(strip_reserve_key())).unwrap_or(0.0)
+}
+
+/// Note how much the strip covers (0: hidden). A change asks for one more frame, so the scroll
+/// areas drawn before the strip pick it up at once.
+/// Returns true when it changed.
+pub fn set_strip_reserve(ctx: &egui::Context, h: f32) -> bool {
+    let changed = (strip_reserve(ctx) - h).abs() > 0.5;
+    if changed {
+        ctx.data_mut(|d| d.insert_temp(strip_reserve_key(), h));
+        ctx.request_repaint();
+    }
+    changed
+}
+
+/// The empty room at the end of a scroll area's content while the strip shows.
+pub fn pad_for_strip(ui: &mut Ui) {
+    let h = strip_reserve(ui.ctx());
+    if h > 0.0 {
+        ui.allocate_space(vec2(0.0, h));
+    }
+}
+
+/// Scroll `rect` into view so that it ends above the strip (a plain `scroll_to_rect` while the
+/// strip is hidden).
+pub fn reveal_above_strip(ui: &Ui, rect: Rect) {
+    let h = strip_reserve(ui.ctx());
+    ui.scroll_to_rect(Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y + h)), None);
 }
 
 /// The strip's height besides its list: the title row, the margins and the edge.
@@ -733,7 +781,7 @@ impl ShelfApp {
         let update = self.update_available().is_some();
         let s = self.store.lock().unwrap();
         let filter_counts = Filter::ALL.iter().map(|f| (*f, s.clips.iter().filter(|c| f.matches(c)).count())).collect();
-        let folders = s.folders.iter().map(|f| FolderInfo { id: f.id, name: f.name.clone(), count: f.snippets.len(), hotkey: f.hotkey.clone() }).collect();
+        let folders = s.folders.iter().map(|f| FolderInfo { id: f.id, name: f.name.clone(), count: f.snippets.len(), hotkey: f.hotkey.clone(), enabled: f.enabled }).collect();
         NavModel {
             tab: self.tab,
             filter: self.filter,
@@ -766,7 +814,7 @@ impl ShelfApp {
             .exact_size(w)
             .frame(egui::Frame::new().fill(fill).inner_margin(mode.margin()))
             .show(ui, |ui| {
-                out = sidebar_contents(ui, &entries, mode, saving, icons, keys);
+                out = sidebar_contents(ui, &entries, mode, saving, icons, keys, std::mem::take(&mut self.reveal_folder));
                 // The hairline on its right edge.
                 let ppp = ui.ctx().pixels_per_point();
                 let m = mode.margin();
@@ -836,6 +884,7 @@ impl ShelfApp {
     /// a recording box.
     pub(crate) fn shortcut_strip(&mut self, ctx: &egui::Context, content: Rect) {
         if self.dialog_open() || self.recording.is_some() {
+            let _ = set_strip_reserve(ctx, 0.0);
             return;
         }
         let held = th::hint_prefs(ctx).1 && th::command_held(ctx) && {
@@ -851,10 +900,15 @@ impl ShelfApp {
                 }
         };
         if !held && !self.strip_on {
+            let _ = set_strip_reserve(ctx, 0.0);
             return;
         }
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
-        strip_overlay(ctx, content, &crate::keys::strip_lines(self.tab, false, auto_paste));
+        let strip = strip_overlay(ctx, content, &crate::keys::strip_lines(self.tab, false, auto_paste));
+        // The strip just appeared (or changed height): the selected row moves above it.
+        if set_strip_reserve(ctx, strip.height()) {
+            self.scroll_to_sel = true;
+        }
     }
 
     /// History in the narrow layout: the filter button beside the search field.
@@ -922,8 +976,8 @@ mod tests {
             filter: Filter::All,
             filter_counts: vec![(Filter::All, 18), (Filter::Text, 14), (Filter::Images, 1), (Filter::Pinned, 2), (Filter::Temporary, 2), (Filter::Secrets, 3)],
             folders: vec![
-                FolderInfo { id: 7, name: "Replies".into(), count: 4, hotkey: "CmdOrCtrl+Alt+R".into() },
-                FolderInfo { id: 8, name: "Stamps".into(), count: 2, hotkey: String::new() },
+                FolderInfo { id: 7, name: "Replies".into(), count: 4, hotkey: "CmdOrCtrl+Alt+R".into(), enabled: true },
+                FolderInfo { id: 8, name: "Stamps".into(), count: 2, hotkey: String::new(), enabled: false },
             ],
             all_hotkey: "CmdOrCtrl+Shift+B".into(),
             snip_all: false,
@@ -998,6 +1052,9 @@ mod tests {
         let sn = nav_entries(&model(Tab::Snippets));
         let kids: Vec<NavTarget> = sn.iter().filter(|e| e.child).map(|e| e.target).collect();
         assert_eq!(kids, vec![NavTarget::AllSnippets, NavTarget::Folder(7), NavTarget::Folder(8), NavTarget::NewFolder]);
+        // A folder left out of the menu and the pop-up is dimmed, as in the old folder column.
+        let muted: Vec<NavTarget> = sn.iter().filter(|e| e.muted).map(|e| e.target).collect();
+        assert_eq!(muted, vec![NavTarget::Folder(8)]);
         let secrets = nav_entries(&model(Tab::Secrets));
         assert!(secrets.iter().find(|e| e.target == NavTarget::Tab(Tab::Secrets)).unwrap().current);
         assert_eq!(secrets.iter().filter(|e| e.child).count(), 0);
@@ -1036,7 +1093,7 @@ mod tests {
     fn draw_sidebar(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, saving: bool) -> SidebarOut {
         let mut out = SidebarOut::default();
         egui::Panel::left("sidebar").resizable(false).exact_size(mode.width()).frame(egui::Frame::new().inner_margin(mode.margin())).show(ui, |ui| {
-            out = sidebar_contents(ui, entries, mode, saving, true, true);
+            out = sidebar_contents(ui, entries, mode, saving, true, true, false);
         });
         out
     }
@@ -1229,7 +1286,7 @@ mod tests {
                             });
                             egui::Panel::left("sidebar").resizable(false).exact_size(mode.width()).frame(egui::Frame::new().inner_margin(mode.margin())).show(ui, |ui| {
                                 bars.1 = ui.max_rect();
-                                side = sidebar_contents(ui, &entries, mode, true, true, true);
+                                side = sidebar_contents(ui, &entries, mode, true, true, true, false);
                             });
                             egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| central = ui.max_rect());
                         });
@@ -1282,6 +1339,67 @@ mod tests {
         assert_eq!(rect_with(false), rect_with(true));
         let shown = ctx.memory(|m| m.area_rect(egui::Id::unique("shortcut-strip"))).expect("the strip was drawn");
         assert!(shown.left() >= tok::SIDEBAR_W - 0.5 && shown.bottom() <= 600.0 - tok::STATUS_H + 0.5, "{shown:?}");
+    }
+
+    /// With the strip pinned open, revealing a row keeps it above the strip, and the end of each
+    /// list can still be brought above it (the review of #114): History's virtual list, and a
+    /// plain scroll area padded the way the Snippets, Secrets and Settings ones are. The list's
+    /// own rect does not change.
+    #[test]
+    fn rows_stay_reachable_above_the_strip() {
+        for (w, h) in [(900.0, 600.0), (760.0, 480.0)] {
+            let ctx = context();
+            let lines = crate::keys::strip_lines(Tab::History, false, true);
+            let heights = vec![40.0; 24];
+            for target in [8usize, 15, 23] {
+                for virtual_rows in [true, false] {
+                    let mut strip = Rect::NOTHING;
+                    let mut row = Rect::NOTHING;
+                    let mut list = Rect::NOTHING;
+                    for i in 0..12 {
+                        frame(&ctx, sized(w, h, vec![]), |ui| {
+                            egui::Panel::bottom("status").exact_size(tok::STATUS_H).show(ui, |_| {});
+                            egui::Panel::left("sidebar").exact_size(sidebar_mode_for_width(w).width()).show(ui, |_| {});
+                            let content = ui.available_rect_before_wrap();
+                            egui::CentralPanel::default().show(ui, |ui| {
+                                // Reveal from the second frame on, once the strip's height is known.
+                                let reveal = (i >= 1).then_some(target);
+                                if virtual_rows {
+                                    crate::app::virtual_list(ui, "strip-list", &heights, reveal, |ui, n| {
+                                        let r = ui.allocate_exact_size(vec2(ui.available_width(), heights[n]), Sense::hover()).0;
+                                        if n == target {
+                                            row = r;
+                                        }
+                                    });
+                                    list = ui.min_rect();
+                                } else {
+                                    let out = egui::ScrollArea::vertical().id_salt("strip-plain").auto_shrink([false, false]).show(ui, |ui| {
+                                        for (n, rh) in heights.iter().enumerate() {
+                                            let r = ui.allocate_exact_size(vec2(ui.available_width(), rh - 2.0), Sense::hover()).0;
+                                            if n == target {
+                                                row = r;
+                                                if reveal.is_some() {
+                                                    reveal_above_strip(ui, r);
+                                                }
+                                            }
+                                        }
+                                        pad_for_strip(ui);
+                                    });
+                                    list = out.inner_rect;
+                                }
+                            });
+                            strip = strip_overlay(ui.ctx(), content, &lines);
+                            set_strip_reserve(ui.ctx(), strip.height());
+                        });
+                    }
+                    let tag = format!("{w}x{h} row {target} virtual={virtual_rows}");
+                    assert!(strip.height() > 40.0, "{tag}: the strip is shown");
+                    assert!(row.bottom() <= strip.top() + 0.5, "{tag}: row {row:?} under the strip at {}", strip.top());
+                    assert!(row.top() >= 0.0, "{tag}: row above the view");
+                    assert!(list.bottom() > strip.top(), "{tag}: the list keeps its size under the strip ({list:?})");
+                }
+            }
+        }
     }
 
     /// The status bar: the last-copy line for a few seconds after a copy, then the key hint on a

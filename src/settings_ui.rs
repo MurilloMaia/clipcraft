@@ -634,6 +634,8 @@ impl ShelfApp {
                         Section::Advanced => self.advanced(ui, &mut st),
                         Section::About => self.about(ui, ctx),
                     });
+                    // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                    crate::shell::pad_for_strip(ui);
                     if serde_json::to_string(&st).unwrap_or_default() != before {
                         let hotkeys_changed = HotAction::ALL.iter().any(|a| {
                             let mut old = self.store.lock().unwrap().settings.clone();

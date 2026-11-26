@@ -203,7 +203,8 @@ pub fn virtual_list(
         .id_salt(id_salt)
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
-            ui.set_height(y);
+            // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+            ui.set_height(y + crate::shell::strip_reserve(ui.ctx()));
             let origin = ui.max_rect().min;
             let w = ui.available_width();
             let rows = visible_rows(&tops, viewport.top(), viewport.bottom());
@@ -216,7 +217,7 @@ pub fn virtual_list(
                 });
             }
             if let Some(i) = reveal.filter(|&i| i < heights.len()) {
-                ui.scroll_to_rect(rect_of(i), None);
+                crate::shell::reveal_above_strip(ui, rect_of(i));
             }
             rows
         })
@@ -680,6 +681,8 @@ pub struct ShelfApp {
     pub(crate) content_left: f32,
     /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
     pub(crate) rail: bool,
+    /// ← → chose another snippet folder: the sidebar scrolls it into view.
+    pub(crate) reveal_folder: bool,
 }
 
 impl ShelfApp {
@@ -788,6 +791,7 @@ impl ShelfApp {
             strip_on: false,
             content_left: 0.0,
             rail: false,
+            reveal_folder: false,
         };
         // Lets a check picture open on a given screen.
         app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -1734,6 +1738,7 @@ impl eframe::App for ShelfApp {
         self.undo_keys(&ctx);
         if self.popup.is_some() {
             self.content_left = 0.0;
+            let _ = crate::shell::set_strip_reserve(&ctx, 0.0);
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
@@ -2117,6 +2122,8 @@ impl ShelfApp {
                         });
                     }
                 }
+                // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                crate::shell::pad_for_strip(ui);
                 });
             });
 

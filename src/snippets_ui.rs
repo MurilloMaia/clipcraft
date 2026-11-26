@@ -83,6 +83,7 @@ impl ShelfApp {
             }
             self.sel_snippet = None;
             self.scroll_to_sel = true;
+            self.reveal_folder = true;
         }
         if keys.up || keys.down {
             self.sel_snippet = crate::app::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
@@ -325,6 +326,8 @@ impl ShelfApp {
                             ui.add_space(6.0);
                             ui.label(RichText::new(format!("{}: {}", t("Used"), tf("{} times", &[&sn.uses]))).size(12.0).color(pal.weak));
                         }
+                        // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                        crate::shell::pad_for_strip(ui);
                     });
                 }
             });
@@ -506,7 +509,7 @@ impl ShelfApp {
                         let on = self.sel_snippet == Some(sn.id);
                         let resp = self.snippet_row(ui, ctx, sn, n + 1, on, if self.snip_all { Some(f.name.as_str()) } else { None });
                         if on && self.scroll_to_sel {
-                            resp.scroll_to_me(None);
+                            crate::shell::reveal_above_strip(ui, resp.rect);
                         }
                         crate::keys::note_row_focus(ctx, &resp);
                         if resp.clicked() || resp.gained_focus() {
@@ -523,6 +526,7 @@ impl ShelfApp {
                             }
                         });
                     }
+                    crate::shell::pad_for_strip(ui);
                 });
             });
 
