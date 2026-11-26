@@ -249,6 +249,27 @@ pub(crate) fn grid_alpha(dark: bool, major: bool) -> u8 {
     }
 }
 
+/// A background grid line's color: white on the dark backdrop, black on the light one.
+pub(crate) fn grid_line(dark: bool, major: bool) -> Color32 {
+    let a = grid_alpha(dark, major);
+    if dark { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a) }
+}
+
+/// Tint of a selected list row: the accent at this alpha.
+pub const SELECTED_TINT: u8 = 22;
+/// How much deeper a selected History row's tint gets while the mouse button is held on it.
+/// More than this and its text drops below 4.5:1 (it was 18 before #90).
+pub const PRESSED_TINT: u8 = 8;
+
+/// Fills of a selected History or Snippets row, bottom first: an opaque bg1 base (faded in
+/// with `sel`), so the row's text does not depend on the backdrop, grid and glows that show
+/// through the see-through list (#90), then the accent tint, deeper while `pressed`.
+pub fn selected_row_fills(pal: &Pal, sel: f32, pressed: bool) -> [Color32; 2] {
+    let sel = sel.clamp(0.0, 1.0);
+    let tint = (SELECTED_TINT as f32 * sel) as u8 + if pressed { PRESSED_TINT } else { 0 };
+    [alpha(pal.bg1, (255.0 * sel) as u8), alpha(pal.primary, tint)]
+}
+
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
@@ -517,10 +538,7 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     // Grid: 1px lines every 32px, every 4th a little brighter, drifting 4px/s.
     let step = 32.0;
     let off = (t * 4.0) % step;
-    let line_col = |i: i32| {
-        let a = grid_alpha(pal.dark, i % 4 == 0);
-        if pal.dark { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a) }
-    };
+    let line_col = |i: i32| grid_line(pal.dark, i % 4 == 0);
     let ppp = ctx.pixels_per_point();
     let snap = |v: f32| (v * ppp).round() / ppp + 0.5 / ppp;
     let mut i = 0;
@@ -874,7 +892,7 @@ pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &st
     let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
     let p = ui.painter();
     if on {
-        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
+        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, SELECTED_TINT));
         let bar = Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
         glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
         p.rect_filled(bar, CornerRadius::same(2), pal.primary);
@@ -1301,7 +1319,6 @@ mod tests {
                     ("bg2".to_string(), pal.bg2),
                     ("backdrop top".to_string(), top),
                     ("backdrop bottom".to_string(), bottom),
-                    ("selected row".to_string(), over(alpha(pal.primary, 22), pal.bg1)),
                     ("selected pop-up row".to_string(), over(alpha(pal.primary, 30), pal.bg1)),
                     // A hovered History or Snippets row is filled with bg2 (its glow is outside).
                     ("hovered History or Snippets row".to_string(), pal.bg2),
@@ -1314,6 +1331,26 @@ mod tests {
                 // `nav_item` (Settings sections, Secrets) and the Snippets folders.
                 for (panel_name, panel) in panels {
                     surfaces.push((format!("hovered list item on {panel_name}"), over(list_hover, panel)));
+                    surfaces.push((format!("chosen list item on {panel_name}"), over(alpha(pal.primary, SELECTED_TINT), panel)));
+                }
+                // A selected History or Snippets row (#90): the list is see-through, so the row
+                // can sit on any point of the backdrop, the gradient's top or bottom with or
+                // without a grid line across it, or (while it fades from hovered to selected)
+                // on the hovered row's bg2. Its fills as `selected_row_fills` gives them.
+                let mut backdrop = Vec::new();
+                for (end, c) in [("top", top), ("bottom", bottom)] {
+                    backdrop.push((format!("backdrop {end}"), c));
+                    for major in [false, true] {
+                        let line = if major { "major grid line" } else { "grid line" };
+                        backdrop.push((format!("{line} at backdrop {end}"), over(grid_line(dark, major), c)));
+                    }
+                    backdrop.push((format!("hovered row at backdrop {end}"), pal.bg2));
+                }
+                for (state, pressed) in [("selected", false), ("pressed selected", true)] {
+                    let [base, tint] = selected_row_fills(&pal, 1.0, pressed);
+                    for (under, c) in &backdrop {
+                        surfaces.push((format!("{state} row on {under}"), over(tint, over(base, *c))));
+                    }
                 }
                 let texts = [
                     ("strong", pal.strong),
@@ -1355,6 +1392,12 @@ mod tests {
             }
         }
         assert!(low.is_empty(), "{}", low.join("\n"));
+        // As #90 measured a selected row before its opaque base: the light Rose accent's tint
+        // straight over the backdrop's bottom, and deeper while pressed (alpha 22 + 18).
+        let rose = palette_for(false, &Prefs { accent: Accent::Rose, ..Prefs::default() });
+        let (_, light_bottom) = backdrop_colors(false);
+        assert!(contrast(rose.weak, over(alpha(rose.primary, 22), light_bottom)) < 4.3);
+        assert!(contrast(rose.weak, over(alpha(rose.primary, 40), rose.bg1)) < 4.5);
         // As the review measured it, before this change.
         assert!(contrast(hex(0x6B7892), LIGHT.bg0) < 4.0);
         assert!(contrast(hex(0xB97A00), LIGHT.bg2) < 3.6);
