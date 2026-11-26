@@ -573,7 +573,8 @@ pub struct ShelfApp {
     pub(crate) last_save: f64,
     pub(crate) toast: Option<crate::toast::Toast>,
     pub(crate) focus_search: bool,
-    pub(crate) applied_theme: Option<ThemeChoice>,
+    /// The theme fields last handed to egui and the title bar (spec §3.2).
+    pub(crate) applied_theme: Option<(ThemeChoice, crate::theme::ColorTheme)>,
     pub(crate) confirm_clear: bool,
     pub(crate) tray: Option<crate::tray::Tray>,
     pub(crate) tray_error: Option<String>,
@@ -606,7 +607,8 @@ pub struct ShelfApp {
     pub(crate) search_mode: store::SearchMode,
     /// Frames to wait before showing the pop-up (lets the resize land first).
     pub(crate) popup_show_in: u8,
-    pub(crate) applied_accent: Option<crate::theme::Accent>,
+    /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
+    pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
     /// Snippets screen: showing every folder at once, and its search text.
@@ -644,19 +646,16 @@ impl ShelfApp {
         if !cfg!(target_os = "macos") {
             ctx.set_fonts(crate::fonts::with_symbols());
         }
-        crate::views::setup_style(&ctx);
+        crate::theme::apply_style(&ctx);
         crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(screenshot.is_some(), std::env::var_os("CLIPCRAFT_TAB").as_deref()));
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard
             // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
             let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() { crate::views::empty_demo_store() } else { crate::views::demo_store() };
-            // Review-only hooks for check pictures: theme and interface size.
-            match std::env::var("CLIPCRAFT_THEME").as_deref() {
-                Ok("light") => s.settings.theme = store::ThemeChoice::Light,
-                Ok("dark") => s.settings.theme = store::ThemeChoice::Dark,
-                _ => {}
-            }
+            // Review-only hooks for check pictures: theme, accent, effects, density and
+            // interface size.
+            crate::settings_ui::apply_look_hooks(&mut s.settings, |k| std::env::var(k).ok());
             if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
                 s.settings.ui_scale = v;
             }
@@ -726,7 +725,7 @@ impl ShelfApp {
             saved_geom: None,
             search_mode: store::SearchMode::Mixed,
             popup_show_in: 0,
-            applied_accent: None,
+            applied_look: None,
             welcome: None,
             reset_dialog: None,
             snip_all: false,
@@ -1501,14 +1500,18 @@ impl eframe::App for ShelfApp {
             }
         }
 
-        let theme = self.store.lock().unwrap().settings.theme;
-        if self.applied_theme != Some(theme) {
-            ctx.set_theme(match theme {
-                ThemeChoice::System => egui::ThemePreference::System,
-                ThemeChoice::Light => egui::ThemePreference::Light,
-                ThemeChoice::Dark => egui::ThemePreference::Dark,
-            });
-            self.applied_theme = Some(theme);
+        let look = {
+            let s = self.store.lock().unwrap();
+            (s.settings.theme, s.settings.color_theme)
+        };
+        if self.applied_theme != Some(look) {
+            let (theme, color) = look;
+            ctx.set_theme(crate::settings_ui::egui_theme(theme, color));
+            // The native title bar follows the card: System hands it back to the system (so
+            // macOS keeps following the system's appearance), the others pin their base.
+            let x11 = crate::platform::x11_session();
+            ctx.send_viewport_cmd(ViewportCommand::SetTheme(crate::settings_ui::title_bar_theme(theme, color, x11, ctx.theme() == egui::Theme::Dark)));
+            self.applied_theme = Some(look);
         }
 
         // Keep watching in the background when the window is closed, like a menu-bar helper.
@@ -1597,6 +1600,7 @@ impl eframe::App for ShelfApp {
             let s = self.store.lock().unwrap();
             let st = &s.settings;
             let prefs = crate::theme::Prefs {
+                color: st.color_theme,
                 accent: st.accent,
                 glow: st.glow,
                 glass: st.glass,
@@ -1609,16 +1613,17 @@ impl eframe::App for ShelfApp {
         if std::env::var("CLIPCRAFT_LANG").is_err() {
             crate::i18n::set_language(self.store.lock().unwrap().settings.language);
         }
-        // Appearance: hand the choices to the drawing code; restyle when the accent changes.
+        // Appearance: hand the choices to the drawing code; restyle egui when the colour theme or
+        // the accent changes.
         crate::theme::set_prefs(&ctx, prefs);
         {
             let s = self.store.lock().unwrap();
             crate::theme::set_hint_prefs(&ctx, s.settings.shortcut_badges, s.settings.shortcut_card);
         }
         crate::icons::set_use_emoji(&ctx, emoji);
-        if self.applied_accent != Some(prefs.accent) {
-            self.applied_accent = Some(prefs.accent);
-            crate::views::setup_style(&ctx);
+        if self.applied_look != Some((prefs.color, prefs.accent)) {
+            self.applied_look = Some((prefs.color, prefs.accent));
+            crate::theme::apply_style(&ctx);
         }
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {

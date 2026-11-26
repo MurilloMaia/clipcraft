@@ -361,6 +361,12 @@ pub struct Settings {
     pub clear_clipboard_on_expire: bool,
     pub mask_sensitive: bool,
     pub theme: ThemeChoice,
+    /// The colour theme (new in 0.6, Slate): Default follows `theme`; Midnight, Sepia, Forest and
+    /// High contrast have their own base, which `theme` also holds (so an older ClipCraft, which
+    /// ignores this field, shows the matching Light or Dark look). Missing → Default; an unknown
+    /// name (a theme of a later version) reads as Default instead of failing the whole file.
+    #[serde(deserialize_with = "crate::theme::lenient_color_theme")]
+    pub color_theme: crate::theme::ColorTheme,
     pub hotkey_history: String,
     pub hotkey_snippets: String,
     pub show_numbers: bool,
@@ -463,6 +469,19 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// A settings.json as `Store::load` reads it: None when it can't be read at all (then the
+    /// defaults stay). Fields the file lacks get their defaults, unknown fields are ignored and an
+    /// unknown `color_theme` reads as Default (spec §3.3).
+    pub fn from_file(bytes: &[u8]) -> Option<Settings> {
+        let mut v = serde_json::from_slice::<Settings>(bytes).ok()?;
+        if v.settings_rev < 2 {
+            // Pasting after picking an item is now on by default, like the original.
+            v.auto_paste = true;
+            v.settings_rev = 2;
+        }
+        Some(v)
+    }
+
     /// The settings of a new install: the defaults, plus what the system already says about
     /// the person (Reduce motion, #42).
     pub fn first_install() -> Self {
@@ -489,6 +508,7 @@ impl Default for Settings {
             clear_clipboard_on_expire: true,
             mask_sensitive: true,
             theme: ThemeChoice::System,
+            color_theme: crate::theme::ColorTheme::Default,
             hotkey_history: "CmdOrCtrl+Shift+V".into(),
             hotkey_snippets: "CmdOrCtrl+Shift+B".into(),
             show_numbers: true,
@@ -540,15 +560,17 @@ impl Default for Settings {
             exclude_all_except: false,
             ignore_patterns: Vec::new(),
             clear_system_clipboard: false,
-            accent: crate::theme::Accent::Cyan,
-            glow: 1.0,
-            glass: 0.5,
-            backdrop: crate::theme::Backdrop::Animated,
+            // Slate's calm defaults for new installs (spec §3.4, Q2 and Q3). Every settings file
+            // written so far holds these fields, so existing users keep what they had.
+            accent: crate::theme::Accent::Blue,
+            glow: 0.0,
+            glass: 0.0,
+            backdrop: crate::theme::Backdrop::Plain,
             density: crate::theme::Density::Comfortable,
             ui_scale: 1.0,
             emoji_icons: false,
             tab_icons: true,
-            mono_previews: true,
+            mono_previews: false,
             language: crate::i18n::Language::System,
             shortcut_badges: true,
             shortcut_card: true,
@@ -666,15 +688,8 @@ impl Store {
             if s.first_run {
                 s.settings = Settings::first_install();
             }
-            if let Ok(b) = std::fs::read(dir.join("settings.json")) {
-                if let Ok(v) = serde_json::from_slice::<Settings>(&b) {
-                    s.settings = v;
-                    if s.settings.settings_rev < 2 {
-                        // Pasting after picking an item is now on by default, like the original.
-                        s.settings.auto_paste = true;
-                        s.settings.settings_rev = 2;
-                    }
-                }
+            if let Some(v) = std::fs::read(dir.join("settings.json")).ok().and_then(|b| Settings::from_file(&b)) {
+                s.settings = v;
             }
             // History lives in SQLite (history.db). An older history.json is moved over once
             // and then kept aside as history.json.migrated.
@@ -2439,5 +2454,167 @@ mod tests {
         s.remove_snippet(b);
         assert!(s.snippet(b).is_none());
         assert_eq!(s.folders[0].snippets.len(), 1);
+    }
+
+    /// The `Settings` of ClipCraft 0.4.4 (a65950a, the release before Slate), field by field and
+    /// with its serde attributes: the shape an older build reads a new settings.json into.
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Settings044 {
+        pub max_history: usize,
+        pub group_size: usize,
+        pub title_length: usize,
+        pub reorder_after_use: bool,
+        pub hide_after_use: bool,
+        pub auto_paste: bool,
+        pub save_text: bool,
+        pub save_images: bool,
+        pub max_age_days: u32,
+        pub max_age_days_last: u32,
+        pub detect_sensitive: bool,
+        pub sensitive_action: SensitiveAction,
+        pub sensitive_ttl_secs: u32,
+        pub clear_clipboard_on_expire: bool,
+        pub mask_sensitive: bool,
+        pub theme: ThemeChoice,
+        pub hotkey_history: String,
+        pub hotkey_snippets: String,
+        pub show_numbers: bool,
+        #[serde(default)] // missing in old files -> 0, so they get upgraded
+        pub settings_rev: u32,
+        pub show_tray: bool,
+        pub close_to_tray: bool,
+        pub start_in_tray: bool,
+        pub hide_dock_in_tray: bool,
+        pub close_hint_shown: bool,
+        pub tray_inline: usize,
+        pub tray_show_snippets: bool,
+        pub launch_at_login: bool,
+        pub sort_by: SortBy,
+        pub clear_on_quit: bool,
+        pub clear_every: ClearEvery,
+        pub last_auto_clear: u64,
+        pub tray_icon_style: TrayIconStyle,
+        pub save_duplicates: bool,
+        pub replace_duplicate: bool,
+        pub tray_show_icons: bool,
+        pub numbers_from_zero: bool,
+        pub tray_number_shortcuts: bool,
+        pub snippets_above_history: bool,
+        pub tray_clear_item: bool,
+        pub confirm_clear: bool,
+        pub tray_show_images: bool,
+        pub tray_image_w: u32,
+        pub tray_image_h: u32,
+        pub tray_color_preview: bool,
+        pub confidential: ConfidentialAction,
+        pub ignore_remote: bool,
+        pub excluded_apps: Vec<AppRef>,
+        pub hotkey_secrets: String,
+        pub hotkey_clear: String,
+        pub hotkey_settings: String,
+        pub alt_deletes: bool,
+        pub shift_paste_deletes: bool,
+        pub reduce_motion: bool,
+        pub open_mode: OpenMode,
+        pub popup_position: PopupPosition,
+        pub popup_last_pos: Option<(f32, f32)>,
+        pub search_mode: SearchMode,
+        pub highlight: Highlight,
+        pub popup_preview: bool,
+        pub popup_show_search: bool,
+        pub popup_show_footer: bool,
+        pub popup_app_icons: bool,
+        pub popup_color_swatch: bool,
+        pub popup_image_height: u32,
+        pub exclude_all_except: bool,
+        pub ignore_patterns: Vec<String>,
+        pub clear_system_clipboard: bool,
+        pub accent: crate::theme::Accent,
+        pub glow: f32,
+        pub glass: f32,
+        pub backdrop: crate::theme::Backdrop,
+        pub density: crate::theme::Density,
+        pub ui_scale: f32,
+        pub emoji_icons: bool,
+        pub tab_icons: bool,
+        pub mono_previews: bool,
+        pub language: crate::i18n::Language,
+        pub shortcut_badges: bool,
+        pub shortcut_card: bool,
+        pub code_auto_detect: bool,
+        pub code_default_lang: Option<crate::code::Lang>,
+        pub code_indent: usize,
+        pub code_format_on_convert: bool,
+        pub popup_desc_secs: u32,
+        pub check_updates: bool,
+        pub update_last_check: u64,
+        pub update_known: Option<crate::update::Release>,
+    }
+
+    /// Slate §3.5 test 5: a settings.json written by this version (with `color_theme`, here for
+    /// each theme card) reads without error in 0.4.4, which ignores the unknown field, and its
+    /// `theme` is the card's base, so the older build shows the matching Light or Dark look.
+    #[test]
+    fn older_builds_can_read_a_new_file() {
+        use crate::settings_ui::ThemeCard;
+        for card in ThemeCard::ALL {
+            let mut st = Settings::default();
+            card.apply(&mut st);
+            let file = serde_json::to_vec_pretty(&st).unwrap();
+            assert!(String::from_utf8_lossy(&file).contains("\"color_theme\""));
+            let old: Settings044 = serde_json::from_slice(&file).unwrap_or_else(|e| panic!("{card:?}: 0.4.4 can't read it: {e}"));
+            match card.fields().1.base_dark() {
+                Some(true) => assert_eq!(old.theme, ThemeChoice::Dark, "{card:?}"),
+                Some(false) => assert_eq!(old.theme, ThemeChoice::Light, "{card:?}"),
+                None => assert_eq!(old.theme, st.theme, "{card:?}"),
+            }
+            assert_eq!((old.accent, old.max_history), (st.accent, st.max_history));
+        }
+    }
+
+    /// Slate §3.5 test 4: an unknown colour theme (a later version's "Ocean") or a value of the
+    /// wrong type reads as Default and keeps the rest of the file, where it used to reset all.
+    #[test]
+    fn unknown_color_theme_keeps_the_other_settings() {
+        use crate::theme::{Accent, ColorTheme};
+        for bad in [r#""Ocean""#, "5", "null", r#"{"name":"Ocean"}"#, r#"["Sepia"]"#] {
+            let file = format!(r#"{{"max_history":300,"theme":"Light","accent":"Rose","glow":1.5,"color_theme":{bad}}}"#);
+            let st = Settings::from_file(file.as_bytes()).unwrap_or_else(|| panic!("{bad}: the whole file was dropped"));
+            assert_eq!(st.color_theme, ColorTheme::Default, "{bad}");
+            assert_eq!((st.max_history, st.theme, st.accent, st.glow), (300, ThemeChoice::Light, Accent::Rose, 1.5), "{bad}");
+        }
+        // Each known name reads as itself and is written back under the same name.
+        for (name, want) in [
+            ("Default", ColorTheme::Default),
+            ("Midnight", ColorTheme::Midnight),
+            ("Sepia", ColorTheme::Sepia),
+            ("Forest", ColorTheme::Forest),
+            ("HighContrast", ColorTheme::HighContrast),
+        ] {
+            let st = Settings::from_file(format!(r#"{{"color_theme":"{name}"}}"#).as_bytes()).unwrap();
+            assert_eq!(st.color_theme, want);
+            assert_eq!(serde_json::to_value(&st).unwrap()["color_theme"], name);
+        }
+        // A file that isn't settings at all still falls back to the defaults, as before.
+        assert!(Settings::from_file(b"not json").is_none());
+    }
+
+    /// Slate §3.5 test 6: a new install gets the calm Slate look; a 0.4 file (which always holds
+    /// these fields) keeps its own: Cyan, Normal glow, half glass, the moving grid, mono previews.
+    #[test]
+    fn new_install_defaults() {
+        use crate::theme::{Accent, Backdrop, ColorTheme};
+        let d = Settings::default();
+        assert_eq!((d.accent, d.glow, d.glass, d.backdrop, d.mono_previews, d.color_theme), (Accent::Blue, 0.0, 0.0, Backdrop::Plain, false, ColorTheme::Default));
+        // The owner's earlier decisions stay.
+        assert!(d.check_updates && d.confirm_clear && d.auto_paste);
+        assert_eq!(d.theme, ThemeChoice::System);
+        let old = Settings::from_file(br#"{"accent":"Cyan","glow":1.0,"glass":0.5,"backdrop":"Animated","mono_previews":true,"settings_rev":2}"#).unwrap();
+        assert_eq!((old.accent, old.glow, old.glass, old.backdrop, old.mono_previews), (Accent::Cyan, 1.0, 0.5, Backdrop::Animated, true));
+        assert_eq!(old.color_theme, ColorTheme::Default);
+        // The first-install path builds on the same defaults.
+        let first = Settings::first_install();
+        assert_eq!((first.accent, first.glow, first.backdrop), (Accent::Blue, 0.0, Backdrop::Plain));
     }
 }

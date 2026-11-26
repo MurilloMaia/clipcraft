@@ -6,6 +6,7 @@ use crate::app::{HotAction, PRIVATE, ShelfApp};
 use crate::platform;
 use crate::store::{self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice, TrayIconStyle};
 use crate::views::paste_permission_row;
+use crate::theme::ColorTheme;
 use eframe::egui::{self, Align, CornerRadius, Layout, Margin, Panel, RichText, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,6 +131,142 @@ fn how_it_works(ui: &mut egui::Ui) {
         });
 }
 
+/// Settings → Appearance → Theme: the seven choices (spec §3.2). UI only: each one writes both
+/// stored fields, `theme` (System / Light / Dark) and `color_theme`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThemeCard {
+    System,
+    Light,
+    Dark,
+    Midnight,
+    Sepia,
+    Forest,
+    HighContrast,
+}
+
+impl ThemeCard {
+    pub const ALL: [ThemeCard; 7] =
+        [ThemeCard::System, ThemeCard::Light, ThemeCard::Dark, ThemeCard::Midnight, ThemeCard::Sepia, ThemeCard::Forest, ThemeCard::HighContrast];
+
+    /// The card the stored fields show: an optional colour theme wins over `theme` (which holds
+    /// its base); otherwise the card is `theme`.
+    pub fn of(theme: ThemeChoice, color: ColorTheme) -> ThemeCard {
+        match (color, theme) {
+            (ColorTheme::Midnight, _) => ThemeCard::Midnight,
+            (ColorTheme::Sepia, _) => ThemeCard::Sepia,
+            (ColorTheme::Forest, _) => ThemeCard::Forest,
+            (ColorTheme::HighContrast, _) => ThemeCard::HighContrast,
+            (ColorTheme::Default, ThemeChoice::System) => ThemeCard::System,
+            (ColorTheme::Default, ThemeChoice::Light) => ThemeCard::Light,
+            (ColorTheme::Default, ThemeChoice::Dark) => ThemeCard::Dark,
+        }
+    }
+
+    /// The (theme, colour theme) this card stores. The optional themes store their base in
+    /// `theme`, so an older ClipCraft (which ignores `color_theme`) shows the matching Light or
+    /// Dark look instead of resetting.
+    pub fn fields(self) -> (ThemeChoice, ColorTheme) {
+        match self {
+            ThemeCard::System => (ThemeChoice::System, ColorTheme::Default),
+            ThemeCard::Light => (ThemeChoice::Light, ColorTheme::Default),
+            ThemeCard::Dark => (ThemeChoice::Dark, ColorTheme::Default),
+            ThemeCard::Midnight => (ThemeChoice::Dark, ColorTheme::Midnight),
+            ThemeCard::Sepia => (ThemeChoice::Light, ColorTheme::Sepia),
+            ThemeCard::Forest => (ThemeChoice::Dark, ColorTheme::Forest),
+            ThemeCard::HighContrast => (ThemeChoice::Dark, ColorTheme::HighContrast),
+        }
+    }
+
+    pub fn apply(self, st: &mut store::Settings) {
+        (st.theme, st.color_theme) = self.fields();
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ThemeCard::System => crate::i18n::t("System"),
+            ThemeCard::Light => crate::i18n::t("Light"),
+            ThemeCard::Dark => crate::i18n::t("Dark"),
+            ThemeCard::Midnight => crate::i18n::t("Midnight"),
+            ThemeCard::Sepia => crate::i18n::t("Sepia"),
+            ThemeCard::Forest => crate::i18n::t("Forest"),
+            ThemeCard::HighContrast => crate::i18n::t("High contrast"),
+        }
+    }
+
+    fn icon(self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self {
+            ThemeCard::System => Icon::Auto,
+            ThemeCard::Light | ThemeCard::Sepia => Icon::Sun,
+            _ => Icon::Moon,
+        }
+    }
+
+    /// The `CLIPCRAFT_THEME` value of each card (check pictures).
+    pub fn from_hook(v: &str) -> Option<ThemeCard> {
+        Some(match v.trim() {
+            "system" => ThemeCard::System,
+            "light" => ThemeCard::Light,
+            "dark" => ThemeCard::Dark,
+            "midnight" => ThemeCard::Midnight,
+            "sepia" => ThemeCard::Sepia,
+            "forest" => ThemeCard::Forest,
+            "high-contrast" => ThemeCard::HighContrast,
+            _ => return None,
+        })
+    }
+}
+
+/// egui's theme for the stored fields: the colour theme's fixed base when it has one, otherwise
+/// `theme` as before.
+pub fn egui_theme(theme: ThemeChoice, color: ColorTheme) -> egui::ThemePreference {
+    match (color.base_dark(), theme) {
+        (Some(true), _) | (None, ThemeChoice::Dark) => egui::ThemePreference::Dark,
+        (Some(false), _) | (None, ThemeChoice::Light) => egui::ThemePreference::Light,
+        (None, ThemeChoice::System) => egui::ThemePreference::System,
+    }
+}
+
+/// The native title bar's theme (`ViewportCommand::SetTheme`, spec §5.2). The System card hands
+/// the window back to the system (`SystemDefault`): pinning the resolved base would stop macOS
+/// from following the system's appearance. Only on X11, where winit writes the dark hint for
+/// `SystemDefault`, System gets the base egui resolved (`resolved_dark`).
+pub fn title_bar_theme(theme: ThemeChoice, color: ColorTheme, x11: bool, resolved_dark: bool) -> egui::SystemTheme {
+    let base = |dark: bool| if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
+    match egui_theme(theme, color) {
+        egui::ThemePreference::Dark => egui::SystemTheme::Dark,
+        egui::ThemePreference::Light => egui::SystemTheme::Light,
+        egui::ThemePreference::System if x11 => base(resolved_dark),
+        egui::ThemePreference::System => egui::SystemTheme::SystemDefault,
+    }
+}
+
+/// The look hooks of check pictures (`--screenshot` runs only), read through `var`:
+/// `CLIPCRAFT_THEME` (system, light, dark, midnight, sepia, forest, high-contrast),
+/// `CLIPCRAFT_ACCENT` (cyan, blue, violet, emerald, amber, rose), `CLIPCRAFT_FX` (on: glow 1.0,
+/// glass 0.5, still grid; off: none of them), and `CLIPCRAFT_DENSITY` (compact,
+/// comfortable, spacious).
+pub fn apply_look_hooks(st: &mut store::Settings, var: impl Fn(&str) -> Option<String>) {
+    use crate::theme::{Accent, Backdrop, Density};
+    if let Some(card) = var("CLIPCRAFT_THEME").as_deref().and_then(ThemeCard::from_hook) {
+        card.apply(st);
+    }
+    if let Some(a) = var("CLIPCRAFT_ACCENT").and_then(|v| Accent::ALL.into_iter().find(|a| format!("{a:?}").eq_ignore_ascii_case(v.trim()))) {
+        st.accent = a;
+    }
+    match var("CLIPCRAFT_FX").as_deref().map(str::trim) {
+        Some("on") => (st.glow, st.glass, st.backdrop) = (1.0, 0.5, Backdrop::Still),
+        Some("off") => (st.glow, st.glass, st.backdrop) = (0.0, 0.0, Backdrop::Plain),
+        _ => {}
+    }
+    match var("CLIPCRAFT_DENSITY").as_deref().map(str::trim) {
+        Some("compact") => st.density = Density::Compact,
+        Some("comfortable") => st.density = Density::Comfortable,
+        Some("spacious") => st.density = Density::Spacious,
+        _ => {}
+    }
+}
+
 /// A small sample of the interface with the current appearance choices.
 fn appearance_preview(ui: &mut egui::Ui) {
     use crate::icons::Icon;
@@ -160,10 +297,9 @@ fn appearance_preview(ui: &mut egui::Ui) {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0 * d), egui::Sense::hover());
                 let p = ui.painter();
                 if sel {
-                    p.rect_filled(r, CornerRadius::same(10), th::alpha(pal.primary, th::SELECTED_TINT));
-                    p.rect_stroke(r, CornerRadius::same(10), egui::Stroke::new(1.0, th::alpha(pal.primary, 70)), egui::StrokeKind::Inside);
+                    p.rect_filled(r, CornerRadius::same(10), pal.selected);
                     let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 18.0));
-                    th::glow(p, bar, 2, th::alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
+                    th::glow(p, bar, 2, th::glow_color(&pal), 18, 1, [0, 0]);
                     p.rect_filled(bar, CornerRadius::same(2), pal.primary);
                 }
                 p.text(pos2(r.left() + 16.0, r.center().y), egui::Align2::CENTER_CENTER, format!("{}", i + 1), egui::FontId::monospace(11.0), pal.weak);
@@ -183,13 +319,13 @@ fn appearance_preview(ui: &mut egui::Ui) {
 /// Small "NEW" pill for features the classic app never had. Left out when it would run past
 /// `max_right` ("Privacidade e secrets" fills the row).
 fn new_tag(p: &egui::Painter, left_center: egui::Pos2, max_right: f32, pal: &crate::theme::Pal) {
-    let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(11.0), pal.on_primary);
+    let g = p.layout_no_wrap(crate::i18n::t("NEW").to_string(), egui::FontId::proportional(11.0), pal.accent_on_fill);
     let r = egui::Rect::from_min_size(pos2(left_center.x, left_center.y - 8.0), vec2(g.size().x + 10.0, 16.0));
     if r.right() > max_right {
         return;
     }
-    p.rect_filled(r, CornerRadius::same(7), pal.secret);
-    p.galley(pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, egui::Color32::WHITE);
+    p.rect_filled(r, CornerRadius::same(7), pal.accent_fill);
+    p.galley(pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, pal.accent_on_fill);
 }
 
 /// A form line: the label on the left (right-aligned), the controls on the right.
@@ -466,12 +602,12 @@ impl ShelfApp {
         Panel::left("settings-nav")
             .resizable(false)
             .exact_size(190.0)
-            .frame(egui::Frame::new().fill(crate::theme::panel_fill_ctx(ui.ctx())).inner_margin(Margin::same(10)))
+            .frame(egui::Frame::new().fill(crate::theme::glass_fill(&crate::theme::pal(ui.ctx()), crate::theme::Panel::Sidebar, crate::theme::prefs(ui.ctx()).glass)).inner_margin(Margin::same(10)))
             .show(ui, |ui| {
                 // Scrolls when the window is too short for every section (#17).
                 egui::ScrollArea::vertical().id_salt("settings-nav-scroll").auto_shrink([false, false]).show(ui, |ui| {
                     ui.add_space(4.0);
-                    use crate::theme::{self as th, alpha, anim, follow, lerp};
+                    use crate::theme::{self as th, anim, follow, lerp};
                     let pal = th::pal(ui.ctx());
                     let bar_idx = ui.painter().add(egui::Shape::Noop);
                     let mut active_y = None;
@@ -481,7 +617,7 @@ impl ShelfApp {
                         let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
                         let p = ui.painter();
                         if on {
-                            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, th::SELECTED_TINT));
+                            p.rect_filled(rect, CornerRadius::same(9), pal.selected);
                             active_y = Some(rect.center().y);
                         } else if h > 0.0 {
                             p.rect_filled(rect, CornerRadius::same(9), th::list_hover_fill(&pal, h));
@@ -507,7 +643,7 @@ impl ShelfApp {
                         let y = follow(ui.ctx(), egui::Id::unique("settings-bar"), y, 0.20);
                         let x = ui.min_rect().left();
                         let bar = egui::Rect::from_center_size(pos2(x + 1.5, y), vec2(3.0, 18.0));
-                        th::glow(ui.painter(), bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
+                        th::glow(ui.painter(), bar, 2, th::glow_color(&pal), 18, 1, [0, 0]);
                         ui.painter().set(bar_idx, egui::Shape::rect_filled(bar, CornerRadius::same(2), pal.primary));
                     }
                 });
@@ -692,7 +828,6 @@ impl ShelfApp {
     }
 
     fn appearance(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        use crate::icons::Icon;
         use crate::theme::{self as th, Accent, Backdrop, Density};
         let pal = th::pal(ui.ctx());
 
@@ -714,34 +849,41 @@ impl ShelfApp {
             }
         });
         row(ui, "Theme", |ui| {
-            ui.horizontal(|ui| {
-                for (t, icon, label) in [
-                    (ThemeChoice::System, Icon::Auto, "Match system"),
-                    (ThemeChoice::Light, Icon::Sun, "Light"),
-                    (ThemeChoice::Dark, Icon::Moon, "Dark"),
-                ] {
-                    if th::chip_icon(ui, st.theme == t, Some(icon), label, None, pal.primary).clicked() {
-                        st.theme = t;
+            let current = ThemeCard::of(st.theme, st.color_theme);
+            ui.horizontal_wrapped(|ui| {
+                for card in ThemeCard::ALL {
+                    // (The names are translated by `ThemeCard::name`.)
+                    if th::chip_icon(ui, current == card, Some(card.icon()), card.name(), None, pal.primary).clicked() {
+                        card.apply(st);
                     }
                 }
             });
         });
         row(ui, "Accent color", |ui| {
-            ui.horizontal(|ui| {
-                for a in Accent::ALL {
-                    let (c0, c1) = a.colors(pal.dark);
-                    let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::click());
-                    let p = ui.painter();
-                    if st.accent == a {
-                        p.circle_stroke(r.center(), 14.0, egui::Stroke::new(2.0, c0));
+            // Midnight, Sepia, Forest and High contrast bring their own accent; the stored one is
+            // kept for when Light or Dark is chosen again.
+            let own = st.color_theme.own_accent();
+            ui.add_enabled_ui(!own, |ui| {
+                ui.horizontal(|ui| {
+                    for a in Accent::ALL {
+                        let fill = a.tokens(pal.dark).fill;
+                        let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::click());
+                        let p = ui.painter();
+                        let fill = if own { th::alpha(fill, 110) } else { fill };
+                        if st.accent == a && !own {
+                            p.circle_stroke(r.center(), 14.0, egui::Stroke::new(2.0, pal.text_primary));
+                        }
+                        p.rect_filled(r.shrink(5.0), CornerRadius::same(10), fill);
+                        th::accessible(ui, &resp, r, 15, egui::Role::RadioButton, a.name(), Some(st.accent == a));
+                        if resp.on_hover_text(a.name()).clicked() {
+                            st.accent = a;
+                        }
                     }
-                    th::gradient_rrect(p, r.shrink(5.0), 10.0, c0, c1);
-                    th::accessible(ui, &resp, r, 15, egui::Role::RadioButton, a.name(), Some(st.accent == a));
-                    if resp.on_hover_text(a.name()).clicked() {
-                        st.accent = a;
-                    }
-                }
+                });
             });
+            if own {
+                note(ui, "This theme has its own accent.");
+            }
         });
         group_end(ui);
 
@@ -1627,6 +1769,134 @@ mod tests {
         assert_eq!(pattern_word("(?i)"), None);
         assert_eq!(split_words(" a ,, b, a "), vec!["a", "b"]);
     }
+
+    /// Slate §3.5 test 1 (the 0.4.x file above, which has no `color_theme`): it loads with the
+    /// Default colour theme, so it shows the System card as before; saving it again writes every
+    /// old field unchanged, plus `color_theme`.
+    #[test]
+    fn old_settings_load_with_the_default_color_theme() {
+        let old: serde_json::Value = serde_json::from_str(OLD_SETTINGS).unwrap();
+        assert!(old.get("color_theme").is_none(), "really an old file");
+        let st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).expect("an old settings file still loads");
+        assert_eq!(st.color_theme, ColorTheme::Default);
+        assert_eq!(ThemeCard::of(st.theme, st.color_theme), ThemeCard::System);
+        let again = serde_json::to_value(&st).unwrap();
+        for (k, v) in old.as_object().unwrap() {
+            assert_eq!(again.get(k), Some(v), "setting {k} changed");
+        }
+        assert_eq!(again["color_theme"], "Default");
+        // Existing users keep their look: accent, glow, glass, background, preview font.
+        assert_eq!((st.accent, st.glow, st.glass, st.backdrop, st.mono_previews), (crate::theme::Accent::Cyan, 1.0, 0.5, crate::theme::Backdrop::Animated, true));
+        // And the palette the app draws with is the Dark or Light one with that accent.
+        let p = crate::theme::Prefs { color: st.color_theme, accent: st.accent, glow: st.glow, glass: st.glass, backdrop: st.backdrop, density: st.density };
+        assert_eq!(crate::theme::palette_for(true, &p).accent_fill, crate::theme::Accent::Cyan.tokens(true).fill);
+    }
+
+    /// Slate §3.5 test 2: each card stores both fields and reads back as itself, through JSON too.
+    #[test]
+    fn theme_cards_round_trip() {
+        for card in ThemeCard::ALL {
+            let mut st = store::Settings::default();
+            card.apply(&mut st);
+            assert_eq!(ThemeCard::of(st.theme, st.color_theme), card);
+            let back = store::Settings::from_file(&serde_json::to_vec(&st).unwrap()).unwrap();
+            assert_eq!(ThemeCard::of(back.theme, back.color_theme), card, "{card:?} after a save");
+        }
+        // The table of spec §3.2.
+        assert_eq!(ThemeCard::Midnight.fields(), (ThemeChoice::Dark, ColorTheme::Midnight));
+        assert_eq!(ThemeCard::Sepia.fields(), (ThemeChoice::Light, ColorTheme::Sepia));
+        assert_eq!(ThemeCard::Forest.fields(), (ThemeChoice::Dark, ColorTheme::Forest));
+        assert_eq!(ThemeCard::HighContrast.fields(), (ThemeChoice::Dark, ColorTheme::HighContrast));
+        assert_eq!(ThemeCard::System.fields(), (ThemeChoice::System, ColorTheme::Default));
+    }
+
+    /// Slate §3.5 test 3: an optional theme wins over a `theme` that doesn't match its base.
+    #[test]
+    fn optional_theme_wins_over_an_inconsistent_base() {
+        let st = store::Settings::from_file(br#"{"theme":"Light","color_theme":"Midnight"}"#).unwrap();
+        assert_eq!(ThemeCard::of(st.theme, st.color_theme), ThemeCard::Midnight);
+        let p = crate::theme::Prefs { color: st.color_theme, ..Default::default() };
+        // Whatever base egui is in, the palette is Midnight's dark one.
+        assert!(crate::theme::palette_for(false, &p).dark);
+        assert_eq!(crate::theme::palette_for(false, &p), crate::theme::palette_for(true, &p));
+        assert_eq!(egui_theme(st.theme, st.color_theme), egui::ThemePreference::Dark);
+        assert_eq!(title_bar_theme(st.theme, st.color_theme, false, false), egui::SystemTheme::Dark);
+        // And Sepia is light even when `theme` says Dark.
+        assert_eq!(egui_theme(ThemeChoice::Dark, ColorTheme::Sepia), egui::ThemePreference::Light);
+    }
+
+    /// Spec §5.2: the System card hands the title bar back to the system (so macOS keeps
+    /// following its appearance), except on X11; every other card pins its base.
+    #[test]
+    fn system_card_lets_the_title_bar_follow_the_system() {
+        for resolved_dark in [false, true] {
+            assert_eq!(title_bar_theme(ThemeChoice::System, ColorTheme::Default, false, resolved_dark), egui::SystemTheme::SystemDefault);
+        }
+        assert_eq!(title_bar_theme(ThemeChoice::System, ColorTheme::Default, true, true), egui::SystemTheme::Dark);
+        assert_eq!(title_bar_theme(ThemeChoice::System, ColorTheme::Default, true, false), egui::SystemTheme::Light);
+        assert_eq!(egui_theme(ThemeChoice::System, ColorTheme::Default), egui::ThemePreference::System);
+        for card in ThemeCard::ALL.into_iter().filter(|c| *c != ThemeCard::System) {
+            let (theme, color) = card.fields();
+            let want = if color.base_dark().unwrap_or(theme == ThemeChoice::Dark) { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
+            for x11 in [false, true] {
+                assert_eq!(title_bar_theme(theme, color, x11, false), want, "{card:?}");
+            }
+        }
+    }
+
+    /// Slate §3.5 test 7 and §8.2: the look hooks of check pictures.
+    #[test]
+    fn look_hooks_set_the_right_fields() {
+        use crate::theme::{Accent, Backdrop, Density};
+        let with = |pairs: &[(&str, &str)]| {
+            let mut st = store::Settings::default();
+            let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            apply_look_hooks(&mut st, |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()));
+            st
+        };
+        for (v, card) in [
+            ("system", ThemeCard::System),
+            ("light", ThemeCard::Light),
+            ("dark", ThemeCard::Dark),
+            ("midnight", ThemeCard::Midnight),
+            ("sepia", ThemeCard::Sepia),
+            ("forest", ThemeCard::Forest),
+            ("high-contrast", ThemeCard::HighContrast),
+        ] {
+            let st = with(&[("CLIPCRAFT_THEME", v)]);
+            assert_eq!(ThemeCard::of(st.theme, st.color_theme), card, "CLIPCRAFT_THEME={v}");
+        }
+        // An unknown value changes nothing.
+        let st = with(&[("CLIPCRAFT_THEME", "ocean")]);
+        assert_eq!((st.theme, st.color_theme), (ThemeChoice::System, ColorTheme::Default));
+        for a in Accent::ALL {
+            assert_eq!(with(&[("CLIPCRAFT_ACCENT", &format!("{a:?}").to_lowercase())]).accent, a);
+        }
+        let on = with(&[("CLIPCRAFT_FX", "on")]);
+        assert_eq!((on.glow, on.glass, on.backdrop), (1.0, 0.5, Backdrop::Still));
+        let off = with(&[("CLIPCRAFT_FX", "off"), ("CLIPCRAFT_ACCENT", "rose")]);
+        assert_eq!((off.glow, off.glass, off.backdrop, off.accent), (0.0, 0.0, Backdrop::Plain, Accent::Rose));
+        for (v, d) in [("compact", Density::Compact), ("comfortable", Density::Comfortable), ("spacious", Density::Spacious)] {
+            assert_eq!(with(&[("CLIPCRAFT_DENSITY", v)]).density, d);
+        }
+        // No hooks: the settings stay as they were.
+        let none = with(&[]);
+        assert_eq!(serde_json::to_value(&none).unwrap(), serde_json::to_value(store::Settings::default()).unwrap());
+    }
+
+    /// The Theme row lists the seven cards in their language, and the accent row is disabled
+    /// with its caption for the themes that have their own accent (spec §2.6, Q4).
+    #[test]
+    fn theme_names_are_translated() {
+        use crate::i18n::{Language, set_language};
+        set_language(Language::Portuguese);
+        let names: Vec<_> = ThemeCard::ALL.iter().map(|c| c.name()).collect();
+        assert_eq!(names, ["Sistema", "Claro", "Escuro", "Meia-noite", "Sépia", "Floresta", "Alto contraste"]);
+        assert_eq!(crate::i18n::t("This theme has its own accent."), "Este tema tem sua própria cor.");
+        set_language(Language::English);
+        for card in ThemeCard::ALL {
+            let (_, color) = card.fields();
+            assert_eq!(color.own_accent(), !matches!(card, ThemeCard::System | ThemeCard::Light | ThemeCard::Dark), "{card:?}");
+        }
+    }
 }
-
-
