@@ -82,8 +82,8 @@ Panels are about 90% opaque, so the motion reads only in gutters and faintly thr
 - Layout: index (11 px mono weak, 18 px wide), kind badge, title (elided), then time (weak), pin, ring.
 - Kind badge: 24×24, r7, fill = kind colour α28, glyph in kind colour. ¶ is cyan, 🔒 violet, ⏱ orange. Image rows show the thumbnail at r6 with a hairline.
 - Hover: fill bg2, paint rect offset −1 px y (allocation unchanged), glow-sm, strong title, ghost pin appears. 110 ms in, 160 ms out.
-- Selected: fill primary α22, border primary α70, left edge bar 3×20, r2, primary with glow-md.
-- Pressed: fill primary α40.
+- Selected: opaque bg1 base, then fill primary α22 (the list is see-through, so the base keeps the text at 4.5:1 over the backdrop, #90), border primary α70, left edge bar 3×20, r2, primary with glow-md. Snippets rows use the same fills (`theme::selected_row_fills`).
+- Pressed: fill primary α30 (α40 drops text below 4.5:1, #90).
 - Pinned: 📌 in amber, always visible.
 - Secret rows: name in `#C9BBFF` followed by mono "••••••" in weak. Content is never shown in the list.
 - Temporary ring: 18 px diameter, 2 px track white α20, 2 px orange arc clockwise from 12 o'clock = remaining/total, seconds at 9 px in the centre.
