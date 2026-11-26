@@ -43,7 +43,7 @@ pub fn reserve(ui: &mut Ui, id: &str) -> Rect {
     egui::Panel::right(id.to_owned())
         .resizable(false)
         .exact_size(w)
-        .frame(egui::Frame::new().fill(th::panel_fill_ctx(ui.ctx())))
+        .frame(egui::Frame::new().fill(th::surface_fill(ui.ctx())))
         .show(ui, |ui| ui.max_rect())
         .inner
 }

@@ -190,23 +190,23 @@ pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_co
 /// The full list for Settings → Shortcuts: every screen, read-only.
 pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
     let pal = th::pal(ui.ctx());
-    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(14.0).strong().color(pal.strong));
+    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).size(14.0).strong().color(pal.text_primary));
     ui.add(
         egui::Label::new(
             RichText::new(crate::i18n::t("Every shortcut inside ClipCraft. The shortcuts above work from any app; these work while ClipCraft is in front."))
                 .size(12.0)
-                .color(pal.weak),
+                .color(pal.text_tertiary),
         )
         .wrap(),
     );
     ui.add_space(6.0);
     for screen in KeyScreen::ALL {
         ui.add_space(4.0);
-        ui.label(RichText::new(screen.title()).size(12.5).strong().color(pal.text));
+        ui.label(RichText::new(screen.title()).size(12.5).strong().color(pal.text_secondary));
         egui::Grid::new(("shortcut-reference", screen as u8)).num_columns(2).spacing([16.0, 3.0]).striped(true).show(ui, |ui| {
             for (keys, what) in lines(screen, auto_paste) {
-                ui.label(RichText::new(keys).size(12.0).color(pal.primary));
-                ui.add(egui::Label::new(RichText::new(what).size(12.0).color(pal.text)).wrap());
+                ui.label(RichText::new(keys).size(12.0).color(pal.accent_fill));
+                ui.add(egui::Label::new(RichText::new(what).size(12.0).color(pal.text_secondary)).wrap());
                 ui.end_row();
             }
         });
@@ -315,8 +315,7 @@ mod tests {
         let mut ids = (egui::Id::NULL, egui::Id::NULL);
         let mut draw = |ctx: &egui::Context, focus: Option<bool>| {
             let mut out = ctx.run_ui(Default::default(), |ui| {
-                let pal = crate::theme::pal(ui.ctx());
-                let chip = crate::theme::chip(ui, false, "Text", None, pal.primary);
+                let chip = crate::widgets::chip_with(ui, None, "Text", None, false);
                 let row = ui.allocate_exact_size(egui::vec2(200.0, 30.0), egui::Sense::click()).1;
                 note_row_focus(ui.ctx(), &row);
                 ids = (chip.id, row.id);

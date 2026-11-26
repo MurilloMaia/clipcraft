@@ -402,7 +402,7 @@ impl ShelfApp {
                 .default_size(details_default)
                 .min_size(details_min)
                 .max_size(details_max)
-                .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(16)))
+                .frame(egui::Frame::new().fill(th::surface_fill(ctx)).inner_margin(Margin::same(16)))
                 .show(ui, |ui| self.secret_detail(ui, ctx, &meta, pinned.contains(&meta.id), place, auto_paste, wipe, ttl));
         }
 

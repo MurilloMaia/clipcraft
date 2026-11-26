@@ -15,14 +15,6 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-// The fixed kind colours before Slate (the contrast tests still check them).
-#[cfg_attr(not(test), allow(dead_code))]
-pub const PRIVATE: Color32 = Color32::from_rgb(232, 112, 64);
-#[cfg_attr(not(test), allow(dead_code))]
-pub const PIN: Color32 = Color32::from_rgb(240, 180, 40);
-#[cfg_attr(not(test), allow(dead_code))]
-pub const SECRET: Color32 = Color32::from_rgb(168, 130, 255);
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Tab {
     History,
@@ -390,6 +382,16 @@ pub enum How {
     /// "Paste" in a right-click menu (and the second button when pasting isn't automatic):
     /// always pastes.
     Paste,
+}
+
+/// What a click on a History row does: `how` from the row (None: a plain click, which only
+/// selects; Use: a double-click; or a right-click menu choice). ⌘-click (Ctrl-click) and
+/// ⌘-double-click copy only, as in the pop-up; the right-click menu does just what it says.
+pub fn click_how(how: Option<How>, m: Modifiers) -> Option<How> {
+    match how {
+        None | Some(How::Use) if m.command => Some(How::CopyOnly),
+        other => other,
+    }
 }
 
 /// What Enter (and the main button) is called (#27): "Paste" when pasting is automatic,
@@ -2105,7 +2107,7 @@ impl ShelfApp {
                             return;
                         }
                     }
-                    if let Some(how) = how {
+                    if let Some(how) = click_how(how, m) {
                         self.pick(ctx, Pick::Clip(id), how);
                     }
                 }
@@ -2648,6 +2650,16 @@ mod tests {
             out.textures_delta.clear();
             assert_eq!(h, item_height(false, density), "density {density}");
         }
+    }
+
+    /// FEATURES §2: ⌘-click (Ctrl-click) on a History row copies only; a plain click selects.
+    #[test]
+    fn command_click_copies_only() {
+        assert_eq!(click_how(None, Modifiers::NONE), None);
+        assert_eq!(click_how(Some(How::Use), Modifiers::NONE), Some(How::Use));
+        assert_eq!(click_how(None, Modifiers::COMMAND), Some(How::CopyOnly));
+        assert_eq!(click_how(Some(How::Use), Modifiers::COMMAND), Some(How::CopyOnly));
+        assert_eq!(click_how(Some(How::Paste), Modifiers::COMMAND), Some(How::Paste));
     }
 
     /// #27: the main button is named after what Enter does.

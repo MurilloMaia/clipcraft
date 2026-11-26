@@ -3,9 +3,8 @@
 //! accessibility helpers. Every colour value equals `docs/wireframes/tools/tokens.py`, and a test
 //! checks that it does (`contrast_tests::rust_tokens_equal_tokens_py`).
 //!
-//! Phases 1 and 2 of the redesign: the components are Slate's (`crate::widgets`, which the old
-//! helpers here wrap), while the screens keep their earlier layouts and still reach some colours
-//! through the legacy `Pal` fields (`bg0`, `primary`, …), which later phases remove.
+//! The components themselves live in `crate::widgets`; every screen reaches its colours through
+//! the token names of `Pal` (`window`, `text_primary`, `accent_fill`, …).
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Shape, Stroke,
@@ -72,7 +71,7 @@ pub fn lenient_color_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Col
 // ------------------------------------------------------------------ palettes
 
 /// Colour tokens of the current theme (spec §2.5): one field per token of
-/// `docs/wireframes/tools/tokens.py`, then the legacy names the screens of 0.4 still use.
+/// `docs/wireframes/tools/tokens.py`, and the glow setting.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pal {
     /// The theme's base is dark (Dark, Midnight, Forest, High contrast).
@@ -156,32 +155,6 @@ pub struct Pal {
     pub fx_glass_surface: Color32,
     /// Settings → Appearance → Glow (0, 0.6, 1.0, 1.5); 0 in a theme that draws no effects.
     pub glow: f32,
-    /// Legacy alias of `window`, removed in phase 9.
-    pub bg0: Color32,
-    /// Legacy alias of `surface`, removed in phase 9.
-    pub bg1: Color32,
-    /// Legacy alias of `raised`, removed in phase 9.
-    pub bg2: Color32,
-    /// Legacy alias of `border_subtle`, removed in phase 9.
-    pub hair: Color32,
-    /// Legacy alias of `border_control`, removed in phase 9.
-    pub hair_strong: Color32,
-    /// Legacy alias of `text_primary`, removed in phase 9.
-    pub strong: Color32,
-    /// Legacy alias of `text_secondary`, removed in phase 9.
-    pub text: Color32,
-    /// Legacy alias of `text_tertiary`, removed in phase 9.
-    pub weak: Color32,
-    /// Legacy alias of `accent_fill`, removed in phase 9.
-    pub primary: Color32,
-    /// Legacy alias of `accent_fill` (there is no "deep" accent any more), removed in phase 9.
-    pub primary_deep: Color32,
-    /// Legacy alias of `accent_on_fill`, removed in phase 9.
-    pub on_primary: Color32,
-    /// Legacy alias of `secret`, removed in phase 9.
-    pub secret_text: Color32,
-    /// Legacy alias of `temporary`, removed in phase 9.
-    pub temp: Color32,
 }
 
 /// Opaque `0xRRGGBB`.
@@ -288,19 +261,6 @@ const fn make(dark: bool, theme: ColorTheme, c: &[u32; N_TOKENS]) -> Pal {
         fx_glass_surface: hexa(c[37]),
         // High contrast draws no glow whatever the setting says (`palette_for`).
         glow: if matches!(theme, ColorTheme::HighContrast) { 0.0 } else { 1.0 },
-        bg0: hexa(c[0]),
-        bg1: hexa(c[2]),
-        bg2: hexa(c[3]),
-        hair: hexa(c[6]),
-        hair_strong: hexa(c[7]),
-        strong: hexa(c[8]),
-        text: hexa(c[9]),
-        weak: hexa(c[10]),
-        primary: hexa(c[11]),
-        primary_deep: hexa(c[11]),
-        on_primary: hexa(c[12]),
-        secret_text: hexa(c[19]),
-        temp: hexa(c[17]),
     }
 }
 
@@ -355,24 +315,6 @@ impl Pal {
             ("fx/glass-sidebar", self.fx_glass_sidebar),
             ("fx/glass-surface", self.fx_glass_surface),
         ]
-    }
-
-    /// Fill the legacy names from the tokens again (after an accent replaced some of them).
-    fn relink(mut self) -> Pal {
-        self.bg0 = self.window;
-        self.bg1 = self.surface;
-        self.bg2 = self.raised;
-        self.hair = self.border_subtle;
-        self.hair_strong = self.border_control;
-        self.strong = self.text_primary;
-        self.text = self.text_secondary;
-        self.weak = self.text_tertiary;
-        self.primary = self.accent_fill;
-        self.primary_deep = self.accent_fill;
-        self.on_primary = self.accent_on_fill;
-        self.secret_text = self.secret;
-        self.temp = self.temporary;
-        self
     }
 }
 
@@ -515,7 +457,7 @@ pub fn palette_for(dark: bool, p: &Prefs) -> Pal {
         ColorTheme::HighContrast => HIGH_CONTRAST,
     };
     pal.glow = if pal.theme.draws_effects() { p.glow.max(0.0) } else { 0.0 };
-    pal.relink()
+    pal
 }
 
 pub fn pal(ctx: &egui::Context) -> Pal {
@@ -981,8 +923,8 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
 }
 
 /// A side panel's fill with the chosen glass amount (Settings → Appearance): `glass_fill` of
-/// the surface. Legacy name, removed in phase 9.
-pub fn panel_fill_ctx(ctx: &egui::Context) -> Color32 {
+/// the surface.
+pub fn surface_fill(ctx: &egui::Context) -> Color32 {
     glass_fill(&pal(ctx), Panel::Surface, prefs(ctx).glass)
 }
 
@@ -1199,47 +1141,6 @@ pub fn field_scope<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -
     .inner
 }
 
-// ------------------------------------------------------------------ widgets (phase 2 wrappers)
-//
-// The helpers below are the pre-Slate names, kept as thin wrappers around `crate::widgets` so
-// every screen picks up the Slate components at once (spec §4.1). Phase 9 removes them.
-
-/// The one filled button of a window or dialog: `widgets::button(Kind::Primary)`.
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
-pub fn primary_button(ui: &mut egui::Ui, text: &str) -> Response {
-    crate::widgets::button(ui, crate::widgets::Kind::Primary, text)
-}
-
-/// A Secondary button; `danger` makes it the Danger (outline) button.
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
-pub fn ghost_button(ui: &mut egui::Ui, text: &str, danger: bool) -> Response {
-    ghost_icon(ui, None, text, danger)
-}
-
-/// A Secondary (or Danger outline) button with an optional line icon before the text. With no
-/// text it is an icon button (name it with `.named`); a `danger` icon button (Delete) stays
-/// neutral at rest and turns danger on hover and focus (spec §4.1, critique M8).
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
-pub fn ghost_icon(ui: &mut egui::Ui, icon: Option<crate::icons::Icon>, text: &str, danger: bool) -> Response {
-    match icon {
-        Some(icon) if text.is_empty() => crate::widgets::icon_button_with(ui, icon, "", false, danger),
-        _ => crate::widgets::button_icon(ui, if danger { crate::widgets::Kind::Danger } else { crate::widgets::Kind::Secondary }, icon, text),
-    }
-}
-
-/// A filter or option chip (`widgets::chip_with`): `hover` fill, `selected` with `accent_text`
-/// when on. `color` was the chip's own tint before Slate; chips are quiet now and ignore it.
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
-pub fn chip(ui: &mut egui::Ui, on: bool, text: &str, count: Option<usize>, color: Color32) -> Response {
-    chip_icon(ui, on, None, text, count, color)
-}
-
-/// `chip` with an optional line icon.
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P7; phase 9 removes it
-pub fn chip_icon(ui: &mut egui::Ui, on: bool, icon: Option<crate::icons::Icon>, text: &str, count: Option<usize>, _color: Color32) -> Response {
-    crate::widgets::chip_with(ui, icon, text, count, on)
-}
-
 /// Room left at the right of a scrolling form, so the (always faintly visible) scroll handle
 /// never sits on the edges of its fields or card.
 pub const SCROLL_HANDLE_ROOM: f32 = 8.0;
@@ -1256,23 +1157,6 @@ pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fon
     let rect = anchor.anchor_size(pos, g.size());
     p.galley(rect.min, g, color);
     rect
-}
-
-/// A keyboard key, like ⌘ or V: `widgets::keycap`.
-#[allow(dead_code)] // no caller since P6; phase 9 removes it
-pub fn keycap(ui: &mut egui::Ui, text: &str) {
-    crate::widgets::keycap(ui, text);
-}
-
-/// A list item like the settings navigation (`widgets::sidebar_item`, as a list item). The icon
-/// takes the item's state colour (Slate); `icon_color` is kept for the callers' sake. (No screen
-/// uses it since the Secrets list became list rows; the a11y tests still do, until phase 9.)
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &str, _icon_color: Color32) -> Response {
-    let item = crate::widgets::SidebarItem { icon: Some(icon), label: text, current: on, role: Some(egui::Role::ListItem), ..Default::default() };
-    let resp = crate::widgets::sidebar_item(ui, &item);
-    ui.add_space(2.0);
-    resp
 }
 
 // ------------------------------------------------------------------ shortcut hints
@@ -2133,27 +2017,17 @@ mod contrast_tests {
         }
     }
 
-    /// #53, against the Slate badge (phase 2): an item badge (Secret, Pinned, Temporary, Hidden)
-    /// keeps its text at 4.5:1 in every theme and accent, whether `views::badge` is handed the
-    /// palette's kind colours or the fixed colours History still passes until phase 4: both
-    /// become the kind's opaque `*_bg` fill with its colour on it, never a see-through tint.
+    /// #53, against the Slate badge: every badge kind (Secret, Pinned, Temporary, …) keeps its
+    /// text at 4.5:1 in every theme and accent, on an opaque fill, never a see-through tint.
     #[test]
     fn badge_text_reaches_four_and_a_half_to_one() {
-        use crate::app::{PIN, PRIVATE, SECRET};
         use crate::widgets::{BadgeKind, badge_colors};
+        // The fixed violet secrets had before Slate.
+        const OLD_SECRET: Color32 = Color32::from_rgb(168, 130, 255);
         let mut bad = Vec::new();
         for (label, _, p) in palettes() {
-            for (name, col, want) in [
-                ("secret", p.secret, BadgeKind::Secret),
-                ("pinned", p.pinned, BadgeKind::Pinned),
-                ("temporary", p.temporary, BadgeKind::Temporary),
-                ("SECRET", SECRET, BadgeKind::Secret),
-                ("PIN", PIN, BadgeKind::Pinned),
-                ("PRIVATE", PRIVATE, BadgeKind::Temporary),
-                ("weak", p.text_tertiary, BadgeKind::Neutral),
-            ] {
-                let kind = crate::views::badge_kind(col, &p);
-                assert_eq!(kind, want, "{label}: {name}");
+            for kind in [BadgeKind::Neutral, BadgeKind::Accent, BadgeKind::New, BadgeKind::Pinned, BadgeKind::Temporary, BadgeKind::Secret, BadgeKind::Danger, BadgeKind::Success] {
+                let name = format!("{kind:?}");
                 let (fill, fg) = badge_colors(&p, kind);
                 assert_eq!(fill.a(), 255, "{label}: {name} badge fill is opaque");
                 let r = contrast(fg, fill);
@@ -2165,8 +2039,8 @@ mod contrast_tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
         // As the review measured it: the plain violet on a see-through tint of itself, in light,
         // was below 4.5:1 (#53), which is why badges no longer use one.
-        let fill = over(SECRET.gamma_multiply(0.18), LIGHT.surface);
-        assert!(contrast(SECRET, fill) < 4.5);
+        let fill = over(OLD_SECRET.gamma_multiply(0.18), LIGHT.surface);
+        assert!(contrast(OLD_SECRET, fill) < 4.5);
     }
 
     /// `palette_for`'s rules (spec §2.7).
@@ -2187,8 +2061,6 @@ mod contrast_tests {
                 let base = if dark { DARK } else { LIGHT };
                 assert_eq!(p.fx_glow, Color32::from_rgba_unmultiplied(a.fill.r(), a.fill.g(), a.fill.b(), base.fx_glow.a()));
                 assert_eq!((p.window, p.text_primary, p.danger), (base.window, base.text_primary, base.danger));
-                // The legacy names follow the tokens.
-                assert_eq!((p.primary, p.primary_deep, p.on_primary, p.bg1, p.weak), (p.accent_fill, p.accent_fill, p.accent_on_fill, p.surface, p.text_tertiary));
             }
         }
         // Glow scales the glow token's alpha (clamped), and Off draws none.
@@ -2354,7 +2226,13 @@ pub(crate) mod a11y_check {
 #[cfg(test)]
 mod a11y_tests {
     use super::a11y_check::{context, frame, input, named, tab};
+    use crate::widgets as w;
     use eframe::egui::{self, accesskit::Role, accesskit::Toggled};
+
+    /// A sidebar item read as a list item, as the Secrets and settings lists once drew theirs.
+    fn list_item(ui: &mut egui::Ui, current: bool, icon: crate::icons::Icon, label: &str) -> egui::Response {
+        w::sidebar_item(ui, &w::SidebarItem { icon: Some(icon), label, current, role: Some(Role::ListItem), ..Default::default() })
+    }
 
     /// #41 reproduced: before, a chip, a settings item or a ‹ › button painted on its own
     /// rectangle reached the tree as a nameless, roleless node (or not at all). Now each has
@@ -2363,17 +2241,16 @@ mod a11y_tests {
     fn hand_drawn_controls_have_names_and_states() {
         let ctx = context();
         let draw = |ui: &mut egui::Ui| {
-            let pal = super::pal(ui.ctx());
             ui.horizontal(|ui| {
-                super::chip_icon(ui, true, None, "All", Some(12), pal.primary);
-                super::chip_icon(ui, false, None, "Pinned", Some(2), pal.pinned);
+                w::chip_with(ui, None, "All", Some(12), true);
+                w::chip_with(ui, None, "Pinned", Some(2), false);
             });
-            super::nav_item(ui, true, crate::icons::Icon::Lock, "Bank card", pal.secret);
-            super::nav_item(ui, false, crate::icons::Icon::Lock, "Wi-Fi", pal.secret);
-            super::primary_button(ui, "Copy");
-            super::ghost_button(ui, "Cancel", false);
+            list_item(ui, true, crate::icons::Icon::Lock, "Bank card");
+            list_item(ui, false, crate::icons::Icon::Lock, "Wi-Fi");
+            w::button(ui, w::Kind::Primary, "Copy");
+            w::button(ui, w::Kind::Secondary, "Cancel");
             use super::Named as _;
-            super::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true).named("Delete");
+            w::icon_button_with(ui, crate::icons::Icon::Trash, "", false, true).named("Delete");
         };
         frame(&ctx, input(vec![]), draw);
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
@@ -2398,11 +2275,10 @@ mod a11y_tests {
         let ctx = context();
         let mut ids = Vec::new();
         let mut draw = |ui: &mut egui::Ui| {
-            let pal = super::pal(ui.ctx());
             ids = vec![
-                super::chip(ui, false, "Text", None, pal.primary).id,
-                super::nav_item(ui, false, crate::icons::Icon::Gear, "General", pal.primary).id,
-                super::primary_button(ui, "Copy").id,
+                w::chip_with(ui, None, "Text", None, false).id,
+                list_item(ui, false, crate::icons::Icon::Gear, "General").id,
+                w::button(ui, w::Kind::Primary, "Copy").id,
             ];
         };
         let (_, ring) = frame(&ctx, input(vec![]), &mut draw);
