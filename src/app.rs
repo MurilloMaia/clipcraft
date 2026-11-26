@@ -800,6 +800,10 @@ impl ShelfApp {
             Ok(t) if t.starts_with("settings") => Tab::Settings,
             _ => Tab::History,
         };
+        // Check pictures only: the Snippets and Secrets hooks open their screen (spec §8.2).
+        if let Some(tab) = screenshot.as_ref().and_then(|_| crate::snippets_ui::hook_tab(|k| std::env::var(k).ok())) {
+            app.tab = tab;
+        }
         // Check pictures only: CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets opens
         // History on that filter.
         if let Some(f) = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_FILTER").ok()).as_deref().and_then(Filter::from_name) {
