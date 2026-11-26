@@ -707,7 +707,7 @@ impl ShelfApp {
             egui::Panel::right("popup-preview")
                 .exact_size(PREVIEW_W)
                 .resizable(false)
-                .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)))
+                .frame(egui::Frame::new().fill(th::surface_fill(ctx)))
                 .show(ui, |ui| ui.max_rect())
                 .inner
         });

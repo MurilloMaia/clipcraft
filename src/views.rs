@@ -4,7 +4,7 @@
 use crate::app::ShelfApp;
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
-use eframe::egui::{self, Align2, Color32, RichText, Sense, vec2};
+use eframe::egui::{self, Align2, RichText, Sense, vec2};
 
 impl ShelfApp {
     /// "Deleted · Undo" for a few seconds after a history item or snippet was deleted, however
@@ -167,8 +167,8 @@ pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
     let secs = left.ceil() as u64;
     let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
     let track = pal.border_subtle;
-    crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temp, 2.0);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(11.0), pal.temp);
+    crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temporary, 2.0);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(11.0), pal.temporary);
     resp.on_hover_text(crate::i18n::tf("Hidden again in {} s", &[&secs]));
 }
 
@@ -188,15 +188,6 @@ pub fn hotkey_keys(hotkey: &str) -> Vec<String> {
         out
     } else {
         pretty.split('+').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect()
-    }
-}
-
-/// A shortcut drawn as keycaps, in a row.
-#[allow(dead_code)] // no caller since P6; phase 9 removes it
-pub fn shortcut_keycaps(ui: &mut egui::Ui, hotkey: &str) {
-    ui.spacing_mut().item_spacing.x = 4.0;
-    for k in hotkey_keys(hotkey) {
-        crate::theme::keycap(ui, &k);
     }
 }
 
@@ -337,24 +328,6 @@ pub fn short_dur(s: u64) -> String {
     }
 }
 
-/// The one section header of the app (#36): `widgets::section_heading`, in sentence case
-/// ("Pinned", "Recent": the callers still pass the old capitals, which keep their translations),
-/// `Caption` Medium in `text_tertiary`, no rule. Counts and colours go (spec §4.4: counts live in
-/// the sidebar from phase 3); `color` and `count` are kept for the callers' sake.
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
-pub fn section_header(ui: &mut egui::Ui, text: &str, _color: Color32, _count: Option<usize>) -> egui::Response {
-    crate::widgets::section_heading(ui, &spoken_case(crate::i18n::t(text)))
-}
-
-/// "RECENTLY USED" as a screen reader should say it: "Recently used" (written in capitals,
-/// a short word could be spelled out letter by letter).
-#[cfg_attr(not(test), allow(dead_code))] // only the tests call it since P6; phase 9 removes it
-pub fn spoken_case(text: &str) -> String {
-    let lower = text.to_lowercase();
-    let mut c = lower.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-}
-
 /// A part that folds away under a section header with a chevron (#36), in place of egui's
 /// own collapsing header: the Slate disclosure (`widgets::disclosure_header`, 32 high, Space /
 /// Enter toggles it). The open state is kept under `id_salt`; the text goes through `t`.
@@ -384,28 +357,6 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
         parts.push(tn(text.lines().count().max(1), "{} line", "{} lines"));
     }
     parts.join(" · ")
-}
-
-/// The Slate badge kind for a colour (the palette's, or the old fixed pinned / temporary / secret
-/// colours): the contrast test checks every such pairing.
-#[cfg(test)]
-pub(crate) fn badge_kind(col: Color32, pal: &crate::theme::Pal) -> crate::widgets::BadgeKind {
-    use crate::widgets::BadgeKind;
-    if col == pal.pinned || col == crate::app::PIN {
-        BadgeKind::Pinned
-    } else if col == pal.temporary || col == crate::app::PRIVATE {
-        BadgeKind::Temporary
-    } else if col == pal.secret || col == crate::app::SECRET {
-        BadgeKind::Secret
-    } else if col == pal.danger {
-        BadgeKind::Danger
-    } else if col == pal.success {
-        BadgeKind::Success
-    } else if col == pal.accent_fill || col == pal.accent_text {
-        BadgeKind::Accent
-    } else {
-        BadgeKind::Neutral
-    }
 }
 
 
@@ -623,7 +574,7 @@ mod tests {
         crate::i18n::set_language(crate::i18n::Language::English);
         let ctx = context();
         let draw = |ui: &mut egui::Ui| {
-            super::section_header(ui, "PINNED", egui::Color32::WHITE, Some(2));
+            crate::widgets::section_header(ui, "Pinned");
             super::fold_section(ui, "fold", "Details", None, true, |_| ());
         };
         frame(&ctx, input(vec![]), draw);
@@ -631,7 +582,6 @@ mod tests {
         assert_eq!(named(&nodes, "Pinned").role, Role::Heading);
         let fold = named(&nodes, "Details");
         assert_eq!((fold.role, fold.toggled), (Role::DisclosureTriangle, Some(Toggled::True)));
-        assert_eq!(super::spoken_case("RECENTLY USED"), "Recently used");
     }
 
     /// #39: the time beside a temporary item's ring, up to the hour the setting allows.
@@ -826,7 +776,7 @@ mod tests {
         let run = |ctx: &egui::Context, input: egui::RawInput| {
             let mut out = (0.0, None, None, egui::Rect::NOTHING);
             let mut full = ctx.run_ui(input, |ui| {
-                out.0 = super::section_header(ui, "PINNED", egui::Color32::WHITE, Some(2)).rect.height();
+                out.0 = crate::widgets::section_header(ui, "Pinned").rect.height();
                 let top = ui.cursor().top();
                 out.1 = super::fold_section(ui, "closed", "Code", None, false, |_| 1);
                 out.2 = super::fold_section(ui, "open", "Details", None, true, |_| 2);

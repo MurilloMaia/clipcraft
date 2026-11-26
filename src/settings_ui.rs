@@ -1476,8 +1476,37 @@ impl ShelfApp {
         checkbox(ui, &mut st.shortcut_badges, "Show each action's shortcut as a badge on its button", None);
         checkbox(ui, &mut st.shortcut_card, "Show a strip at the bottom listing the screen's shortcuts", None);
         note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
-        // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up). It
-        // replaced the reference notes that used to end this section (#29).
+
+        // How an item is used, the same on every screen (`04-07`, FEATURES §5 and §14).
+        group(ui, "Using an item");
+        note(ui, th::per_os("The same everywhere: window, pop-up, menu-bar menu, and a folder's or snippet's own shortcut.", "The same everywhere: window, pop-up, tray menu, and a folder's or snippet's own shortcut."));
+        ui.add_space(4.0);
+        let keys_and_what = |ui: &mut egui::Ui, keys: &str, what: &str| {
+            let pal = th::pal(ui.ctx());
+            // Level with the label beside it, which `row` centres on a control's height.
+            ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
+            ui.add(egui::Label::new(RichText::new(keys).font(body_font(ui)).color(pal.text_primary)).wrap());
+            note(ui, what);
+            ui.add_space(4.0);
+        };
+        row(ui, crate::app::enter_label(st.auto_paste), |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os("⏎ · double-click · a click in the pop-up or the menu · ⌘1–9 · its own shortcut", "Enter · double-click · a click in the pop-up or the menu · Ctrl+1–9 · its own shortcut")),
+                "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes.",
+            )
+        });
+        row(ui, "Copy only", |ui| keys_and_what(ui, t(th::per_os("⌘⏎ · ⌘-click · the Copy only button", "Ctrl+Enter · Ctrl-click · the Copy only button")), "Copies without pasting."));
+        row(ui, "Open a folder", |ui| keys_and_what(ui, t("the folder's shortcut"), "Opens what “Shortcut opens” says (pop-up or window), on that folder."));
+        row(ui, "While choosing", |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os("hold ⌥ Option · hold ⇧ Shift", "hold Alt · hold Shift")),
+                "In the window, the first deletes the item from the history after using it; the second pastes it and then deletes it. Turn them on in Advanced.",
+            )
+        });
+
+        // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
         ui.add_space(16.0);
         crate::keys::shortcut_reference(ui, st.auto_paste);
     }

@@ -379,19 +379,19 @@ pub fn highlight(code: &str, lang: Lang, pal: &Pal, size: f32, wrap_width: f32) 
     let font = FontId::monospace(size);
     let fmt = |color: Color32, italics: bool| TextFormat { font_id: font.clone(), color, italics, ..Default::default() };
     if code.len() > MAX_HIGHLIGHT {
-        job.append(code, 0.0, fmt(pal.text, false));
+        job.append(code, 0.0, fmt(pal.text_secondary, false));
         return job;
     }
     for (tok, r) in tokenize(code, lang) {
         let f = match tok {
-            Tok::Plain => fmt(pal.strong, false),
-            Tok::Keyword => fmt(pal.primary, false),
-            Tok::Constant => fmt(pal.secret_text, false),
+            Tok::Plain => fmt(pal.text_primary, false),
+            Tok::Keyword => fmt(pal.accent_fill, false),
+            Tok::Constant => fmt(pal.secret, false),
             Tok::Str => fmt(pal.success, false),
             Tok::Number => fmt(pal.pinned, false),
-            Tok::Comment => fmt(pal.weak, true),
-            Tok::Punct => fmt(pal.text, false),
-            Tok::Key => fmt(pal.primary_deep, false),
+            Tok::Comment => fmt(pal.text_tertiary, true),
+            Tok::Punct => fmt(pal.text_secondary, false),
+            Tok::Key => fmt(pal.accent_fill, false),
         };
         job.append(&code[r], 0.0, f);
     }

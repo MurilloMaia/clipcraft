@@ -34,6 +34,7 @@ Inputs, in order of authority when they disagree:
 8. [Testing and verification](#8-testing-and-verification)
 9. [Phased plan](#9-phased-plan)
 10. [Open questions](#10-open-questions)
+11. [As built: where the app differs from this spec](#11-as-built-where-the-app-differs-from-this-spec)
 
 ---
 
@@ -1478,6 +1479,8 @@ the owner merges:
 - **Files:** any (cleanup), `CHANGELOG.md`, `README.md` screenshots section if any.
 - **Done when:** every FEATURES row is ticked or explained; `grep` finds no legacy alias; all tests,
   Windows check and Linux Docker pass; no new warnings.
+- **As done:** the row-by-row table is [slate-audit.md](slate-audit.md), not the PR body. The
+  differences from this spec are in §11.
 - **Labels / effort:** ux, tests · effort:M.
 
 ---
@@ -1508,3 +1511,92 @@ Each has the default this spec uses (**default**) until the owner decides otherw
    "vault locked" (`03-06`) only where the keyring reports it; do not build `01-17` (history loads
    before the first frame) or `01-18` (no error path today) until such a state exists.**
 9. **Q9. Detail panel width.** **Default: keep it resizable as today, 340 by default.**
+
+All nine defaults held through phases 1 to 9. No owner or reviewer changed one.
+
+---
+
+## 11. As built: where the app differs from this spec
+
+This section was written at phase 9 (#110), after every phase had merged. Where it and
+sections 1 to 9 disagree, this section says what the app does. The feature-by-feature audit
+against FEATURES.md is in [slate-audit.md](slate-audit.md).
+
+**Layout and components**
+
+- The paste-blocked banner and the other History banners sit under the search field (§6.1).
+  Frame `01-11` draws them above it. (P4)
+- "Clear history?" is 480 wide, not the 400 confirm width, because its three buttons need the
+  room in Portuguese. (P4)
+- Only one toast shows at a time: the newest. An undo toast hidden by a newer one still works
+  through ⌘Z. (P4)
+- Every History row is 40 × density high, picture rows too. The picture goes in the 24 pt tile.
+  A text that is a single URL gets a link tile. (P4)
+- The pop-up's "Pictures in the list" setting still makes its rows taller
+  (`max(ROW_H × density, h + 8)`), because no feature may be removed. (P7)
+- Keep and Save to Secrets… are buttons on temporary items only. A hidden item that is not
+  temporary reaches them through More. (P4)
+- In a narrow detail or editor panel, Format moves to its own line when it doesn't fit beside
+  the Language select. (P4, P5, P8)
+- The Snippets folder name in the list header uses Heading Semi Bold, the frames' size, not
+  Body Medium. (P5)
+- The snippet delete question says "You can undo it for a few seconds", because snippet
+  deletes keep their Undo. The secret's confirm button reads "Delete secret". (P5)
+- The focus ring has no outer glow: egui's blurred shadow would tint the control under it.
+  (P2)
+- A shortcut badge is never wider than its control. A badge that would overlap another badge
+  or the strip is left out, not moved. Row indexes become neutral keycaps in the index slot
+  while ⌘ is held. (P7)
+- Every drop-down draws the spec's chevron, not egui's triangle. (P8)
+- The Settings → Shortcuts key list is in two columns, as in `04-07`. It was one column until
+  P9.
+
+**Behaviour and content**
+
+- A secret's character count shows only while the value is shown. Counting would read the
+  vault, and could prompt, just to draw the screen. (P5)
+- "Vault locked" (`03-06`) is not built, because no keyring backend reports a separate locked
+  state. `01-17` and `01-18` are not built either. Both follow Q8. (P5, P9)
+- "Copying the same thing" stays in General as two tick boxes, not as two radios under Menu
+  bar, because its two stored booleans have three states. (P6)
+- On the welcome, the Clipy import stays an unticked tick box, not a "Use these N settings"
+  button, so Enter never applies Clipy (#9). The "Clipy's settings weren't found" outcome
+  (`06-05`) is never shown: the block appears only when Clipy's settings exist (#13). (P6)
+- The welcome has two pages outside macOS, because the paste-permission page is macOS only.
+  (P6)
+- Off the Mac, Clear history is Ctrl+Shift+Delete, not Ctrl+Alt+Backspace, which ends an X11
+  session. (since 0.4)
+- The tray's update line stays just above Check for updates; `09-04` puts it at the top. Pause
+  saving has no tick: while paused it reads "Resume saving". (P7)
+- The pop-up's snippet panel shows Paste and Copy only; `05-03` also draws Delete. (P7)
+- With the pop-up footer off, its one-line key hint goes too. The strip and Settings →
+  Shortcuts still list the keys. (P7)
+- Matches are highlighted in the pop-up only, and the setting sits under Pop-up, as in 0.4.
+- Every visible "X / Y" text that named two systems now names only the current one: the
+  vault's name, menu bar or tray, Return or Enter. (P8)
+- On X11, the title bar follows the system theme only if egui hears of the change, and winit
+  reports none there. (P1, P8)
+- Portuguese: the language segment reads "Igual ao sistema", not "Automático (sistema)", and
+  "Copy only" is "Apenas copiar". (P4, P6)
+- Snippet import (P9), in `importer::merge_folders`:
+  - From a folder's pop-over, the snippets go into that folder.
+  - From All snippets, the empty screen or the welcome, folders merge by name.
+  - Snippets already there are skipped, and a shortcut something else uses is left empty.
+  - Picture snippets still lose their picture across export and import (#120).
+- ⌘-click on a History row copies only, as in the pop-up. (P9)
+- Settings → Shortcuts shows the "Using an item" table of `04-07` again, with the hold ⌥ / ⇧
+  rules. (P9)
+
+**Code**
+
+- P9 removed:
+  - the old helper names: `primary_button`, `ghost_button`, `ghost_icon`, `chip`,
+    `chip_icon`, `keycap`, `nav_item`, `views::section_header`, `spoken_case`,
+    `shortcut_keycaps`;
+  - the legacy `Pal` aliases (`bg0`, `primary`, `weak`, …);
+  - the fixed pre-Slate kind colours;
+  - `panel_fill_ctx`, now `theme::surface_fill`.
+- `gradient_rrect`, `glass_card`, `tinted_*`, `chip_text`, `readable_on` and
+  `backdrop_colors` went in earlier phases.
+- The i18n check also reads the strings given to `theme::per_os`, and a test fails on any
+  Portuguese entry that no code uses. (P9)

@@ -360,7 +360,7 @@ impl ShelfApp {
                         new_folder = true;
                     }
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…").on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
-                        toast = self.import_snippets();
+                        toast = self.import_snippets(None);
                     }
                 });
             });
@@ -387,7 +387,7 @@ impl ShelfApp {
                 .default_size(details_default)
                 .min_size(details_min)
                 .max_size(details_max)
-                .frame(egui::Frame::new().fill(th::panel_fill_ctx(ctx)).inner_margin(Margin::same(16)))
+                .frame(egui::Frame::new().fill(th::surface_fill(ctx)).inner_margin(Margin::same(16)))
                 .show(ui, |ui| {
                     let out = self.snippet_editor(ui, ctx, folder, sn, &folders, auto_paste, &mut set_lang, &mut detect_lang, &mut format_now);
                     use_now = use_now.or(out.use_now);
@@ -616,14 +616,20 @@ impl ShelfApp {
         w::icon_button_with(ui, Icon::More, "Folder options", on, false)
     }
 
-    /// Import a ClipCraft .json or a Clipy .xml export: new folders with fresh ids.
-    fn import_snippets(&mut self) -> Option<(ToastKind, String, Option<String>)> {
+    /// Import a ClipCraft .json or a Clipy .xml export. From a folder's pop-over (`into`) the
+    /// snippets go into that folder; otherwise folders merge by name. Snippets already there are
+    /// skipped and a shortcut already in use is left empty (`importer::merge_folders`).
+    fn import_snippets(&mut self, into: Option<&Folder>) -> Option<(ToastKind, String, Option<String>)> {
         let path = rfd::FileDialog::new().add_filter("Snippets", &["json", "xml"]).pick_file()?;
         // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
         Some(match crate::importer::read_snippets_file(&path) {
             Ok(found) => {
-                let (f, n) = crate::importer::add_folders(&mut self.store.lock().unwrap(), found);
-                (ToastKind::Success, crate::importer::added_message(f, n), None)
+                let r = crate::importer::merge_folders(&mut self.store.lock().unwrap(), found, into.map(|f| f.id));
+                // The shortcuts that came with the file work at once (none of them is taken).
+                if r.snippets > 0 || r.new_folders > 0 {
+                    self.apply_hotkeys();
+                }
+                (ToastKind::Success, crate::importer::imported_message(r, into.map(|f| f.name.as_str())), None)
             }
             Err(e) => (ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e)),
         })
@@ -735,7 +741,7 @@ impl ShelfApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…").on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
-                        out.toast = self.import_snippets();
+                        out.toast = self.import_snippets(folder);
                     }
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…").clicked() {
                         let all = self.store.lock().unwrap().folders.clone();
@@ -1567,6 +1573,81 @@ mod tests {
         assert_eq!(super::export_file_name("Replies"), "Replies.json");
         assert_eq!(super::export_file_name("a/b:c"), "a-b-c.json");
         assert_eq!(super::export_file_name("  "), "snippets.json");
+    }
+
+    /// Export a folder, import the file back from that folder's pop-over or from All
+    /// snippets: no second folder, no second copy of a snippet, no shortcut used twice.
+    #[test]
+    fn export_then_import_never_duplicates() {
+        use crate::importer::{Imported, merge_folders};
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/snippet-reimport"));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("replies.json");
+        let mut store = crate::views::demo_store();
+        let first = store.folders[0].clone();
+        assert!(!first.hotkey.is_empty(), "the sample folder has a shortcut to collide with");
+        super::export_to(&path, std::slice::from_ref(&first)).unwrap();
+        let folders_before = store.folders.len();
+        let snippets_before = store.folders[0].snippets.len();
+        let shortcuts = |s: &crate::store::Store| {
+            let mut all: Vec<String> = s.folders.iter().flat_map(|f| std::iter::once(f.hotkey.clone()).chain(f.snippets.iter().map(|sn| sn.hotkey.clone()))).filter(|h| !h.is_empty()).collect();
+            let n = all.len();
+            all.sort();
+            all.dedup();
+            (n, all.len())
+        };
+
+        // From the folder's own pop-over: merged into it, nothing new.
+        let back = crate::importer::read_snippets_file(&path).unwrap();
+        let r = merge_folders(&mut store, back, Some(first.id));
+        assert_eq!(r, Imported { new_folders: 0, snippets: 0, skipped: snippets_before, cleared_shortcuts: 0 });
+        assert_eq!(store.folders.len(), folders_before);
+        assert_eq!(store.folders[0].snippets.len(), snippets_before);
+
+        // From All snippets: the folder of the same name takes it, again nothing new.
+        let back = crate::importer::read_snippets_file(&path).unwrap();
+        let r = merge_folders(&mut store, back, None);
+        assert_eq!((r.new_folders, r.snippets), (0, 0));
+        assert_eq!(store.folders.len(), folders_before);
+        let (n, distinct) = shortcuts(&store);
+        assert_eq!(n, distinct, "no shortcut is assigned twice");
+
+        // Into another folder: the snippets are copied, but their shortcuts are not.
+        let other = store.folders[1].id;
+        let back = crate::importer::read_snippets_file(&path).unwrap();
+        let had_keys = back[0].snippets.iter().filter(|sn| !sn.hotkey.is_empty()).count();
+        let r = merge_folders(&mut store, back, Some(other));
+        assert_eq!(r.snippets, snippets_before);
+        assert_eq!(r.cleared_shortcuts, had_keys);
+        assert_eq!(store.folders.len(), folders_before);
+        let (n, distinct) = shortcuts(&store);
+        assert_eq!(n, distinct);
+
+        // A renamed copy is a new folder, still without the taken shortcuts.
+        let mut renamed = crate::importer::read_snippets_file(&path).unwrap();
+        renamed[0].name = "Replies (copy)".into();
+        let r = merge_folders(&mut store, renamed, None);
+        assert_eq!(r.new_folders, 1);
+        assert_eq!(r.cleared_shortcuts, had_keys + 1);
+        let (n, distinct) = shortcuts(&store);
+        assert_eq!(n, distinct);
+        let ids: std::collections::HashSet<u64> = store.folders.iter().flat_map(|f| std::iter::once(f.id).chain(f.snippets.iter().map(|s| s.id))).collect();
+        assert_eq!(ids.len(), store.folders.len() + store.folders.iter().map(|f| f.snippets.len()).sum::<usize>(), "fresh ids");
+    }
+
+    /// The message after an import, in both languages.
+    #[test]
+    fn import_messages_say_what_was_skipped() {
+        use crate::i18n::{Language, set_language};
+        use crate::importer::{Imported, imported_message};
+        set_language(Language::English);
+        assert_eq!(imported_message(Imported { skipped: 3, ..Default::default() }, Some("Replies")), "Nothing new: those snippets are already here.");
+        assert_eq!(imported_message(Imported { snippets: 2, skipped: 1, ..Default::default() }, Some("Replies")), "Added to “Replies”: 2 snippets. 1 was already there and was skipped.");
+        assert_eq!(imported_message(Imported { new_folders: 1, snippets: 1, cleared_shortcuts: 2, ..Default::default() }, None), "Added 1 folder with 1 snippet. 2 shortcuts were already in use and were left empty.");
+        assert_eq!(imported_message(Imported { snippets: 4, ..Default::default() }, None), "Added 4 snippets.");
+        set_language(Language::Portuguese);
+        assert_eq!(imported_message(Imported { snippets: 1, ..Default::default() }, Some("Respostas")), "Adicionado a “Respostas”: 1 snippet.");
+        set_language(Language::English);
     }
 
     /// The check-picture hooks open the right screen.

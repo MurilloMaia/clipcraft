@@ -360,8 +360,9 @@ impl ShelfApp {
             if let Some(path) = rfd::FileDialog::new().add_filter("Snippets", &["xml", "json"]).pick_file() {
                 match importer::read_snippets_file(&path) {
                     Ok(folders) => {
-                        let (f, n) = importer::add_folders(&mut self.store.lock().unwrap(), folders);
-                        wl.message = Some(Ok(importer::added_message(f, n)));
+                        let r = importer::merge_folders(&mut self.store.lock().unwrap(), folders, None);
+                        self.apply_hotkeys();
+                        wl.message = Some(Ok(importer::imported_message(r, None)));
                     }
                     Err(e) => wl.message = Some(Err(e)),
                 }

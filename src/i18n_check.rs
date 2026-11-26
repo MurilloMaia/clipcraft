@@ -8,6 +8,12 @@
 //!   toasts, which show the text as given: a literal with letters there never reaches the
 //!   translator, so it fails unless it is on the short allow-list below.
 //!
+//! * `theme::per_os("mac sentence", "other sentence")`: both literals need an entry, whichever
+//!   system runs the check.
+//!
+//! The other way round, `every_portuguese_entry_is_used` fails on an entry whose English text
+//! is no string literal anywhere in the code any more (a screen changed and left it behind).
+//!
 //! Comments and `#[cfg(test)]` items are skipped. Text built elsewhere (a `const` list, a
 //! `match` that returns `&str`) is not seen, so keep visible text at the call when you can.
 
@@ -83,6 +89,9 @@ const TRANSLATING: &[&str] = &[
     "para",
     "number",
     "tc",
+    // The macOS sentence or the other systems' one (`theme::per_os`): both need an entry,
+    // whichever system the check runs on.
+    "per_os",
     // Slate P6 (settings, About, welcome)
     "group",
     "pick",
@@ -332,19 +341,32 @@ fn has_letters(s: &str) -> bool {
     })
 }
 
-/// (file, line, text, why) for every visible text that would stay in English.
-fn untranslated() -> Vec<(String, usize, String, &'static str)> {
-    let pt: std::collections::HashSet<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
+/// The source files the checks read, as (file name, code with comments and tests blanked):
+/// every file but the translation table and this check. `i18n.rs` is read too, because its
+/// language names (`t("Match system")`) are interface text.
+fn every_source() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect();
     files.sort();
+    files
+        .into_iter()
+        .map(|path| (path.file_name().unwrap().to_string_lossy().to_string(), path))
+        .filter(|(name, _)| !matches!(name.as_str(), "i18n_pt.rs" | "i18n_check.rs"))
+        .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
+        .collect()
+}
+
+/// (file, line, text, why) for every visible text that would stay in English.
+fn untranslated() -> Vec<(String, usize, String, &'static str)> {
+    let pt: std::collections::HashSet<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
+    every_source().into_iter().flat_map(|(name, code)| scan(&name, &code, &pt)).collect()
+}
+
+/// The check of one file's code (see `untranslated`).
+fn scan(name: &str, code: &str, pt: &std::collections::HashSet<&str>) -> Vec<(String, usize, String, &'static str)> {
+    let name = name.to_string();
     let mut bad = Vec::new();
-    for path in files {
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if matches!(name.as_str(), "i18n_pt.rs" | "i18n.rs" | "i18n_check.rs") {
-            continue;
-        }
-        let code = code_only(&std::fs::read_to_string(&path).unwrap());
+    {
         let b: Vec<char> = code.chars().collect();
         for open in (0..b.len()).filter(|&i| b[i] == '(') {
             // The name just before the `(`, and what comes before the name.
@@ -402,6 +424,58 @@ fn every_visible_text_has_a_portuguese_entry() {
     let bad = untranslated();
     let list: Vec<String> = bad.iter().map(|(f, l, s, why)| format!("  src/{f}:{l}  {why}: {s:?}")).collect();
     assert!(bad.is_empty(), "{} texts would show in English in the Portuguese interface:\n{}", bad.len(), list.join("\n"));
+}
+
+/// Every string literal in the UI source (outside comments and tests), unescaped.
+fn all_literals() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for (_, code) in every_source() {
+        let b: Vec<char> = code.chars().collect();
+        let mut i = 0;
+        while i < b.len() {
+            if starts_string(&b, i) {
+                let end = skip_string(&b, i);
+                out.insert(unescape(&b[i..end].iter().collect::<String>()));
+                i = end;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Portuguese entries whose English text appears nowhere in the code any more: left over from a
+/// screen that changed. A `tc` entry ("context|text") counts when both parts appear.
+fn unused_entries(literals: &std::collections::HashSet<String>) -> Vec<&'static str> {
+    crate::i18n_pt::PT
+        .iter()
+        .map(|(en, _)| *en)
+        .filter(|en| {
+            let used = |s: &str| literals.contains(s);
+            !match en.split_once('|') {
+                Some((ctx, text)) => used(ctx) && used(text),
+                None => used(en),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn every_portuguese_entry_is_used() {
+    let unused = unused_entries(&all_literals());
+    assert!(unused.is_empty(), "{} Portuguese entries are not used by any code (remove them from src/i18n_pt.rs):\n{}", unused.len(), unused.iter().map(|s| format!("  {s:?}")).collect::<Vec<_>>().join("\n"));
+}
+
+/// Both sentences given to `per_os` need an entry, so the one for the other systems can't be
+/// forgotten while the checks run on a Mac (and the other way round).
+#[test]
+fn per_os_sentences_need_both_entries() {
+    let pt: std::collections::HashSet<&str> = ["Mac words"].into_iter().collect();
+    let code = code_only(r#"fn f(ui: &mut Ui) { note(ui, th::per_os("Mac words", "Other words")); let s = per_os("Mac words", "Mac words"); }"#);
+    let bad = scan("x.rs", &code, &pt);
+    let texts: Vec<&str> = bad.iter().map(|(_, _, s, _)| s.as_str()).collect();
+    assert_eq!(texts, ["Other words"]);
 }
 
 #[test]
