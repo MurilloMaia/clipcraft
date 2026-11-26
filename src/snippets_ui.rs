@@ -678,7 +678,9 @@ impl ShelfApp {
             painter.rect_filled(r, CornerRadius::same(10), alpha(pal.bg2, (255.0 * hv) as u8));
         }
         if sel > 0.0 {
-            painter.rect_filled(r, CornerRadius::same(10), alpha(pal.primary, (22.0 * sel) as u8));
+            for fill in th::selected_row_fills(&pal, sel, false) {
+                painter.rect_filled(r, CornerRadius::same(10), fill);
+            }
             painter.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0, alpha(pal.primary, (70.0 * sel) as u8)), egui::StrokeKind::Inside);
             let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 20.0 * sel));
             th::glow(&painter, bar, 2, alpha(pal.primary, (70.0 * sel * pal.glow) as u8), 18, 1, [0, 0]);
@@ -746,7 +748,7 @@ fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize
     let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
     let p = ui.painter();
     if on {
-        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
+        p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, th::SELECTED_TINT));
         let bar = egui::Rect::from_center_size(pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, 18.0));
         th::glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
         p.rect_filled(bar, CornerRadius::same(2), pal.primary);

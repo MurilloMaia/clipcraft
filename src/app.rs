@@ -2317,7 +2317,9 @@ impl ShelfApp {
             painter.rect_filled(r, CornerRadius::same(10), alpha(pal.bg2, (255.0 * hv) as u8));
         }
         if sel > 0.0 {
-            painter.rect_filled(r, CornerRadius::same(10), alpha(pal.primary, (22.0 * sel) as u8 + if resp.is_pointer_button_down_on() { 18 } else { 0 }));
+            for fill in th::selected_row_fills(&pal, sel, resp.is_pointer_button_down_on()) {
+                painter.rect_filled(r, CornerRadius::same(10), fill);
+            }
             painter.rect_stroke(r, CornerRadius::same(10), Stroke::new(1.0, alpha(pal.primary, (70.0 * sel) as u8)), egui::StrokeKind::Inside);
             let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 20.0 * sel));
             th::glow(&painter, bar, 2, alpha(pal.primary, (70.0 * sel * pal.glow) as u8), 18, 1, [0, 0]);
