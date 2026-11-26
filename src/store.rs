@@ -2,8 +2,8 @@
 //! and the sensitive-content detector (card numbers, passwords, secret keys).
 
 use serde::{Deserialize, Serialize};
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -65,9 +65,14 @@ impl Sensitive {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ClipData {
     Text(String),
-    Image { width: usize, height: usize },
+    Image {
+        width: usize,
+        height: usize,
+    },
     /// A saved secret, shown by its name only; the value stays in the secure vault.
-    Secret { secret_id: u64 },
+    Secret {
+        secret_id: u64,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -286,7 +291,8 @@ impl AppRef {
         // Same app, or one of its helpers (e.g. "com.vendor.app" and "com.vendor.app.helper").
         let id_match = !a.is_empty()
             && !b.is_empty()
-            && (a == b || (a.matches('.').count() >= 2 && b.starts_with(&format!("{a}.")))
+            && (a == b
+                || (a.matches('.').count() >= 2 && b.starts_with(&format!("{a}.")))
                 || (b.matches('.').count() >= 2 && a.starts_with(&format!("{b}."))));
         id_match || (!self.name.is_empty() && self.name.eq_ignore_ascii_case(&other.name))
     }
@@ -295,18 +301,30 @@ impl AppRef {
     /// named after themselves (1Password: "com.agilebits.onepassword").
     pub fn owns_type(&self, ty: &str) -> bool {
         let ty = ty.to_lowercase();
-        if ty.starts_with("public.") || ty.starts_with("com.apple.") || ty.starts_with("org.nspasteboard.") || ty.starts_with("ns") {
+        if ty.starts_with("public.")
+            || ty.starts_with("com.apple.")
+            || ty.starts_with("org.nspasteboard.")
+            || ty.starts_with("ns")
+        {
             return false;
         }
         let id = self.id.to_lowercase();
         // The vendor part of the bundle id ("com.vendor"), when it is specific enough.
         let vendor: String = id.split('.').take(2).collect::<Vec<_>>().join(".");
-        let squashed: String = self.name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+        let squashed: String = self
+            .name
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
         let mut keys: Vec<String> = Vec::new();
         if !id.is_empty() {
             keys.push(id.clone());
         }
-        if vendor.matches('.').count() == 1 && vendor.len() > 6 && !["com.google", "com.microsoft"].contains(&vendor.as_str()) {
+        if vendor.matches('.').count() == 1
+            && vendor.len() > 6
+            && !["com.google", "com.microsoft"].contains(&vendor.as_str())
+        {
             keys.push(vendor);
         }
         if squashed.len() >= 4 {
@@ -488,7 +506,10 @@ impl Settings {
     /// The settings of a new install: the defaults, plus what the system already says about
     /// the person (Reduce motion, #42).
     pub fn first_install() -> Self {
-        Self { reduce_motion: crate::platform::system_reduces_motion().unwrap_or(false), ..Self::default() }
+        Self {
+            reduce_motion: crate::platform::system_reduces_motion().unwrap_or(false),
+            ..Self::default()
+        }
     }
 }
 
@@ -691,7 +712,10 @@ impl Store {
             if s.first_run {
                 s.settings = Settings::first_install();
             }
-            if let Some(v) = std::fs::read(dir.join("settings.json")).ok().and_then(|b| Settings::from_file(&b)) {
+            if let Some(v) = std::fs::read(dir.join("settings.json"))
+                .ok()
+                .and_then(|b| Settings::from_file(&b))
+            {
                 s.settings = v;
             }
             // History lives in SQLite (history.db). An older history.json is moved over once
@@ -700,11 +724,15 @@ impl Store {
             match crate::db::HistoryDb::open(&dir.join("history.db")) {
                 Ok(mut db) => {
                     if db.is_empty() && old_json.exists() {
-                        if let Ok(v) = std::fs::read(&old_json).map_err(|_| ()).and_then(|b| serde_json::from_slice::<HistoryFile>(&b).map_err(|_| ())) {
+                        if let Ok(v) = std::fs::read(&old_json)
+                            .map_err(|_| ())
+                            .and_then(|b| serde_json::from_slice::<HistoryFile>(&b).map_err(|_| ()))
+                        {
                             s.clips = v.clips;
                             s.next_id = v.next_id.max(1);
                             if db.sync(&s.clips, s.next_id).is_ok() {
-                                let _ = std::fs::rename(&old_json, dir.join("history.json.migrated"));
+                                let _ =
+                                    std::fs::rename(&old_json, dir.join("history.json.migrated"));
                             }
                         }
                     } else if let Ok((clips, next_id)) = db.load() {
@@ -758,7 +786,10 @@ impl Store {
             .clips
             .iter()
             .filter(|c| c.sensitive.is_none())
-            .filter_map(|c| c.text().map(|t| (local_time(c.created), t.to_string(), c.pinned)))
+            .filter_map(|c| {
+                c.text()
+                    .map(|t| (local_time(c.created), t.to_string(), c.pinned))
+            })
             .collect();
         serde_json::to_vec_pretty(&texts)
     }
@@ -792,7 +823,12 @@ impl Store {
         if !synced {
             let file = HistoryFile {
                 next_id: self.next_id,
-                clips: self.clips.iter().filter(|c| c.sensitive.is_none()).cloned().collect(),
+                clips: self
+                    .clips
+                    .iter()
+                    .filter(|c| c.sensitive.is_none())
+                    .cloned()
+                    .collect(),
             };
             write_json(&dir.join("history.json"), &file);
         }
@@ -811,7 +847,11 @@ impl Store {
             self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
         }
         let fp = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
-        let name = if name.trim().is_empty() { "Untitled secret" } else { name.trim() };
+        let name = if name.trim().is_empty() {
+            "Untitled secret"
+        } else {
+            name.trim()
+        };
         self.secrets.push(crate::secrets::SecretMeta {
             id,
             name: name.to_string(),
@@ -942,24 +982,32 @@ impl Store {
 
     /// A snippet by id, with the folder it is in.
     pub fn snippet(&self, id: u64) -> Option<(&Folder, &Snippet)> {
-        self.folders.iter().find_map(|f| f.snippets.iter().find(|s| s.id == id).map(|s| (f, s)))
+        self.folders
+            .iter()
+            .find_map(|f| f.snippets.iter().find(|s| s.id == id).map(|s| (f, s)))
     }
 
     pub fn snippet_mut(&mut self, id: u64) -> Option<&mut Snippet> {
-        self.folders.iter_mut().find_map(|f| f.snippets.iter_mut().find(|s| s.id == id))
+        self.folders
+            .iter_mut()
+            .find_map(|f| f.snippets.iter_mut().find(|s| s.id == id))
     }
 
     /// The language a text would be shown in when turned into code: the default from the
     /// settings, or a guess from the text itself.
     pub fn code_lang_for(&self, text: &str) -> Option<crate::code::Lang> {
-        self.settings.code_default_lang.or_else(|| crate::code::detect(text))
+        self.settings
+            .code_default_lang
+            .or_else(|| crate::code::detect(text))
     }
 
     /// Show a text item as code in `lang` (None: back to plain text). With "format when
     /// turning into code" on, the text is tidied too (silently skipped if it can't be).
     pub fn set_clip_lang(&mut self, id: u64, lang: Option<crate::code::Lang>) {
         let auto = self.settings.code_format_on_convert;
-        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else { return };
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
         if !matches!(c.data, ClipData::Text(_)) || c.sensitive.is_some() {
             return;
         }
@@ -975,8 +1023,12 @@ impl Store {
     /// Ok(false): it was already tidy; Err: why it couldn't be formatted (the text is kept).
     pub fn format_clip(&mut self, id: u64) -> Result<bool, String> {
         let indent = self.settings.code_indent;
-        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else { return Ok(false) };
-        let (Some(lang), ClipData::Text(text)) = (c.lang, &c.data) else { return Ok(false) };
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else {
+            return Ok(false);
+        };
+        let (Some(lang), ClipData::Text(text)) = (c.lang, &c.data) else {
+            return Ok(false);
+        };
         let new = crate::code::format(text, lang, indent)?;
         if new == *text || new.trim().is_empty() {
             return Ok(false);
@@ -990,7 +1042,9 @@ impl Store {
     /// Show a text snippet as code in `lang` (None: plain text again).
     pub fn set_snippet_lang(&mut self, id: u64, lang: Option<crate::code::Lang>) {
         let auto = self.settings.code_format_on_convert;
-        let Some(sn) = self.snippet_mut(id) else { return };
+        let Some(sn) = self.snippet_mut(id) else {
+            return;
+        };
         if sn.image.is_some() {
             return;
         }
@@ -1005,8 +1059,12 @@ impl Store {
     /// Run the standard formatter on a code snippet (see `format_clip`).
     pub fn format_snippet(&mut self, id: u64) -> Result<bool, String> {
         let indent = self.settings.code_indent;
-        let Some(sn) = self.snippet_mut(id) else { return Ok(false) };
-        let Some(lang) = sn.lang else { return Ok(false) };
+        let Some(sn) = self.snippet_mut(id) else {
+            return Ok(false);
+        };
+        let Some(lang) = sn.lang else {
+            return Ok(false);
+        };
         let new = crate::code::format(&sn.content, lang, indent)?;
         if new == sn.content || new.trim().is_empty() {
             return Ok(false);
@@ -1020,9 +1078,16 @@ impl Store {
     fn folder_index(&mut self, folder: Option<u64>) -> usize {
         if self.folders.is_empty() {
             let id = self.new_id();
-            self.folders.push(Folder { id, name: crate::i18n::t("Saved").into(), enabled: true, ..Default::default() });
+            self.folders.push(Folder {
+                id,
+                name: crate::i18n::t("Saved").into(),
+                enabled: true,
+                ..Default::default()
+            });
         }
-        folder.and_then(|f| self.folders.iter().position(|x| x.id == f)).unwrap_or(0)
+        folder
+            .and_then(|f| self.folders.iter().position(|x| x.id == f))
+            .unwrap_or(0)
     }
 
     /// Add a new text snippet to a folder. Returns its id.
@@ -1049,7 +1114,14 @@ impl Store {
         }
         match &clip.data {
             ClipData::Text(t) => {
-                let title: String = t.trim().lines().next().unwrap_or("").chars().take(40).collect();
+                let title: String = t
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(40)
+                    .collect();
                 let id = self.add_text_snippet(folder, &title, t);
                 if let Some(sn) = self.snippet_mut(id) {
                     sn.lang = clip.lang;
@@ -1060,7 +1132,9 @@ impl Store {
                 let img = self.image(clip_id)?;
                 let id = self.new_id();
                 if let Some(path) = self.image_path(id) {
-                    if let Some(buf) = image::RgbaImage::from_raw(*width as u32, *height as u32, img.2.clone()) {
+                    if let Some(buf) =
+                        image::RgbaImage::from_raw(*width as u32, *height as u32, img.2.clone())
+                    {
                         let _ = buf.save(path);
                     }
                 }
@@ -1096,13 +1170,20 @@ impl Store {
     }
 
     pub fn secret_name(&self, id: u64) -> Option<&str> {
-        self.secrets.iter().find(|x| x.id == id).map(|x| x.name.as_str())
+        self.secrets
+            .iter()
+            .find(|x| x.id == id)
+            .map(|x| x.name.as_str())
     }
 
     /// Put a secret at the top of the history (by name only), or move it there.
     pub fn add_secret_ref(&mut self, secret_id: u64) {
         let now = now_secs();
-        if let Some(pos) = self.clips.iter().position(|c| c.secret_id() == Some(secret_id)) {
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.secret_id() == Some(secret_id))
+        {
             let mut c = self.clips.remove(pos);
             c.created = now;
             self.clips.insert(0, c);
@@ -1137,20 +1218,30 @@ impl Store {
         if !self.clips.iter().any(|c| c.secret_id() == Some(secret_id)) {
             self.add_secret_ref(secret_id);
         }
-        if let Some(c) = self.clips.iter_mut().find(|c| c.secret_id() == Some(secret_id)) {
+        if let Some(c) = self
+            .clips
+            .iter_mut()
+            .find(|c| c.secret_id() == Some(secret_id))
+        {
             c.pinned = pinned;
         }
         self.touch();
     }
 
     pub fn secret_pinned(&self, secret_id: u64) -> bool {
-        self.clips.iter().any(|c| c.secret_id() == Some(secret_id) && c.pinned)
+        self.clips
+            .iter()
+            .any(|c| c.secret_id() == Some(secret_id) && c.pinned)
     }
 
     pub fn rename_clip(&mut self, id: u64, name: &str) {
         if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
             let n = name.trim();
-            c.name = if n.is_empty() { None } else { Some(n.to_string()) };
+            c.name = if n.is_empty() {
+                None
+            } else {
+                Some(n.to_string())
+            };
         }
         self.touch();
     }
@@ -1216,11 +1307,12 @@ impl Store {
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return false;
         }
-        let sensitive = if confidential && self.settings.confidential == ConfidentialAction::Temporary {
-            Some(sensitive.unwrap_or(Sensitive::Manual))
-        } else {
-            sensitive
-        };
+        let sensitive =
+            if confidential && self.settings.confidential == ConfidentialAction::Temporary {
+                Some(sensitive.unwrap_or(Sensitive::Manual))
+            } else {
+                sensitive
+            };
         let now = now_secs();
         if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
             if !self.settings.save_duplicates {
@@ -1241,13 +1333,19 @@ impl Store {
         }
         let ttl = self.settings.sensitive_ttl_secs as u64;
         let expires_at = match (sensitive, self.settings.sensitive_action) {
-            _ if confidential && self.settings.confidential == ConfidentialAction::Temporary => Some(now + ttl),
+            _ if confidential && self.settings.confidential == ConfidentialAction::Temporary => {
+                Some(now + ttl)
+            }
             (Some(_), SensitiveAction::Expire) => Some(now + ttl),
             _ => None,
         };
         let id = self.new_id();
         // Only ordinary text is looked at; temporary items stay as they are.
-        let lang = if self.settings.code_auto_detect && sensitive.is_none() { crate::code::detect(&text) } else { None };
+        let lang = if self.settings.code_auto_detect && sensitive.is_none() {
+            crate::code::detect(&text)
+        } else {
+            None
+        };
         self.clips.insert(
             0,
             Clip {
@@ -1287,7 +1385,8 @@ impl Store {
         }
         let id = self.new_id();
         if let Some(path) = self.image_path(id) {
-            if let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone()) {
+            if let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone())
+            {
                 let _ = buf.save(path);
             }
         }
@@ -1415,7 +1514,9 @@ impl Store {
 
     /// "Clear history periodically": returns true when it cleared now.
     pub fn auto_clear_due(&mut self, now: u64) -> bool {
-        let Some(every) = self.settings.clear_every.secs() else { return false };
+        let Some(every) = self.settings.clear_every.secs() else {
+            return false;
+        };
         if self.settings.last_auto_clear == 0 {
             self.settings.last_auto_clear = now;
             self.touch();
@@ -1458,7 +1559,12 @@ impl Store {
     /// Should a copy be ignored because of the Exclude list? Checks the app in front now, the
     /// one in front just before (in case you switched right after copying), and the clipboard's
     /// data types (some apps copy without coming to the front). Returns the matching app name.
-    pub fn excluded_copy(&self, front: Option<&AppRef>, before: Option<&AppRef>, types: &[String]) -> Option<String> {
+    pub fn excluded_copy(
+        &self,
+        front: Option<&AppRef>,
+        before: Option<&AppRef>,
+        types: &[String],
+    ) -> Option<String> {
         let list = &self.settings.excluded_apps;
         let by_app = |a: Option<&AppRef>| a.and_then(|a| list.iter().find(|e| e.matches(a)));
         let by_type = list.iter().find(|e| types.iter().any(|t| e.owns_type(t)));
@@ -1467,7 +1573,11 @@ impl Store {
             // Allow-list: ignore unless the copy comes from a listed app.
             match listed {
                 Some(_) => None,
-                None => Some(front.map(|a| a.name.clone()).unwrap_or_else(|| "another app".into())),
+                None => Some(
+                    front
+                        .map(|a| a.name.clone())
+                        .unwrap_or_else(|| "another app".into()),
+                ),
             }
         } else {
             listed.map(|e| e.name.clone())
@@ -1478,7 +1588,11 @@ impl Store {
     pub fn is_excluded(&self, app: &AppRef) -> bool {
         let listed = self.settings.excluded_apps.iter().any(|a| a.matches(app));
         // "Ignore all apps except the listed ones" turns the list into an allow-list.
-        if self.settings.exclude_all_except { !listed } else { listed }
+        if self.settings.exclude_all_except {
+            !listed
+        } else {
+            listed
+        }
     }
 
     pub fn mark_used(&mut self, id: u64) {
@@ -1526,7 +1640,10 @@ pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
                 Snippet {
                     id: id(),
                     title: crate::i18n::t("Thanks").into(),
-                    content: crate::i18n::t("Thanks for getting in touch! I'll get back to you soon.").into(),
+                    content: crate::i18n::t(
+                        "Thanks for getting in touch! I'll get back to you soon.",
+                    )
+                    .into(),
                     ..Default::default()
                 },
                 Snippet {
@@ -1572,7 +1689,10 @@ fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> S
         Some(t) => (ymd(t.date()), hm(t)),
         None => ("{date}".into(), "{time}".into()),
     };
-    content.replace("{date}", &date).replace("{time}", &time).replace("{clipboard}", clipboard.unwrap_or(""))
+    content
+        .replace("{date}", &date)
+        .replace("{time}", &time)
+        .replace("{clipboard}", clipboard.unwrap_or(""))
 }
 
 /// The local time zone: the one TZ names when it is set and valid, else the computer's own,
@@ -1649,7 +1769,9 @@ fn hm(t: jiff::civil::DateTime) -> String {
 /// A fixed "2026-11-24 20:37", for files ClipCraft writes (exports): the same in every language.
 /// Dates shown on screen use `shown_date`.
 pub fn local_time(secs: u64) -> String {
-    local_datetime(secs).map(|t| format!("{} {}", ymd(t.date()), hm(t))).unwrap_or_default()
+    local_datetime(secs)
+        .map(|t| format!("{} {}", ymd(t.date()), hm(t)))
+        .unwrap_or_default()
 }
 
 /// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
@@ -1667,7 +1789,9 @@ fn shown_date_seen_at(secs: u64, now: u64) -> String {
 }
 
 /// Short month names, looked up as "month|Nov" for the current language.
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// `shown_date` for local time `t` seen at local time `now`.
 pub fn shown_date_at(t: jiff::civil::DateTime, now: jiff::civil::DateTime) -> String {
@@ -1685,7 +1809,9 @@ pub fn shown_date_at(t: jiff::civil::DateTime, now: jiff::civil::DateTime) -> St
 /// Only the day, for inside a sentence ("kept since 24 Nov 2026"): "24 Nov 2026" /
 /// "24 de nov. de 2026", today too.
 pub fn shown_day(secs: u64) -> String {
-    local_datetime(secs).map(|t| day_month_year(t.date())).unwrap_or_default()
+    local_datetime(secs)
+        .map(|t| day_month_year(t.date()))
+        .unwrap_or_default()
 }
 
 fn day_month_year(t: jiff::civil::Date) -> String {
@@ -1725,7 +1851,10 @@ pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
 }
 
 fn is_card_number(t: &str) -> bool {
-    if !t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-') {
+    if !t
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == ' ' || c == '-')
+    {
         return false;
     }
     let digits: Vec<u32> = t.chars().filter_map(|c| c.to_digit(10)).collect();
@@ -1755,8 +1884,18 @@ fn is_secret_key(t: &str) -> bool {
         return false;
     }
     const PREFIXES: [&str; 12] = [
-        "sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-",
-        "xoxp-", "AIza", "AKIA",
+        "sk-",
+        "sk_live_",
+        "rk_live_",
+        "ghp_",
+        "gho_",
+        "ghs_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "AIza",
+        "AKIA",
     ];
     if PREFIXES.iter().any(|p| t.starts_with(p)) {
         return true;
@@ -1780,7 +1919,8 @@ fn is_password_like(t: &str) -> bool {
     if t.contains("://") || t.starts_with('/') || t.starts_with('~') || t.starts_with('.') {
         return false;
     }
-    if t.contains('@') && t.rsplit('@').next().is_some_and(|d| d.contains('.')) && !t.contains('!') {
+    if t.contains('@') && t.rsplit('@').next().is_some_and(|d| d.contains('.')) && !t.contains('!')
+    {
         return false; // looks like an e-mail address
     }
     let lower = t.chars().any(|c| c.is_lowercase());
@@ -1806,9 +1946,15 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
         }
         Sensitive::SecretKey => {
             let head: String = t.chars().take(4).collect();
-            format!("{head}•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)"))
+            format!(
+                "{head}•••••••• {}",
+                crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)")
+            )
         }
-        _ => format!("•••••••• {}", crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)")),
+        _ => format!(
+            "•••••••• {}",
+            crate::i18n::tn(t.chars().count(), "({} character)", "({} characters)")
+        ),
     }
 }
 
@@ -1821,11 +1967,20 @@ mod tests {
     fn masked_length_is_spelled_out_and_translated() {
         use crate::i18n::{Language, set_language};
         set_language(Language::English);
-        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 characters)");
+        assert_eq!(
+            mask("hunter2-Secret", Sensitive::Password),
+            "•••••••• (14 characters)"
+        );
         assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 character)");
-        assert_eq!(mask("sk-abcdefgh", Sensitive::SecretKey), "sk-a•••••••• (11 characters)");
+        assert_eq!(
+            mask("sk-abcdefgh", Sensitive::SecretKey),
+            "sk-a•••••••• (11 characters)"
+        );
         set_language(Language::Portuguese);
-        assert_eq!(mask("hunter2-Secret", Sensitive::Password), "•••••••• (14 caracteres)");
+        assert_eq!(
+            mask("hunter2-Secret", Sensitive::Password),
+            "•••••••• (14 caracteres)"
+        );
         assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 caractere)");
         set_language(Language::English);
     }
@@ -1838,23 +1993,40 @@ mod tests {
         let now = at("2026-11-25 09:15");
         set_language(Language::English);
         assert_eq!(shown_date_at(at("2026-11-25 00:00"), now), "Today 00:00");
-        assert_eq!(shown_date_at(at("2026-11-24 20:37"), now), "Yesterday 20:37");
+        assert_eq!(
+            shown_date_at(at("2026-11-24 20:37"), now),
+            "Yesterday 20:37"
+        );
         assert_eq!(shown_date_at(at("2026-11-23 23:59"), now), "23 Nov 2026");
         assert_eq!(shown_date_at(at("2025-05-04 10:00"), now), "4 May 2025");
         // Across a month and a year.
-        assert_eq!(shown_date_at(at("2026-12-31 18:05"), at("2027-01-01 08:00")), "Yesterday 18:05");
+        assert_eq!(
+            shown_date_at(at("2026-12-31 18:05"), at("2027-01-01 08:00")),
+            "Yesterday 18:05"
+        );
         set_language(Language::Portuguese);
         assert_eq!(shown_date_at(at("2026-11-25 20:37"), now), "Hoje 20:37");
         assert_eq!(shown_date_at(at("2026-11-24 20:37"), now), "Ontem 20:37");
-        assert_eq!(shown_date_at(at("2026-11-22 08:00"), now), "22 de nov. de 2026");
+        assert_eq!(
+            shown_date_at(at("2026-11-22 08:00"), now),
+            "22 de nov. de 2026"
+        );
         // Every month has its Portuguese short name.
-        let months: Vec<String> = (1..=12).map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now)).collect();
+        let months: Vec<String> = (1..=12)
+            .map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now))
+            .collect();
         assert_eq!(
             months,
-            ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."].map(|m| format!("1 de {m} de 2020"))
+            [
+                "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.",
+                "nov.", "dez."
+            ]
+            .map(|m| format!("1 de {m} de 2020"))
         );
         set_language(Language::English);
-        let months: Vec<String> = (1..=12).map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now)).collect();
+        let months: Vec<String> = (1..=12)
+            .map(|m| shown_date_at(at(&format!("2020-{m:02}-01 12:00")), now))
+            .collect();
         assert_eq!(months, MONTHS.map(|m| format!("1 {m} 2020")));
     }
 
@@ -1879,10 +2051,10 @@ mod tests {
 
     /// (shown, seen at) pairs for "Today"/"Yesterday" across local midnights, DST and the year.
     const PINNED_SEEN: [(u64, u64); 8] = [
-        (1_798_757_999, 1_798_758_000),         // a second apart, either side of Berlin's new year
+        (1_798_757_999, 1_798_758_000), // a second apart, either side of Berlin's new year
         (1_798_757_999, 1_798_758_000 + 3_600), // and an hour later: past UTC's new year too
         (1_550_368_799, 1_550_368_800 + 3_600), // São Paulo: 23:59:59 (-02), then 00:00 (-03)
-        (1_541_300_399, 1_541_300_400),         // São Paulo: 23:59:59 (-03), then 01:00 (-02)
+        (1_541_300_399, 1_541_300_400), // São Paulo: 23:59:59 (-03), then 01:00 (-02)
         (1_774_745_999, 1_774_746_000 + 86_400),
         (1_792_889_999, 1_792_890_000 + 82_800),
         (1_795_549_020, 1_795_563_000),
@@ -1895,7 +2067,11 @@ mod tests {
         use crate::i18n::{Language, set_language};
         let mut out = String::new();
         for &t in &PINNED_INSTANTS {
-            out += &format!("{t} export={} placeholders={}\n", local_time(t), expand_placeholders_at("{date} {time} {clipboard}", Some("c"), t));
+            out += &format!(
+                "{t} export={} placeholders={}\n",
+                local_time(t),
+                expand_placeholders_at("{date} {time} {clipboard}", Some("c"), t)
+            );
         }
         for lang in [Language::English, Language::Portuguese] {
             set_language(lang);
@@ -1914,7 +2090,9 @@ mod tests {
     /// app loads it, with every stored time and every date made from it. Run only in the
     /// one-zone process, which is alone in reading CLIPCRAFT_DATA_DIR.
     fn old_data_report() -> String {
-        let zone = std::env::var("CLIPCRAFT_TEST_ZONE").unwrap().replace('/', "-");
+        let zone = std::env::var("CLIPCRAFT_TEST_ZONE")
+            .unwrap()
+            .replace('/', "-");
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
             .join(format!("old-dates-{zone}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1941,7 +2119,11 @@ mod tests {
             )
             .unwrap();
             for (i, c) in clips.iter().enumerate() {
-                conn.execute("INSERT INTO clips (id, rank, data) VALUES (?1, ?2, ?3)", rusqlite::params![7 - i as i64, 10 - i as i64, c]).unwrap();
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![7 - i as i64, 10 - i as i64, c],
+                )
+                .unwrap();
             }
         }
         // SAFETY: this runs alone in its own test process (see local_dates_in_one_zone).
@@ -1953,10 +2135,23 @@ mod tests {
         let now = 1_798_761_600; // 2027-01-01 00:00 UTC
         let mut out = String::from("old data:\n");
         let st = &s.settings;
-        out += &format!("update_last_check={} shown={}\n", st.update_last_check, shown_date_seen_at(st.update_last_check, now));
-        out += &format!("update due at {now}: {}\n", crate::update::due(st.check_updates, st.update_last_check, now));
+        out += &format!(
+            "update_last_check={} shown={}\n",
+            st.update_last_check,
+            shown_date_seen_at(st.update_last_check, now)
+        );
+        out += &format!(
+            "update due at {now}: {}\n",
+            crate::update::due(st.check_updates, st.update_last_check, now)
+        );
         for x in &s.secrets {
-            out += &format!("secret {} created={} last_used={} shown={}\n", x.id, x.created, x.last_used, shown_date_seen_at(x.created, now));
+            out += &format!(
+                "secret {} created={} last_used={} shown={}\n",
+                x.id,
+                x.created,
+                x.last_used,
+                shown_date_seen_at(x.created, now)
+            );
         }
         for c in &s.clips {
             out += &format!(
@@ -1972,8 +2167,14 @@ mod tests {
                 too_old(c, 30, now),
             );
         }
-        out += &format!("export: {}\n", String::from_utf8(s.history_export().unwrap()).unwrap().replace('\n', " "));
-        let backup: serde_json::Value = serde_json::from_str(&crate::importer::backup_json(&s)).unwrap();
+        out += &format!(
+            "export: {}\n",
+            String::from_utf8(s.history_export().unwrap())
+                .unwrap()
+                .replace('\n', " ")
+        );
+        let backup: serde_json::Value =
+            serde_json::from_str(&crate::importer::backup_json(&s)).unwrap();
         out += &format!("backup: {}\n", backup["history"]);
         out
     }
@@ -1982,7 +2183,8 @@ mod tests {
     #[test]
     #[ignore = "run by local_dates_are_pinned_in_every_zone with TZ set"]
     fn local_dates_in_one_zone() {
-        let zone = std::env::var("CLIPCRAFT_TEST_ZONE").expect("run by local_dates_are_pinned_in_every_zone");
+        let zone = std::env::var("CLIPCRAFT_TEST_ZONE")
+            .expect("run by local_dates_are_pinned_in_every_zone");
         let got = local_dates_report();
         if std::env::var_os("CLIPCRAFT_TEST_PRINT").is_some() {
             println!("=== {zone}\n{got}===");
@@ -1999,16 +2201,26 @@ mod tests {
     /// returns the dates it printed. The local zone is read once per process, hence the process.
     fn dates_in_process(tz: Option<&str>, zone: &str) -> String {
         let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
-        cmd.args(["--exact", "store::tests::local_dates_in_one_zone", "--ignored", "--nocapture", "--test-threads=1"])
-            .env("CLIPCRAFT_TEST_ZONE", zone)
-            .env("CLIPCRAFT_TEST_PRINT", "1");
+        cmd.args([
+            "--exact",
+            "store::tests::local_dates_in_one_zone",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("CLIPCRAFT_TEST_ZONE", zone)
+        .env("CLIPCRAFT_TEST_PRINT", "1");
         match tz {
             Some(tz) => cmd.env("TZ", tz),
             None => cmd.env_remove("TZ"),
         };
         let out = cmd.output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
-        assert!(out.status.success() && text.contains("1 passed"), "TZ={tz:?}:\n{text}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success() && text.contains("1 passed"),
+            "TZ={tz:?}:\n{text}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let start = format!("=== {zone}\n");
         let i = text.find(&start).expect("dates printed") + start.len();
         text[i..i + text[i..].find("===\n").unwrap()].to_string()
@@ -2030,7 +2242,10 @@ mod tests {
     #[test]
     fn local_zone_falls_back_like_chrono() {
         assert_eq!(dates_in_process(Some(""), UNPINNED), pinned_dates("UTC"));
-        assert_eq!(dates_in_process(Some(":Europe/Berlin"), UNPINNED), pinned_dates("Europe/Berlin"));
+        assert_eq!(
+            dates_in_process(Some(":Europe/Berlin"), UNPINNED),
+            pinned_dates("Europe/Berlin")
+        );
         let own = dates_in_process(None, UNPINNED);
         for bad in ["Invalid/Zone", "garbage!!"] {
             let got = dates_in_process(Some(bad), UNPINNED);
@@ -2052,9 +2267,15 @@ mod tests {
         assert_eq!(shown_day(far), "");
         assert_eq!(shown_date_seen_at(far, 1_800_000_000), "");
         assert_eq!(shown_date_seen_at(1_800_000_000, far), "");
-        assert_eq!(expand_placeholders_at("{date} {time} {clipboard}", Some("c"), far), "{date} {time} c");
+        assert_eq!(
+            expand_placeholders_at("{date} {time} {clipboard}", Some("c"), far),
+            "{date} {time} c"
+        );
         let wrapped = local_time(u64::MAX); // -1 s: the last second of 1969 in UTC
-        assert!(wrapped.starts_with("1969-12-31 ") || wrapped.starts_with("1970-01-01 "), "{wrapped}");
+        assert!(
+            wrapped.starts_with("1969-12-31 ") || wrapped.starts_with("1970-01-01 "),
+            "{wrapped}"
+        );
     }
 
     const PINNED_ZONES: [&str; 4] = ["UTC", "Europe/Berlin", "America/Sao_Paulo", "Asia/Kolkata"];
@@ -2063,7 +2284,9 @@ mod tests {
     fn pinned_dates(zone: &str) -> String {
         let all = include_str!("testdata/local_dates.txt").replace("\r\n", "\n");
         let start = format!("=== {zone}\n");
-        let Some(i) = all.find(&start) else { return String::new() };
+        let Some(i) = all.find(&start) else {
+            return String::new();
+        };
         let rest = &all[i + start.len()..];
         rest[..rest.find("===\n").unwrap_or(rest.len())].to_string()
     }
@@ -2106,13 +2329,17 @@ mod tests {
         s.add_text("Remember to water the plants".into());
         assert_eq!(s.clips[0].lang, None);
         // Items saved before this feature existed still load.
-        let old: Clip = serde_json::from_str(r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1}"#).unwrap();
+        let old: Clip =
+            serde_json::from_str(r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1}"#).unwrap();
         assert_eq!(old.lang, None);
     }
 
     #[test]
     fn detects_cards() {
-        assert_eq!(detect_sensitive("4111 1111 1111 1111"), Some(Sensitive::Card));
+        assert_eq!(
+            detect_sensitive("4111 1111 1111 1111"),
+            Some(Sensitive::Card)
+        );
         assert_eq!(detect_sensitive("4111-1111-1111-1112"), None);
         assert_eq!(detect_sensitive("1234"), None);
     }
@@ -2122,7 +2349,10 @@ mod tests {
         assert_eq!(detect_sensitive("Tr0ub4dor&3x"), Some(Sensitive::Password));
         assert_eq!(detect_sensitive("hello world"), None);
         assert_eq!(detect_sensitive("https://example.com/a?b=C1"), None);
-        assert_eq!(detect_sensitive("ghp_abcdefghijklmnop1234"), Some(Sensitive::SecretKey));
+        assert_eq!(
+            detect_sensitive("ghp_abcdefghijklmnop1234"),
+            Some(Sensitive::SecretKey)
+        );
         assert_eq!(detect_sensitive("someone@example.com"), None);
         assert_eq!(detect_sensitive("Vec::<u8>::new()"), None);
     }
@@ -2183,7 +2413,11 @@ mod tests {
             s.add_text(format!("item {i}"));
             s.clips[0].created = now - days_ago * 86_400 - 60;
         }
-        s.clips.iter_mut().find(|c| c.text() == Some("item 0")).unwrap().pinned = true;
+        s.clips
+            .iter_mut()
+            .find(|c| c.text() == Some("item 0"))
+            .unwrap()
+            .pinned = true;
         assert_eq!(s.age_count(0, now), 0); // 0 days: keep everything
         assert_eq!(s.age_count(30, now), 0); // only the pinned one is that old
         assert_eq!(s.age_count(3, now), 2);
@@ -2206,7 +2440,8 @@ mod tests {
         assert!(!missing.alt_deletes);
         assert!(!missing.shift_paste_deletes);
         // A saved choice is kept.
-        let on: Settings = serde_json::from_str(r#"{"alt_deletes": true, "shift_paste_deletes": true}"#).unwrap();
+        let on: Settings =
+            serde_json::from_str(r#"{"alt_deletes": true, "shift_paste_deletes": true}"#).unwrap();
         assert!(on.alt_deletes && on.shift_paste_deletes);
         // A whole file saved by an older version (both on, the old default) loads with them on.
         let mut old = serde_json::to_value(Settings::default()).unwrap();
@@ -2238,7 +2473,11 @@ mod tests {
         s.use_secret(id).unwrap();
         s.set_secret_pinned(id, true);
         let (created, uses) = (s.secrets[0].created, s.secrets[0].uses);
-        let entry = s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id);
+        let entry = s
+            .clips
+            .iter()
+            .find(|c| c.secret_id() == Some(id))
+            .map(|c| c.id);
         let old_fp = s.secrets[0].fp;
 
         s.change_secret_value(id, "new-pass-2").unwrap();
@@ -2247,9 +2486,19 @@ mod tests {
         assert_eq!(s.secrets[0].id, id);
         assert_eq!(s.secrets[0].name, "Wi-Fi at home");
         assert_eq!((s.secrets[0].created, s.secrets[0].uses), (created, uses));
-        assert_ne!(s.secrets[0].fp, old_fp, "the fingerprint follows the new value");
+        assert_ne!(
+            s.secrets[0].fp, old_fp,
+            "the fingerprint follows the new value"
+        );
         assert!(s.secret_pinned(id), "the pin in the history stays");
-        assert_eq!(s.clips.iter().find(|c| c.secret_id() == Some(id)).map(|c| c.id), entry, "same history entry");
+        assert_eq!(
+            s.clips
+                .iter()
+                .find(|c| c.secret_id() == Some(id))
+                .map(|c| c.id),
+            entry,
+            "same history entry"
+        );
         // Copies of the new value are recognized as this secret; the old value no longer is.
         assert_eq!(s.secret_for_text("new-pass-2"), Some(id));
         assert_eq!(s.secret_for_text("old-pass-1"), None);
@@ -2261,8 +2510,15 @@ mod tests {
         let id = s.add_secret("Token", "first").unwrap();
         s.add_text("ghp_second_value_123".into());
         s.change_secret_value(id, "ghp_second_value_123").unwrap();
-        assert!(s.clips.iter().all(|c| c.text() != Some("ghp_second_value_123")));
-        assert_eq!(s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(), 1);
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("ghp_second_value_123"))
+        );
+        assert_eq!(
+            s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(),
+            1
+        );
     }
 
     #[test]
@@ -2270,7 +2526,10 @@ mod tests {
         let mut s = Store::empty(None);
         let id = s.add_secret("PIN", "1234").unwrap();
         assert!(s.change_secret_value(id + 100, "x").is_err());
-        assert!(s.vault.get(id + 100).is_err(), "nothing written for an unknown id");
+        assert!(
+            s.vault.get(id + 100).is_err(),
+            "nothing written for an unknown id"
+        );
         assert!(s.change_secret_value(id, "").is_err());
         assert_eq!(s.vault.get(id).unwrap(), "1234");
     }
@@ -2286,8 +2545,15 @@ mod tests {
         assert!(s.clips[0].text().is_none());
         s.add_text("note".into());
         s.use_secret(id).unwrap();
-        assert_eq!(s.clips[0].secret_id(), Some(id), "used secret moves to the top");
-        assert_eq!(s.clips.iter().filter(|c| c.secret_id().is_some()).count(), 1);
+        assert_eq!(
+            s.clips[0].secret_id(),
+            Some(id),
+            "used secret moves to the top"
+        );
+        assert_eq!(
+            s.clips.iter().filter(|c| c.secret_id().is_some()).count(),
+            1
+        );
         s.delete_secret(id).unwrap();
         assert!(s.clips.iter().all(|c| c.secret_id().is_none()));
     }
@@ -2297,14 +2563,27 @@ mod tests {
         let mut s = Store::empty(None);
         s.add_text("26091137965285410555964300000003316560000037000".into());
         s.add_text("note".into());
-        let id = s.add_secret("boleto", "26091137965285410555964300000003316560000037000").unwrap();
+        let id = s
+            .add_secret("boleto", "26091137965285410555964300000003316560000037000")
+            .unwrap();
         // The plain copy was replaced in place by the name-only entry.
-        assert!(s.clips.iter().all(|c| c.text() != Some("26091137965285410555964300000003316560000037000")));
-        assert_eq!(s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(), 1);
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("26091137965285410555964300000003316560000037000"))
+        );
+        assert_eq!(
+            s.clips.iter().filter(|c| c.secret_id() == Some(id)).count(),
+            1
+        );
         // Copying it again later moves the padlock entry to the top instead of adding plain text.
         s.add_text(" 26091137965285410555964300000003316560000037000\n".into());
         assert_eq!(s.clips[0].secret_id(), Some(id));
-        assert!(s.clips.iter().all(|c| c.text().is_none_or(|t| !t.contains("2609113796"))));
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text().is_none_or(|t| !t.contains("2609113796")))
+        );
     }
 
     #[test]
@@ -2383,9 +2662,20 @@ mod tests {
     #[test]
     fn excluded_apps_match_by_id_or_name() {
         let mut s = Store::empty(None);
-        s.settings.excluded_apps.push(AppRef { name: "Tor Browser".into(), ..Default::default() });
-        assert!(s.is_excluded(&AppRef { name: "tor browser".into(), id: "org.x".into(), ..Default::default() }));
-        assert!(!s.is_excluded(&AppRef { name: "Safari".into(), id: "com.apple.Safari".into(), ..Default::default() }));
+        s.settings.excluded_apps.push(AppRef {
+            name: "Tor Browser".into(),
+            ..Default::default()
+        });
+        assert!(s.is_excluded(&AppRef {
+            name: "tor browser".into(),
+            id: "org.x".into(),
+            ..Default::default()
+        }));
+        assert!(!s.is_excluded(&AppRef {
+            name: "Safari".into(),
+            id: "com.apple.Safari".into(),
+            ..Default::default()
+        }));
     }
 
     #[test]
@@ -2399,8 +2689,14 @@ mod tests {
         let c = s.clips.iter().find(|c| c.text() == Some("hello")).unwrap();
         assert_eq!(c.copies, 2);
         // Allow-list mode: only listed apps count as "not excluded".
-        let notes = AppRef { name: "Notes".into(), ..Default::default() };
-        let other = AppRef { name: "Other".into(), ..Default::default() };
+        let notes = AppRef {
+            name: "Notes".into(),
+            ..Default::default()
+        };
+        let other = AppRef {
+            name: "Other".into(),
+            ..Default::default()
+        };
         s.settings.excluded_apps.push(notes.clone());
         assert!(s.is_excluded(&notes) && !s.is_excluded(&other));
         s.settings.exclude_all_except = true;
@@ -2410,21 +2706,47 @@ mod tests {
     #[test]
     fn excluded_apps_caught_even_when_not_in_front() {
         let mut s = Store::empty(None);
-        let onepw = AppRef { name: "1Password".into(), id: "com.1password.1password".into(), ..Default::default() };
+        let onepw = AppRef {
+            name: "1Password".into(),
+            id: "com.1password.1password".into(),
+            ..Default::default()
+        };
         s.settings.excluded_apps.push(onepw.clone());
-        let safari = AppRef { name: "Safari".into(), id: "com.apple.Safari".into(), ..Default::default() };
+        let safari = AppRef {
+            name: "Safari".into(),
+            id: "com.apple.Safari".into(),
+            ..Default::default()
+        };
         let types = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         // In front: ignored.
         assert!(s.excluded_copy(Some(&onepw), None, &[]).is_some());
         // Copied from its quick-access panel while Safari stayed in front: caught by its clipboard type.
-        assert!(s.excluded_copy(Some(&safari), None, &types(&["public.utf8-plain-text", "com.agilebits.onepassword"])).is_some());
+        assert!(
+            s.excluded_copy(
+                Some(&safari),
+                None,
+                &types(&["public.utf8-plain-text", "com.agilebits.onepassword"])
+            )
+            .is_some()
+        );
         // Switched to Safari right after copying: caught by the app in front just before.
         assert!(s.excluded_copy(Some(&safari), Some(&onepw), &[]).is_some());
         // A helper process of the app.
-        let helper = AppRef { name: "1Password Helper".into(), id: "com.1password.1password.helper".into(), ..Default::default() };
+        let helper = AppRef {
+            name: "1Password Helper".into(),
+            id: "com.1password.1password.helper".into(),
+            ..Default::default()
+        };
         assert!(s.excluded_copy(Some(&helper), None, &[]).is_some());
         // Ordinary copy in Safari: saved.
-        assert!(s.excluded_copy(Some(&safari), Some(&safari), &types(&["public.utf8-plain-text", "public.html"])).is_none());
+        assert!(
+            s.excluded_copy(
+                Some(&safari),
+                Some(&safari),
+                &types(&["public.utf8-plain-text", "public.html"])
+            )
+            .is_none()
+        );
         // Allow-list mode flips it.
         s.settings.exclude_all_except = true;
         assert!(s.excluded_copy(Some(&safari), Some(&safari), &[]).is_some());
@@ -2445,7 +2767,10 @@ mod tests {
         assert_eq!(s.folders.len(), 1);
         let folder = s.folders[0].id;
         let b = s.add_snippet_from_clip(img_clip, Some(folder)).unwrap();
-        assert!(s.add_snippet_from_clip(card, Some(folder)).is_none(), "temporary items can't be snippets");
+        assert!(
+            s.add_snippet_from_clip(card, Some(folder)).is_none(),
+            "temporary items can't be snippets"
+        );
         let (_, sa) = s.snippet(a).unwrap();
         assert_eq!(sa.title, "Hello there");
         assert_eq!(sa.content, "Hello there\nsecond line");
@@ -2566,7 +2891,8 @@ mod tests {
             card.apply(&mut st);
             let file = serde_json::to_vec_pretty(&st).unwrap();
             assert!(String::from_utf8_lossy(&file).contains("\"color_theme\""));
-            let old: Settings044 = serde_json::from_slice(&file).unwrap_or_else(|e| panic!("{card:?}: 0.4.4 can't read it: {e}"));
+            let old: Settings044 = serde_json::from_slice(&file)
+                .unwrap_or_else(|e| panic!("{card:?}: 0.4.4 can't read it: {e}"));
             match card.fields().1.base_dark() {
                 Some(true) => assert_eq!(old.theme, ThemeChoice::Dark, "{card:?}"),
                 Some(false) => assert_eq!(old.theme, ThemeChoice::Light, "{card:?}"),
@@ -2581,11 +2907,24 @@ mod tests {
     #[test]
     fn unknown_color_theme_keeps_the_other_settings() {
         use crate::theme::{Accent, ColorTheme};
-        for bad in [r#""Ocean""#, "5", "null", r#"{"name":"Ocean"}"#, r#"["Sepia"]"#] {
-            let file = format!(r#"{{"max_history":300,"theme":"Light","accent":"Rose","glow":1.5,"color_theme":{bad}}}"#);
-            let st = Settings::from_file(file.as_bytes()).unwrap_or_else(|| panic!("{bad}: the whole file was dropped"));
+        for bad in [
+            r#""Ocean""#,
+            "5",
+            "null",
+            r#"{"name":"Ocean"}"#,
+            r#"["Sepia"]"#,
+        ] {
+            let file = format!(
+                r#"{{"max_history":300,"theme":"Light","accent":"Rose","glow":1.5,"color_theme":{bad}}}"#
+            );
+            let st = Settings::from_file(file.as_bytes())
+                .unwrap_or_else(|| panic!("{bad}: the whole file was dropped"));
             assert_eq!(st.color_theme, ColorTheme::Default, "{bad}");
-            assert_eq!((st.max_history, st.theme, st.accent, st.glow), (300, ThemeChoice::Light, Accent::Rose, 1.5), "{bad}");
+            assert_eq!(
+                (st.max_history, st.theme, st.accent, st.glow),
+                (300, ThemeChoice::Light, Accent::Rose, 1.5),
+                "{bad}"
+            );
         }
         // Each known name reads as itself and is written back under the same name.
         for (name, want) in [
@@ -2595,7 +2934,8 @@ mod tests {
             ("Forest", ColorTheme::Forest),
             ("HighContrast", ColorTheme::HighContrast),
         ] {
-            let st = Settings::from_file(format!(r#"{{"color_theme":"{name}"}}"#).as_bytes()).unwrap();
+            let st =
+                Settings::from_file(format!(r#"{{"color_theme":"{name}"}}"#).as_bytes()).unwrap();
             assert_eq!(st.color_theme, want);
             assert_eq!(serde_json::to_value(&st).unwrap()["color_theme"], name);
         }
@@ -2609,15 +2949,44 @@ mod tests {
     fn new_install_defaults() {
         use crate::theme::{Accent, Backdrop, ColorTheme};
         let d = Settings::default();
-        assert_eq!((d.accent, d.glow, d.glass, d.backdrop, d.mono_previews, d.color_theme), (Accent::Blue, 0.0, 0.0, Backdrop::Plain, false, ColorTheme::Default));
+        assert_eq!(
+            (
+                d.accent,
+                d.glow,
+                d.glass,
+                d.backdrop,
+                d.mono_previews,
+                d.color_theme
+            ),
+            (
+                Accent::Blue,
+                0.0,
+                0.0,
+                Backdrop::Plain,
+                false,
+                ColorTheme::Default
+            )
+        );
         // The owner's earlier decisions stay.
         assert!(d.check_updates && d.confirm_clear && d.auto_paste);
         assert_eq!(d.theme, ThemeChoice::System);
         let old = Settings::from_file(br#"{"accent":"Cyan","glow":1.0,"glass":0.5,"backdrop":"Animated","mono_previews":true,"settings_rev":2}"#).unwrap();
-        assert_eq!((old.accent, old.glow, old.glass, old.backdrop, old.mono_previews), (Accent::Cyan, 1.0, 0.5, Backdrop::Animated, true));
+        assert_eq!(
+            (
+                old.accent,
+                old.glow,
+                old.glass,
+                old.backdrop,
+                old.mono_previews
+            ),
+            (Accent::Cyan, 1.0, 0.5, Backdrop::Animated, true)
+        );
         assert_eq!(old.color_theme, ColorTheme::Default);
         // The first-install path builds on the same defaults.
         let first = Settings::first_install();
-        assert_eq!((first.accent, first.glow, first.backdrop), (Accent::Blue, 0.0, Backdrop::Plain));
+        assert_eq!(
+            (first.accent, first.glow, first.backdrop),
+            (Accent::Blue, 0.0, Backdrop::Plain)
+        );
     }
 }

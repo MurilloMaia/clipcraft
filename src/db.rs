@@ -44,7 +44,13 @@ impl HistoryDb {
              CREATE INDEX IF NOT EXISTS clips_rank ON clips(rank);
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
-        Ok(Self { conn, saved: HashMap::new(), ranks: HashMap::new(), next_rank: 1, saved_next_id: 0 })
+        Ok(Self {
+            conn,
+            saved: HashMap::new(),
+            ranks: HashMap::new(),
+            next_rank: 1,
+            saved_next_id: 0,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -56,8 +62,16 @@ impl HistoryDb {
 
     /// All saved items, top of the list first, and the next id to use.
     pub fn load(&mut self) -> rusqlite::Result<(Vec<Clip>, u64)> {
-        let mut stmt = self.conn.prepare("SELECT id, rank, data FROM clips ORDER BY rank DESC")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, rank, data FROM clips ORDER BY rank DESC")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
         let mut clips = Vec::new();
         for row in rows {
             let (id, rank, data) = row?;
@@ -70,7 +84,9 @@ impl HistoryDb {
         }
         let next_id: u64 = self
             .conn
-            .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| r.get::<_, String>(0))
+            .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| {
+                r.get::<_, String>(0)
+            })
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1);
@@ -115,7 +131,12 @@ impl HistoryDb {
                 }
             }
             let present: HashSet<u64> = keep.iter().map(|c| c.id).collect();
-            let gone: Vec<u64> = self.saved.keys().filter(|id| !present.contains(id)).copied().collect();
+            let gone: Vec<u64> = self
+                .saved
+                .keys()
+                .filter(|id| !present.contains(id))
+                .copied()
+                .collect();
             let mut del = tx.prepare_cached("DELETE FROM clips WHERE id = ?1")?;
             for id in gone {
                 del.execute(params![id as i64])?;
@@ -172,7 +193,12 @@ mod tests {
         s.add_text("note 3".into());
         assert_eq!(db.sync(&s.clips, s.next_id).unwrap(), 1);
         // Deleting removes its row.
-        let id = s.clips.iter().find(|c| c.text() == Some("note 10")).unwrap().id;
+        let id = s
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("note 10"))
+            .unwrap()
+            .id;
         s.remove(id);
         assert_eq!(db.sync(&s.clips, s.next_id).unwrap(), 1);
         drop(db);
@@ -180,7 +206,12 @@ mod tests {
         // Reopen: same items in the same order, without the temporary one.
         let mut db = HistoryDb::open(&path).unwrap();
         let (loaded, next_id) = db.load().unwrap();
-        let expected: Vec<&str> = s.clips.iter().filter(|c| c.sensitive.is_none()).filter_map(|c| c.text()).collect();
+        let expected: Vec<&str> = s
+            .clips
+            .iter()
+            .filter(|c| c.sensitive.is_none())
+            .filter_map(|c| c.text())
+            .collect();
         let got: Vec<&str> = loaded.iter().filter_map(|c| c.text()).collect();
         assert_eq!(got, expected);
         assert_eq!(got[0], "note 3");
@@ -214,11 +245,20 @@ mod tests {
             for (i, c) in s.clips.iter().enumerate() {
                 conn.execute(
                     "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)",
-                    params![c.id as i64, n - i as i64, serde_json::to_string(c).unwrap(), c.text()],
+                    params![
+                        c.id as i64,
+                        n - i as i64,
+                        serde_json::to_string(c).unwrap(),
+                        c.text()
+                    ],
                 )
                 .unwrap();
             }
-            conn.execute("INSERT INTO meta (key, value) VALUES ('next_id', ?1)", params![s.next_id.to_string()]).unwrap();
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('next_id', ?1)",
+                params![s.next_id.to_string()],
+            )
+            .unwrap();
         }
 
         let mut db = HistoryDb::open(&path).unwrap();
@@ -246,7 +286,12 @@ mod tests {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
             .join(format!("migrate-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        for f in ["history.db", "history.db-wal", "history.db-shm", "history.json.migrated"] {
+        for f in [
+            "history.db",
+            "history.db-wal",
+            "history.db-shm",
+            "history.json.migrated",
+        ] {
             let _ = std::fs::remove_file(dir.join(f));
         }
         // An older version's history file.

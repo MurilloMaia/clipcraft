@@ -1,12 +1,9 @@
-use crate::theme::Named as _;
 use crate::platform;
-use crate::store::{
-    self, Clip, ClipData, Sensitive, Store,
-    hash_image, hash_text, now_secs,
-};
+use crate::store::{self, Clip, ClipData, Sensitive, Store, hash_image, hash_text, now_secs};
+use crate::theme::Named as _;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers,
-    RichText, Sense, TextureHandle, ViewportCommand, pos2, vec2,
+    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, RichText, Sense,
+    TextureHandle, ViewportCommand, pos2, vec2,
 };
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -40,7 +37,14 @@ pub fn chip_shown(f: Filter, count: usize, chosen: Filter) -> bool {
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] = [Filter::All, Filter::Text, Filter::Images, Filter::Pinned, Filter::Temporary, Filter::Secrets];
+    pub const ALL: [Filter; 6] = [
+        Filter::All,
+        Filter::Text,
+        Filter::Images,
+        Filter::Pinned,
+        Filter::Temporary,
+        Filter::Secrets,
+    ];
 
     /// Is `c` one of this filter's items?
     pub fn matches(self, c: &Clip) -> bool {
@@ -70,7 +74,9 @@ impl Filter {
     /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "pinned", "temporary" or
     /// "secrets".
     pub fn from_name(n: &str) -> Option<Filter> {
-        Filter::ALL.into_iter().find(|f| format!("{f:?}").eq_ignore_ascii_case(n))
+        Filter::ALL
+            .into_iter()
+            .find(|f| format!("{f:?}").eq_ignore_ascii_case(n))
     }
 
     /// The chip's name (in English; pass it through `t`).
@@ -142,7 +148,10 @@ pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
         if i == pinned && pinned > 0 {
             rows.push(ListRow::Recent(order.len() - pinned));
         }
-        rows.push(ListRow::Item { id: *id, num: i + 1 });
+        rows.push(ListRow::Item {
+            id: *id,
+            num: i + 1,
+        });
     }
     rows
 }
@@ -211,14 +220,25 @@ pub fn virtual_list(
             ui.set_height(y + 2.0 * LIST_INSET + crate::shell::strip_reserve(ui.ctx()));
             let origin = ui.max_rect().min + vec2(LIST_INSET, LIST_INSET);
             let w = ui.available_width() - 2.0 * LIST_INSET;
-            let rows = visible_rows(&tops, viewport.top() - LIST_INSET, viewport.bottom() - LIST_INSET);
-            let rect_of = |i: usize| egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]));
+            let rows = visible_rows(
+                &tops,
+                viewport.top() - LIST_INSET,
+                viewport.bottom() - LIST_INSET,
+            );
+            let rect_of = |i: usize| {
+                egui::Rect::from_min_size(origin + vec2(0.0, tops[i]), vec2(w, heights[i]))
+            };
             for i in rows.clone() {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(rect_of(i)).id_salt(("row", i)), |ui| {
-                    // Rows are placed by `heights` alone, with no item spacing inside (#37).
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    draw(ui, i)
-                });
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(rect_of(i))
+                        .id_salt(("row", i)),
+                    |ui| {
+                        // Rows are placed by `heights` alone, with no item spacing inside (#37).
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        draw(ui, i)
+                    },
+                );
             }
             if let Some(i) = reveal.filter(|&i| i < heights.len()) {
                 crate::shell::reveal_above_strip(ui, rect_of(i));
@@ -256,7 +276,9 @@ pub fn min_inner_size(zoom: f32, monitor: Option<egui::Vec2>) -> egui::Vec2 {
     let want = egui::vec2(MIN_SIZE[0], MIN_SIZE[1]);
     // MIN_SIZE screen points; below "Normal" the plain MIN_SIZE points are already smaller.
     let base = want / zoom.max(1.0);
-    let Some(m) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else { return want };
+    let Some(m) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else {
+        return want;
+    };
     let usable = m - egui::vec2(SCREEN_MARGIN[0], SCREEN_MARGIN[1]) / zoom.max(0.1);
     want.min(usable).max(base)
 }
@@ -286,7 +308,11 @@ pub fn clear_keys() -> (Modifiers, Key) {
 
 /// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
 pub fn clear_keys_label() -> String {
-    if cfg!(target_os = "macos") { crate::theme::sc("⌥⌘", "⌫") } else { crate::theme::sc("⇧⌘", "Delete") }
+    if cfg!(target_os = "macos") {
+        crate::theme::sc("⌥⌘", "⌫")
+    } else {
+        crate::theme::sc("⇧⌘", "Delete")
+    }
 }
 
 /// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a
@@ -304,12 +330,25 @@ pub(crate) fn history_search_id() -> egui::Id {
 /// Delete or ⌘⌫ (Ctrl+Backspace) pressed to delete the selected history item. Runs before the
 /// search box is drawn, so taking the keys here would keep them from the text being edited.
 pub(crate) fn take_delete_keys(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
-    take_list_keys(ctx, search_id, search, &[(Modifiers::COMMAND, Key::Backspace), (Modifiers::NONE, Key::Delete)])
+    take_list_keys(
+        ctx,
+        search_id,
+        search,
+        &[
+            (Modifiers::COMMAND, Key::Backspace),
+            (Modifiers::NONE, Key::Delete),
+        ],
+    )
 }
 
 /// Take any of `keys` for the list, unless they belong to the text being edited (see
 /// `list_may_take_edit_keys`). Must run before the search box is drawn in the frame.
-pub(crate) fn take_list_keys(ctx: &egui::Context, search_id: egui::Id, search: &str, keys: &[(Modifiers, Key)]) -> bool {
+pub(crate) fn take_list_keys(
+    ctx: &egui::Context,
+    search_id: egui::Id,
+    search: &str,
+    keys: &[(Modifiers, Key)],
+) -> bool {
     let text_focused = ctx.text_edit_focused();
     let search_focused = ctx.memory(|m| m.has_focus(search_id));
     if !list_may_take_edit_keys(text_focused, search_focused, search) {
@@ -329,8 +368,13 @@ pub enum HotAction {
 }
 
 impl HotAction {
-    pub const ALL: [HotAction; 5] =
-        [HotAction::History, HotAction::Snippets, HotAction::Secrets, HotAction::Clear, HotAction::Settings];
+    pub const ALL: [HotAction; 5] = [
+        HotAction::History,
+        HotAction::Snippets,
+        HotAction::Secrets,
+        HotAction::Clear,
+        HotAction::Settings,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -407,12 +451,22 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     use crate::theme::Hint;
     use crate::widgets::{Kind, button};
     let mut how = None;
-    if button(ui, Kind::Primary, enter_label(auto_paste)).hint("", "⏎").clicked() {
+    if button(ui, Kind::Primary, enter_label(auto_paste))
+        .hint("", "⏎")
+        .clicked()
+    {
         how = Some(How::Use);
     }
     let (label, second) = second_use(auto_paste);
     let r = button(ui, Kind::Secondary, label);
-    let r = if auto_paste { r.hint("⌘", "⏎").on_hover_text(crate::i18n::t("Copy it without pasting")) } else { r.on_hover_text(crate::i18n::t("Copy, step aside and paste into the app you were using")) };
+    let r = if auto_paste {
+        r.hint("⌘", "⏎")
+            .on_hover_text(crate::i18n::t("Copy it without pasting"))
+    } else {
+        r.on_hover_text(crate::i18n::t(
+            "Copy, step aside and paste into the app you were using",
+        ))
+    };
     if r.clicked() {
         how = Some(second);
     }
@@ -421,9 +475,12 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
 
 /// The second use button: "Copy only" when Enter pastes, "Paste" when it only copies.
 pub(crate) fn second_use(auto_paste: bool) -> (&'static str, How) {
-    if auto_paste { ("Copy only", How::CopyOnly) } else { ("Paste", How::Paste) }
+    if auto_paste {
+        ("Copy only", How::CopyOnly)
+    } else {
+        ("Paste", How::Paste)
+    }
 }
-
 
 /// A row's hover button (pin or bin, #35): a 24-point square with a 16-point icon, in a 32-point
 /// high target that ends at `right`. Shown while the pointer is on the row or Tab is on it, so
@@ -440,15 +497,30 @@ fn row_icon_button(
     hover_color: Color32,
     label: &str,
 ) -> (egui::Response, f32) {
-    let target = egui::Rect::from_center_size(pos2(right - 14.0, cy), vec2(28.0, crate::theme::tok::CONTROL_H));
-    let r = ui.interact(target, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let target = egui::Rect::from_center_size(
+        pos2(right - 14.0, cy),
+        vec2(28.0, crate::theme::tok::CONTROL_H),
+    );
+    let r = ui
+        .interact(target, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     let face = egui::Rect::from_center_size(target.center(), vec2(24.0, 24.0));
     let lit = r.hovered() || crate::theme::shows_focus(&r);
     let pal = crate::theme::pal(ui.ctx());
     if lit {
-        painter.rect_filled(face, CornerRadius::same(crate::theme::tok::R_BADGE), pal.hover);
+        painter.rect_filled(
+            face,
+            CornerRadius::same(crate::theme::tok::R_BADGE),
+            pal.hover,
+        );
     }
-    crate::icons::paint_at(painter, icon, face.center(), 16.0, if lit { hover_color } else { color });
+    crate::icons::paint_at(
+        painter,
+        icon,
+        face.center(),
+        16.0,
+        if lit { hover_color } else { color },
+    );
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     crate::theme::focus_ring(painter, &r, face, crate::theme::tok::R_BADGE);
     (r, target.left())
@@ -459,11 +531,27 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
     use crate::widgets::{MenuFlags, menu_item};
     let mut how = None;
     ui.spacing_mut().item_spacing.y = 0.0;
-    if menu_item(ui, Some(crate::icons::Icon::Paste), "Paste", None, MenuFlags::default()).clicked() {
+    if menu_item(
+        ui,
+        Some(crate::icons::Icon::Paste),
+        "Paste",
+        None,
+        MenuFlags::default(),
+    )
+    .clicked()
+    {
         how = Some(How::Paste);
         ui.close();
     }
-    if menu_item(ui, Some(crate::icons::Icon::Copy), "Copy only", None, MenuFlags::default()).clicked() {
+    if menu_item(
+        ui,
+        Some(crate::icons::Icon::Copy),
+        "Copy only",
+        None,
+        MenuFlags::default(),
+    )
+    .clicked()
+    {
         how = Some(How::CopyOnly);
         ui.close();
     }
@@ -605,21 +693,35 @@ pub struct ShelfApp {
 }
 
 impl ShelfApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, start_hidden: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
+        start_hidden: bool,
+    ) -> Self {
         let ctx = cc.egui_ctx.clone();
         // Inter on every system; symbols like ⌘ ↑ ✕ come with the app on Linux and Windows (#25).
         crate::theme::install_fonts(&ctx);
         crate::theme::apply_style(&ctx);
-        crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(screenshot.is_some(), std::env::var_os("CLIPCRAFT_TAB").as_deref()));
+        crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(
+            screenshot.is_some(),
+            std::env::var_os("CLIPCRAFT_TAB").as_deref(),
+        ));
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard
             // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
-            let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() { crate::views::empty_demo_store() } else { crate::views::demo_store() };
+            let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() {
+                crate::views::empty_demo_store()
+            } else {
+                crate::views::demo_store()
+            };
             // Review-only hooks for check pictures: theme, accent, effects, density and
             // interface size.
             crate::settings_ui::apply_look_hooks(&mut s.settings, |k| std::env::var(k).ok());
-            if let Some(v) = std::env::var("CLIPCRAFT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()) {
+            if let Some(v) = std::env::var("CLIPCRAFT_SCALE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
                 s.settings.ui_scale = v;
             }
             // Saving paused, as the sidebar's Saving row (or ⌥⌘P) would leave it.
@@ -627,7 +729,10 @@ impl ShelfApp {
                 s.paused = true;
             }
             // A long history, to check that History stays quick (#65).
-            if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS").ok().and_then(|v| v.parse::<usize>().ok()) {
+            if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+            {
                 crate::views::add_demo_items(&mut s, n.min(100_000));
             }
             s
@@ -705,8 +810,11 @@ impl ShelfApp {
             min_size_sent: None,
             close_hint: false,
             updates: Default::default(),
-            gallery: screenshot.is_some() && std::env::var("CLIPCRAFT_GALLERY").as_deref() == Ok("1"),
-            demo_toast: screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_TOAST").ok()),
+            gallery: screenshot.is_some()
+                && std::env::var("CLIPCRAFT_GALLERY").as_deref() == Ok("1"),
+            demo_toast: screenshot
+                .as_ref()
+                .and_then(|_| std::env::var("CLIPCRAFT_TOAST").ok()),
             strip_on: false,
             content_left: 0.0,
             rail: false,
@@ -721,19 +829,29 @@ impl ShelfApp {
             _ => Tab::History,
         };
         // Check pictures only: the Snippets and Secrets hooks open their screen (spec §8.2).
-        if let Some(tab) = screenshot.as_ref().and_then(|_| crate::snippets_ui::hook_tab(|k| std::env::var(k).ok())) {
+        if let Some(tab) = screenshot
+            .as_ref()
+            .and_then(|_| crate::snippets_ui::hook_tab(|k| std::env::var(k).ok()))
+        {
             app.tab = tab;
         }
         // Check pictures only: CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets opens
         // History on that filter.
-        if let Some(f) = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_FILTER").ok()).as_deref().and_then(Filter::from_name) {
+        if let Some(f) = screenshot
+            .as_ref()
+            .and_then(|_| std::env::var("CLIPCRAFT_FILTER").ok())
+            .as_deref()
+            .and_then(Filter::from_name)
+        {
             app.filter = f;
         }
         crate::i18n::set_language(store.lock().unwrap().settings.language);
         if std::env::var("CLIPCRAFT_LANG").as_deref() == Ok("pt") {
             crate::i18n::set_language(crate::i18n::Language::Portuguese);
         }
-        if (screenshot.is_none() && store.lock().unwrap().first_run) || std::env::var("CLIPCRAFT_OPEN_WELCOME").is_ok() {
+        if (screenshot.is_none() && store.lock().unwrap().first_run)
+            || std::env::var("CLIPCRAFT_OPEN_WELCOME").is_ok()
+        {
             app.open_welcome();
         }
         if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
@@ -754,8 +872,18 @@ impl ShelfApp {
                 app.search = q;
             }
             match std::env::var("CLIPCRAFT_BANNER").as_deref() {
-                Ok("shortcuts") => app.hotkey_error = Some(crate::i18n::tf("Global shortcuts are unavailable here: {}", &[&SAMPLE_ERROR])),
-                Ok("tray") => app.tray_error = Some(crate::i18n::tf("The tray icon couldn't be created: {}", &[&SAMPLE_ERROR])),
+                Ok("shortcuts") => {
+                    app.hotkey_error = Some(crate::i18n::tf(
+                        "Global shortcuts are unavailable here: {}",
+                        &[&SAMPLE_ERROR],
+                    ))
+                }
+                Ok("tray") => {
+                    app.tray_error = Some(crate::i18n::tf(
+                        "The tray icon couldn't be created: {}",
+                        &[&SAMPLE_ERROR],
+                    ))
+                }
                 _ => {}
             }
         }
@@ -766,31 +894,51 @@ impl ShelfApp {
             app.paste_blocked = true;
         }
         app.settings_section = crate::settings_ui::Section::from_name(
-            std::env::var("CLIPCRAFT_START_TAB").ok().as_deref().and_then(|t| t.strip_prefix("settings:")).unwrap_or(""),
+            std::env::var("CLIPCRAFT_START_TAB")
+                .ok()
+                .as_deref()
+                .and_then(|t| t.strip_prefix("settings:"))
+                .unwrap_or(""),
         );
         {
             let s = store.lock().unwrap();
             app.selected = s.clips.first().map(|c| c.id);
             app.sel_folder = s.folders.first().map(|f| f.id);
-            app.sel_snippet = s.folders.first().and_then(|f| f.snippets.first()).map(|s| s.id);
+            app.sel_snippet = s
+                .folders
+                .first()
+                .and_then(|f| f.snippets.first())
+                .map(|s| s.id);
             // For check pictures: start on the first item shown as code.
             if screenshot.is_some() && std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
                 if let Some(c) = s.clips.iter().find(|c| c.lang.is_some()) {
                     app.selected = Some(c.id);
                 }
-                if let Some(sn) = s.folders.iter().flat_map(|f| f.snippets.iter()).find(|sn| sn.lang.is_some()) {
+                if let Some(sn) = s
+                    .folders
+                    .iter()
+                    .flat_map(|f| f.snippets.iter())
+                    .find(|sn| sn.lang.is_some())
+                {
                     app.sel_snippet = Some(sn.id);
                 }
             }
             // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link
             // (check pictures only: read with --screenshot alone).
-            let kind = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok()).unwrap_or_default();
+            let kind = screenshot
+                .as_ref()
+                .and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok())
+                .unwrap_or_default();
             let found = s.clips.iter().find(|c| match kind.as_str() {
                 "text" => c.text().is_some() && c.sensitive.is_none() && c.lang.is_none(),
                 "image" => c.is_image(),
                 "temp" => c.expires_at.is_some(),
                 "secret" => c.secret_id().is_some(),
-                "color" => c.sensitive.is_none() && c.text().is_some_and(|t| crate::detail::color_code(t).is_some()),
+                "color" => {
+                    c.sensitive.is_none()
+                        && c.text()
+                            .is_some_and(|t| crate::detail::color_code(t).is_some())
+                }
                 "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
                 _ => false,
             });
@@ -807,7 +955,10 @@ impl ShelfApp {
                     app.confirm_clear = true;
                 }
                 Ok("reset") => {
-                    app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Settings, confirm: String::new() });
+                    app.reset_dialog = Some(crate::onboarding::ResetDialog {
+                        level: crate::onboarding::ResetLevel::Settings,
+                        confirm: String::new(),
+                    });
                 }
                 // Slate P6: the settings and welcome dialogs.
                 Ok(d @ ("lower" | "old-items")) => {
@@ -816,10 +967,22 @@ impl ShelfApp {
                 }
                 Ok("still-running") => app.close_hint = true,
                 Ok("reset-everything") => {
-                    app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Everything, confirm: String::new() });
+                    app.reset_dialog = Some(crate::onboarding::ResetDialog {
+                        level: crate::onboarding::ResetLevel::Everything,
+                        confirm: String::new(),
+                    });
                 }
                 Ok("secret") => match app.selected {
-                    Some(id) if store.lock().unwrap().clips.iter().any(|c| c.id == id && c.text().is_some()) => app.save_clip_to_secrets(id),
+                    Some(id)
+                        if store
+                            .lock()
+                            .unwrap()
+                            .clips
+                            .iter()
+                            .any(|c| c.id == id && c.text().is_some()) =>
+                    {
+                        app.save_clip_to_secrets(id)
+                    }
                     _ => app.open_secret_dialog(None, "", ""),
                 },
                 _ => {}
@@ -828,7 +991,11 @@ impl ShelfApp {
             crate::onboarding::apply_welcome_hooks(&mut app, &ctx, |k| std::env::var(k).ok());
             // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
             // that update-check state, with no network (#74).
-            if let Some(st) = std::env::var("CLIPCRAFT_UPDATE").ok().as_deref().and_then(crate::update::demo_state) {
+            if let Some(st) = std::env::var("CLIPCRAFT_UPDATE")
+                .ok()
+                .as_deref()
+                .and_then(crate::update::demo_state)
+            {
                 app.updates = Arc::new(Mutex::new(st));
             }
         }
@@ -839,10 +1006,18 @@ impl ShelfApp {
             crate::monitor::spawn(store, ctx.clone());
             match GlobalHotKeyManager::new() {
                 Ok(manager) => {
-                    app.hotkeys = Some(Hotkeys { manager, registered: Vec::new() });
+                    app.hotkeys = Some(Hotkeys {
+                        manager,
+                        registered: Vec::new(),
+                    });
                     app.apply_hotkeys();
                 }
-                Err(e) => app.hotkey_error = Some(crate::i18n::tf("Global shortcuts are unavailable here: {}", &[&e])),
+                Err(e) => {
+                    app.hotkey_error = Some(crate::i18n::tf(
+                        "Global shortcuts are unavailable here: {}",
+                        &[&e],
+                    ))
+                }
             }
             let pending = app.pending_hotkeys.clone();
             let ctx2 = ctx.clone();
@@ -876,12 +1051,24 @@ impl ShelfApp {
             let s = self.store.lock().unwrap();
             let mut st = s.settings.clone();
             for action in HotAction::ALL {
-                wanted.push((crate::i18n::t(action.label()).to_string(), action.setting(&mut st).trim().to_string(), HotTarget::Action(action)));
+                wanted.push((
+                    crate::i18n::t(action.label()).to_string(),
+                    action.setting(&mut st).trim().to_string(),
+                    HotTarget::Action(action),
+                ));
             }
             for f in &s.folders {
-                wanted.push((f.name.clone(), f.hotkey.trim().to_string(), HotTarget::Folder(f.id)));
+                wanted.push((
+                    f.name.clone(),
+                    f.hotkey.trim().to_string(),
+                    HotTarget::Folder(f.id),
+                ));
                 for sn in &f.snippets {
-                    wanted.push((sn.title.clone(), sn.hotkey.trim().to_string(), HotTarget::Snippet(sn.id)));
+                    wanted.push((
+                        sn.title.clone(),
+                        sn.hotkey.trim().to_string(),
+                        HotTarget::Snippet(sn.id),
+                    ));
                 }
             }
         }
@@ -893,24 +1080,36 @@ impl ShelfApp {
             }
             match HotKey::from_str(&text) {
                 Ok(h) if used.contains(&h.id()) => {
-                    errors.push(crate::i18n::tf("{}: {} is already used by another shortcut", &[&label, &platform::pretty_hotkey(&text)]));
+                    errors.push(crate::i18n::tf(
+                        "{}: {} is already used by another shortcut",
+                        &[&label, &platform::pretty_hotkey(&text)],
+                    ));
                 }
                 Ok(h) => match hk.manager.register(h) {
                     Ok(()) => {
                         used.push(h.id());
                         hk.registered.push((h, target));
                     }
-                    Err(e) => errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text))),
+                    Err(e) => {
+                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)))
+                    }
                 },
                 Err(e) => errors.push(format!("{label}: {e}")),
             }
         }
-        self.hotkey_error = if errors.is_empty() { None } else { Some(errors.join("\n")) };
+        self.hotkey_error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("\n"))
+        };
     }
 
     /// How many global shortcuts are registered right now.
     pub(crate) fn hotkey_count(&self) -> usize {
-        self.hotkeys.as_ref().map(|h| h.registered.len()).unwrap_or(0)
+        self.hotkeys
+            .as_ref()
+            .map(|h| h.registered.len())
+            .unwrap_or(0)
     }
 
     /// Switch every global shortcut off (while a box records one).
@@ -965,7 +1164,11 @@ impl ShelfApp {
 
     /// The clipboard couldn't be read or written (another app may be holding it).
     pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
-        self.toast_error(ctx, crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."), None);
+        self.toast_error(
+            ctx,
+            crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."),
+            None,
+        );
     }
 
     /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
@@ -992,7 +1195,8 @@ impl ShelfApp {
 
     fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
-        let undo = crate::undo::Undo::new(deleted, ctx.input(|i| i.time), &self.store.lock().unwrap());
+        let undo =
+            crate::undo::Undo::new(deleted, ctx.input(|i| i.time), &self.store.lock().unwrap());
         self.undo = Some(undo);
         // The undo toast takes the place of whatever toast was showing.
         self.toast = None;
@@ -1002,12 +1206,21 @@ impl ShelfApp {
     /// Check pictures only (CLIPCRAFT_TOAST): keep a success, info or error toast, or the
     /// "Deleted · Undo" toast of a real deletion of a sample item, on screen until the picture.
     fn demo_toasts(&mut self, ctx: &egui::Context) {
-        let Some(which) = self.demo_toast.clone() else { return };
+        let Some(which) = self.demo_toast.clone() else {
+            return;
+        };
         let now = ctx.input(|i| i.time);
         for kind in which.split(',') {
             match kind {
                 "undo" if self.undo.is_none() && self.frames > 2 => {
-                    let id = self.store.lock().unwrap().clips.iter().find(|c| !c.pinned).map(|c| c.id);
+                    let id = self
+                        .store
+                        .lock()
+                        .unwrap()
+                        .clips
+                        .iter()
+                        .find(|c| !c.pinned)
+                        .map(|c| c.id);
                     if let Some(id) = id {
                         self.delete_clip(ctx, id);
                     }
@@ -1021,8 +1234,14 @@ impl ShelfApp {
                 "success" | "info" | "error" if self.toast.is_none() => {
                     match kind {
                         "success" => self.toast(ctx, crate::i18n::t("Copied")),
-                        "info" => self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved")),
-                        _ => self.toast_error(ctx, crate::i18n::t("Couldn't reach the clipboard"), Some("The operation couldn't be completed (os error 35)".into())),
+                        "info" => {
+                            self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved"))
+                        }
+                        _ => self.toast_error(
+                            ctx,
+                            crate::i18n::t("Couldn't reach the clipboard"),
+                            Some("The operation couldn't be completed (os error 35)".into()),
+                        ),
                     }
                     if let Some(t) = &mut self.toast {
                         t.until = now + 3600.0;
@@ -1034,7 +1253,9 @@ impl ShelfApp {
     }
 
     pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
-        self.undo.as_ref().is_some_and(|u| self.undo_open_for(u, ctx))
+        self.undo
+            .as_ref()
+            .is_some_and(|u| self.undo_open_for(u, ctx))
     }
 
     fn undo_open_for(&self, u: &crate::undo::Undo, ctx: &egui::Context) -> bool {
@@ -1086,9 +1307,18 @@ impl ShelfApp {
             return;
         }
         let (search_focused, search) = match (&self.popup, self.tab) {
-            (Some(pp), _) => (ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())), pp.search.as_str()),
-            (None, Tab::Snippets) => (ctx.memory(|m| m.has_focus(crate::snippets_ui::snippet_search_id())), self.snip_search.as_str()),
-            (None, _) => (ctx.memory(|m| m.has_focus(history_search_id())), self.search.as_str()),
+            (Some(pp), _) => (
+                ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())),
+                pp.search.as_str(),
+            ),
+            (None, Tab::Snippets) => (
+                ctx.memory(|m| m.has_focus(crate::snippets_ui::snippet_search_id())),
+                self.snip_search.as_str(),
+            ),
+            (None, _) => (
+                ctx.memory(|m| m.has_focus(history_search_id())),
+                self.search.as_str(),
+            ),
         };
         if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
             return;
@@ -1110,7 +1340,11 @@ impl ShelfApp {
                 self.revealed_secret = Some((id, v));
                 self.secret_shown_at = ctx.input(|i| i.time);
             }
-            Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't read this secret from the system vault."), Some(e)),
+            Err(e) => self.toast_error(
+                ctx,
+                crate::i18n::t("Couldn't read this secret from the system vault."),
+                Some(e),
+            ),
         }
     }
 
@@ -1133,7 +1367,8 @@ impl ShelfApp {
         if self.revealed_secret.is_some() && reveal_over(self.secret_shown_at, now) {
             self.revealed_secret = None;
         }
-        self.reveal.retain(|_, shown_at| !reveal_over(*shown_at, now));
+        self.reveal
+            .retain(|_, shown_at| !reveal_over(*shown_at, now));
         if self.revealed_secret.is_some() || !self.reveal.is_empty() {
             // Keep the countdown ring moving, and wake up to mask in time.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -1141,7 +1376,9 @@ impl ShelfApp {
     }
 
     pub(crate) fn set_clipboard_text(&mut self, text: &str) -> bool {
-        let Some(cb) = &mut self.clipboard else { return self.screenshot.is_some() };
+        let Some(cb) = &mut self.clipboard else {
+            return self.screenshot.is_some();
+        };
         if cb.set_text(text.to_string()).is_ok() {
             self.store.lock().unwrap().last_seen = hash_text(text);
             true
@@ -1155,7 +1392,9 @@ impl ShelfApp {
         self.flash = Some((id, ctx.input(|i| i.time)));
         let (data, img) = {
             let mut s = self.store.lock().unwrap();
-            let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else { return };
+            let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
+                return;
+            };
             let img = if c.is_image() { s.image(id) } else { None };
             (c.data, img)
         };
@@ -1178,7 +1417,10 @@ impl ShelfApp {
                         bytes: std::borrow::Cow::Owned(img.2.clone()),
                     };
                     ok = cb.set_image(data).is_ok();
-                    let back = cb.get_image().ok().map(|b| hash_image(b.width, b.height, &b.bytes));
+                    let back = cb
+                        .get_image()
+                        .ok()
+                        .map(|b| hash_image(b.width, b.height, &b.bytes));
                     let mut s = self.store.lock().unwrap();
                     s.mark_used(id);
                     if let Some(h) = back {
@@ -1214,7 +1456,11 @@ impl ShelfApp {
                     self.clipboard_error(ctx);
                 }
             }
-            Err(e) => self.toast_error(ctx, crate::i18n::t("Couldn't read this secret from the system vault."), Some(e)),
+            Err(e) => self.toast_error(
+                ctx,
+                crate::i18n::t("Couldn't read this secret from the system vault."),
+                Some(e),
+            ),
         }
     }
 
@@ -1245,8 +1491,12 @@ impl ShelfApp {
     pub(crate) fn use_snippet_id(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         let (content, image) = {
             let mut s = self.store.lock().unwrap();
-            let found = s.snippet(id).map(|(_, sn)| (sn.content.clone(), sn.image.is_some()));
-            let Some((content, is_image)) = found else { return };
+            let found = s
+                .snippet(id)
+                .map(|(_, sn)| (sn.content.clone(), sn.image.is_some()));
+            let Some((content, is_image)) = found else {
+                return;
+            };
             for f in s.folders.iter_mut() {
                 if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == id) {
                     sn.uses += 1;
@@ -1254,17 +1504,29 @@ impl ShelfApp {
             }
             s.dirty = true;
             let img = if is_image { s.image(id) } else { None };
-            (content, img.map(|i| (is_image, i)).or(if is_image { None } else { Some((false, std::sync::Arc::new((0, 0, Vec::new())))) }))
+            (
+                content,
+                img.map(|i| (is_image, i)).or(if is_image {
+                    None
+                } else {
+                    Some((false, std::sync::Arc::new((0, 0, Vec::new()))))
+                }),
+            )
         };
         match image {
             Some((true, img)) => {
                 let mut ok = self.screenshot.is_some();
                 if let Some(cb) = &mut self.clipboard {
-                    let data = arboard::ImageData { width: img.0, height: img.1, bytes: std::borrow::Cow::Owned(img.2.clone()) };
+                    let data = arboard::ImageData {
+                        width: img.0,
+                        height: img.1,
+                        bytes: std::borrow::Cow::Owned(img.2.clone()),
+                    };
                     ok = cb.set_image(data).is_ok();
                     // Remember what is on the clipboard so it isn't recorded as a new copy.
                     if let Ok(back) = cb.get_image() {
-                        self.store.lock().unwrap().last_seen = hash_image(back.width, back.height, &back.bytes);
+                        self.store.lock().unwrap().last_seen =
+                            hash_image(back.width, back.height, &back.bytes);
                     }
                 }
                 if ok {
@@ -1274,7 +1536,11 @@ impl ShelfApp {
                 }
             }
             Some((false, _)) => self.use_snippet(ctx, &content, paste),
-            None => self.toast_error(ctx, crate::i18n::t("That picture is missing from ClipCraft's files."), None),
+            None => self.toast_error(
+                ctx,
+                crate::i18n::t("That picture is missing from ClipCraft's files."),
+                None,
+            ),
         }
     }
 
@@ -1297,7 +1563,14 @@ impl ShelfApp {
                 platform::ask_paste_permission();
             }
             self.paste_blocked = true;
-            self.toast_error(ctx, crate::i18n::tf("Copied. To paste for you, allow “{}” under Accessibility", &[&platform::permission_app_name()]), None);
+            self.toast_error(
+                ctx,
+                crate::i18n::tf(
+                    "Copied. To paste for you, allow “{}” under Accessibility",
+                    &[&platform::permission_app_name()],
+                ),
+                None,
+            );
             platform::show(ctx);
         } else if paste && self.screenshot.is_none() {
             self.paste_blocked = false;
@@ -1327,7 +1600,11 @@ impl ShelfApp {
         self.icon_budget -= 1;
         let tex = crate::platform::app_icon_rgba(path).map(|(w, h, rgba)| {
             let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
-            ctx.load_texture(format!("app-icon-{path}"), img, egui::TextureOptions::LINEAR)
+            ctx.load_texture(
+                format!("app-icon-{path}"),
+                img,
+                egui::TextureOptions::LINEAR,
+            )
         });
         self.app_icons.insert(path.to_string(), tex.clone());
         tex
@@ -1369,7 +1646,11 @@ impl ShelfApp {
     /// The newer version to point at (this session's check, or the one remembered in settings).
     pub(crate) fn update_available(&self) -> Option<crate::update::Release> {
         let known = self.store.lock().unwrap().settings.update_known.clone();
-        self.updates.lock().unwrap().available(known.as_ref()).cloned()
+        self.updates
+            .lock()
+            .unwrap()
+            .available(known.as_ref())
+            .cloned()
     }
 
     /// "Check for updates" (About, tray menu): in the background; About shows the answer.
@@ -1389,7 +1670,10 @@ impl ShelfApp {
                 }
                 Err(e) => {
                     eprintln!("tray icon error: {e}");
-                    self.tray_error = Some(crate::i18n::tf("The tray icon couldn't be created: {}", &[&e]));
+                    self.tray_error = Some(crate::i18n::tf(
+                        "The tray icon couldn't be created: {}",
+                        &[&e],
+                    ));
                 }
             }
         }
@@ -1414,7 +1698,9 @@ impl ShelfApp {
 
         let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock().unwrap());
         for id in ids {
-            let Some(action) = crate::tray::parse(&id) else { continue };
+            let Some(action) = crate::tray::parse(&id) else {
+                continue;
+            };
             use crate::tray::Action;
             match action {
                 Action::Show | Action::Snippets | Action::Settings | Action::SecretsTab => {
@@ -1462,10 +1748,12 @@ impl ShelfApp {
             return;
         }
         for id in ids {
-            let target = self
-                .hotkeys
-                .as_ref()
-                .and_then(|h| h.registered.iter().find(|(k, _)| k.id() == id).map(|(_, a)| *a));
+            let target = self.hotkeys.as_ref().and_then(|h| {
+                h.registered
+                    .iter()
+                    .find(|(k, _)| k.id() == id)
+                    .map(|(_, a)| *a)
+            });
             let action = match target {
                 Some(HotTarget::Action(a)) => Some(a),
                 Some(HotTarget::Folder(fid)) => {
@@ -1489,7 +1777,8 @@ impl ShelfApp {
                 }
                 None => None,
             };
-            let popup_mode = self.store.lock().unwrap().settings.open_mode == store::OpenMode::Popup;
+            let popup_mode =
+                self.store.lock().unwrap().settings.open_mode == store::OpenMode::Popup;
             match action {
                 Some(HotAction::History) if popup_mode => {
                     self.open_popup(ctx, crate::popup::PopupTab::History);
@@ -1559,11 +1848,19 @@ impl eframe::App for ShelfApp {
         }
         // On X11 the System card pins the base egui resolved, so a later change of the system's
         // theme (once egui hears of it) changes the key and the title bar follows (spec §5.2).
-        let key = crate::settings_ui::title_bar_key(theme, color, x11, ctx.theme() == egui::Theme::Dark);
+        let key =
+            crate::settings_ui::title_bar_key(theme, color, x11, ctx.theme() == egui::Theme::Dark);
         if self.applied_theme != Some(key) {
             // The native title bar follows the card: System hands it back to the system (so
             // macOS keeps following the system's appearance), the others pin their base.
-            ctx.send_viewport_cmd(ViewportCommand::SetTheme(crate::settings_ui::title_bar_theme(theme, color, x11, ctx.theme() == egui::Theme::Dark)));
+            ctx.send_viewport_cmd(ViewportCommand::SetTheme(
+                crate::settings_ui::title_bar_theme(
+                    theme,
+                    color,
+                    x11,
+                    ctx.theme() == egui::Theme::Dark,
+                ),
+            ));
             self.applied_theme = Some(key);
         }
 
@@ -1602,7 +1899,13 @@ impl eframe::App for ShelfApp {
         self.expire_reveals(ctx);
 
         // Countdown labels for private items need a tick every second.
-        let has_expiring = self.store.lock().unwrap().clips.iter().any(|c| c.expires_at.is_some());
+        let has_expiring = self
+            .store
+            .lock()
+            .unwrap()
+            .clips
+            .iter()
+            .any(|c| c.expires_at.is_some());
         if has_expiring {
             ctx.request_repaint_after(std::time::Duration::from_millis(1000));
         }
@@ -1645,9 +1948,16 @@ impl eframe::App for ShelfApp {
         // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
         // times (from the search field that has the focus at start, back into the sidebar).
         if self.screenshot.is_some() && self.frames >= 60 && self.frames % 2 == 0 {
-            let presses = std::env::var("CLIPCRAFT_TAB").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+            let presses = std::env::var("CLIPCRAFT_TAB")
+                .ok()
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(0);
             if (self.frames - 60) / 2 < presses.unsigned_abs() {
-                let dir = if presses < 0 { egui::FocusDirection::Previous } else { egui::FocusDirection::Next };
+                let dir = if presses < 0 {
+                    egui::FocusDirection::Previous
+                } else {
+                    egui::FocusDirection::Next
+                };
                 ctx.memory_mut(|m| m.move_focus(dir));
             }
         }
@@ -1662,7 +1972,13 @@ impl eframe::App for ShelfApp {
                 backdrop: st.backdrop,
                 density: st.density,
             };
-            (st.reduce_motion || self.screenshot.is_some(), st.search_mode, prefs, st.emoji_icons, st.ui_scale)
+            (
+                st.reduce_motion || self.screenshot.is_some(),
+                st.search_mode,
+                prefs,
+                st.emoji_icons,
+                st.ui_scale,
+            )
         };
         self.search_mode = mode;
         if std::env::var("CLIPCRAFT_LANG").is_err() {
@@ -1673,7 +1989,11 @@ impl eframe::App for ShelfApp {
         crate::theme::set_prefs(&ctx, prefs);
         {
             let s = self.store.lock().unwrap();
-            crate::theme::set_hint_prefs(&ctx, s.settings.shortcut_badges, s.settings.shortcut_card);
+            crate::theme::set_hint_prefs(
+                &ctx,
+                s.settings.shortcut_badges,
+                s.settings.shortcut_card,
+            );
         }
         crate::icons::set_use_emoji(&ctx, emoji);
         if self.applied_look != Some((prefs.color, prefs.accent)) {
@@ -1765,13 +2085,19 @@ impl ShelfApp {
         match (&c.data, c.sensitive) {
             // Private items can only be found by their kind, never by their content.
             (ClipData::Text(_), Some(k)) => m(k.label()),
-            (ClipData::Text(t), None) => m(t) || c.lang.is_some_and(|l| l.name().to_lowercase() == ql || l.tag() == ql || ql == "code"),
+            (ClipData::Text(t), None) => {
+                m(t) || c
+                    .lang
+                    .is_some_and(|l| l.name().to_lowercase() == ql || l.tag() == ql || ql == "code")
+            }
             (ClipData::Image { .. }, _) => {
-                c.display_name().is_some_and(|n| m(&n)) || "image picture screenshot".contains(ql.as_str())
+                c.display_name().is_some_and(|n| m(&n))
+                    || "image picture screenshot".contains(ql.as_str())
             }
             // Secrets are found by their name, never by their value.
             (ClipData::Secret { secret_id }, _) => {
-                self.secret_names.get(secret_id).is_some_and(|n| m(n)) || "secret".contains(ql.as_str())
+                self.secret_names.get(secret_id).is_some_and(|n| m(n))
+                    || "secret".contains(ql.as_str())
             }
         }
     }
@@ -1799,12 +2125,22 @@ impl ShelfApp {
     /// Keys for the lists outside History: none while a dialog is open or another text field is
     /// being edited; from the screen's search box the arrows and Enter still work (#34).
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
-        if self.recording.is_some() || self.confirm_clear || self.secret_dialog.is_some() || self.app_picker.is_some() {
+        if self.recording.is_some()
+            || self.confirm_clear
+            || self.secret_dialog.is_some()
+            || self.app_picker.is_some()
+        {
             return ListKeys::default();
         }
         let (id, search) = match self.tab {
-            Tab::Snippets => (Some(crate::snippets_ui::snippet_search_id()), self.snip_search.as_str()),
-            Tab::Secrets => (Some(crate::secrets_ui::secret_search_id()), self.secret_search.as_str()),
+            Tab::Snippets => (
+                Some(crate::snippets_ui::snippet_search_id()),
+                self.snip_search.as_str(),
+            ),
+            Tab::Secrets => (
+                Some(crate::secrets_ui::secret_search_id()),
+                self.secret_search.as_str(),
+            ),
             _ => (None, ""),
         };
         crate::keys::take_list_keys(ctx, id, search)
@@ -1817,30 +2153,41 @@ impl ShelfApp {
         }
         let am = Modifiers::ALT | Modifiers::COMMAND;
         let (clear_mods, clear_key) = clear_keys();
-        let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx.input_mut(|i| {
-            (
-                i.consume_key(am, Key::ArrowLeft),
-                i.consume_key(am, Key::ArrowRight),
-                i.consume_key(am, Key::ArrowUp),
-                i.consume_key(am, Key::ArrowDown),
-                i.consume_key(am, Key::P),
-                i.consume_key(clear_mods, clear_key),
-                i.consume_key(Modifiers::COMMAND, Key::Comma),
-                i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
-                i.consume_key(Modifiers::CTRL, Key::Tab),
-            )
-        });
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q)) && self.screenshot.is_none() {
+        let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx
+            .input_mut(|i| {
+                (
+                    i.consume_key(am, Key::ArrowLeft),
+                    i.consume_key(am, Key::ArrowRight),
+                    i.consume_key(am, Key::ArrowUp),
+                    i.consume_key(am, Key::ArrowDown),
+                    i.consume_key(am, Key::P),
+                    i.consume_key(clear_mods, clear_key),
+                    i.consume_key(Modifiers::COMMAND, Key::Comma),
+                    i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
+                    i.consume_key(Modifiers::CTRL, Key::Tab),
+                )
+            });
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q)) && self.screenshot.is_none()
+        {
             self.quitting = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         let mut jump = None;
-        for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4].iter().enumerate() {
+        for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4]
+            .iter()
+            .enumerate()
+        {
             if ctx.input_mut(|i| i.consume_key(am, *key)) {
                 jump = Some(n);
             }
         }
-        if let Some(tab) = crate::shell::tab_after_keys(self.tab, jump, left || ctrl_tab_back, right || ctrl_tab, settings) {
+        if let Some(tab) = crate::shell::tab_after_keys(
+            self.tab,
+            jump,
+            left || ctrl_tab_back,
+            right || ctrl_tab,
+            settings,
+        ) {
             self.tab = tab;
             self.focus_search = true;
         }
@@ -1868,7 +2215,12 @@ impl ShelfApp {
     fn history_keys(&mut self, ctx: &egui::Context) {
         let mut use_sel = None;
         // Code: ⇧⌘F formats (taken before ⌘F, which would also match), ⌘E code on / off.
-        let (k_format, k_code) = ctx.input_mut(|i| (i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::F), i.consume_key(Modifiers::COMMAND, Key::E)));
+        let (k_format, k_code) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::F),
+                i.consume_key(Modifiers::COMMAND, Key::E),
+            )
+        });
         if let Some(id) = self.selected {
             if k_format {
                 self.format_clip(ctx, id);
@@ -1904,7 +2256,14 @@ impl ShelfApp {
             )
         });
         if let Some(id) = self.selected {
-            let secret = self.store.lock().unwrap().clips.iter().find(|c| c.id == id).and_then(|c| c.secret_id());
+            let secret = self
+                .store
+                .lock()
+                .unwrap()
+                .clips
+                .iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.secret_id());
             if k_snip {
                 self.save_clip_as_snippet(ctx, id);
             }
@@ -1931,8 +2290,12 @@ impl ShelfApp {
             }
         }
         // Advanced: hold Alt/Option to delete, Shift to paste and delete.
-        let (alt_enter, shift_enter) =
-            ctx.input_mut(|i| (i.consume_key(Modifiers::ALT, Key::Enter), i.consume_key(Modifiers::SHIFT, Key::Enter)));
+        let (alt_enter, shift_enter) = ctx.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::ALT, Key::Enter),
+                i.consume_key(Modifiers::SHIFT, Key::Enter),
+            )
+        });
         if let Some(id) = self.selected {
             if (alt_enter || shift_enter) && self.modified_use(ctx, id, alt_enter, shift_enter) {
                 return;
@@ -1944,9 +2307,13 @@ impl ShelfApp {
                 crate::keys::keep_focus(ctx); // typing goes on in the search box
             }
         }
-        let pos = self.selected.and_then(|s| self.visible.iter().position(|v| *v == s));
+        let pos = self
+            .selected
+            .and_then(|s| self.visible.iter().position(|v| *v == s));
         if down && !self.visible.is_empty() {
-            let p = pos.map(|p| (p + 1).min(self.visible.len() - 1)).unwrap_or(0);
+            let p = pos
+                .map(|p| (p + 1).min(self.visible.len() - 1))
+                .unwrap_or(0);
             self.selected = Some(self.visible[p]);
         }
         if up && !self.visible.is_empty() {
@@ -1957,7 +2324,15 @@ impl ShelfApp {
             use_sel = self.selected;
         }
         let digits = [
-            Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9,
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
         ];
         for (n, k) in digits.iter().enumerate() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, *k)) {
@@ -2003,7 +2378,11 @@ impl ShelfApp {
         let (clips, settings, paused) = {
             let s = self.store.lock().unwrap();
             self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
-            (s.ordered().into_iter().cloned().collect::<Vec<Clip>>(), s.settings.clone(), s.paused)
+            (
+                s.ordered().into_iter().cloned().collect::<Vec<Clip>>(),
+                s.settings.clone(),
+                s.paused,
+            )
         };
         if let Some(sel) = self.selected {
             if !clips.iter().any(|c| c.id == sel) {
@@ -2028,7 +2407,16 @@ impl ShelfApp {
         let detail = (!shown.is_empty()).then(|| crate::detail::reserve(ui, "preview"));
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin { left: 16, right: 16, top: 16, bottom: 0 }))
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 16,
+                        top: 16,
+                        bottom: 0,
+                    }),
+            )
             .show(ui, |ui| {
                 // Toasts sit at the bottom centre of this column (spec §4.13).
                 self.toast_column = Some(ui.max_rect());
@@ -2042,19 +2430,38 @@ impl ShelfApp {
                     self.history_empty(ui, true, "", &settings.hotkey_history);
                     return;
                 }
-                let filter_w = if self.rail { self.filter_button_width(ui) } else { 0.0 };
-                let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), crate::theme::tok::CONTROL_H));
+                let filter_w = if self.rail {
+                    self.filter_button_width(ui)
+                } else {
+                    0.0
+                };
+                let row = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    vec2(ui.available_width(), crate::theme::tok::CONTROL_H),
+                );
                 let field_w = row.width() - if filter_w > 0.0 { filter_w + 8.0 } else { 0.0 };
                 let field_rect = egui::Rect::from_min_size(row.min, vec2(field_w, row.height()));
-                let changed = ui.scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| self.history_search(ui, field_w)).inner;
+                let changed = ui
+                    .scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| {
+                        self.history_search(ui, field_w)
+                    })
+                    .inner;
                 if changed {
                     self.selected = None;
                     // The list above was filtered with the text from before this key.
                     ctx.request_repaint();
                 }
                 if filter_w > 0.0 {
-                    let r = egui::Rect::from_min_size(egui::pos2(row.right() - filter_w, row.top()), vec2(filter_w, row.height()));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)), |ui| self.filter_button(ui, filter_w));
+                    let r = egui::Rect::from_min_size(
+                        egui::pos2(row.right() - filter_w, row.top()),
+                        vec2(filter_w, row.height()),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(r)
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| self.filter_button(ui, filter_w),
+                    );
                 }
                 ui.advance_cursor_after_rect(row);
                 ui.add_space(8.0);
@@ -2074,25 +2481,36 @@ impl ShelfApp {
                 // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
                 // menu-bar/tray menu only.)
                 let density = crate::theme::density(ctx);
-                let heights: Vec<f32> = rows.iter().map(|r| list_row_height(*r, false, density)).collect();
+                let heights: Vec<f32> = rows
+                    .iter()
+                    .map(|r| list_row_height(*r, false, density))
+                    .collect();
                 let reveal = if std::mem::take(&mut self.scroll_to_sel) {
-                    self.selected.and_then(|sel| rows.iter().position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel)))
+                    self.selected.and_then(|sel| {
+                        rows.iter()
+                            .position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel))
+                    })
                 } else {
                     None
                 };
-                virtual_list(ui, "history-list", &heights, reveal, |ui, i| match rows[i] {
-                    // One section: no header (spec §4.4).
-                    ListRow::Pinned(_) => {
-                        crate::widgets::section_header(ui, "Pinned");
-                    }
-                    ListRow::Recent(_) => {
-                        ui.add_space(RECENT_SPACE);
-                        crate::widgets::section_header(ui, "Recent");
-                    }
-                    ListRow::Item { id, num } => {
-                        let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id) else { return };
-                        if let Some(a) = self.row(ui, ctx, c, num, &settings) {
-                            clicked = Some(a);
+                virtual_list(ui, "history-list", &heights, reveal, |ui, i| {
+                    match rows[i] {
+                        // One section: no header (spec §4.4).
+                        ListRow::Pinned(_) => {
+                            crate::widgets::section_header(ui, "Pinned");
+                        }
+                        ListRow::Recent(_) => {
+                            ui.add_space(RECENT_SPACE);
+                            crate::widgets::section_header(ui, "Recent");
+                        }
+                        ListRow::Item { id, num } => {
+                            let Some(c) = ordered.get(num - 1).copied().filter(|c| c.id == id)
+                            else {
+                                return;
+                            };
+                            if let Some(a) = self.row(ui, ctx, c, num, &settings) {
+                                clicked = Some(a);
+                            }
                         }
                     }
                 });
@@ -2114,13 +2532,20 @@ impl ShelfApp {
             });
 
         if let Some(rect) = detail {
-            let sel = self.selected.and_then(|id| clips.iter().find(|c| c.id == id).cloned());
+            let sel = self
+                .selected
+                .and_then(|id| clips.iter().find(|c| c.id == id).cloned());
             crate::detail::contents(ui, rect, "preview", |ui| match sel {
                 Some(c) => self.history_detail(ui, ctx, &c, &settings),
                 None => {
                     let pal = crate::theme::pal(ctx);
                     ui.add_space(24.0);
-                    ui.vertical_centered(|ui| ui.label(RichText::new(crate::i18n::t("Pick an item to see it here.")).color(pal.text_tertiary)));
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(crate::i18n::t("Pick an item to see it here."))
+                                .color(pal.text_tertiary),
+                        )
+                    });
                 }
             });
         }
@@ -2141,7 +2566,15 @@ impl ShelfApp {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 crate::icons::show(ui, crate::icons::Icon::Search, 16.0, pal.text_tertiary);
-                let trail = if self.search.is_empty() { ui.painter().layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary).size().x + 8.0 } else { 24.0 + 8.0 };
+                let trail = if self.search.is_empty() {
+                    ui.painter()
+                        .layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary)
+                        .size()
+                        .x
+                        + 8.0
+                } else {
+                    24.0 + 8.0
+                };
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut self.search)
                         .id(id)
@@ -2153,15 +2586,29 @@ impl ShelfApp {
                         .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
                 );
                 if self.search.is_empty() {
-                    ui.label(RichText::new(&key).font(caption.clone()).color(pal.text_tertiary));
+                    ui.label(
+                        RichText::new(&key)
+                            .font(caption.clone())
+                            .color(pal.text_tertiary),
+                    );
                 } else {
                     // The end of the field is for the field itself: ✕ empties it.
                     let (rect, x) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                    let x = x.on_hover_text(crate::i18n::t("Clear search")).named(crate::i18n::t("Clear search")).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let x = x
+                        .on_hover_text(crate::i18n::t("Clear search"))
+                        .named(crate::i18n::t("Clear search"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if x.hovered() {
-                        ui.painter().rect_filled(rect, CornerRadius::same(tok::R_BADGE), pal.hover);
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(tok::R_BADGE), pal.hover);
                     }
-                    crate::icons::paint_at(ui.painter(), crate::icons::Icon::Close, rect.center(), 14.0, pal.text_secondary);
+                    crate::icons::paint_at(
+                        ui.painter(),
+                        crate::icons::Icon::Close,
+                        rect.center(),
+                        14.0,
+                        pal.text_secondary,
+                    );
                     th::focus_ring(ui.painter(), &x, rect, tok::R_BADGE);
                     cleared = x.clicked();
                 }
@@ -2195,28 +2642,69 @@ impl ShelfApp {
         let shown = if self.paste_blocked && !platform::can_paste() {
             let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
             // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
-            if self.screenshot.is_some() && self.frames < 2 && std::env::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Ok("open") {
+            if self.screenshot.is_some()
+                && self.frames < 2
+                && std::env::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Ok("open")
+            {
                 ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("banner", text)), true));
             }
             let mut steps = |ui: &mut egui::Ui| crate::views::paste_permission_row(ui);
-            banner(ui, BannerKind::Warning, Icon::Warning, text, Some("Fix…"), Some(&mut steps));
+            banner(
+                ui,
+                BannerKind::Warning,
+                Icon::Warning,
+                text,
+                Some("Fix…"),
+                Some(&mut steps),
+            );
             true
         } else if paused {
-            if banner(ui, BannerKind::Warning, Icon::Pause, t("Paused. New copies aren't saved."), Some("Resume"), None).action {
+            if banner(
+                ui,
+                BannerKind::Warning,
+                Icon::Pause,
+                t("Paused. New copies aren't saved."),
+                Some("Resume"),
+                None,
+            )
+            .action
+            {
                 self.toggle_saving(ctx, true);
             }
             true
         } else if let Some(e) = self.hotkey_error.clone() {
             // No shortcut works at all, or some could not be set: the first problem, and where
             // to fix it.
-            let text = if self.hotkeys.is_none() { t("Global shortcuts are unavailable").to_string() } else { e.lines().next().unwrap_or_default().to_string() };
-            if banner(ui, BannerKind::Warning, Icon::Keyboard, &text, Some("Fix…"), None).action {
+            let text = if self.hotkeys.is_none() {
+                t("Global shortcuts are unavailable").to_string()
+            } else {
+                e.lines().next().unwrap_or_default().to_string()
+            };
+            if banner(
+                ui,
+                BannerKind::Warning,
+                Icon::Keyboard,
+                &text,
+                Some("Fix…"),
+                None,
+            )
+            .action
+            {
                 self.tab = Tab::Settings;
                 self.settings_section = crate::settings_ui::Section::Shortcuts;
             }
             true
         } else if let Some(e) = self.tray_error.clone() {
-            if banner(ui, BannerKind::Warning, Icon::Menubar, &e, Some("Fix…"), None).action {
+            if banner(
+                ui,
+                BannerKind::Warning,
+                Icon::Menubar,
+                &e,
+                Some("Fix…"),
+                None,
+            )
+            .action
+            {
                 self.tab = Tab::Settings;
                 self.settings_section = crate::settings_ui::Section::Menu;
             }
@@ -2231,7 +2719,13 @@ impl ShelfApp {
 
     /// The History list with nothing to show (spec §4.15, `01-08`, `01-09`): one centred
     /// message with one action, and no detail panel.
-    fn history_empty(&mut self, ui: &mut egui::Ui, nothing_copied: bool, query: &str, hotkey: &str) {
+    fn history_empty(
+        &mut self,
+        ui: &mut egui::Ui,
+        nothing_copied: bool,
+        query: &str,
+        hotkey: &str,
+    ) {
         use crate::i18n::{t, tf};
         use crate::icons::Icon;
         use crate::widgets::{Kind, button, empty_state};
@@ -2282,7 +2776,14 @@ impl ShelfApp {
     /// One History row (`widgets::list_row`, spec §4.3), with a picture's thumbnail or a colour's
     /// swatch in its tile, the copy flash, and the pin and bin buttons while the pointer or Tab is
     /// on it. Returns the id and how to use it when clicked (None: just select it).
-    fn row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &Clip, num: usize, st: &store::Settings) -> Option<(u64, Option<How>)> {
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        c: &Clip,
+        num: usize,
+        st: &store::Settings,
+    ) -> Option<(u64, Option<How>)> {
         use crate::detail::Tile;
         use crate::icons::Icon;
         use crate::theme::{self as th, alpha};
@@ -2297,7 +2798,11 @@ impl ShelfApp {
         // keyboard (Tab) they show while the row or one of them has the focus (#41).
         let row_id = ui.next_auto_id();
         let over = ui.rect_contains_pointer(rect) && ctx.dragged_id().is_none();
-        let keyboard = ctx.memory(|m| [row_id, id.with("pin"), id.with("bin")].iter().any(|i| m.has_focus(*i)));
+        let keyboard = ctx.memory(|m| {
+            [row_id, id.with("pin"), id.with("bin")]
+                .iter()
+                .any(|i| m.has_focus(*i))
+        });
         let buttons = over || keyboard;
 
         let revealed = self.reveal.contains_key(&c.id);
@@ -2347,13 +2852,21 @@ impl ShelfApp {
             crate::detail::paint_tile(&painter, tile_rect, &Tile::Swatch(col));
         }
         if num <= 9 {
-            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &th::sc("⌘", &num.to_string()));
+            th::paint_hint_in(
+                ui,
+                rect.shrink2(vec2(4.0, 6.0)),
+                &th::sc("⌘", &num.to_string()),
+            );
         }
         // Copy flash: the row lights up and settles.
         if let Some((fid, t0)) = self.flash {
             let k = (ctx.input(|i| i.time) - t0) as f32 / 0.35;
             if fid == c.id && k < 1.0 {
-                painter.rect_filled(rect, CornerRadius::same(th::control_radius()), alpha(pal.accent_fill, (60.0 * (1.0 - k)) as u8));
+                painter.rect_filled(
+                    rect,
+                    CornerRadius::same(th::control_radius()),
+                    alpha(pal.accent_fill, (60.0 * (1.0 - k)) as u8),
+                );
                 ctx.request_repaint();
             }
         }
@@ -2363,16 +2876,48 @@ impl ShelfApp {
         if buttons {
             let cy = rect.center().y;
             let rx = rect.right() - 4.0;
-            let tip = if c.secret_id().is_some() { crate::i18n::t("Remove from history") } else { crate::i18n::t("Delete") };
-            let pin_tip = if c.pinned { crate::i18n::t("Unpin") } else { crate::i18n::t("Pin") };
-            let pin_color = if c.pinned { pal.accent_text } else { pal.text_tertiary };
+            let tip = if c.secret_id().is_some() {
+                crate::i18n::t("Remove from history")
+            } else {
+                crate::i18n::t("Delete")
+            };
+            let pin_tip = if c.pinned {
+                crate::i18n::t("Unpin")
+            } else {
+                crate::i18n::t("Pin")
+            };
+            let pin_color = if c.pinned {
+                pal.accent_text
+            } else {
+                pal.text_tertiary
+            };
             // Made in reading order (the pin, then the bin) so Tab goes row → pin → bin.
             let pin_right = rx - 28.0;
-            let (pr, _) = row_icon_button(ui, &painter, id.with("pin"), pin_right, cy, Icon::Pin, pin_color, pal.text_primary, pin_tip);
+            let (pr, _) = row_icon_button(
+                ui,
+                &painter,
+                id.with("pin"),
+                pin_right,
+                cy,
+                Icon::Pin,
+                pin_color,
+                pal.text_primary,
+                pin_tip,
+            );
             if pr.on_hover_text(pin_tip).clicked() {
                 self.toggle_pin(c.id);
             }
-            let (dr, _) = row_icon_button(ui, &painter, id.with("bin"), rx, cy, Icon::Trash, pal.text_tertiary, pal.danger, tip);
+            let (dr, _) = row_icon_button(
+                ui,
+                &painter,
+                id.with("bin"),
+                rx,
+                cy,
+                Icon::Trash,
+                pal.text_tertiary,
+                pal.danger,
+                tip,
+            );
             if dr.on_hover_text(tip).clicked() {
                 delete = true;
             }
@@ -2395,11 +2940,30 @@ impl ShelfApp {
                 out = Some((c.id, Some(how)));
             }
             crate::widgets::menu_separator(ui);
-            if crate::widgets::menu_item(ui, Some(Icon::Pin), if c.pinned { "Unpin" } else { "Pin" }, None, crate::widgets::MenuFlags::default()).clicked() {
+            if crate::widgets::menu_item(
+                ui,
+                Some(Icon::Pin),
+                if c.pinned { "Unpin" } else { "Pin" },
+                None,
+                crate::widgets::MenuFlags::default(),
+            )
+            .clicked()
+            {
                 self.toggle_pin(c.id);
                 ui.close();
             }
-            if crate::widgets::menu_item(ui, Some(Icon::Trash), "Delete", None, crate::widgets::MenuFlags { danger: true, ..Default::default() }).clicked() {
+            if crate::widgets::menu_item(
+                ui,
+                Some(Icon::Trash),
+                "Delete",
+                None,
+                crate::widgets::MenuFlags {
+                    danger: true,
+                    ..Default::default()
+                },
+            )
+            .clicked()
+            {
                 delete = true;
                 ui.close();
             }
@@ -2416,7 +2980,12 @@ impl ShelfApp {
     pub(crate) fn delete_from_list(&mut self, ctx: &egui::Context, id: u64) {
         if self.selected == Some(id) {
             let pos = self.visible.iter().position(|v| *v == id);
-            self.selected = pos.and_then(|p| self.visible.get(p + 1).or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q))).copied());
+            self.selected = pos.and_then(|p| {
+                self.visible
+                    .get(p + 1)
+                    .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
+                    .copied()
+            });
         }
         self.delete_clip(ctx, id);
     }
@@ -2457,7 +3026,14 @@ impl ShelfApp {
                 c.text().map(|t| {
                     let name = match c.sensitive {
                         Some(k) => crate::i18n::t(k.label()).to_string(),
-                        None => t.trim().lines().next().unwrap_or("").chars().take(24).collect(),
+                        None => t
+                            .trim()
+                            .lines()
+                            .next()
+                            .unwrap_or("")
+                            .chars()
+                            .take(24)
+                            .collect(),
                     };
                     (name, t.to_string())
                 })
@@ -2475,10 +3051,16 @@ impl ShelfApp {
     }
 
     /// Add a history item (text or picture) to a snippet folder.
-    pub(crate) fn add_clip_to_folder(&mut self, ctx: &egui::Context, clip_id: u64, folder: Option<u64>) {
+    pub(crate) fn add_clip_to_folder(
+        &mut self,
+        ctx: &egui::Context,
+        clip_id: u64,
+        folder: Option<u64>,
+    ) {
         let added = {
             let mut s = self.store.lock().unwrap();
-            s.add_snippet_from_clip(clip_id, folder).and_then(|sid| s.snippet(sid).map(|(f, _)| (sid, f.id, f.name.clone())))
+            s.add_snippet_from_clip(clip_id, folder)
+                .and_then(|sid| s.snippet(sid).map(|(f, _)| (sid, f.id, f.name.clone())))
         };
         match added {
             Some((sid, fid, name)) => {
@@ -2487,7 +3069,11 @@ impl ShelfApp {
                 self.sel_snippet = Some(sid);
                 self.toast(ctx, crate::i18n::tf("Added to “{}”", &[&name]));
             }
-            None => self.toast_error(ctx, crate::i18n::t("This item can't be a snippet: only text and pictures can."), None),
+            None => self.toast_error(
+                ctx,
+                crate::i18n::t("This item can't be a snippet: only text and pictures can."),
+                None,
+            ),
         }
     }
 
@@ -2495,18 +3081,29 @@ impl ShelfApp {
     pub(crate) fn toggle_code(&mut self, ctx: &egui::Context, id: u64) {
         let found = {
             let s = self.store.lock().unwrap();
-            s.clips.iter().find(|c| c.id == id && c.sensitive.is_none()).and_then(|c| c.text().map(|t| (c.lang, s.code_lang_for(t))))
+            s.clips
+                .iter()
+                .find(|c| c.id == id && c.sensitive.is_none())
+                .and_then(|c| c.text().map(|t| (c.lang, s.code_lang_for(t))))
         };
         match found {
             Some((Some(_), _)) => self.set_clip_lang(ctx, id, None),
             Some((None, Some(lang))) => self.set_clip_lang(ctx, id, Some(lang)),
-            Some((None, None)) => self.toast_info(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
+            Some((None, None)) => self.toast_info(
+                ctx,
+                crate::i18n::t("Couldn't tell the language — choose one in “Show as code”"),
+            ),
             None => {}
         }
     }
 
     /// Show a text item as code in `lang` (None: plain text again).
-    pub(crate) fn set_clip_lang(&mut self, ctx: &egui::Context, id: u64, lang: Option<crate::code::Lang>) {
+    pub(crate) fn set_clip_lang(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        lang: Option<crate::code::Lang>,
+    ) {
         self.store.lock().unwrap().set_clip_lang(id, lang);
         match lang {
             Some(l) => self.toast(ctx, crate::i18n::tf("Shown as {} code", &[&l.name()])),
@@ -2516,10 +3113,20 @@ impl ShelfApp {
 
     /// Guess the language of a text item and show it as code.
     pub(crate) fn detect_clip_lang(&mut self, ctx: &egui::Context, id: u64) {
-        let guess = self.store.lock().unwrap().clips.iter().find(|c| c.id == id).and_then(|c| c.text().and_then(crate::code::detect));
+        let guess = self
+            .store
+            .lock()
+            .unwrap()
+            .clips
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.text().and_then(crate::code::detect));
         match guess {
             Some(l) => self.set_clip_lang(ctx, id, Some(l)),
-            None => self.toast_info(ctx, crate::i18n::t("Couldn't tell the language — choose one in “Show as code”")),
+            None => self.toast_info(
+                ctx,
+                crate::i18n::t("Couldn't tell the language — choose one in “Show as code”"),
+            ),
         }
     }
 
@@ -2531,10 +3138,17 @@ impl ShelfApp {
             (is_code, s.format_clip(id))
         };
         match (is_code, result) {
-            (false, _) => self.toast_info(ctx, crate::i18n::t("Turn it into code first (Show as code)")),
+            (false, _) => self.toast_info(
+                ctx,
+                crate::i18n::t("Turn it into code first (Show as code)"),
+            ),
             (_, Ok(true)) => self.toast(ctx, crate::i18n::t("Formatted")),
             (_, Ok(false)) => self.toast_info(ctx, crate::i18n::t("Already tidy")),
-            (_, Err(e)) => self.toast_error(ctx, crate::i18n::t("Couldn't format it: the code may have a mistake."), Some(e.to_string())),
+            (_, Err(e)) => self.toast_error(
+                ctx,
+                crate::i18n::t("Couldn't format it: the code may have a mistake."),
+                Some(e.to_string()),
+            ),
         }
     }
 
@@ -2559,9 +3173,17 @@ mod tests {
         // Rows 10 high: 0..10, 10..20, 20..30, 30..40.
         let tops = [0.0, 10.0, 20.0, 30.0, 40.0];
         assert_eq!(visible_rows(&tops, 0.0, 15.0), 0..2);
-        assert_eq!(visible_rows(&tops, 10.0, 20.0), 1..2, "touching edges are not in view");
+        assert_eq!(
+            visible_rows(&tops, 10.0, 20.0),
+            1..2,
+            "touching edges are not in view"
+        );
         assert_eq!(visible_rows(&tops, 12.0, 35.0), 1..4);
-        assert_eq!(visible_rows(&tops, 50.0, 60.0), 4..4, "past the end: nothing");
+        assert_eq!(
+            visible_rows(&tops, 50.0, 60.0),
+            4..4,
+            "past the end: nothing"
+        );
         assert_eq!(visible_rows(&tops, -5.0, 100.0), 0..4);
         assert_eq!(visible_rows(&[0.0], 0.0, 100.0), 0..0, "an empty list");
     }
@@ -2573,17 +3195,31 @@ mod tests {
         let rows = history_rows(&order, 3);
         let heights = rows
             .iter()
-            .map(|r| list_row_height(*r, matches!(r, ListRow::Item { num, .. } if num % 7 == 0), 1.0))
+            .map(|r| {
+                list_row_height(
+                    *r,
+                    matches!(r, ListRow::Item { num, .. } if num % 7 == 0),
+                    1.0,
+                )
+            })
             .collect();
         (rows, heights)
     }
 
     /// One frame of `virtual_list` in a 900x600 window; returns the rows drawn.
-    fn list_frame(ctx: &egui::Context, heights: &[f32], reveal: Option<usize>, drawn: &mut Vec<usize>) -> std::ops::Range<usize> {
+    fn list_frame(
+        ctx: &egui::Context,
+        heights: &[f32],
+        reveal: Option<usize>,
+        drawn: &mut Vec<usize>,
+    ) -> std::ops::Range<usize> {
         // Time moves on a second a frame, so scrolling (animated) has settled by the next one.
         let time = ctx.input(|i| i.time) + 1.0;
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(900.0, 600.0),
+            )),
             time: Some(time),
             ..Default::default()
         };
@@ -2591,7 +3227,10 @@ mod tests {
         let mut out = ctx.run_ui(input, |ui| {
             range = virtual_list(ui, "test-list", heights, reveal, |ui, i| {
                 drawn.push(i);
-                ui.allocate_exact_size(vec2(ui.available_width(), heights[i] - ROW_GAP), Sense::click());
+                ui.allocate_exact_size(
+                    vec2(ui.available_width(), heights[i] - ROW_GAP),
+                    Sense::click(),
+                );
             });
         });
         out.textures_delta.clear(); // nothing is painted in a test
@@ -2608,11 +3247,18 @@ mod tests {
         let mut drawn = Vec::new();
         list_frame(&ctx, &heights, None, &mut drawn);
         // 600 points of 42-point rows: about 15 rows; never hundreds.
-        assert!(!drawn.is_empty() && drawn.len() <= 18, "drew {} rows", drawn.len());
+        assert!(
+            !drawn.is_empty() && drawn.len() <= 18,
+            "drew {} rows",
+            drawn.len()
+        );
         assert_eq!(drawn[0], 0, "starts at the PINNED header");
 
         // Keyboard selection of item 9,000: the list scrolls there and draws only around it.
-        let target = rows.iter().position(|r| matches!(r, ListRow::Item { num: 9_000, .. })).unwrap();
+        let target = rows
+            .iter()
+            .position(|r| matches!(r, ListRow::Item { num: 9_000, .. }))
+            .unwrap();
         list_frame(&ctx, &heights, Some(target), &mut Vec::new());
         let mut drawn = Vec::new();
         let mut range = 0..0;
@@ -2620,7 +3266,10 @@ mod tests {
             drawn.clear();
             range = list_frame(&ctx, &heights, None, &mut drawn);
         }
-        assert!(range.contains(&target), "row {target} not in view: {range:?}");
+        assert!(
+            range.contains(&target),
+            "row {target} not in view: {range:?}"
+        );
         assert!(drawn.len() <= 18, "drew {} rows", drawn.len());
         assert_eq!(drawn, range.collect::<Vec<_>>());
     }
@@ -2629,22 +3278,58 @@ mod tests {
     fn list_row_heights_match_the_drawn_rows() {
         // Comfortable: every row 40 (a picture too: its thumbnail is the tile), then the 2-point
         // gap of the spec (#37); headers 24, "Recent" with 8 above it.
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0), 42.0);
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0), 42.0);
+        assert_eq!(
+            list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0),
+            42.0
+        );
+        assert_eq!(
+            list_row_height(ListRow::Item { id: 1, num: 1 }, true, 1.0),
+            42.0
+        );
         assert_eq!(list_row_height(ListRow::Pinned(2), false, 1.0), 26.0);
         assert_eq!(list_row_height(ListRow::Recent(2), false, 1.0), 34.0);
         // Compact 32, spacious 48.
-        assert_eq!(item_height(false, crate::theme::density_factor(crate::theme::Density::Compact)), 32.0);
-        assert_eq!(list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8), 34.0);
+        assert_eq!(
+            item_height(
+                false,
+                crate::theme::density_factor(crate::theme::Density::Compact)
+            ),
+            32.0
+        );
+        assert_eq!(
+            list_row_height(ListRow::Item { id: 1, num: 1 }, false, 0.8),
+            34.0
+        );
         assert_eq!(item_height(true, 1.2), 48.0);
         // What `widgets::list_row` draws is exactly that high.
-        for d in [crate::theme::Density::Compact, crate::theme::Density::Comfortable, crate::theme::Density::Spacious] {
+        for d in [
+            crate::theme::Density::Compact,
+            crate::theme::Density::Comfortable,
+            crate::theme::Density::Spacious,
+        ] {
             let density = crate::theme::density_factor(d);
             let ctx = egui::Context::default();
             let mut h = 0.0;
             let mut out = ctx.run_ui(Default::default(), |ui| {
-                crate::theme::set_prefs(ui.ctx(), crate::theme::Prefs { density: d, ..Default::default() });
-                let spec = crate::widgets::RowSpec { index: Some(1), icon: crate::icons::Icon::Text, tile: crate::widgets::TileKind::Neutral, title: "x", masked: false, badge: None, pinned: false, time: None, temporary: false, selected: false };
+                crate::theme::set_prefs(
+                    ui.ctx(),
+                    crate::theme::Prefs {
+                        density: d,
+                        ..Default::default()
+                    },
+                );
+                let spec = crate::widgets::RowSpec {
+                    index: Some(1),
+                    icon: crate::icons::Icon::Text,
+                    tile: crate::widgets::TileKind::Neutral,
+                    title: "x",
+                    masked: false,
+                    badge: None,
+                    pinned: false,
+                    time: None,
+                    temporary: false,
+                    selected: false,
+                };
                 h = crate::widgets::list_row(ui, &spec).rect.height();
             });
             out.textures_delta.clear();
@@ -2658,8 +3343,14 @@ mod tests {
         assert_eq!(click_how(None, Modifiers::NONE), None);
         assert_eq!(click_how(Some(How::Use), Modifiers::NONE), Some(How::Use));
         assert_eq!(click_how(None, Modifiers::COMMAND), Some(How::CopyOnly));
-        assert_eq!(click_how(Some(How::Use), Modifiers::COMMAND), Some(How::CopyOnly));
-        assert_eq!(click_how(Some(How::Paste), Modifiers::COMMAND), Some(How::Paste));
+        assert_eq!(
+            click_how(Some(How::Use), Modifiers::COMMAND),
+            Some(How::CopyOnly)
+        );
+        assert_eq!(
+            click_how(Some(How::Paste), Modifiers::COMMAND),
+            Some(How::Paste)
+        );
     }
 
     /// #27: the main button is named after what Enter does.
@@ -2675,10 +3366,20 @@ mod tests {
     /// egui's item spacing is; a row with a space before it (the RECENT header) still fits.
     #[test]
     fn list_rows_are_two_points_apart() {
-        let heights = [list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0), list_row_height(ListRow::Recent(1), false, 1.0), 42.0];
+        let heights = [
+            list_row_height(ListRow::Item { id: 1, num: 1 }, false, 1.0),
+            list_row_height(ListRow::Recent(1), false, 1.0),
+            42.0,
+        ];
         let ctx = egui::Context::default();
         let mut rects = Vec::new();
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0))), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(900.0, 600.0),
+            )),
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             virtual_list(ui, "gap-list", &heights, None, |ui, i| {
@@ -2693,7 +3394,11 @@ mod tests {
         });
         out.textures_delta.clear(); // nothing is painted in a test
         assert_eq!(rects.len(), 3);
-        assert_eq!(rects[1].top() - rects[0].bottom(), ROW_GAP + RECENT_SPACE, "the header's own space only");
+        assert_eq!(
+            rects[1].top() - rects[0].bottom(),
+            ROW_GAP + RECENT_SPACE,
+            "the header's own space only"
+        );
         assert_eq!(rects[2].top() - rects[1].bottom(), ROW_GAP);
     }
 
@@ -2704,7 +3409,10 @@ mod tests {
         let ctx = egui::Context::default();
         let frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(400.0, 200.0),
+                )),
                 events,
                 ..Default::default()
             };
@@ -2712,7 +3420,17 @@ mod tests {
             let mut full = ctx.run_ui(input, |ui| {
                 let (rect, row) = ui.allocate_exact_size(vec2(300.0, 40.0), Sense::click());
                 let painter = ui.painter().clone();
-                let (pin, _) = row_icon_button(ui, &painter, egui::Id::unique("pin"), rect.right() - 10.0, rect.center().y, crate::icons::Icon::Pin, Color32::GRAY, Color32::YELLOW, "Pin");
+                let (pin, _) = row_icon_button(
+                    ui,
+                    &painter,
+                    egui::Id::unique("pin"),
+                    rect.right() - 10.0,
+                    rect.center().y,
+                    crate::icons::Icon::Pin,
+                    Color32::GRAY,
+                    Color32::YELLOW,
+                    "Pin",
+                );
                 out = (row.clicked(), pin.clicked());
             });
             full.textures_delta.clear(); // nothing is painted in a test
@@ -2721,8 +3439,18 @@ mod tests {
         let click = |p: egui::Pos2| {
             vec![
                 egui::Event::PointerMoved(p),
-                egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
-                egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+                egui::Event::PointerButton {
+                    pos: p,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: p,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
             ]
         };
         frame(&ctx, vec![]);
@@ -2751,11 +3479,18 @@ mod tests {
         // 1920x1080 at 100%: the monitor is 1920x1080 screen points, divided by the zoom.
         for zoom in [0.8, 1.0, 1.15, 1.3, 1.4] {
             let m = egui::vec2(1920.0, 1080.0) / zoom;
-            assert_eq!(min_inner_size(zoom, Some(m)), egui::vec2(760.0, 480.0), "zoom {zoom}");
+            assert_eq!(
+                min_inner_size(zoom, Some(m)),
+                egui::vec2(760.0, 480.0),
+                "zoom {zoom}"
+            );
         }
         // Unknown monitor (first frame): as before #64.
         assert_eq!(min_inner_size(1.3, None), egui::vec2(760.0, 480.0));
-        assert_eq!(min_inner_size(1.3, Some(egui::Vec2::ZERO)), egui::vec2(760.0, 480.0));
+        assert_eq!(
+            min_inner_size(1.3, Some(egui::Vec2::ZERO)),
+            egui::vec2(760.0, 480.0)
+        );
     }
 
     #[test]
@@ -2765,8 +3500,14 @@ mod tests {
         let screen = egui::vec2(1366.0, 768.0) / 1.25;
         let min = on_screen(zoom, min_inner_size(zoom, Some(screen / zoom)));
         // Before: 988x624, taller than the screen.
-        assert!(min.x <= screen.x - 40.0 + 0.01 && min.y <= screen.y - 120.0 + 0.01, "{min:?} on {screen:?}");
-        assert!((min.x - 988.0).abs() < 0.01, "the width still fits, so it still grows: {min:?}");
+        assert!(
+            min.x <= screen.x - 40.0 + 0.01 && min.y <= screen.y - 120.0 + 0.01,
+            "{min:?} on {screen:?}"
+        );
+        assert!(
+            (min.x - 988.0).abs() < 0.01,
+            "the width still fits, so it still grows: {min:?}"
+        );
         assert!(min.y >= 480.0, "never below the base size: {min:?}");
     }
 
@@ -2774,8 +3515,14 @@ mod tests {
     fn min_window_never_goes_below_the_base_size() {
         // A tiny 800x500 screen at "Larger": the base 760x480 stays, even if it is tight.
         let zoom = 1.3;
-        let min = on_screen(zoom, min_inner_size(zoom, Some(egui::vec2(800.0, 500.0) / zoom)));
-        assert!((min.x - 760.0).abs() < 0.01 && (min.y - 480.0).abs() < 0.01, "{min:?}");
+        let min = on_screen(
+            zoom,
+            min_inner_size(zoom, Some(egui::vec2(800.0, 500.0) / zoom)),
+        );
+        assert!(
+            (min.x - 760.0).abs() < 0.01 && (min.y - 480.0).abs() < 0.01,
+            "{min:?}"
+        );
         // At "Normal" nothing changes on any screen.
         let min = min_inner_size(1.0, Some(egui::vec2(800.0, 500.0)));
         assert_eq!(min, egui::vec2(760.0, 480.0));
@@ -2783,7 +3530,13 @@ mod tests {
 
     fn key(k: Key, modifiers: Modifiers) -> egui::RawInput {
         egui::RawInput {
-            events: vec![egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }],
+            events: vec![egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
             ..Default::default()
         }
     }
@@ -2804,20 +3557,29 @@ mod tests {
 
     #[test]
     fn delete_keys_edit_the_search_text_instead_of_deleting_an_item() {
-        for (k, m) in [(Key::Delete, Modifiers::NONE), (Key::Backspace, Modifiers::COMMAND)] {
+        for (k, m) in [
+            (Key::Delete, Modifiers::NONE),
+            (Key::Backspace, Modifiers::COMMAND),
+        ] {
             let ctx = egui::Context::default();
             let mut text = "pasword".to_string();
             history_frame(&ctx, egui::RawInput::default(), &mut text); // the box takes the focus
             history_frame(&ctx, key(Key::ArrowLeft, Modifiers::NONE), &mut text); // cursor before "d"
             let deleted = history_frame(&ctx, key(k, m), &mut text);
-            assert!(!deleted, "{k:?} deleted an item while typing in the search box");
+            assert!(
+                !deleted,
+                "{k:?} deleted an item while typing in the search box"
+            );
             assert_ne!(text, "pasword", "{k:?} never reached the search box");
         }
     }
 
     #[test]
     fn delete_keys_still_delete_from_an_empty_search_box() {
-        for (k, m) in [(Key::Delete, Modifiers::NONE), (Key::Backspace, Modifiers::COMMAND)] {
+        for (k, m) in [
+            (Key::Delete, Modifiers::NONE),
+            (Key::Backspace, Modifiers::COMMAND),
+        ] {
             let ctx = egui::Context::default();
             let mut text = String::new();
             history_frame(&ctx, egui::RawInput::default(), &mut text);
@@ -2854,7 +3616,10 @@ mod tests {
     fn clear_history_keys_avoid_the_x11_session_killer() {
         let (m, k) = clear_keys();
         if cfg!(target_os = "macos") {
-            assert_eq!((m, k), (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace));
+            assert_eq!(
+                (m, k),
+                (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
+            );
             assert_eq!(clear_keys_label(), "⌥⌘⌫");
         } else {
             // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
@@ -2869,20 +3634,35 @@ mod tests {
     fn every_item_the_arrows_reach_is_drawn() {
         let order: Vec<u64> = (1..=18).collect(); // 2 pinned, 16 recent (default folder size 10)
         let rows = history_rows(&order, 2);
-        let drawn: Vec<(u64, usize)> =
-            rows.iter().filter_map(|r| if let ListRow::Item { id, num } = r { Some((*id, *num)) } else { None }).collect();
+        let drawn: Vec<(u64, usize)> = rows
+            .iter()
+            .filter_map(|r| {
+                if let ListRow::Item { id, num } = r {
+                    Some((*id, *num))
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(drawn.len(), order.len());
         let mut sel = None;
         for i in 0..order.len() {
             sel = step(&order, sel, 1);
-            let (_, num) = drawn.iter().find(|(id, _)| Some(*id) == sel).expect("selection is on a drawn row");
+            let (_, num) = drawn
+                .iter()
+                .find(|(id, _)| Some(*id) == sel)
+                .expect("selection is on a drawn row");
             assert_eq!(*num, i + 1);
         }
         assert_eq!(rows[0], ListRow::Pinned(2));
         assert_eq!(rows[3], ListRow::Recent(16));
         assert_eq!(rows.len(), 20, "no folder headers in the window's list");
         // No pinned items: no headers at all.
-        assert!(history_rows(&order, 0).iter().all(|r| matches!(r, ListRow::Item { .. })));
+        assert!(
+            history_rows(&order, 0)
+                .iter()
+                .all(|r| matches!(r, ListRow::Item { .. }))
+        );
     }
 
     #[test]
@@ -2907,7 +3687,8 @@ mod tests {
         assert!(st.close_hint_shown);
         assert!(!first_close(&mut st), "later closes just hide the window");
         // Remembered across restarts: it is part of the saved settings.
-        let back: store::Settings = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        let back: store::Settings =
+            serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
         assert!(back.close_hint_shown);
         // Settings files from before this change read as "not told yet".
         let old: store::Settings = serde_json::from_str("{}").unwrap();
@@ -2918,17 +3699,35 @@ mod tests {
     /// data: `--screenshot` mode keeps everything in memory and starts no watcher).
     fn test_app(ctx: &egui::Context) -> ShelfApp {
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        ShelfApp::new(&cc, Some(std::env::temp_dir().join("clipcraft-test-never-written.png")), false)
+        ShelfApp::new(
+            &cc,
+            Some(std::env::temp_dir().join("clipcraft-test-never-written.png")),
+            false,
+        )
     }
 
     /// One frame of the window at `size`; returns every node of the tree and the one with the
     /// keyboard focus, as (role, name).
-    fn app_frame(ctx: &egui::Context, app: &mut ShelfApp, size: egui::Vec2, events: Vec<egui::Event>) -> (Vec<(egui::accesskit::Role, String)>, Option<(egui::accesskit::Role, String)>) {
+    fn app_frame(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        size: egui::Vec2,
+        events: Vec<egui::Event>,
+    ) -> (
+        Vec<(egui::accesskit::Role, String)>,
+        Option<(egui::accesskit::Role, String)>,
+    ) {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)), events, ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
+            events,
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         out.textures_delta.clear();
-        let Some(u) = out.platform_output.accesskit_update.take() else { return (Vec::new(), None) };
+        let Some(u) = out.platform_output.accesskit_update.take() else {
+            return (Vec::new(), None);
+        };
         let focus = u.focus;
         let mut focused = None;
         let nodes = u
@@ -2947,18 +3746,35 @@ mod tests {
 
     /// One frame of the window at `size` points; returns every node with bounds as (role, name,
     /// value, bounds).
-    fn app_frame_bounds(ctx: &egui::Context, app: &mut ShelfApp, size: egui::Vec2) -> Vec<(egui::accesskit::Role, String, String, egui::Rect)> {
+    fn app_frame_bounds(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        size: egui::Vec2,
+    ) -> Vec<(egui::accesskit::Role, String, String, egui::Rect)> {
         let mut frame = eframe::Frame::_new_kittest();
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
         out.textures_delta.clear();
-        let Some(u) = out.platform_output.accesskit_update.take() else { return Vec::new() };
+        let Some(u) = out.platform_output.accesskit_update.take() else {
+            return Vec::new();
+        };
         u.nodes
             .into_iter()
             .filter_map(|(_, n)| {
                 let b = n.bounds()?;
-                let r = egui::Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32));
-                Some((n.role(), n.label().unwrap_or_default().to_string(), n.value().unwrap_or_default().to_string(), r))
+                let r = egui::Rect::from_min_max(
+                    pos2(b.x0 as f32, b.y0 as f32),
+                    pos2(b.x1 as f32, b.y1 as f32),
+                );
+                Some((
+                    n.role(),
+                    n.label().unwrap_or_default().to_string(),
+                    n.value().unwrap_or_default().to_string(),
+                    r,
+                ))
             })
             .collect()
     }
@@ -2975,8 +3791,8 @@ mod tests {
     /// band (above the status bar) are compared with each other.
     #[test]
     fn narrow_screens_have_no_overlap() {
-        use egui::accesskit::Role;
         use crate::settings_ui::Section;
+        use egui::accesskit::Role;
         let controls = [
             Role::Button,
             Role::CheckBox,
@@ -2991,13 +3807,26 @@ mod tests {
             Role::Label,
             Role::Slider,
         ];
-        let mut screens: Vec<(Tab, Option<Section>)> = vec![(Tab::History, None), (Tab::Snippets, None), (Tab::Secrets, None)];
+        let mut screens: Vec<(Tab, Option<Section>)> = vec![
+            (Tab::History, None),
+            (Tab::Snippets, None),
+            (Tab::Secrets, None),
+        ];
         screens.extend(Section::ALL.iter().map(|s| (Tab::Settings, Some(*s))));
         let mut bad = Vec::new();
         let mut checked = 0;
-        for lang in [crate::i18n::Language::English, crate::i18n::Language::Portuguese] {
+        for lang in [
+            crate::i18n::Language::English,
+            crate::i18n::Language::Portuguese,
+        ] {
             for zoom in [1.0f32, 1.15, 1.3] {
-                for (w, h) in [(760.0, 480.0), (859.0, 520.0), (860.0, 560.0), (900.0, 600.0), (760.0, 380.0)] {
+                for (w, h) in [
+                    (760.0, 480.0),
+                    (859.0, 520.0),
+                    (860.0, 560.0),
+                    (900.0, 600.0),
+                    (760.0, 380.0),
+                ] {
                     if h < 480.0 && zoom < 1.3 {
                         continue;
                     }
@@ -3018,34 +3847,58 @@ mod tests {
                         for _ in 0..4 {
                             nodes = app_frame_bounds(&ctx, &mut app, size);
                         }
-                        let band = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(w, h - crate::theme::tok::STATUS_H));
+                        let band = egui::Rect::from_min_max(
+                            pos2(0.0, 0.0),
+                            pos2(w, h - crate::theme::tok::STATUS_H),
+                        );
                         let window = egui::Rect::from_min_size(pos2(0.0, 0.0), size);
                         let tag = format!("{lang:?} zoom {zoom} {w}x{h} {tab:?} {section:?}");
-                        let shown: Vec<_> = nodes.iter().filter(|n| controls.contains(&n.0) && n.3.is_positive()).collect();
+                        let shown: Vec<_> = nodes
+                            .iter()
+                            .filter(|n| controls.contains(&n.0) && n.3.is_positive())
+                            .collect();
                         for n in &shown {
                             // Nothing sticks out of the window sideways (scrolled content may run
                             // past the bottom, clipped by its scroll area).
-                            if n.3.left() < window.left() - 0.5 || n.3.right() > window.right() + 0.5 {
-                                bad.push(format!("{tag}: {:?} {:?} {:?} sticks out at {:?}", n.0, n.1, n.2, n.3));
+                            if n.3.left() < window.left() - 0.5
+                                || n.3.right() > window.right() + 0.5
+                            {
+                                bad.push(format!(
+                                    "{tag}: {:?} {:?} {:?} sticks out at {:?}",
+                                    n.0, n.1, n.2, n.3
+                                ));
                             }
                         }
-                        let inside: Vec<_> = shown.iter().filter(|n| band.contains_rect(n.3)).collect();
+                        let inside: Vec<_> =
+                            shown.iter().filter(|n| band.contains_rect(n.3)).collect();
                         // The sidebar's items scroll above its pinned Saving row and are clipped
                         // there (`shell_parts_never_overlap` checks what shows of them).
                         let sidebar_w = app.content_left;
-                        let saving_row = |n: &&&(Role, String, String, egui::Rect)| n.0 == Role::Switch && n.3.right() <= sidebar_w + 0.5;
+                        let saving_row = |n: &&&(Role, String, String, egui::Rect)| {
+                            n.0 == Role::Switch && n.3.right() <= sidebar_w + 0.5
+                        };
                         for (i, a) in inside.iter().enumerate() {
                             for b in &inside[i + 1..] {
-                                if (saving_row(a) || saving_row(b)) && a.3.right() <= sidebar_w + 0.5 && b.3.right() <= sidebar_w + 0.5 {
+                                if (saving_row(a) || saving_row(b))
+                                    && a.3.right() <= sidebar_w + 0.5
+                                    && b.3.right() <= sidebar_w + 0.5
+                                {
                                     continue;
                                 }
                                 let (ra, rb) = (a.3.shrink(0.5), b.3.shrink(0.5));
-                                if ra.intersects(rb) && !a.3.expand(0.5).contains_rect(b.3) && !b.3.expand(0.5).contains_rect(a.3) {
+                                if ra.intersects(rb)
+                                    && !a.3.expand(0.5).contains_rect(b.3)
+                                    && !b.3.expand(0.5).contains_rect(a.3)
+                                {
                                     bad.push(format!("{tag}: {:?} {:?} {:?} at {:?} overlaps {:?} {:?} {:?} at {:?}", a.0, a.1, a.2, a.3, b.0, b.1, b.2, b.3));
                                 }
                             }
                         }
-                        assert!(inside.len() >= 8, "{tag}: only {} nodes to compare", inside.len());
+                        assert!(
+                            inside.len() >= 8,
+                            "{tag}: only {} nodes to compare",
+                            inside.len()
+                        );
                         checked += 1;
                     }
                 }
@@ -3053,12 +3906,27 @@ mod tests {
         }
         crate::i18n::set_language(crate::i18n::Language::English);
         bad.dedup();
-        assert!(bad.is_empty(), "{} overlaps:\n{}", bad.len(), bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+        assert!(
+            bad.is_empty(),
+            "{} overlaps:\n{}",
+            bad.len(),
+            bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+        );
         assert!(checked >= 13 * 2 * 9, "screens checked: {checked}");
     }
 
     fn tab_key(shift: bool) -> egui::Event {
-        egui::Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: if shift { Modifiers::SHIFT } else { Modifiers::NONE } }
+        egui::Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            },
+        }
     }
 
     /// Spec §7.1 and `12-02`: Tab walks History in reading order, sidebar → search → rows (each
@@ -3076,7 +3944,11 @@ mod tests {
             app_frame(&ctx, &mut app, size, vec![]);
         }
         let (_, focused) = app_frame(&ctx, &mut app, size, vec![]);
-        assert_eq!(focused.as_ref().map(|f| f.0), Some(Role::TextInput), "History opens with the search field focused: {focused:?}");
+        assert_eq!(
+            focused.as_ref().map(|f| f.0),
+            Some(Role::TextInput),
+            "History opens with the search field focused: {focused:?}"
+        );
         let mut order: Vec<(Role, String)> = Vec::new();
         for _ in 0..200 {
             app_frame(&ctx, &mut app, size, vec![tab_key(false)]);
@@ -3087,19 +3959,53 @@ mod tests {
             }
             order.push(f);
         }
-        let at = |name: &str| order.iter().position(|(_, n)| n == name).unwrap_or_else(|| panic!("Tab never reached {name:?}: {order:#?}"));
-        let history = order.iter().position(|(r, n)| *r == Role::Tab && n.starts_with("History")).expect("Tab reaches the sidebar");
-        let rows: Vec<usize> = order[..history].iter().enumerate().filter(|(_, (r, _))| *r == Role::ListItem).map(|(i, _)| i).collect();
-        assert_eq!(rows.first(), Some(&0), "right after the search field comes the first row: {order:#?}");
-        assert_eq!(order[1].1, "Unpin", "then the first row's pin (it is pinned)");
+        let at = |name: &str| {
+            order
+                .iter()
+                .position(|(_, n)| n == name)
+                .unwrap_or_else(|| panic!("Tab never reached {name:?}: {order:#?}"))
+        };
+        let history = order
+            .iter()
+            .position(|(r, n)| *r == Role::Tab && n.starts_with("History"))
+            .expect("Tab reaches the sidebar");
+        let rows: Vec<usize> = order[..history]
+            .iter()
+            .enumerate()
+            .filter(|(_, (r, _))| *r == Role::ListItem)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            rows.first(),
+            Some(&0),
+            "right after the search field comes the first row: {order:#?}"
+        );
+        assert_eq!(
+            order[1].1, "Unpin",
+            "then the first row's pin (it is pinned)"
+        );
         let paste = at("Paste");
         let keyboard = at("Show keyboard shortcuts");
-        assert!(rows.iter().all(|&r| r < paste), "every row before the detail panel's Paste: {order:#?}");
-        assert!(paste < at("Copy only") && at("Copy only") < at("More actions"), "the action row in its order");
-        assert!(paste < keyboard, "the status bar's button after the detail panel");
+        assert!(
+            rows.iter().all(|&r| r < paste),
+            "every row before the detail panel's Paste: {order:#?}"
+        );
+        assert!(
+            paste < at("Copy only") && at("Copy only") < at("More actions"),
+            "the action row in its order"
+        );
+        assert!(
+            paste < keyboard,
+            "the status bar's button after the detail panel"
+        );
         assert!(keyboard < history, "then round to the sidebar: {order:#?}");
         let row_names: Vec<&String> = rows.iter().map(|&i| &order[i].1).collect();
-        assert!(order[history..].iter().all(|(_, n)| !row_names.contains(&n)), "after the sidebar comes the search field again, not the list");
+        assert!(
+            order[history..]
+                .iter()
+                .all(|(_, n)| !row_names.contains(&n)),
+            "after the sidebar comes the search field again, not the list"
+        );
     }
 
     /// Spec §4.3, §7.1: History's rows are read by their title, a secret by its name only and a
@@ -3114,17 +4020,43 @@ mod tests {
         let size = vec2(900.0, 600.0);
         app_frame(&ctx, &mut app, size, vec![]);
         let (nodes, _) = app_frame(&ctx, &mut app, size, vec![]);
-        let rows: Vec<&str> = nodes.iter().filter(|(r, _)| *r == Role::ListItem).map(|(_, n)| n.as_str()).collect();
-        assert!(rows.contains(&"GitHub token") && rows.contains(&"Bank card"), "secrets by their name: {rows:?}");
-        assert!(rows.contains(&"Hidden item"), "a masked item says so: {rows:?}");
-        assert!(rows.iter().any(|n| n.starts_with("Meeting notes")), "{rows:?}");
-        let secrets = app.store.lock().unwrap().secrets.iter().map(|x| x.id).collect::<Vec<_>>();
+        let rows: Vec<&str> = nodes
+            .iter()
+            .filter(|(r, _)| *r == Role::ListItem)
+            .map(|(_, n)| n.as_str())
+            .collect();
+        assert!(
+            rows.contains(&"GitHub token") && rows.contains(&"Bank card"),
+            "secrets by their name: {rows:?}"
+        );
+        assert!(
+            rows.contains(&"Hidden item"),
+            "a masked item says so: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|n| n.starts_with("Meeting notes")),
+            "{rows:?}"
+        );
+        let secrets = app
+            .store
+            .lock()
+            .unwrap()
+            .secrets
+            .iter()
+            .map(|x| x.id)
+            .collect::<Vec<_>>();
         for sid in secrets {
             let value = app.store.lock().unwrap().read_secret(sid).unwrap();
-            assert!(nodes.iter().all(|(_, n)| !n.contains(&value)), "a secret's value is never in the tree");
+            assert!(
+                nodes.iter().all(|(_, n)| !n.contains(&value)),
+                "a secret's value is never in the tree"
+            );
         }
         for (_, n) in &nodes {
-            assert!(!n.contains("4111") && !n.contains("1111") && !n.contains("Tr0ub4dor"), "a hidden item's text, even masked, is never read: {n:?}");
+            assert!(
+                !n.contains("4111") && !n.contains("1111") && !n.contains("Tr0ub4dor"),
+                "a hidden item's text, even masked, is never read: {n:?}"
+            );
         }
     }
 
@@ -3137,8 +4069,23 @@ mod tests {
         let mut shapes_at = Vec::new();
         let mut out = ctx.run_ui(Default::default(), |ui| {
             ui.set_width(336.0);
-            for (pinned, badge, time) in [(true, None, "10\u{a0}min"), (false, Some("py"), "2\u{a0}min"), (false, None, "now")] {
-                let spec = crate::widgets::RowSpec { index: Some(1), icon: crate::icons::Icon::Text, tile: crate::widgets::TileKind::Neutral, title: "A rather long title that will be cut", masked: false, badge, pinned, time: Some(time), temporary: false, selected: false };
+            for (pinned, badge, time) in [
+                (true, None, "10\u{a0}min"),
+                (false, Some("py"), "2\u{a0}min"),
+                (false, None, "now"),
+            ] {
+                let spec = crate::widgets::RowSpec {
+                    index: Some(1),
+                    icon: crate::icons::Icon::Text,
+                    tile: crate::widgets::TileKind::Neutral,
+                    title: "A rather long title that will be cut",
+                    masked: false,
+                    badge,
+                    pinned,
+                    time: Some(time),
+                    temporary: false,
+                    selected: false,
+                };
                 let r = crate::widgets::list_row(ui, &spec);
                 shapes_at.push((r.rect, pinned));
             }
@@ -3148,15 +4095,39 @@ mod tests {
         let texts: Vec<(egui::Rect, String)> = out
             .shapes
             .iter()
-            .filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.visual_bounding_rect(), t.galley.text().to_string())) } else { None })
+            .filter_map(|s| {
+                if let egui::Shape::Text(t) = &s.shape {
+                    Some((t.visual_bounding_rect(), t.galley.text().to_string()))
+                } else {
+                    None
+                }
+            })
             .collect();
         out.textures_delta.clear();
-        let times: Vec<f32> = texts.iter().filter(|(_, t)| t.contains("min") || t == "now").map(|(r, _)| r.right()).collect();
+        let times: Vec<f32> = texts
+            .iter()
+            .filter(|(_, t)| t.contains("min") || t == "now")
+            .map(|(r, _)| r.right())
+            .collect();
         assert_eq!(times.len(), 3);
-        assert!(times.iter().all(|x| (x - times[0]).abs() < 1.5), "times end at the same x: {times:?}");
-        let titles: Vec<f32> = texts.iter().filter(|(_, t)| t.starts_with("A rather")).map(|(r, _)| r.right()).collect();
-        let pin_left = shapes_at[0].0.right() - 8.0 - crate::theme::tok::ROW_TIME_W - 8.0 - crate::theme::tok::ROW_PIN_W;
-        assert!(titles.iter().all(|x| *x <= pin_left), "titles stop before the pin slot: {titles:?} vs {pin_left}");
+        assert!(
+            times.iter().all(|x| (x - times[0]).abs() < 1.5),
+            "times end at the same x: {times:?}"
+        );
+        let titles: Vec<f32> = texts
+            .iter()
+            .filter(|(_, t)| t.starts_with("A rather"))
+            .map(|(r, _)| r.right())
+            .collect();
+        let pin_left = shapes_at[0].0.right()
+            - 8.0
+            - crate::theme::tok::ROW_TIME_W
+            - 8.0
+            - crate::theme::tok::ROW_PIN_W;
+        assert!(
+            titles.iter().all(|x| *x <= pin_left),
+            "titles stop before the pin slot: {titles:?} vs {pin_left}"
+        );
     }
 
     /// #19: chips with no items are hidden, except "All" and the one that is chosen.
@@ -3165,6 +4136,9 @@ mod tests {
         assert!(chip_shown(Filter::All, 0, Filter::All));
         assert!(!chip_shown(Filter::Images, 0, Filter::All));
         assert!(chip_shown(Filter::Images, 2, Filter::All));
-        assert!(chip_shown(Filter::Pinned, 0, Filter::Pinned), "the chosen one stays, so it can be left");
+        assert!(
+            chip_shown(Filter::Pinned, 0, Filter::Pinned),
+            "the chosen one stays, so it can be left"
+        );
     }
 }

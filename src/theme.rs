@@ -7,8 +7,8 @@
 //! the token names of `Pal` (`window`, `text_primary`, `accent_fill`, …).
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Shape, Stroke,
-    StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
+    self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Shape,
+    Stroke, StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
 };
 
 // ------------------------------------------------------------------ colour themes
@@ -65,7 +65,9 @@ impl ColorTheme {
 pub fn lenient_color_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ColorTheme, D::Error> {
     use serde::Deserialize as _;
     let v = serde_json::Value::deserialize(d)?;
-    Ok(v.as_str().and_then(ColorTheme::from_stored).unwrap_or_default())
+    Ok(v.as_str()
+        .and_then(ColorTheme::from_stored)
+        .unwrap_or_default())
 }
 
 // ------------------------------------------------------------------ palettes
@@ -260,7 +262,11 @@ const fn make(dark: bool, theme: ColorTheme, c: &[u32; N_TOKENS]) -> Pal {
         fx_glass_sidebar: hexa(c[36]),
         fx_glass_surface: hexa(c[37]),
         // High contrast draws no glow whatever the setting says (`palette_for`).
-        glow: if matches!(theme, ColorTheme::HighContrast) { 0.0 } else { 1.0 },
+        glow: if matches!(theme, ColorTheme::HighContrast) {
+            0.0
+        } else {
+            1.0
+        },
     }
 }
 
@@ -341,7 +347,14 @@ pub struct AccentTokens {
 }
 
 impl Accent {
-    pub const ALL: [Accent; 6] = [Accent::Cyan, Accent::Blue, Accent::Violet, Accent::Emerald, Accent::Amber, Accent::Rose];
+    pub const ALL: [Accent; 6] = [
+        Accent::Cyan,
+        Accent::Blue,
+        Accent::Violet,
+        Accent::Emerald,
+        Accent::Amber,
+        Accent::Rose,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -371,7 +384,12 @@ impl Accent {
             (Accent::Rose, false) => [0xBF285D, 0xFFFFFF, 0xAC2454, 0xF6E1E8],
             (Accent::Rose, true) => [0xFF7AA8, 0x1F0F14, 0xFF8AB2, 0x452C39],
         };
-        AccentTokens { fill: hex(fill), on_fill: hex(on_fill), text: hex(text), selected: hex(selected) }
+        AccentTokens {
+            fill: hex(fill),
+            on_fill: hex(on_fill),
+            text: hex(text),
+            selected: hex(selected),
+        }
     }
 }
 
@@ -408,12 +426,20 @@ pub struct Prefs {
 impl Default for Prefs {
     /// As a new install (`store::Settings::default`).
     fn default() -> Self {
-        Self { color: ColorTheme::Default, accent: Accent::Blue, glow: 0.0, glass: 0.0, backdrop: Backdrop::Plain, density: Density::Comfortable }
+        Self {
+            color: ColorTheme::Default,
+            accent: Accent::Blue,
+            glow: 0.0,
+            glass: 0.0,
+            backdrop: Backdrop::Plain,
+            density: Density::Comfortable,
+        }
     }
 }
 
 pub fn prefs(ctx: &egui::Context) -> Prefs {
-    ctx.data(|d| d.get_temp::<Prefs>(Id::unique("appearance-prefs"))).unwrap_or_default()
+    ctx.data(|d| d.get_temp::<Prefs>(Id::unique("appearance-prefs")))
+        .unwrap_or_default()
 }
 
 pub fn set_prefs(ctx: &egui::Context, p: Prefs) {
@@ -448,7 +474,12 @@ pub fn palette_for(dark: bool, p: &Prefs) -> Pal {
             pal.selected = a.selected;
             pal.focus_ring = if dark { a.text } else { a.fill };
             // The accent's fill at the theme's own glow alpha.
-            pal.fx_glow = Color32::from_rgba_unmultiplied(a.fill.r(), a.fill.g(), a.fill.b(), pal.fx_glow.a());
+            pal.fx_glow = Color32::from_rgba_unmultiplied(
+                a.fill.r(),
+                a.fill.g(),
+                a.fill.b(),
+                pal.fx_glow.a(),
+            );
             pal
         }
         ColorTheme::Midnight => MIDNIGHT,
@@ -456,7 +487,11 @@ pub fn palette_for(dark: bool, p: &Prefs) -> Pal {
         ColorTheme::Forest => FOREST,
         ColorTheme::HighContrast => HIGH_CONTRAST,
     };
-    pal.glow = if pal.theme.draws_effects() { p.glow.max(0.0) } else { 0.0 };
+    pal.glow = if pal.theme.draws_effects() {
+        p.glow.max(0.0)
+    } else {
+        0.0
+    };
     pal
 }
 
@@ -495,7 +530,11 @@ pub fn glass_fill(pal: &Pal, panel: Panel, glass: f32) -> Color32 {
 
 /// A background grid line (`major`: every fourth). Transparent in High contrast.
 pub fn grid_line(pal: &Pal, major: bool) -> Color32 {
-    if major { pal.fx_grid_major } else { pal.fx_grid }
+    if major {
+        pal.fx_grid_major
+    } else {
+        pal.fx_grid
+    }
 }
 
 /// The size, radius, stroke and motion tokens of spec §2.1–2.4. One definition each, used by the
@@ -583,7 +622,14 @@ pub mod tok {
     }
 
     impl Step {
-        pub const ALL: [Step; 6] = [Step::Title, Step::Heading, Step::Body, Step::Label, Step::Caption, Step::Mono];
+        pub const ALL: [Step; 6] = [
+            Step::Title,
+            Step::Heading,
+            Step::Body,
+            Step::Label,
+            Step::Caption,
+            Step::Mono,
+        ];
 
         pub fn size(self) -> f32 {
             match self {
@@ -638,7 +684,11 @@ pub fn font(step: Step, weight: Weight) -> FontId {
 /// `font`, or the same step in Regular when this context has not installed Inter's weights (a
 /// test's bare context: egui panics on a family with no font).
 pub fn font_at(ctx: &egui::Context, step: Step, weight: Weight) -> FontId {
-    if fonts_installed(ctx) { font(step, weight) } else { font(step, Weight::Regular) }
+    if fonts_installed(ctx) {
+        font(step, weight)
+    } else {
+        font(step, Weight::Regular)
+    }
 }
 
 fn fonts_key() -> Id {
@@ -656,7 +706,8 @@ pub fn install_fonts(ctx: &egui::Context) {
 }
 
 pub fn fonts_installed(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(fonts_key())).unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(fonts_key()))
+        .unwrap_or(false)
 }
 
 /// The desktop the app runs on, for the few things that differ (spec §5.2).
@@ -672,7 +723,13 @@ pub enum Os {
 /// `XDG_CURRENT_DESKTOP` containing "KDE" is KDE, anything else GNOME.
 pub fn os() -> Os {
     static OS: std::sync::OnceLock<Os> = std::sync::OnceLock::new();
-    *OS.get_or_init(|| os_from(cfg!(target_os = "macos"), cfg!(target_os = "windows"), std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref()))
+    *OS.get_or_init(|| {
+        os_from(
+            cfg!(target_os = "macos"),
+            cfg!(target_os = "windows"),
+            std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        )
+    })
 }
 
 /// `os()` from its inputs (for tests).
@@ -702,7 +759,12 @@ pub fn control_radius_for(os: Os) -> u8 {
 
 /// A shadow of the theme's `shadow` colour (none in High contrast, whose shadow is transparent).
 pub fn shadow(pal: &Pal, elev: ([i8; 2], u8)) -> Shadow {
-    Shadow { offset: elev.0, blur: elev.1, spread: 0, color: pal.shadow }
+    Shadow {
+        offset: elev.0,
+        blur: elev.1,
+        spread: 0,
+        color: pal.shadow,
+    }
 }
 
 pub fn alpha(c: Color32, a: u8) -> Color32 {
@@ -714,7 +776,11 @@ pub fn alpha(c: Color32, a: u8) -> Color32 {
 fn luminance(c: Color32) -> f64 {
     let ch = |v: u8| {
         let v = v as f64 / 255.0;
-        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     };
     0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
 }
@@ -736,7 +802,12 @@ pub(crate) fn over(top: Color32, bg: Color32) -> Color32 {
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgba_premultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
+    Color32::from_rgba_premultiplied(
+        m(a.r(), b.r()),
+        m(a.g(), b.g()),
+        m(a.b(), b.b()),
+        m(a.a(), b.a()),
+    )
 }
 
 /// A number `t` of the way from `a` to `b`.
@@ -748,7 +819,10 @@ pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
 /// contrast tests check them (spec §7.3), for other modules' contrast tests.
 #[cfg(test)]
 pub(crate) fn contrast_palettes() -> Vec<(String, Pal)> {
-    contrast_tests::palettes().into_iter().map(|(label, _, p)| (label, p)).collect()
+    contrast_tests::palettes()
+        .into_iter()
+        .map(|(label, _, p)| (label, p))
+        .collect()
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -759,7 +833,8 @@ fn ease_out(t: f32) -> f32 {
 
 /// "Reduce motion" (Settings → General) turns every animation into an instant change.
 pub fn reduce_motion(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(Id::unique("reduce-motion"))).unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("reduce-motion")))
+        .unwrap_or(false)
 }
 
 pub fn set_reduce_motion(ctx: &egui::Context, on: bool) {
@@ -774,7 +849,11 @@ pub fn move_secs(reduce: bool, secs: f32) -> f32 {
 /// How long an opacity fade takes. Reduce motion keeps fades, at most `MOTION_FAST` (spec §2.4:
 /// "every duration 0 except opacity fades at MOTION_FAST"), since a fade moves nothing.
 pub fn fade_secs(reduce: bool, secs: f32) -> f32 {
-    if reduce { secs.min(tok::MOTION_FAST) } else { secs }
+    if reduce {
+        secs.min(tok::MOTION_FAST)
+    } else {
+        secs
+    }
 }
 
 /// 0..1 eased animation towards `on`, keyed by a stable id, for anything that moves or changes
@@ -796,30 +875,58 @@ pub fn follow(ctx: &egui::Context, id: Id, value: f32, secs: f32) -> f32 {
 
 /// Seconds since start, frozen at 0 when motion is reduced.
 pub fn time(ctx: &egui::Context) -> f64 {
-    if reduce_motion(ctx) { 0.0 } else { ctx.input(|i| i.time) }
+    if reduce_motion(ctx) {
+        0.0
+    } else {
+        ctx.input(|i| i.time)
+    }
 }
 
 // ------------------------------------------------------------------ drawing helpers
 
-pub fn glow(p: &egui::Painter, rect: Rect, radius: u8, color: Color32, blur: u8, spread: u8, offset: [i8; 2]) {
+pub fn glow(
+    p: &egui::Painter,
+    rect: Rect,
+    radius: u8,
+    color: Color32,
+    blur: u8,
+    spread: u8,
+    offset: [i8; 2],
+) {
     if color.a() == 0 {
         return;
     }
-    let s = Shadow { offset, blur, spread, color };
+    let s = Shadow {
+        offset,
+        blur,
+        spread,
+        color,
+    };
     p.add(s.as_shape(rect, CornerRadius::same(radius)));
 }
 
 /// Circular progress ring, clockwise from 12 o'clock.
-pub fn ring(p: &egui::Painter, center: Pos2, radius: f32, frac: f32, track: Color32, color: Color32, width: f32) {
+pub fn ring(
+    p: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    frac: f32,
+    track: Color32,
+    color: Color32,
+    width: f32,
+) {
     p.circle_stroke(center, radius, Stroke::new(width, track));
     let frac = frac.clamp(0.0, 1.0);
     if frac <= 0.0 {
         return;
     }
-    let steps = ((radius * std::f32::consts::TAU * frac) / 1.5).ceil().max(4.0) as usize;
+    let steps = ((radius * std::f32::consts::TAU * frac) / 1.5)
+        .ceil()
+        .max(4.0) as usize;
     let pts: Vec<Pos2> = (0..=steps)
         .map(|i| {
-            let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * frac * i as f32 / steps as f32;
+            let a = -std::f32::consts::FRAC_PI_2
+                + std::f32::consts::TAU * frac * i as f32 / steps as f32;
             center + vec2(a.cos(), a.sin()) * radius
         })
         .collect();
@@ -840,11 +947,17 @@ pub fn bottom_fade_to<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutpu
 /// `bottom_fade_to` that never covers `keep` (the selected row): the fade starts below it, and
 /// is left out when the row reaches the bottom. A tall picture row selected at the end of the
 /// list stays fully readable.
-pub fn bottom_fade_keeping<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, bg: Color32, keep: Option<Rect>) {
+pub fn bottom_fade_keeping<R>(
+    ui: &egui::Ui,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    bg: Color32,
+    keep: Option<Rect>,
+) {
     let view = out.inner_rect;
     let below = out.content_size.y - out.state.clamped_offset().y - view.height();
     let band = fade_band(view, below, keep);
-    ui.ctx().data_mut(|d| d.insert_temp(Id::unique("list-fade"), band));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::unique("list-fade"), band));
     let Some((top, bottom)) = band else { return };
     // Leave the scroll handle uncovered.
     let (x0, x1) = (view.left() - 2.0, view.right() - SCROLL_HANDLE_ROOM - 2.0);
@@ -855,13 +968,16 @@ pub fn bottom_fade_keeping<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollArea
     }
     mesh.add_triangle(0, 1, 3);
     mesh.add_triangle(0, 3, 2);
-    ui.painter().with_clip_rect(view.expand2(vec2(4.0, 0.0))).add(Shape::mesh(mesh));
+    ui.painter()
+        .with_clip_rect(view.expand2(vec2(4.0, 0.0)))
+        .add(Shape::mesh(mesh));
 }
 
 /// The band the last `bottom_fade_keeping` drew (for tests).
 #[cfg(test)]
 pub fn last_list_fade(ctx: &egui::Context) -> Option<(f32, f32)> {
-    ctx.data(|d| d.get_temp::<Option<(f32, f32)>>(Id::unique("list-fade"))).flatten()
+    ctx.data(|d| d.get_temp::<Option<(f32, f32)>>(Id::unique("list-fade")))
+        .flatten()
 }
 
 /// The band a list's bottom fade covers, top to bottom, for a scroll view with `below` points of
@@ -892,7 +1008,11 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     if backdrop == Backdrop::Plain || !pal.theme.draws_effects() {
         return;
     }
-    let t = if backdrop == Backdrop::Still { 0.0 } else { time(ctx) as f32 };
+    let t = if backdrop == Backdrop::Still {
+        0.0
+    } else {
+        time(ctx) as f32
+    };
 
     // Grid: 1px lines every 32px, every 4th a little brighter, drifting 4px/s.
     let step = 32.0;
@@ -904,7 +1024,10 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     let mut x = rect.left() - step + off;
     while x < rect.right() {
         let xs = snap(x);
-        p.line_segment([pos2(xs, rect.top()), pos2(xs, rect.bottom())], Stroke::new(1.0 / ppp, line_col(i)));
+        p.line_segment(
+            [pos2(xs, rect.top()), pos2(xs, rect.bottom())],
+            Stroke::new(1.0 / ppp, line_col(i)),
+        );
         x += step;
         i += 1;
     }
@@ -912,7 +1035,10 @@ pub fn background(ui: &egui::Ui, rect: Rect) {
     let mut y = rect.top() - step + off;
     while y < rect.bottom() {
         let ys = snap(y);
-        p.line_segment([pos2(rect.left(), ys), pos2(rect.right(), ys)], Stroke::new(1.0 / ppp, line_col(j)));
+        p.line_segment(
+            [pos2(rect.left(), ys), pos2(rect.right(), ys)],
+            Stroke::new(1.0 / ppp, line_col(j)),
+        );
         y += step;
         j += 1;
     }
@@ -932,13 +1058,19 @@ pub fn surface_fill(ctx: &egui::Context) -> Color32 {
 /// subtle edge, the popover elevation and the `scrim` over the window.
 pub fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
     let pal = pal(ctx);
-    egui::Modal::new(id).frame(crate::widgets::dialog_frame(&pal)).backdrop_color(pal.scrim)
+    egui::Modal::new(id)
+        .frame(crate::widgets::dialog_frame(&pal))
+        .backdrop_color(pal.scrim)
 }
 
 /// A dialog's title: `Heading` Semi Bold in `text_primary`, no icon (spec §4.9).
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
     let pal = pal(ui.ctx());
-    ui.label(RichText::new(text).font(font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+    ui.label(
+        RichText::new(text)
+            .font(font_at(ui.ctx(), Step::Heading, Weight::SemiBold))
+            .color(pal.text_primary),
+    );
 }
 
 // ------------------------------------------------------------------ egui's own style
@@ -958,11 +1090,26 @@ pub fn apply_style(ctx: &egui::Context) {
         s.spacing.icon_width_inner = 8.0;
         s.spacing.icon_spacing = 8.0;
         // The type scale (§2.2): body text 13, buttons 13, small text 11 (never under 11, #41).
-        s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(Step::Body.size()));
-        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(Step::Body.size()));
-        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(Step::Caption.size()));
-        s.text_styles.insert(egui::TextStyle::Heading, FontId::proportional(Step::Title.size()));
-        s.text_styles.insert(egui::TextStyle::Monospace, FontId::monospace(Step::Mono.size()));
+        s.text_styles.insert(
+            egui::TextStyle::Body,
+            FontId::proportional(Step::Body.size()),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Button,
+            FontId::proportional(Step::Body.size()),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Small,
+            FontId::proportional(Step::Caption.size()),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Heading,
+            FontId::proportional(Step::Title.size()),
+        );
+        s.text_styles.insert(
+            egui::TextStyle::Monospace,
+            FontId::monospace(Step::Mono.size()),
+        );
         // Menus: 4 points around the items (§4.7).
         s.spacing.menu_margin = egui::Margin::same(4);
         // A thin scroll handle stays visible, so a cut-off panel shows that it scrolls.
@@ -990,7 +1137,10 @@ pub fn apply_style(ctx: &egui::Context) {
 
 /// The palettes of egui's (Dark, Light) style slots for these prefs.
 fn style_palettes(p: &Prefs) -> (Pal, Pal) {
-    let default = Prefs { color: ColorTheme::Default, ..*p };
+    let default = Prefs {
+        color: ColorTheme::Default,
+        ..*p
+    };
     match p.color.base_dark() {
         None => (palette_for(true, p), palette_for(false, p)),
         Some(true) => (palette_for(true, p), palette_for(false, &default)),
@@ -1051,16 +1201,28 @@ pub const FOCUS_RING_W: f32 = 2.0;
 /// A hand-drawn control's name, role and state for a screen reader, and a visible ring while
 /// it has the keyboard focus (#41). Call it after painting the control, so the ring sits on
 /// top. `selected` is the on / off state of a tab, chip or list row (None: it has none).
-pub fn accessible(ui: &egui::Ui, resp: &Response, rect: Rect, radius: u8, role: egui::Role, label: &str, selected: Option<bool>) {
+pub fn accessible(
+    ui: &egui::Ui,
+    resp: &Response,
+    rect: Rect,
+    radius: u8,
+    role: egui::Role,
+    label: &str,
+    selected: Option<bool>,
+) {
     let enabled = ui.is_enabled();
     // A tab or list row is "selected", a chip or switch is "on" (egui writes both as on / off).
-    let picks = matches!(role, egui::Role::Tab | egui::Role::ListItem | egui::Role::ListBoxOption);
+    let picks = matches!(
+        role,
+        egui::Role::Tab | egui::Role::ListItem | egui::Role::ListBoxOption
+    );
     resp.widget_info(|| match selected {
         Some(on) if !picks => egui::WidgetInfo::selected(role, enabled, on, label),
         _ => egui::WidgetInfo::labeled(role, enabled, label),
     });
     if let (true, Some(on)) = (picks, selected) {
-        resp.ctx.accesskit_node_builder(resp.id, |n| n.set_selected(on));
+        resp.ctx
+            .accesskit_node_builder(resp.id, |n| n.set_selected(on));
     }
     focus_ring(ui.painter(), resp, rect, radius);
 }
@@ -1079,8 +1241,17 @@ pub fn focus_ring(p: &egui::Painter, resp: &Response, rect: Rect, radius: u8) {
 pub fn paint_focus_ring(p: &egui::Painter, rect: Rect, radius: u8) {
     let pal = pal(p.ctx());
     let outside = p.clip_rect().contains_rect(rect.expand(FOCUS_RING_W));
-    let kind = if outside { StrokeKind::Outside } else { StrokeKind::Inside };
-    p.rect_stroke(rect, CornerRadius::same(radius), Stroke::new(FOCUS_RING_W, pal.focus_ring), kind);
+    let kind = if outside {
+        StrokeKind::Outside
+    } else {
+        StrokeKind::Inside
+    };
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(radius),
+        Stroke::new(FOCUS_RING_W, pal.focus_ring),
+        kind,
+    );
 }
 
 /// Set once at start: check pictures (`--screenshot` with CLIPCRAFT_TAB) draw the ring of the
@@ -1128,7 +1299,9 @@ pub const FIELD_H: f32 = 32.0;
 
 /// A one-line text field 32 points high, its text centered, like the search fields.
 pub fn field(edit: egui::TextEdit<'_>) -> egui::TextEdit<'_> {
-    edit.margin(egui::Margin::symmetric(8, 6)).min_size(vec2(0.0, FIELD_H)).align(Align2::LEFT_CENTER)
+    edit.margin(egui::Margin::symmetric(8, 6))
+        .min_size(vec2(0.0, FIELD_H))
+        .align(Align2::LEFT_CENTER)
 }
 
 /// egui's number fields and drop-downs drawn in `add` are 32 points high (they take their
@@ -1147,7 +1320,15 @@ pub const SCROLL_HANDLE_ROOM: f32 = 8.0;
 
 /// Paint one line of text no wider than `max_w`, cut with "…" by measured width.
 /// Returns the rect it took (empty when there is no room at all).
-pub fn text_elided(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, font: FontId, color: Color32, max_w: f32) -> Rect {
+pub fn text_elided(
+    p: &egui::Painter,
+    pos: Pos2,
+    anchor: Align2,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_w: f32,
+) -> Rect {
     if max_w < 8.0 {
         return Rect::from_min_size(pos, Vec2::ZERO);
     }
@@ -1172,7 +1353,10 @@ pub fn sc(mods: &str, key: &str) -> String {
 /// Ctrl+Alt+Shift+key.
 pub fn sc_for(os: Os, mods: &str, key: &str) -> String {
     if os == Os::Mac {
-        let ordered: String = ['⌃', '⌥', '⇧', '⌘'].into_iter().filter(|m| mods.contains(*m)).collect();
+        let ordered: String = ['⌃', '⌥', '⇧', '⌘']
+            .into_iter()
+            .filter(|m| mods.contains(*m))
+            .collect();
         return format!("{ordered}{key}");
     }
     let mut parts: Vec<&str> = Vec::new();
@@ -1218,9 +1402,27 @@ pub fn os_word(w: Word) -> &'static str {
 pub fn os_word_for(os: Os, w: Word) -> &'static str {
     let mac = os == Os::Mac;
     match w {
-        Word::Return => if mac { "Return" } else { "Enter" },
-        Word::Command => if mac { "⌘" } else { "Ctrl" },
-        Word::Alt => if mac { "⌥ Option" } else { "Alt" },
+        Word::Return => {
+            if mac {
+                "Return"
+            } else {
+                "Enter"
+            }
+        }
+        Word::Command => {
+            if mac {
+                "⌘"
+            } else {
+                "Ctrl"
+            }
+        }
+        Word::Alt => {
+            if mac {
+                "⌥ Option"
+            } else {
+                "Alt"
+            }
+        }
         Word::Vault => match os {
             Os::Mac => "your macOS Keychain",
             Os::Windows => "Windows Credential Manager",
@@ -1237,7 +1439,8 @@ pub fn per_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
 
 /// Shortcut helpers chosen in Settings → Shortcuts: (badges on buttons, the shortcuts card).
 pub fn hint_prefs(ctx: &egui::Context) -> (bool, bool) {
-    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique("hint-prefs"))).unwrap_or((true, true))
+    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::unique("hint-prefs")))
+        .unwrap_or((true, true))
 }
 
 pub fn set_hint_prefs(ctx: &egui::Context, badges: bool, card: bool) {
@@ -1248,7 +1451,8 @@ pub fn set_hint_prefs(ctx: &egui::Context, badges: bool, card: bool) {
 /// has to be held on its own: Ctrl is also half of Ctrl+C, Ctrl+V and every other shortcut there,
 /// so pressing another key with it hides the badges until Ctrl is let go (#32).
 pub fn command_held(ctx: &egui::Context) -> bool {
-    hints_forced() || (ctx.input(|i| i.modifiers.command && !i.pointer.any_down()) && hold(ctx).active())
+    hints_forced()
+        || (ctx.input(|i| i.modifiers.command && !i.pointer.any_down()) && hold(ctx).active())
 }
 
 /// How long ⌘ (Ctrl) is held before the shortcuts strip shows.
@@ -1314,7 +1518,8 @@ pub fn track_hold(ctx: &egui::Context) {
 
 /// The ⌘ (Ctrl) hold as followed by `track_hold`.
 pub fn hold(ctx: &egui::Context) -> HoldToShow {
-    ctx.data(|d| d.get_temp::<HoldToShow>(Id::unique("cmd-hold"))).unwrap_or_default()
+    ctx.data(|d| d.get_temp::<HoldToShow>(Id::unique("cmd-hold")))
+        .unwrap_or_default()
 }
 
 /// CLIPCRAFT_SHOW_HINTS=1 shows the badges and strip without holding the key (for check pictures).
@@ -1329,14 +1534,19 @@ pub fn set_dialog_open(ctx: &egui::Context, open: bool) {
 }
 
 fn dialog_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(Id::unique("dialog-open"))).unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("dialog-open")))
+        .unwrap_or(false)
 }
 
 /// Paint the shortcut badge of a wide control (a sidebar item, a search field) while ⌘ is held:
 /// inside its trailing end, vertically centred, where these controls keep free room (`01-12`).
 /// A narrow one (a rail item) gets it on its top edge like a button.
 pub fn paint_hint(ctx: &egui::Context, rect: Rect, text: &str) {
-    let at = if rect.width() >= TRAILING_MIN_W { BadgeAt::Trailing } else { BadgeAt::TopCentre };
+    let at = if rect.width() >= TRAILING_MIN_W {
+        BadgeAt::Trailing
+    } else {
+        BadgeAt::TopCentre
+    };
     paint_badge(ctx, egui::Order::Background, rect, text, at);
 }
 
@@ -1360,7 +1570,11 @@ pub fn hints_alpha(ctx: &egui::Context) -> f32 {
 
 /// The same for the window's own rows and controls, which a dialog hides.
 fn window_hints_alpha(ctx: &egui::Context) -> f32 {
-    if dialog_open(ctx) { 0.0 } else { hints_alpha(ctx) }
+    if dialog_open(ctx) {
+        0.0
+    } else {
+        hints_alpha(ctx)
+    }
 }
 
 /// Where the shortcut strip is (spec §5.3), so no badge or keycap is drawn over it: the strip of
@@ -1370,7 +1584,8 @@ pub fn set_hint_block(ctx: &egui::Context, strip: Option<Rect>) {
 }
 
 fn hint_block(ctx: &egui::Context) -> Option<Rect> {
-    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::unique("hint-block"))).flatten()
+    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::unique("hint-block")))
+        .flatten()
 }
 
 /// The last key of a chord as `sc` shows it: "⇧⌘F" → "F", "Ctrl+Shift+F" → "F", "⌃Space" →
@@ -1385,7 +1600,13 @@ pub fn last_key(chord: &str) -> &str {
 /// What a badge on a control `control_w` wide says (spec §4.12): the whole chord when its badge
 /// fits on the control, else only its last key, else nothing (the strip names it). The widths
 /// are the badges' (text and padding).
-pub fn badge_label<'a>(chord: &'a str, chord_w: f32, last: &'a str, last_w: f32, control_w: f32) -> Option<&'a str> {
+pub fn badge_label<'a>(
+    chord: &'a str,
+    chord_w: f32,
+    last: &'a str,
+    last_w: f32,
+    control_w: f32,
+) -> Option<&'a str> {
     if chord_w <= control_w {
         Some(chord)
     } else if last_w <= control_w {
@@ -1400,11 +1621,16 @@ pub fn badge_label<'a>(chord: &'a str, chord_w: f32, last: &'a str, last_w: f32,
 pub fn badge_rect(control: Rect, size: Vec2, at: BadgeAt, screen: Rect) -> Rect {
     let r = match at {
         BadgeAt::TopCentre => Rect::from_center_size(pos2(control.center().x, control.top()), size),
-        BadgeAt::Trailing => Rect::from_center_size(pos2(control.right() - 8.0 - size.x / 2.0, control.center().y), size),
+        BadgeAt::Trailing => Rect::from_center_size(
+            pos2(control.right() - 8.0 - size.x / 2.0, control.center().y),
+            size,
+        ),
         BadgeAt::RowIndex => Rect::from_center_size(row_index_center(control), size),
     };
-    let dx = (screen.left() + 1.0 - r.left()).max(0.0) + (screen.right() - 1.0 - r.right()).min(0.0);
-    let dy = (screen.top() + 1.0 - r.top()).max(0.0) + (screen.bottom() - 1.0 - r.bottom()).min(0.0);
+    let dx =
+        (screen.left() + 1.0 - r.left()).max(0.0) + (screen.right() - 1.0 - r.right()).min(0.0);
+    let dy =
+        (screen.top() + 1.0 - r.top()).max(0.0) + (screen.bottom() - 1.0 - r.bottom()).min(0.0);
     r.translate(vec2(dx, dy))
 }
 
@@ -1412,14 +1638,18 @@ pub fn badge_rect(control: Rect, size: Vec2, at: BadgeAt, screen: Rect) -> Rect 
 /// `paint_hint_in` pass it: the slot is 20 wide after the 4-point padding and the selection bar
 /// (`widgets::list_row`).
 fn row_index_center(r: Rect) -> Pos2 {
-    pos2(r.left() - 4.0 + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W / 2.0, r.center().y)
+    pos2(
+        r.left() - 4.0 + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W / 2.0,
+        r.center().y,
+    )
 }
 
 /// May a badge go at `r`? Not over a badge already placed this frame on its layer, nor over the
 /// strip (#32: two badges used to sit on top of each other, and row badges over the strip).
 /// Badges never move away from their control to make room: one that would overlap is left out.
 pub fn badge_spot(r: Rect, placed: &[Rect], block: Option<Rect>) -> Option<Rect> {
-    let clear = !placed.iter().any(|p| p.expand(1.0).intersects(r)) && !block.is_some_and(|b| b.intersects(r));
+    let clear = !placed.iter().any(|p| p.expand(1.0).intersects(r))
+        && !block.is_some_and(|b| b.intersects(r));
     clear.then_some(r)
 }
 
@@ -1434,9 +1664,19 @@ pub enum BadgeAt {
     RowIndex,
 }
 
-fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text: &str, at: BadgeAt) {
+fn paint_badge(
+    ctx: &egui::Context,
+    widget_order: egui::Order,
+    rect: Rect,
+    text: &str,
+    at: BadgeAt,
+) {
     // Badges of the window don't show through a dialog that is open over it.
-    let a = if widget_order == egui::Order::Background { window_hints_alpha(ctx) } else { hints_alpha(ctx) };
+    let a = if widget_order == egui::Order::Background {
+        window_hints_alpha(ctx)
+    } else {
+        hints_alpha(ctx)
+    };
     if a <= 0.02 || text.is_empty() {
         return;
     }
@@ -1449,31 +1689,66 @@ fn paint_badge(ctx: &egui::Context, widget_order: egui::Order, rect: Rect, text:
     let painter = ctx.layer_painter(layer);
     // Proportional letters: in the mono font "⌘O" reads as "⌘0" (#32).
     let font = font_at(ctx, Step::Caption, Weight::Medium);
-    let width = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), pal.surface).size().x + 8.0;
+    let width = |s: &str| {
+        painter
+            .layout_no_wrap(s.to_string(), font.clone(), pal.surface)
+            .size()
+            .x
+            + 8.0
+    };
     let (label, size) = if at == BadgeAt::RowIndex {
         // A keycap with the digit, in the row's 20-point index slot.
         let k = last_key(text);
         (k, vec2(width(k).max(tok::KEYCAP_H), tok::KEYCAP_H))
     } else {
         let last = last_key(text);
-        let room = if at == BadgeAt::Trailing { rect.width() - 16.0 } else { rect.width() };
-        let Some(label) = badge_label(text, width(text), last, width(last), room) else { return };
+        let room = if at == BadgeAt::Trailing {
+            rect.width() - 16.0
+        } else {
+            rect.width()
+        };
+        let Some(label) = badge_label(text, width(text), last, width(last), room) else {
+            return;
+        };
         (label, vec2(width(label), tok::HINT_H))
     };
-    let Some(r) = place_badge(ctx, layer, badge_rect(rect, size, at, ctx.content_rect())) else { return };
+    let Some(r) = place_badge(ctx, layer, badge_rect(rect, size, at, ctx.content_rect())) else {
+        return;
+    };
     let galley = painter.layout_no_wrap(label.to_string(), font, pal.surface);
     let k = (255.0 * a) as u8;
     if at == BadgeAt::RowIndex {
         // A neutral keycap (spec §4.12), opaque so the index under it is gone.
-        painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(over(pal.hover, pal.surface), k));
+        painter.rect_filled(
+            r,
+            CornerRadius::same(tok::R_BADGE),
+            alpha(over(pal.hover, pal.surface), k),
+        );
         if pal.theme == ColorTheme::HighContrast {
-            painter.rect_stroke(r, CornerRadius::same(tok::R_BADGE), Stroke::new(1.0, alpha(pal.border_control, k)), StrokeKind::Inside);
+            painter.rect_stroke(
+                r,
+                CornerRadius::same(tok::R_BADGE),
+                Stroke::new(1.0, alpha(pal.border_control, k)),
+                StrokeKind::Inside,
+            );
         }
-        painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.text_secondary, k));
+        painter.galley_with_override_text_color(
+            r.center() - galley.size() / 2.0,
+            galley,
+            alpha(pal.text_secondary, k),
+        );
     } else {
         // The shortcut badge (spec §4.12): `surface` text on `text_primary`, 16 high, radius 4.
-        painter.rect_filled(r, CornerRadius::same(tok::R_BADGE), alpha(pal.text_primary, k));
-        painter.galley_with_override_text_color(r.center() - galley.size() / 2.0, galley, alpha(pal.surface, k));
+        painter.rect_filled(
+            r,
+            CornerRadius::same(tok::R_BADGE),
+            alpha(pal.text_primary, k),
+        );
+        painter.galley_with_override_text_color(
+            r.center() - galley.size() / 2.0,
+            galley,
+            alpha(pal.surface, k),
+        );
     }
 }
 
@@ -1487,7 +1762,11 @@ fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Option<Rec
         .filter(|(f, _)| *f == frame)
         .map(|(_, v)| v)
         .unwrap_or_default();
-    let block = if layer.order == egui::Order::Middle { hint_block(ctx) } else { None };
+    let block = if layer.order == egui::Order::Middle {
+        hint_block(ctx)
+    } else {
+        None
+    };
     let r = badge_spot(r, &placed, block)?;
     placed.push(r);
     ctx.data_mut(|d| d.insert_temp(key, (frame, placed)));
@@ -1497,7 +1776,11 @@ fn place_badge(ctx: &egui::Context, layer: egui::LayerId, r: Rect) -> Option<Rec
 /// The badges and keycaps placed on the window's badge layer in the last frame (for tests).
 #[cfg(test)]
 pub fn placed_badges(ctx: &egui::Context) -> Vec<Rect> {
-    ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(Id::unique("badges-placed").with(egui::Order::Middle))).map(|(_, v)| v).unwrap_or_default()
+    ctx.data(|d| {
+        d.get_temp::<(u64, Vec<Rect>)>(Id::unique("badges-placed").with(egui::Order::Middle))
+    })
+    .map(|(_, v)| v)
+    .unwrap_or_default()
 }
 
 /// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
@@ -1520,7 +1803,13 @@ impl Hint for Response {
 /// and clear of the strip. `rect` is the row shrunk by (4, 6).
 pub fn paint_hint_in(ui: &egui::Ui, rect: Rect, text: &str) {
     if ui.clip_rect().contains(row_index_center(rect)) {
-        paint_badge(ui.ctx(), egui::Order::Background, rect, text, BadgeAt::RowIndex);
+        paint_badge(
+            ui.ctx(),
+            egui::Order::Background,
+            rect,
+            text,
+            BadgeAt::RowIndex,
+        );
     }
 }
 
@@ -1569,14 +1858,23 @@ mod tests {
     #[test]
     fn copy_and_paste_count_as_other_keys() {
         let ctx = egui::Context::default();
-        for e in [egui::Event::Copy, egui::Event::Paste("x".into()), egui::Event::Text("c".into())] {
+        for e in [
+            egui::Event::Copy,
+            egui::Event::Paste("x".into()),
+            egui::Event::Text("c".into()),
+        ] {
             let mut other = false;
-            let input = egui::RawInput { events: vec![e], ..Default::default() };
+            let input = egui::RawInput {
+                events: vec![e],
+                ..Default::default()
+            };
             let mut out = ctx.run_ui(input, |ui| other = ui.input(other_input));
             out.textures_delta.clear();
             assert!(other);
         }
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| assert!(!ui.input(other_input)));
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            assert!(!ui.input(other_input))
+        });
         out.textures_delta.clear();
     }
 
@@ -1608,14 +1906,30 @@ mod tests {
         // 8 apart, every badge fits: all five are shown, none on another.
         assert_eq!(placed.len(), controls.len());
         for (i, a) in placed.iter().enumerate() {
-            assert!(placed.iter().skip(i + 1).all(|b| !a.intersects(*b)), "{a:?} overlaps");
+            assert!(
+                placed.iter().skip(i + 1).all(|b| !a.intersects(*b)),
+                "{a:?} overlaps"
+            );
         }
         // A badge that would sit on another one, or on the strip, is left out (never moved).
-        assert_eq!(badge_spot(placed[1].translate(vec2(5.0, 0.0)), &placed, None), None);
-        let low = badge_rect(Rect::from_min_size(pos2(200.0, 236.0), vec2(32.0, 32.0)), size, BadgeAt::TopCentre, screen);
+        assert_eq!(
+            badge_spot(placed[1].translate(vec2(5.0, 0.0)), &placed, None),
+            None
+        );
+        let low = badge_rect(
+            Rect::from_min_size(pos2(200.0, 236.0), vec2(32.0, 32.0)),
+            size,
+            BadgeAt::TopCentre,
+            screen,
+        );
         assert_eq!(badge_spot(low, &[], Some(strip)), None);
         // A badge with nothing in the way stays where it was.
-        let free = badge_rect(Rect::from_min_size(pos2(200.0, 100.0), vec2(32.0, 32.0)), size, BadgeAt::TopCentre, screen);
+        let free = badge_rect(
+            Rect::from_min_size(pos2(200.0, 100.0), vec2(32.0, 32.0)),
+            size,
+            BadgeAt::TopCentre,
+            screen,
+        );
         assert_eq!(free.center(), pos2(216.0, 100.0));
         assert_eq!(badge_spot(free, &placed, Some(strip)), Some(free));
     }
@@ -1626,8 +1940,20 @@ mod tests {
     fn a_badge_is_never_wider_than_its_control() {
         assert_eq!(badge_label("⌘⏎", 30.0, "⏎", 18.0, 32.0), Some("⌘⏎"));
         assert_eq!(badge_label("⇧⌘F", 40.0, "F", 16.0, 32.0), Some("F"));
-        assert_eq!(badge_label("Ctrl+Backspace", 90.0, "Backspace", 64.0, 32.0), None);
-        for (chord, last) in [("⇧⌘F", "F"), ("Ctrl+Shift+F", "F"), ("⌃Space", "Space"), ("Ctrl+Space", "Space"), ("⌘1–9", "1–9"), ("⌘⌫", "⌫"), ("⏎", "⏎"), ("esc", "esc")] {
+        assert_eq!(
+            badge_label("Ctrl+Backspace", 90.0, "Backspace", 64.0, 32.0),
+            None
+        );
+        for (chord, last) in [
+            ("⇧⌘F", "F"),
+            ("Ctrl+Shift+F", "F"),
+            ("⌃Space", "Space"),
+            ("Ctrl+Space", "Space"),
+            ("⌘1–9", "1–9"),
+            ("⌘⌫", "⌫"),
+            ("⏎", "⏎"),
+            ("esc", "esc"),
+        ] {
             assert_eq!(last_key(chord), last, "{chord}");
         }
     }
@@ -1638,12 +1964,19 @@ mod tests {
     fn row_keycaps_sit_in_the_index_slot() {
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
         let row = Rect::from_min_size(pos2(10.0, 50.0), vec2(300.0, 40.0));
-        let r = badge_rect(row.shrink2(vec2(4.0, 6.0)), vec2(tok::KEYCAP_H, tok::KEYCAP_H), BadgeAt::RowIndex, screen);
+        let r = badge_rect(
+            row.shrink2(vec2(4.0, 6.0)),
+            vec2(tok::KEYCAP_H, tok::KEYCAP_H),
+            BadgeAt::RowIndex,
+            screen,
+        );
         let slot_left = row.left() + 4.0 + tok::ROW_BAR.0 + 4.0;
-        assert_eq!(r.center(), pos2(slot_left + tok::ROW_INDEX_W / 2.0, row.center().y));
+        assert_eq!(
+            r.center(),
+            pos2(slot_left + tok::ROW_INDEX_W / 2.0, row.center().y)
+        );
         assert!(r.left() >= slot_left - 0.01 && r.right() <= slot_left + tok::ROW_INDEX_W + 0.01);
     }
-
 
     /// From the #79 review: the ring is drawn without the window's focus only in a check
     /// picture that pressed Tab, never in a normal run that has CLIPCRAFT_TAB set.
@@ -1668,12 +2001,25 @@ mod tests {
             let ctx = egui::Context::default();
             set_reduce_motion(&ctx, reduce);
             let (a, f) = (Id::unique("move"), Id::unique("fade"));
-            let at = |t: f64| egui::RawInput { time: Some(t), predicted_dt: 1.0 / 60.0, ..Default::default() };
+            let at = |t: f64| egui::RawInput {
+                time: Some(t),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            };
             let mut got = (0.0, 0.0, 0.0);
             for (i, t) in [0.0, 1.0 / 60.0, 2.0 / 60.0].into_iter().enumerate() {
                 let on = i > 0;
                 let mut out = ctx.run_ui(at(t), |ui| {
-                    got = (anim(ui.ctx(), a, on, tok::MOTION_BASE), fade(ui.ctx(), f, on, tok::MOTION_BASE), follow(ui.ctx(), a.with("f"), if on { 10.0 } else { 0.0 }, tok::MOTION_BASE));
+                    got = (
+                        anim(ui.ctx(), a, on, tok::MOTION_BASE),
+                        fade(ui.ctx(), f, on, tok::MOTION_BASE),
+                        follow(
+                            ui.ctx(),
+                            a.with("f"),
+                            if on { 10.0 } else { 0.0 },
+                            tok::MOTION_BASE,
+                        ),
+                    );
                 });
                 out.textures_delta.clear();
             }
@@ -1695,7 +2041,10 @@ mod tests {
         assert_eq!(os_from(false, false, Some("KDE")), Os::Kde);
         assert_eq!(os_from(false, false, Some("ubuntu:GNOME")), Os::Gnome);
         assert_eq!(os_from(false, false, None), Os::Gnome);
-        assert_eq!([Os::Mac, Os::Windows, Os::Gnome, Os::Kde].map(control_radius_for), [6, 4, 6, 4]);
+        assert_eq!(
+            [Os::Mac, Os::Windows, Os::Gnome, Os::Kde].map(control_radius_for),
+            [6, 4, 6, 4]
+        );
     }
 
     /// The list's bottom fade never covers a selected row on screen (a tall picture row at the
@@ -1705,7 +2054,11 @@ mod tests {
         let view = Rect::from_min_max(pos2(0.0, 40.0), pos2(380.0, 440.0));
         assert_eq!(fade_band(view, 0.0, None), None, "nothing below: no fade");
         assert_eq!(fade_band(view, 100.0, None), Some((404.0, 440.0)));
-        assert_eq!(fade_band(view, 20.0, None), Some((420.0, 440.0)), "shorter near the end");
+        assert_eq!(
+            fade_band(view, 20.0, None),
+            Some((420.0, 440.0)),
+            "shorter near the end"
+        );
         // A 72-point picture row selected near the bottom: the fade starts under it.
         let row = Rect::from_min_max(pos2(0.0, 360.0), pos2(380.0, 432.0));
         assert_eq!(fade_band(view, 100.0, Some(row)), Some((432.0, 440.0)));
@@ -1715,7 +2068,10 @@ mod tests {
             assert_eq!(fade_band(view, 100.0, Some(row)), None, "row to {bottom}");
         }
         // A selected row well above the fade, or scrolled out of view, changes nothing.
-        for row in [Rect::from_min_max(pos2(0.0, 100.0), pos2(380.0, 140.0)), Rect::from_min_max(pos2(0.0, 500.0), pos2(380.0, 540.0))] {
+        for row in [
+            Rect::from_min_max(pos2(0.0, 100.0), pos2(380.0, 140.0)),
+            Rect::from_min_max(pos2(0.0, 500.0), pos2(380.0, 540.0)),
+        ] {
             assert_eq!(fade_band(view, 100.0, Some(row)), Some((404.0, 440.0)));
         }
     }
@@ -1742,12 +2098,26 @@ mod tests {
     #[test]
     fn words_per_system() {
         let all = [Os::Mac, Os::Windows, Os::Gnome, Os::Kde];
-        assert_eq!(all.map(|o| os_word_for(o, Word::Return)), ["Return", "Enter", "Enter", "Enter"]);
-        assert_eq!(all.map(|o| os_word_for(o, Word::Command)), ["⌘", "Ctrl", "Ctrl", "Ctrl"]);
-        assert_eq!(all.map(|o| os_word_for(o, Word::Alt)), ["⌥ Option", "Alt", "Alt", "Alt"]);
+        assert_eq!(
+            all.map(|o| os_word_for(o, Word::Return)),
+            ["Return", "Enter", "Enter", "Enter"]
+        );
+        assert_eq!(
+            all.map(|o| os_word_for(o, Word::Command)),
+            ["⌘", "Ctrl", "Ctrl", "Ctrl"]
+        );
+        assert_eq!(
+            all.map(|o| os_word_for(o, Word::Alt)),
+            ["⌥ Option", "Alt", "Alt", "Alt"]
+        );
         assert_eq!(
             all.map(|o| os_word_for(o, Word::Vault)),
-            ["your macOS Keychain", "Windows Credential Manager", "your system keyring (Secret Service)", "your system keyring (Secret Service)"]
+            [
+                "your macOS Keychain",
+                "Windows Credential Manager",
+                "your system keyring (Secret Service)",
+                "your system keyring (Secret Service)"
+            ]
         );
         for o in all {
             for w in [Word::Return, Word::Command, Word::Alt, Word::Vault] {
@@ -1756,7 +2126,10 @@ mod tests {
             }
             // The vault's name is shown inside translated sentences, so it has its Portuguese.
             let vault = os_word_for(o, Word::Vault);
-            assert!(crate::i18n_pt::PT.iter().any(|(en, _)| *en == vault), "{vault} has its Portuguese");
+            assert!(
+                crate::i18n_pt::PT.iter().any(|(en, _)| *en == vault),
+                "{vault} has its Portuguese"
+            );
         }
     }
 
@@ -1800,7 +2173,11 @@ mod contrast_tests {
         let mut out = Vec::new();
         for (name, dark, color) in CARDS {
             for accent in Accent::ALL {
-                let p = Prefs { color, accent, ..Prefs::default() };
+                let p = Prefs {
+                    color,
+                    accent,
+                    ..Prefs::default()
+                };
                 out.push((format!("{name} + {accent:?}"), p, palette_for(dark, &p)));
             }
         }
@@ -1819,15 +2196,31 @@ mod contrast_tests {
     }
 
     fn texts(p: &Pal) -> [(&'static str, Color32); 4] {
-        [("text/primary", p.text_primary), ("text/secondary", p.text_secondary), ("text/tertiary", p.text_tertiary), ("accent/text", p.accent_text)]
+        [
+            ("text/primary", p.text_primary),
+            ("text/secondary", p.text_secondary),
+            ("text/tertiary", p.text_tertiary),
+            ("accent/text", p.accent_text),
+        ]
     }
 
     fn kinds(p: &Pal) -> [(&'static str, Color32); 5] {
-        [("kind/pinned", p.pinned), ("kind/temporary", p.temporary), ("kind/secret", p.secret), ("state/danger", p.danger), ("state/success", p.success)]
+        [
+            ("kind/pinned", p.pinned),
+            ("kind/temporary", p.temporary),
+            ("kind/secret", p.secret),
+            ("state/danger", p.danger),
+            ("state/success", p.success),
+        ]
     }
 
     fn surfaces(p: &Pal) -> [(&'static str, Color32); 4] {
-        [("bg/window", p.window), ("bg/sidebar", p.sidebar), ("bg/surface", p.surface), ("bg/raised", p.raised)]
+        [
+            ("bg/window", p.window),
+            ("bg/sidebar", p.sidebar),
+            ("bg/surface", p.surface),
+            ("bg/raised", p.raised),
+        ]
     }
 
     /// A fill with another colour at 10 % over it (a primary or danger-fill button's hover).
@@ -1846,42 +2239,143 @@ mod contrast_tests {
             bgs.push(("bg/selected", p.selected));
             for (f, fg) in texts(&p) {
                 for (b, bg) in &bgs {
-                    let need = if (f, *b) == ("text/tertiary", "bg/selected") { HEAD_TEXT } else { TEXT };
+                    let need = if (f, *b) == ("text/tertiary", "bg/selected") {
+                        HEAD_TEXT
+                    } else {
+                        TEXT
+                    };
                     pairs.push((f, fg, *b, *bg, need));
                 }
             }
             for (f, fg) in kinds(&p) {
-                for (b, bg) in surfaces(&p).into_iter().chain([("bg/selected", p.selected)]) {
+                for (b, bg) in surfaces(&p)
+                    .into_iter()
+                    .chain([("bg/selected", p.selected)])
+                {
                     pairs.push((f, fg, b, bg, TEXT));
                 }
             }
             pairs.extend([
-                ("accent/on-fill", p.accent_on_fill, "accent/fill", p.accent_fill, TEXT),
-                ("accent/on-fill", p.accent_on_fill, "primary button hover", hover_over(p.accent_fill, p.accent_on_fill), TEXT),
-                ("state/on-danger", p.on_danger, "state/danger-fill", p.danger_fill, TEXT),
-                ("state/on-danger", p.on_danger, "danger button hover", hover_over(p.danger_fill, p.on_danger), TEXT),
+                (
+                    "accent/on-fill",
+                    p.accent_on_fill,
+                    "accent/fill",
+                    p.accent_fill,
+                    TEXT,
+                ),
+                (
+                    "accent/on-fill",
+                    p.accent_on_fill,
+                    "primary button hover",
+                    hover_over(p.accent_fill, p.accent_on_fill),
+                    TEXT,
+                ),
+                (
+                    "state/on-danger",
+                    p.on_danger,
+                    "state/danger-fill",
+                    p.danger_fill,
+                    TEXT,
+                ),
+                (
+                    "state/on-danger",
+                    p.on_danger,
+                    "danger button hover",
+                    hover_over(p.danger_fill, p.on_danger),
+                    TEXT,
+                ),
                 ("kind/pinned", p.pinned, "kind/pinned-bg", p.pinned_bg, TEXT),
-                ("kind/temporary", p.temporary, "kind/temporary-bg", p.temporary_bg, TEXT),
+                (
+                    "kind/temporary",
+                    p.temporary,
+                    "kind/temporary-bg",
+                    p.temporary_bg,
+                    TEXT,
+                ),
                 ("kind/secret", p.secret, "kind/secret-bg", p.secret_bg, TEXT),
-                ("state/danger", p.danger, "state/danger-bg", p.danger_bg, TEXT),
-                ("state/success", p.success, "state/success-bg", p.success_bg, TEXT),
-                ("text/primary", p.text_primary, "kind/pinned-bg", p.pinned_bg, TEXT),
-                ("text/primary", p.text_primary, "kind/temporary-bg", p.temporary_bg, TEXT),
-                ("text/primary", p.text_primary, "kind/secret-bg", p.secret_bg, TEXT),
-                ("text/primary", p.text_primary, "state/danger-bg", p.danger_bg, TEXT),
-                ("text/primary", p.text_primary, "state/success-bg", p.success_bg, TEXT),
-                ("bg/surface", p.surface, "text/primary (shortcut badge)", p.text_primary, TEXT),
+                (
+                    "state/danger",
+                    p.danger,
+                    "state/danger-bg",
+                    p.danger_bg,
+                    TEXT,
+                ),
+                (
+                    "state/success",
+                    p.success,
+                    "state/success-bg",
+                    p.success_bg,
+                    TEXT,
+                ),
+                (
+                    "text/primary",
+                    p.text_primary,
+                    "kind/pinned-bg",
+                    p.pinned_bg,
+                    TEXT,
+                ),
+                (
+                    "text/primary",
+                    p.text_primary,
+                    "kind/temporary-bg",
+                    p.temporary_bg,
+                    TEXT,
+                ),
+                (
+                    "text/primary",
+                    p.text_primary,
+                    "kind/secret-bg",
+                    p.secret_bg,
+                    TEXT,
+                ),
+                (
+                    "text/primary",
+                    p.text_primary,
+                    "state/danger-bg",
+                    p.danger_bg,
+                    TEXT,
+                ),
+                (
+                    "text/primary",
+                    p.text_primary,
+                    "state/success-bg",
+                    p.success_bg,
+                    TEXT,
+                ),
+                (
+                    "bg/surface",
+                    p.surface,
+                    "text/primary (shortcut badge)",
+                    p.text_primary,
+                    TEXT,
+                ),
                 ("focus/ring", p.focus_ring, "bg/selected", p.selected, UI),
                 ("accent/fill", p.accent_fill, "bg/selected", p.selected, UI),
-                ("border/control", p.border_control, "bg/selected", p.selected, HEAD_UI),
+                (
+                    "border/control",
+                    p.border_control,
+                    "bg/selected",
+                    p.selected,
+                    HEAD_UI,
+                ),
                 ("border/control", p.border_control, "bg/hover", p.hover, UI),
             ]);
-            for (f, fg) in [("code/keyword", p.code_keyword), ("code/string", p.code_string), ("code/number", p.code_number), ("code/comment", p.code_comment)] {
+            for (f, fg) in [
+                ("code/keyword", p.code_keyword),
+                ("code/string", p.code_string),
+                ("code/number", p.code_number),
+                ("code/comment", p.code_comment),
+            ] {
                 pairs.push((f, fg, "bg/surface", p.surface, TEXT));
                 pairs.push((f, fg, "bg/window", p.window, TEXT));
             }
             for (b, bg) in surfaces(&p) {
-                for (f, fg) in [("border/control", p.border_control), ("focus/ring", p.focus_ring), ("accent/fill", p.accent_fill), ("state/danger-fill", p.danger_fill)] {
+                for (f, fg) in [
+                    ("border/control", p.border_control),
+                    ("focus/ring", p.focus_ring),
+                    ("accent/fill", p.accent_fill),
+                    ("state/danger-fill", p.danger_fill),
+                ] {
                     pairs.push((f, fg, b, bg, UI));
                 }
             }
@@ -1897,7 +2391,10 @@ mod contrast_tests {
         for (label, _, p) in palettes() {
             let behind = over(grid_line(&p, true), p.window);
             let mut pairs = Vec::new();
-            for (panel_name, panel) in [("glass sidebar", Panel::Sidebar), ("glass surface", Panel::Surface)] {
+            for (panel_name, panel) in [
+                ("glass sidebar", Panel::Sidebar),
+                ("glass surface", Panel::Surface),
+            ] {
                 let bg = over(glass_fill(&p, panel, 1.0), behind);
                 for (f, fg) in texts(&p) {
                     pairs.push((f, fg, panel_name, bg, TEXT));
@@ -1915,8 +2412,18 @@ mod contrast_tests {
         let mut bad = Vec::new();
         for (label, _, p) in palettes() {
             let bg = over(grid_line(&p, true), p.window);
-            let mut pairs: Vec<_> = texts(&p).into_iter().chain(kinds(&p)).map(|(f, fg)| (f, fg, "major grid line on bg/window", bg, TEXT)).collect();
-            pairs.push(("border/control", p.border_control, "major grid line on bg/window", bg, UI));
+            let mut pairs: Vec<_> = texts(&p)
+                .into_iter()
+                .chain(kinds(&p))
+                .map(|(f, fg)| (f, fg, "major grid line on bg/window", bg, TEXT))
+                .collect();
+            pairs.push((
+                "border/control",
+                p.border_control,
+                "major grid line on bg/window",
+                bg,
+                UI,
+            ));
             bad.extend(low(&label, &pairs));
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -1927,11 +2434,20 @@ mod contrast_tests {
     fn same_hue_fills_differ_in_lightness() {
         for (label, _, p) in palettes() {
             let mut pairs = Vec::new();
-            if matches!(p.theme, ColorTheme::Sepia | ColorTheme::Forest | ColorTheme::Midnight) {
+            if matches!(
+                p.theme,
+                ColorTheme::Sepia | ColorTheme::Forest | ColorTheme::Midnight
+            ) {
                 pairs.push(("bg/selected", p.selected, "bg/hover", p.hover, DISTINCT));
             }
             if p.theme == ColorTheme::Sepia {
-                pairs.push(("kind/pinned-bg", p.pinned_bg, "bg/selected", p.selected, DISTINCT));
+                pairs.push((
+                    "kind/pinned-bg",
+                    p.pinned_bg,
+                    "bg/selected",
+                    p.selected,
+                    DISTINCT,
+                ));
                 pairs.push(("kind/pinned-bg", p.pinned_bg, "bg/hover", p.hover, DISTINCT));
             }
             let bad = low(&label, &pairs);
@@ -1946,7 +2462,14 @@ mod contrast_tests {
             for glow in [0.0, 0.6, 1.0, 1.5] {
                 for glass in [0.0, 0.5, 1.0] {
                     for backdrop in [Backdrop::Animated, Backdrop::Still, Backdrop::Plain] {
-                        let prefs = Prefs { color: ColorTheme::HighContrast, accent, glow, glass, backdrop, density: Density::Comfortable };
+                        let prefs = Prefs {
+                            color: ColorTheme::HighContrast,
+                            accent,
+                            glow,
+                            glass,
+                            backdrop,
+                            density: Density::Comfortable,
+                        };
                         let p = palette_for(true, &prefs);
                         assert_eq!(glow_color(&p).a(), 0);
                         assert_eq!((grid_line(&p, false).a(), grid_line(&p, true).a()), (0, 0));
@@ -1961,16 +2484,39 @@ mod contrast_tests {
         // The background is the window colour and nothing else (no grid lines).
         for backdrop in [Backdrop::Animated, Backdrop::Still] {
             let ctx = egui::Context::default();
-            set_prefs(&ctx, Prefs { color: ColorTheme::HighContrast, glow: 1.5, glass: 1.0, backdrop, ..Prefs::default() });
+            set_prefs(
+                &ctx,
+                Prefs {
+                    color: ColorTheme::HighContrast,
+                    glow: 1.5,
+                    glass: 1.0,
+                    backdrop,
+                    ..Prefs::default()
+                },
+            );
             ctx.set_theme(egui::ThemePreference::Dark);
-            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| background(ui, ui.max_rect()));
+            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| {
+                background(ui, ui.max_rect())
+            });
             out.textures_delta.clear();
             assert_eq!(out.shapes.len(), 1, "{backdrop:?}: only the window fill");
             // While the other themes draw their grid.
-            set_prefs(&ctx, Prefs { color: ColorTheme::Midnight, backdrop, ..Prefs::default() });
-            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| background(ui, ui.max_rect()));
+            set_prefs(
+                &ctx,
+                Prefs {
+                    color: ColorTheme::Midnight,
+                    backdrop,
+                    ..Prefs::default()
+                },
+            );
+            let mut out = ctx.run_ui(super::a11y_check::input(vec![]), |ui| {
+                background(ui, ui.max_rect())
+            });
             out.textures_delta.clear();
-            assert!(out.shapes.len() > 10, "{backdrop:?}: Midnight draws the grid");
+            assert!(
+                out.shapes.len() > 10,
+                "{backdrop:?}: Midnight draws the grid"
+            );
         }
     }
 
@@ -1978,16 +2524,46 @@ mod contrast_tests {
     #[test]
     fn optional_themes_ignore_the_accent() {
         for (name, dark, color) in CARDS.into_iter().filter(|c| c.2 != ColorTheme::Default) {
-            let first = palette_for(dark, &Prefs { color, accent: Accent::Cyan, ..Prefs::default() });
+            let first = palette_for(
+                dark,
+                &Prefs {
+                    color,
+                    accent: Accent::Cyan,
+                    ..Prefs::default()
+                },
+            );
             for accent in Accent::ALL {
                 for base in [true, false] {
-                    assert_eq!(palette_for(base, &Prefs { color, accent, ..Prefs::default() }), first, "{name} + {accent:?}");
+                    assert_eq!(
+                        palette_for(
+                            base,
+                            &Prefs {
+                                color,
+                                accent,
+                                ..Prefs::default()
+                            }
+                        ),
+                        first,
+                        "{name} + {accent:?}"
+                    );
                 }
             }
-            assert_eq!(first.dark, color.base_dark().unwrap(), "{name}: its own base");
+            assert_eq!(
+                first.dark,
+                color.base_dark().unwrap(),
+                "{name}: its own base"
+            );
         }
         // The Default theme does take it.
-        let p = |accent| palette_for(false, &Prefs { accent, ..Prefs::default() });
+        let p = |accent| {
+            palette_for(
+                false,
+                &Prefs {
+                    accent,
+                    ..Prefs::default()
+                },
+            )
+        };
         assert_ne!(p(Accent::Cyan).accent_fill, p(Accent::Rose).accent_fill);
     }
 
@@ -1999,21 +2575,50 @@ mod contrast_tests {
             let ctx = egui::Context::default();
             set_prefs(&ctx, prefs);
             apply_style(&ctx);
-            let slot = if p.dark { egui::Theme::Dark } else { egui::Theme::Light };
+            let slot = if p.dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            };
             let style = ctx.style_of(slot);
             assert_eq!(style.visuals.weak_text_color(), p.text_tertiary, "{label}");
             assert_eq!(style.visuals.panel_fill, p.window, "{label}");
             let w = &style.visuals.widgets;
-            for (state, stroke) in [("inactive", w.inactive.bg_stroke), ("hovered", w.hovered.bg_stroke), ("open", w.open.bg_stroke)] {
-                for (b, bg) in [("window", p.window), ("surface", p.surface), ("raised", p.raised)] {
+            for (state, stroke) in [
+                ("inactive", w.inactive.bg_stroke),
+                ("hovered", w.hovered.bg_stroke),
+                ("open", w.open.bg_stroke),
+            ] {
+                for (b, bg) in [
+                    ("window", p.window),
+                    ("surface", p.surface),
+                    ("raised", p.raised),
+                ] {
                     let r = contrast(stroke.color, bg);
-                    assert!(r >= UI && stroke.width >= 1.0, "{label} {state} edge on {b}: {r:.2}:1");
+                    assert!(
+                        r >= UI && stroke.width >= 1.0,
+                        "{label} {state} edge on {b}: {r:.2}:1"
+                    );
                 }
             }
             // The other slot holds the Default theme of the other base.
-            let other = if p.dark { egui::Theme::Light } else { egui::Theme::Dark };
-            let want = palette_for(!p.dark, &Prefs { color: ColorTheme::Default, ..prefs });
-            assert_eq!(ctx.style_of(other).visuals.panel_fill, want.window, "{label}: other slot");
+            let other = if p.dark {
+                egui::Theme::Light
+            } else {
+                egui::Theme::Dark
+            };
+            let want = palette_for(
+                !p.dark,
+                &Prefs {
+                    color: ColorTheme::Default,
+                    ..prefs
+                },
+            );
+            assert_eq!(
+                ctx.style_of(other).visuals.panel_fill,
+                want.window,
+                "{label}: other slot"
+            );
         }
     }
 
@@ -2026,7 +2631,16 @@ mod contrast_tests {
         const OLD_SECRET: Color32 = Color32::from_rgb(168, 130, 255);
         let mut bad = Vec::new();
         for (label, _, p) in palettes() {
-            for kind in [BadgeKind::Neutral, BadgeKind::Accent, BadgeKind::New, BadgeKind::Pinned, BadgeKind::Temporary, BadgeKind::Secret, BadgeKind::Danger, BadgeKind::Success] {
+            for kind in [
+                BadgeKind::Neutral,
+                BadgeKind::Accent,
+                BadgeKind::New,
+                BadgeKind::Pinned,
+                BadgeKind::Temporary,
+                BadgeKind::Secret,
+                BadgeKind::Danger,
+                BadgeKind::Success,
+            ] {
                 let name = format!("{kind:?}");
                 let (fill, fg) = badge_colors(&p, kind);
                 assert_eq!(fill.a(), 255, "{label}: {name} badge fill is opaque");
@@ -2047,26 +2661,78 @@ mod contrast_tests {
     #[test]
     fn palette_for_follows_the_rules() {
         // Blue is Slate's own accent: Light + Blue and Dark + Blue are the themes exactly.
-        let blue = |dark| palette_for(dark, &Prefs { accent: Accent::Blue, glow: 1.0, ..Prefs::default() });
+        let blue = |dark| {
+            palette_for(
+                dark,
+                &Prefs {
+                    accent: Accent::Blue,
+                    glow: 1.0,
+                    ..Prefs::default()
+                },
+            )
+        };
         assert_eq!(blue(false), LIGHT);
         assert_eq!(blue(true), DARK);
         // An accent overwrites exactly its tokens; the focus ring is its fill in Light, its
         // text in Dark; the glow is its fill at the theme's glow alpha.
         for accent in Accent::ALL {
             for dark in [false, true] {
-                let p = palette_for(dark, &Prefs { accent, ..Prefs::default() });
+                let p = palette_for(
+                    dark,
+                    &Prefs {
+                        accent,
+                        ..Prefs::default()
+                    },
+                );
                 let a = accent.tokens(dark);
-                assert_eq!((p.accent_fill, p.accent_on_fill, p.accent_text, p.selected), (a.fill, a.on_fill, a.text, a.selected));
+                assert_eq!(
+                    (p.accent_fill, p.accent_on_fill, p.accent_text, p.selected),
+                    (a.fill, a.on_fill, a.text, a.selected)
+                );
                 assert_eq!(p.focus_ring, if dark { a.text } else { a.fill });
                 let base = if dark { DARK } else { LIGHT };
-                assert_eq!(p.fx_glow, Color32::from_rgba_unmultiplied(a.fill.r(), a.fill.g(), a.fill.b(), base.fx_glow.a()));
-                assert_eq!((p.window, p.text_primary, p.danger), (base.window, base.text_primary, base.danger));
+                assert_eq!(
+                    p.fx_glow,
+                    Color32::from_rgba_unmultiplied(
+                        a.fill.r(),
+                        a.fill.g(),
+                        a.fill.b(),
+                        base.fx_glow.a()
+                    )
+                );
+                assert_eq!(
+                    (p.window, p.text_primary, p.danger),
+                    (base.window, base.text_primary, base.danger)
+                );
             }
         }
         // Glow scales the glow token's alpha (clamped), and Off draws none.
-        for (color, dark) in [(ColorTheme::Default, false), (ColorTheme::Default, true), (ColorTheme::Sepia, false), (ColorTheme::Forest, true)] {
-            let at = |glow| glow_color(&palette_for(dark, &Prefs { color, glow, ..Prefs::default() })).a();
-            let a = palette_for(dark, &Prefs { color, ..Prefs::default() }).fx_glow.a();
+        for (color, dark) in [
+            (ColorTheme::Default, false),
+            (ColorTheme::Default, true),
+            (ColorTheme::Sepia, false),
+            (ColorTheme::Forest, true),
+        ] {
+            let at = |glow| {
+                glow_color(&palette_for(
+                    dark,
+                    &Prefs {
+                        color,
+                        glow,
+                        ..Prefs::default()
+                    },
+                ))
+                .a()
+            };
+            let a = palette_for(
+                dark,
+                &Prefs {
+                    color,
+                    ..Prefs::default()
+                },
+            )
+            .fx_glow
+            .a();
             assert_eq!(at(0.0), 0);
             assert_eq!(at(1.0), a);
             assert_eq!(at(1.5), (a as f32 * 1.5).round().min(255.0) as u8);
@@ -2075,7 +2741,10 @@ mod contrast_tests {
         // Glass: 0 is solid, 1 the token's alpha, opaque base colour either way.
         let p = palette_for(false, &Prefs::default());
         assert_eq!(glass_fill(&p, Panel::Surface, 0.0), p.surface);
-        assert_eq!(glass_fill(&p, Panel::Sidebar, 1.0).a(), p.fx_glass_sidebar.a());
+        assert_eq!(
+            glass_fill(&p, Panel::Sidebar, 1.0).a(),
+            p.fx_glass_sidebar.a()
+        );
     }
 
     /// No text under 11 points (spec §2.2, #41).
@@ -2100,9 +2769,18 @@ mod contrast_tests {
         let parse = |h: &str| {
             let h = h.trim().trim_matches('"').trim_start_matches('#');
             let v = u32::from_str_radix(h, 16).unwrap_or_else(|_| panic!("bad colour {h}"));
-            if h.len() == 6 { hexa(v << 8 | 0xFF) } else { hexa(v) }
+            if h.len() == 6 {
+                hexa(v << 8 | 0xFF)
+            } else {
+                hexa(v)
+            }
         };
-        let list = |s: &str| s.split(',').filter(|x| !x.trim().is_empty()).map(parse).collect::<Vec<_>>();
+        let list = |s: &str| {
+            s.split(',')
+                .filter(|x| !x.trim().is_empty())
+                .map(parse)
+                .collect::<Vec<_>>()
+        };
         // The T table: `"bg/window": ["#F6F7F9", …],` between `T = {` and the closing `}`.
         let t_start = py.find("\nT = {").expect("tokens.py has a T table");
         let t_block = &py[t_start..t_start + py[t_start..].find("\n}").unwrap()];
@@ -2111,29 +2789,63 @@ mod contrast_tests {
         for c in row.captures_iter(t_block) {
             t.insert(c[1].to_string(), list(&c[2]));
         }
-        assert_eq!(t.len(), N_TOKENS + 1, "every token (and `desktop`) was read");
+        assert_eq!(
+            t.len(),
+            N_TOKENS + 1,
+            "every token (and `desktop`) was read"
+        );
         // The six themes, in the column order of `THEMES`.
         let themes = [LIGHT, DARK, MIDNIGHT, SEPIA, FOREST, HIGH_CONTRAST];
         for (i, pal) in themes.iter().enumerate() {
             for (name, c) in pal.tokens() {
-                let want = t.get(name).unwrap_or_else(|| panic!("{name} is not in tokens.py"))[i];
+                let want = t
+                    .get(name)
+                    .unwrap_or_else(|| panic!("{name} is not in tokens.py"))[i];
                 assert_eq!(c, want, "{:?} {name}", pal.theme);
             }
             // And `palette_for` gives the constant for each card.
             let (_, dark, color) = CARDS[i];
-            assert_eq!(palette_for(dark, &Prefs { color, accent: Accent::Blue, glow: 1.0, ..Prefs::default() }), *pal);
+            assert_eq!(
+                palette_for(
+                    dark,
+                    &Prefs {
+                        color,
+                        accent: Accent::Blue,
+                        glow: 1.0,
+                        ..Prefs::default()
+                    }
+                ),
+                *pal
+            );
         }
         // ACCENTS: `"Cyan": {"Light": [fill, on-fill, text, selected], "Dark": […]},`.
-        let acc = regex::Regex::new(r#""(\w+)":\s*\{"Light":\s*\[([^\]]*)\],\s*"Dark":\s*\[([^\]]*)\]\}"#).unwrap();
+        let acc = regex::Regex::new(
+            r#""(\w+)":\s*\{"Light":\s*\[([^\]]*)\],\s*"Dark":\s*\[([^\]]*)\]\}"#,
+        )
+        .unwrap();
         let mut seen = 0;
         for c in acc.captures_iter(py) {
-            let accent = Accent::ALL.into_iter().find(|a| format!("{a:?}") == c[1]).unwrap_or_else(|| panic!("unknown accent {}", &c[1]));
+            let accent = Accent::ALL
+                .into_iter()
+                .find(|a| format!("{a:?}") == c[1])
+                .unwrap_or_else(|| panic!("unknown accent {}", &c[1]));
             for (dark, col) in [(false, 2), (true, 3)] {
                 let v = list(&c[col]);
                 let a = accent.tokens(dark);
-                assert_eq!([a.fill, a.on_fill, a.text, a.selected], [v[0], v[1], v[2], v[3]], "{accent:?} dark={dark}");
+                assert_eq!(
+                    [a.fill, a.on_fill, a.text, a.selected],
+                    [v[0], v[1], v[2], v[3]],
+                    "{accent:?} dark={dark}"
+                );
                 // `accent_value()` of tokens.py for every token of the Default theme.
-                let pal = palette_for(dark, &Prefs { accent, glow: 1.0, ..Prefs::default() });
+                let pal = palette_for(
+                    dark,
+                    &Prefs {
+                        accent,
+                        glow: 1.0,
+                        ..Prefs::default()
+                    },
+                );
                 let col_i = if dark { 1 } else { 0 };
                 for (name, got) in pal.tokens() {
                     let want = match name {
@@ -2142,8 +2854,19 @@ mod contrast_tests {
                         "accent/text" => v[2],
                         "bg/selected" => v[3],
                         "focus/ring" if accent == Accent::Blue => t["focus/ring"][col_i],
-                        "focus/ring" => if dark { v[2] } else { v[0] },
-                        "fx/glow" => Color32::from_rgba_unmultiplied(v[0].r(), v[0].g(), v[0].b(), t["fx/glow"][col_i].a()),
+                        "focus/ring" => {
+                            if dark {
+                                v[2]
+                            } else {
+                                v[0]
+                            }
+                        }
+                        "fx/glow" => Color32::from_rgba_unmultiplied(
+                            v[0].r(),
+                            v[0].g(),
+                            v[0].b(),
+                            t["fx/glow"][col_i].a(),
+                        ),
                         _ => t[name][col_i],
                     };
                     assert_eq!(got, want, "{accent:?} dark={dark} {name}");
@@ -2173,11 +2896,24 @@ pub(crate) mod a11y_check {
     }
 
     pub fn input(events: Vec<egui::Event>) -> egui::RawInput {
-        egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), events, ..Default::default() }
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        }
     }
 
     pub fn tab() -> egui::RawInput {
-        input(vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }])
+        input(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }])
     }
 
     /// A context with AccessKit on, as eframe makes it when a screen reader asks.
@@ -2189,7 +2925,11 @@ pub(crate) mod a11y_check {
     }
 
     /// Run one frame; returns the tree's nodes and whether a focus ring was painted.
-    pub fn frame(ctx: &egui::Context, input: egui::RawInput, ui_fn: impl FnMut(&mut egui::Ui)) -> (Vec<Node>, bool) {
+    pub fn frame(
+        ctx: &egui::Context,
+        input: egui::RawInput,
+        ui_fn: impl FnMut(&mut egui::Ui),
+    ) -> (Vec<Node>, bool) {
         let mut out = ctx.run_ui(input, ui_fn);
         out.textures_delta.clear(); // nothing is painted in a test
         let nodes = out
@@ -2199,7 +2939,13 @@ pub(crate) mod a11y_check {
             .map(|u| {
                 u.nodes
                     .into_iter()
-                    .map(|(_, n)| Node { role: n.role(), label: n.label().map(str::to_string), selected: n.is_selected(), toggled: n.toggled(), expanded: n.is_expanded() })
+                    .map(|(_, n)| Node {
+                        role: n.role(),
+                        label: n.label().map(str::to_string),
+                        selected: n.is_selected(),
+                        toggled: n.toggled(),
+                        expanded: n.is_expanded(),
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -2210,8 +2956,12 @@ pub(crate) mod a11y_check {
 
     fn is_ring(s: &egui::Shape, color: Color32) -> bool {
         match s {
-            egui::Shape::Rect(r) => r.stroke.width == super::FOCUS_RING_W && r.stroke.color == color,
-            egui::Shape::Circle(c) => c.stroke.width == super::FOCUS_RING_W && c.stroke.color == color,
+            egui::Shape::Rect(r) => {
+                r.stroke.width == super::FOCUS_RING_W && r.stroke.color == color
+            }
+            egui::Shape::Circle(c) => {
+                c.stroke.width == super::FOCUS_RING_W && c.stroke.color == color
+            }
             egui::Shape::Vec(v) => v.iter().any(|s| is_ring(s, color)),
             _ => false,
         }
@@ -2219,7 +2969,10 @@ pub(crate) mod a11y_check {
 
     /// The node named `label`; fails with the whole tree when there is none.
     pub fn named<'a>(nodes: &'a [Node], label: &str) -> &'a Node {
-        nodes.iter().find(|n| n.label.as_deref() == Some(label)).unwrap_or_else(|| panic!("nothing is named {label:?} in {nodes:#?}"))
+        nodes
+            .iter()
+            .find(|n| n.label.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("nothing is named {label:?} in {nodes:#?}"))
     }
 }
 
@@ -2230,8 +2983,22 @@ mod a11y_tests {
     use eframe::egui::{self, accesskit::Role, accesskit::Toggled};
 
     /// A sidebar item read as a list item, as the Secrets and settings lists once drew theirs.
-    fn list_item(ui: &mut egui::Ui, current: bool, icon: crate::icons::Icon, label: &str) -> egui::Response {
-        w::sidebar_item(ui, &w::SidebarItem { icon: Some(icon), label, current, role: Some(Role::ListItem), ..Default::default() })
+    fn list_item(
+        ui: &mut egui::Ui,
+        current: bool,
+        icon: crate::icons::Icon,
+        label: &str,
+    ) -> egui::Response {
+        w::sidebar_item(
+            ui,
+            &w::SidebarItem {
+                icon: Some(icon),
+                label,
+                current,
+                role: Some(Role::ListItem),
+                ..Default::default()
+            },
+        )
     }
 
     /// #41 reproduced: before, a chip, a settings item or a ‹ › button painted on its own
@@ -2256,7 +3023,10 @@ mod a11y_tests {
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
         let all = named(&nodes, &format!("{}  12", crate::i18n::t("All")));
         assert_eq!((all.role, all.toggled), (Role::Button, Some(Toggled::True)));
-        assert_eq!(named(&nodes, &format!("{}  2", crate::i18n::t("Pinned"))).toggled, Some(Toggled::False));
+        assert_eq!(
+            named(&nodes, &format!("{}  2", crate::i18n::t("Pinned"))).toggled,
+            Some(Toggled::False)
+        );
         let card = named(&nodes, "Bank card");
         assert_eq!((card.role, card.selected), (Role::ListItem, Some(true)));
         assert_eq!(named(&nodes, "Wi-Fi").selected, Some(false));
@@ -2264,7 +3034,12 @@ mod a11y_tests {
         assert_eq!(named(&nodes, crate::i18n::t("Cancel")).role, Role::Button);
         assert_eq!(named(&nodes, "Delete").role, Role::Button);
         // No clickable thing in the tree is left without a name.
-        let nameless: Vec<_> = nodes.iter().filter(|n| matches!(n.role, Role::Button | Role::ListItem | Role::Tab) && n.label.is_none()).collect();
+        let nameless: Vec<_> = nodes
+            .iter()
+            .filter(|n| {
+                matches!(n.role, Role::Button | Role::ListItem | Role::Tab) && n.label.is_none()
+            })
+            .collect();
         assert!(nameless.is_empty(), "nameless controls: {nameless:#?}");
     }
 
@@ -2288,7 +3063,10 @@ mod a11y_tests {
             frame(&ctx, tab(), &mut draw);
             let (_, ring) = frame(&ctx, input(vec![]), &mut draw);
             assert!(ring, "the focused control shows its ring");
-            order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
+            order.push(
+                ctx.memory(|m| m.focused())
+                    .expect("Tab gave the focus to something"),
+            );
         }
         assert_eq!(order, ids, "Tab follows the layout");
     }

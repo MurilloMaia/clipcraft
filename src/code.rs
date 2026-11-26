@@ -39,9 +39,27 @@ pub enum Lang {
 
 impl Lang {
     pub const ALL: [Lang; 21] = [
-        Lang::Python, Lang::JavaScript, Lang::TypeScript, Lang::Json, Lang::Sql, Lang::Shell, Lang::Rust, Lang::Go,
-        Lang::Java, Lang::C, Lang::Cpp, Lang::CSharp, Lang::Swift, Lang::Kotlin, Lang::Php, Lang::Ruby, Lang::Html,
-        Lang::Css, Lang::Yaml, Lang::Toml, Lang::Markdown,
+        Lang::Python,
+        Lang::JavaScript,
+        Lang::TypeScript,
+        Lang::Json,
+        Lang::Sql,
+        Lang::Shell,
+        Lang::Rust,
+        Lang::Go,
+        Lang::Java,
+        Lang::C,
+        Lang::Cpp,
+        Lang::CSharp,
+        Lang::Swift,
+        Lang::Kotlin,
+        Lang::Php,
+        Lang::Ruby,
+        Lang::Html,
+        Lang::Css,
+        Lang::Yaml,
+        Lang::Toml,
+        Lang::Markdown,
     ];
 
     pub fn name(self) -> &'static str {
@@ -111,7 +129,18 @@ impl Lang {
     fn braces(self) -> bool {
         matches!(
             self,
-            Lang::JavaScript | Lang::TypeScript | Lang::Rust | Lang::Go | Lang::Java | Lang::C | Lang::Cpp | Lang::CSharp | Lang::Swift | Lang::Kotlin | Lang::Php | Lang::Css
+            Lang::JavaScript
+                | Lang::TypeScript
+                | Lang::Rust
+                | Lang::Go
+                | Lang::Java
+                | Lang::C
+                | Lang::Cpp
+                | Lang::CSharp
+                | Lang::Swift
+                | Lang::Kotlin
+                | Lang::Php
+                | Lang::Css
         )
     }
 
@@ -135,30 +164,360 @@ impl Lang {
 
     fn keywords(self) -> &'static [&'static str] {
         match self {
-            Lang::Python => &["and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "match", "case"],
-            Lang::JavaScript | Lang::TypeScript => &["async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else", "export", "extends", "finally", "for", "from", "function", "if", "import", "in", "instanceof", "let", "new", "of", "return", "static", "super", "switch", "this", "throw", "try", "typeof", "var", "void", "while", "yield", "interface", "type", "enum", "implements", "readonly", "public", "private", "protected", "as"],
-            Lang::Sql => &["select", "from", "where", "and", "or", "not", "insert", "into", "values", "update", "set", "delete", "create", "table", "alter", "drop", "index", "view", "join", "inner", "left", "right", "full", "outer", "cross", "on", "group", "by", "order", "having", "limit", "offset", "union", "all", "distinct", "as", "in", "is", "null", "like", "between", "exists", "case", "when", "then", "else", "end", "asc", "desc", "primary", "key", "foreign", "references", "default", "with", "returning"],
-            Lang::Shell => &["if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until", "case", "esac", "function", "return", "export", "local", "readonly", "exit", "echo", "cd", "set", "unset", "source"],
-            Lang::Rust => &["as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "type", "unsafe", "use", "where", "while"],
-            Lang::Go => &["break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct", "switch", "type", "var"],
-            Lang::Java | Lang::CSharp | Lang::Kotlin | Lang::Swift => &["abstract", "as", "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum", "extends", "final", "finally", "for", "fun", "func", "guard", "if", "implements", "import", "in", "interface", "internal", "is", "let", "namespace", "new", "object", "override", "package", "private", "protected", "public", "return", "static", "struct", "super", "switch", "this", "throw", "throws", "try", "using", "val", "var", "void", "when", "while"],
-            Lang::C | Lang::Cpp => &["auto", "break", "case", "class", "const", "continue", "default", "delete", "do", "else", "enum", "extern", "for", "goto", "if", "inline", "namespace", "new", "private", "protected", "public", "return", "sizeof", "static", "struct", "switch", "template", "this", "throw", "try", "typedef", "union", "using", "virtual", "void", "volatile", "while", "#include", "#define"],
-            Lang::Php => &["abstract", "as", "break", "case", "catch", "class", "const", "continue", "default", "do", "echo", "else", "elseif", "extends", "final", "finally", "fn", "for", "foreach", "function", "if", "implements", "interface", "namespace", "new", "private", "protected", "public", "return", "static", "switch", "throw", "trait", "try", "use", "var", "while"],
-            Lang::Ruby => &["alias", "and", "begin", "break", "case", "class", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "in", "module", "next", "not", "or", "redo", "rescue", "retry", "return", "self", "super", "then", "unless", "until", "when", "while", "yield", "require"],
-            Lang::Css => &["important", "media", "import", "keyframes", "from", "to", "and", "not", "only"],
+            Lang::Python => &[
+                "and", "as", "assert", "async", "await", "break", "class", "continue", "def",
+                "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
+                "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return",
+                "try", "while", "with", "yield", "match", "case",
+            ],
+            Lang::JavaScript | Lang::TypeScript => &[
+                "async",
+                "await",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "delete",
+                "do",
+                "else",
+                "export",
+                "extends",
+                "finally",
+                "for",
+                "from",
+                "function",
+                "if",
+                "import",
+                "in",
+                "instanceof",
+                "let",
+                "new",
+                "of",
+                "return",
+                "static",
+                "super",
+                "switch",
+                "this",
+                "throw",
+                "try",
+                "typeof",
+                "var",
+                "void",
+                "while",
+                "yield",
+                "interface",
+                "type",
+                "enum",
+                "implements",
+                "readonly",
+                "public",
+                "private",
+                "protected",
+                "as",
+            ],
+            Lang::Sql => &[
+                "select",
+                "from",
+                "where",
+                "and",
+                "or",
+                "not",
+                "insert",
+                "into",
+                "values",
+                "update",
+                "set",
+                "delete",
+                "create",
+                "table",
+                "alter",
+                "drop",
+                "index",
+                "view",
+                "join",
+                "inner",
+                "left",
+                "right",
+                "full",
+                "outer",
+                "cross",
+                "on",
+                "group",
+                "by",
+                "order",
+                "having",
+                "limit",
+                "offset",
+                "union",
+                "all",
+                "distinct",
+                "as",
+                "in",
+                "is",
+                "null",
+                "like",
+                "between",
+                "exists",
+                "case",
+                "when",
+                "then",
+                "else",
+                "end",
+                "asc",
+                "desc",
+                "primary",
+                "key",
+                "foreign",
+                "references",
+                "default",
+                "with",
+                "returning",
+            ],
+            Lang::Shell => &[
+                "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
+                "case", "esac", "function", "return", "export", "local", "readonly", "exit",
+                "echo", "cd", "set", "unset", "source",
+            ],
+            Lang::Rust => &[
+                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+                "enum", "extern", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
+                "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
+                "trait", "type", "unsafe", "use", "where", "while",
+            ],
+            Lang::Go => &[
+                "break",
+                "case",
+                "chan",
+                "const",
+                "continue",
+                "default",
+                "defer",
+                "else",
+                "fallthrough",
+                "for",
+                "func",
+                "go",
+                "goto",
+                "if",
+                "import",
+                "interface",
+                "map",
+                "package",
+                "range",
+                "return",
+                "select",
+                "struct",
+                "switch",
+                "type",
+                "var",
+            ],
+            Lang::Java | Lang::CSharp | Lang::Kotlin | Lang::Swift => &[
+                "abstract",
+                "as",
+                "async",
+                "await",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "do",
+                "else",
+                "enum",
+                "extends",
+                "final",
+                "finally",
+                "for",
+                "fun",
+                "func",
+                "guard",
+                "if",
+                "implements",
+                "import",
+                "in",
+                "interface",
+                "internal",
+                "is",
+                "let",
+                "namespace",
+                "new",
+                "object",
+                "override",
+                "package",
+                "private",
+                "protected",
+                "public",
+                "return",
+                "static",
+                "struct",
+                "super",
+                "switch",
+                "this",
+                "throw",
+                "throws",
+                "try",
+                "using",
+                "val",
+                "var",
+                "void",
+                "when",
+                "while",
+            ],
+            Lang::C | Lang::Cpp => &[
+                "auto",
+                "break",
+                "case",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "delete",
+                "do",
+                "else",
+                "enum",
+                "extern",
+                "for",
+                "goto",
+                "if",
+                "inline",
+                "namespace",
+                "new",
+                "private",
+                "protected",
+                "public",
+                "return",
+                "sizeof",
+                "static",
+                "struct",
+                "switch",
+                "template",
+                "this",
+                "throw",
+                "try",
+                "typedef",
+                "union",
+                "using",
+                "virtual",
+                "void",
+                "volatile",
+                "while",
+                "#include",
+                "#define",
+            ],
+            Lang::Php => &[
+                "abstract",
+                "as",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "do",
+                "echo",
+                "else",
+                "elseif",
+                "extends",
+                "final",
+                "finally",
+                "fn",
+                "for",
+                "foreach",
+                "function",
+                "if",
+                "implements",
+                "interface",
+                "namespace",
+                "new",
+                "private",
+                "protected",
+                "public",
+                "return",
+                "static",
+                "switch",
+                "throw",
+                "trait",
+                "try",
+                "use",
+                "var",
+                "while",
+            ],
+            Lang::Ruby => &[
+                "alias", "and", "begin", "break", "case", "class", "def", "do", "else", "elsif",
+                "end", "ensure", "for", "if", "in", "module", "next", "not", "or", "redo",
+                "rescue", "retry", "return", "self", "super", "then", "unless", "until", "when",
+                "while", "yield", "require",
+            ],
+            Lang::Css => &[
+                "important",
+                "media",
+                "import",
+                "keyframes",
+                "from",
+                "to",
+                "and",
+                "not",
+                "only",
+            ],
             _ => &[],
         }
     }
 
     fn constants(self) -> &'static [&'static str] {
         match self {
-            Lang::Python => &["True", "False", "None", "self", "print", "len", "range", "str", "int", "float", "list", "dict", "set", "tuple", "open"],
-            Lang::Json | Lang::JavaScript | Lang::TypeScript => &["true", "false", "null", "undefined", "NaN", "console", "string", "number", "boolean", "any", "Promise"],
+            Lang::Python => &[
+                "True", "False", "None", "self", "print", "len", "range", "str", "int", "float",
+                "list", "dict", "set", "tuple", "open",
+            ],
+            Lang::Json | Lang::JavaScript | Lang::TypeScript => &[
+                "true",
+                "false",
+                "null",
+                "undefined",
+                "NaN",
+                "console",
+                "string",
+                "number",
+                "boolean",
+                "any",
+                "Promise",
+            ],
             Lang::Yaml | Lang::Toml => &["true", "false", "null", "yes", "no"],
-            Lang::Sql => &["true", "false", "int", "integer", "text", "varchar", "boolean", "date", "timestamp", "count", "sum", "avg", "min", "max", "coalesce"],
-            Lang::Rust => &["true", "false", "None", "Some", "Ok", "Err", "String", "Vec", "Option", "Result", "u8", "u16", "u32", "u64", "usize", "i32", "i64", "f32", "f64", "bool", "str"],
-            Lang::Go => &["true", "false", "nil", "string", "int", "int64", "float64", "bool", "error", "byte"],
-            _ => &["true", "false", "null", "nil", "int", "float", "double", "bool", "boolean", "string", "String", "char", "long"],
+            Lang::Sql => &[
+                "true",
+                "false",
+                "int",
+                "integer",
+                "text",
+                "varchar",
+                "boolean",
+                "date",
+                "timestamp",
+                "count",
+                "sum",
+                "avg",
+                "min",
+                "max",
+                "coalesce",
+            ],
+            Lang::Rust => &[
+                "true", "false", "None", "Some", "Ok", "Err", "String", "Vec", "Option", "Result",
+                "u8", "u16", "u32", "u64", "usize", "i32", "i64", "f32", "f64", "bool", "str",
+            ],
+            Lang::Go => &[
+                "true", "false", "nil", "string", "int", "int64", "float64", "bool", "error",
+                "byte",
+            ],
+            _ => &[
+                "true", "false", "null", "nil", "int", "float", "double", "bool", "boolean",
+                "string", "String", "char", "long",
+            ],
         }
     }
 
@@ -178,17 +537,36 @@ pub fn detect(text: &str) -> Option<Lang> {
     let lower = t.to_lowercase();
     let first = lower.lines().next().unwrap_or("").trim().to_string();
     let has = |s: &str| lower.contains(s);
-    if (t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<serde_json::Value>(t).is_ok() {
+    if (t.starts_with('{') || t.starts_with('['))
+        && serde_json::from_str::<serde_json::Value>(t).is_ok()
+    {
         return Some(Lang::Json);
     }
     if first.starts_with("#!") {
-        return Some(if first.contains("python") { Lang::Python } else { Lang::Shell });
+        return Some(if first.contains("python") {
+            Lang::Python
+        } else {
+            Lang::Shell
+        });
     }
-    if first.starts_with("<!doctype") || first.starts_with("<html") || (t.starts_with('<') && has("</") && has(">")) {
+    if first.starts_with("<!doctype")
+        || first.starts_with("<html")
+        || (t.starts_with('<') && has("</") && has(">"))
+    {
         return Some(Lang::Html);
     }
-    let sql_start = ["select ", "insert into", "update ", "delete from", "create table", "alter table", "with "];
-    if sql_start.iter().any(|s| lower.starts_with(s)) && (has(" from ") || has(" set ") || has(" values") || has("table")) {
+    let sql_start = [
+        "select ",
+        "insert into",
+        "update ",
+        "delete from",
+        "create table",
+        "alter table",
+        "with ",
+    ];
+    if sql_start.iter().any(|s| lower.starts_with(s))
+        && (has(" from ") || has(" set ") || has(" values") || has("table"))
+    {
         return Some(Lang::Sql);
     }
     if has("fn ") && (has("let ") || has("->") || has("impl ") || has("pub ")) {
@@ -197,13 +575,21 @@ pub fn detect(text: &str) -> Option<Lang> {
     if has("package ") && has("func ") {
         return Some(Lang::Go);
     }
-    if (has("def ") || has("import ") || has("print(")) && (has(":\n") || t.ends_with(':') || has("import ") || has("print(")) && !has("{") {
+    if (has("def ") || has("import ") || has("print("))
+        && (has(":\n") || t.ends_with(':') || has("import ") || has("print("))
+        && !has("{")
+    {
         return Some(Lang::Python);
     }
     if has("interface ") && has(": ") && (has("string") || has("number")) {
         return Some(Lang::TypeScript);
     }
-    if has("function ") || has("=> ") || has("const ") || has("console.log") || has("let ") && has(";") {
+    if has("function ")
+        || has("=> ")
+        || has("const ")
+        || has("console.log")
+        || has("let ") && has(";")
+    {
         return Some(Lang::JavaScript);
     }
     if has("public class ") || has("system.out.println") {
@@ -215,14 +601,28 @@ pub fn detect(text: &str) -> Option<Lang> {
     if has("{") && has("}") && has(":") && has(";") && !has("(") {
         return Some(Lang::Css);
     }
-    let shell = ["git ", "cd ", "npm ", "cargo ", "brew ", "sudo ", "curl ", "docker ", "ls ", "echo ", "export ", "pip ", "ssh ", "kubectl ", "make "];
+    let shell = [
+        "git ", "cd ", "npm ", "cargo ", "brew ", "sudo ", "curl ", "docker ", "ls ", "echo ",
+        "export ", "pip ", "ssh ", "kubectl ", "make ",
+    ];
     if shell.iter().any(|s| first.starts_with(s)) || (first.starts_with("$ ")) {
         return Some(Lang::Shell);
     }
-    if t.lines().count() > 1 && t.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#') || l.contains(": ") || l.trim_end().ends_with(':') || l.trim_start().starts_with("- ")) {
+    if t.lines().count() > 1
+        && t.lines().all(|l| {
+            l.trim().is_empty()
+                || l.trim_start().starts_with('#')
+                || l.contains(": ")
+                || l.trim_end().ends_with(':')
+                || l.trim_start().starts_with("- ")
+        })
+    {
         return Some(Lang::Yaml);
     }
-    if t.lines().any(|l| l.starts_with("# ") || l.starts_with("## ")) && t.lines().count() > 1 {
+    if t.lines()
+        .any(|l| l.starts_with("# ") || l.starts_with("## "))
+        && t.lines().count() > 1
+    {
         return Some(Lang::Markdown);
     }
     None
@@ -266,7 +666,10 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
         // Comments.
         if let Some((open, close)) = lang.block_comment() {
             if starts(i, open) {
-                let end = code[i + open.len()..].find(close).map(|k| i + open.len() + k + close.len()).unwrap_or(n);
+                let end = code[i + open.len()..]
+                    .find(close)
+                    .map(|k| i + open.len() + k + close.len())
+                    .unwrap_or(n);
                 push(Tok::Comment, i..end);
                 i = end;
                 continue;
@@ -292,7 +695,12 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
                     continue;
                 }
                 if triple {
-                    if j + 2 < n + 0 && b[j] == c && j + 2 <= n - 1 && b[j + 1] == c && b[j + 2] == c {
+                    if j + 2 < n + 0
+                        && b[j] == c
+                        && j + 2 <= n - 1
+                        && b[j + 1] == c
+                        && b[j + 2] == c
+                    {
                         j += 3;
                         closed = true;
                         break;
@@ -323,7 +731,8 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
             continue;
         }
         // Numbers.
-        if c.is_ascii_digit() && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
+        if c.is_ascii_digit() && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'))
+        {
             let mut j = i;
             while j < n && (b[j].is_ascii_alphanumeric() || b[j] == b'.' || b[j] == b'_') {
                 j += 1;
@@ -339,12 +748,18 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
                 j += 1;
             }
             let word = &code[i..j];
-            let probe = if lang.case_insensitive() { word.to_lowercase() } else { word.to_string() };
+            let probe = if lang.case_insensitive() {
+                word.to_lowercase()
+            } else {
+                word.to_string()
+            };
             let tok = if lang.keywords().contains(&probe.as_str()) {
                 Tok::Keyword
             } else if lang.constants().contains(&probe.as_str()) {
                 Tok::Constant
-            } else if matches!(lang, Lang::Yaml | Lang::Toml) && code[j..].starts_with(':') || (lang == Lang::Toml && code[j..].trim_start().starts_with('=')) {
+            } else if matches!(lang, Lang::Yaml | Lang::Toml) && code[j..].starts_with(':')
+                || (lang == Lang::Toml && code[j..].trim_start().starts_with('='))
+            {
                 Tok::Key
             } else {
                 Tok::Plain
@@ -377,7 +792,12 @@ pub fn highlight(code: &str, lang: Lang, pal: &Pal, size: f32, wrap_width: f32) 
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
     let font = FontId::monospace(size);
-    let fmt = |color: Color32, italics: bool| TextFormat { font_id: font.clone(), color, italics, ..Default::default() };
+    let fmt = |color: Color32, italics: bool| TextFormat {
+        font_id: font.clone(),
+        color,
+        italics,
+        ..Default::default()
+    };
     if code.len() > MAX_HIGHLIGHT {
         job.append(code, 0.0, fmt(pal.text_secondary, false));
         return job;
@@ -414,9 +834,15 @@ fn tidy_lines(code: &str, indent: usize, expand_tabs: bool) -> String {
         }
         blank = 0;
         if expand_tabs {
-            let lead: String = trimmed.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+            let lead: String = trimmed
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect();
             let rest = &trimmed[lead.len()..];
-            let spaces: usize = lead.chars().map(|c| if c == '\t' { indent } else { 1 }).sum();
+            let spaces: usize = lead
+                .chars()
+                .map(|c| if c == '\t' { indent } else { 1 })
+                .sum();
             out.push(format!("{}{}", " ".repeat(spaces), rest));
         } else {
             out.push(trimmed.to_string());
@@ -520,8 +946,28 @@ fn format_sql(code: &str, indent: usize) -> String {
         }
     }
     let clauses = [
-        "SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "OFFSET", "UNION ALL", "UNION", "INSERT INTO", "VALUES", "UPDATE", "SET", "DELETE FROM",
-        "LEFT JOIN", "RIGHT JOIN", "INNER JOIN", "FULL JOIN", "CROSS JOIN", "JOIN", "RETURNING",
+        "SELECT",
+        "FROM",
+        "WHERE",
+        "GROUP BY",
+        "ORDER BY",
+        "HAVING",
+        "LIMIT",
+        "OFFSET",
+        "UNION ALL",
+        "UNION",
+        "INSERT INTO",
+        "VALUES",
+        "UPDATE",
+        "SET",
+        "DELETE FROM",
+        "LEFT JOIN",
+        "RIGHT JOIN",
+        "INNER JOIN",
+        "FULL JOIN",
+        "CROSS JOIN",
+        "JOIN",
+        "RETURNING",
     ];
     let pad = " ".repeat(indent);
     let mut out = String::new();
@@ -535,10 +981,16 @@ fn format_sql(code: &str, indent: usize) -> String {
             rest = &rest[end..];
             continue;
         }
-        let at_word_start = out.is_empty() || out.ends_with(' ') || out.ends_with('\n') || out.ends_with('(');
+        let at_word_start =
+            out.is_empty() || out.ends_with(' ') || out.ends_with('\n') || out.ends_with('(');
         if at_word_start {
             for c in clauses {
-                if rest.starts_with(c) && rest[c.len()..].chars().next().is_none_or(|ch| !ch.is_alphanumeric() && ch != '_') {
+                if rest.starts_with(c)
+                    && rest[c.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
+                {
                     let trimmed = out.trim_end().len();
                     out.truncate(trimmed);
                     if !out.is_empty() {
@@ -565,7 +1017,10 @@ fn format_sql(code: &str, indent: usize) -> String {
         out.push(ch);
         rest = &rest[ch.len_utf8()..];
     }
-    out.lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")
+    out.lines()
+        .map(|l| l.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The standard formatter. `indent` is the number of spaces per level.
@@ -588,10 +1043,16 @@ mod tests {
     #[test]
     fn detects_common_languages() {
         assert_eq!(detect(r#"{"a": 1, "b": [true, null]}"#), Some(Lang::Json));
-        assert_eq!(detect("SELECT name FROM users WHERE active = 1"), Some(Lang::Sql));
+        assert_eq!(
+            detect("SELECT name FROM users WHERE active = 1"),
+            Some(Lang::Sql)
+        );
         assert_eq!(detect("def main():\n    print('hi')"), Some(Lang::Python));
         assert_eq!(detect("fn main() {\n    let x = 1;\n}"), Some(Lang::Rust));
-        assert_eq!(detect("const add = (a, b) => a + b;"), Some(Lang::JavaScript));
+        assert_eq!(
+            detect("const add = (a, b) => a + b;"),
+            Some(Lang::JavaScript)
+        );
         assert_eq!(detect("git commit -m \"Fix\""), Some(Lang::Shell));
         assert_eq!(detect("<div class=\"a\">hi</div>"), Some(Lang::Html));
         assert_eq!(detect("Meeting notes: move the review to Thursday."), None);
@@ -624,27 +1085,60 @@ mod tests {
         // JSON keys are told apart from values.
         let j = r#"{"name": "x"}"#;
         let jt = tokenize(j, Lang::Json);
-        assert!(jt.iter().any(|(t, r)| *t == Tok::Key && &j[r.clone()] == "\"name\""));
-        assert!(jt.iter().any(|(t, r)| *t == Tok::Str && &j[r.clone()] == "\"x\""));
+        assert!(
+            jt.iter()
+                .any(|(t, r)| *t == Tok::Key && &j[r.clone()] == "\"name\"")
+        );
+        assert!(
+            jt.iter()
+                .any(|(t, r)| *t == Tok::Str && &j[r.clone()] == "\"x\"")
+        );
     }
 
     #[test]
     fn formats_json_sql_and_braces() {
-        assert_eq!(format(r#"{"b":1,"a":[true,null]}"#, Lang::Json, 2).unwrap(), "{\n  \"b\": 1,\n  \"a\": [\n    true,\n    null\n  ]\n}");
+        assert_eq!(
+            format(r#"{"b":1,"a":[true,null]}"#, Lang::Json, 2).unwrap(),
+            "{\n  \"b\": 1,\n  \"a\": [\n    true,\n    null\n  ]\n}"
+        );
         assert!(format("{not json", Lang::Json, 2).is_err());
         assert_eq!(
-            format("select name, email from users where active = 1 and age > 18 order by name", Lang::Sql, 4).unwrap(),
+            format(
+                "select name, email from users where active = 1 and age > 18 order by name",
+                Lang::Sql,
+                4
+            )
+            .unwrap(),
             "SELECT name, email\nFROM users\nWHERE active = 1\n    AND age > 18\nORDER BY name"
         );
         // Words inside a string are left alone.
-        assert_eq!(format("select 'from where' from t", Lang::Sql, 2).unwrap(), "SELECT 'from where'\nFROM t");
         assert_eq!(
-            format("function f(a){\nif(a){\nreturn [1,\n2];\n}\n}", Lang::JavaScript, 2).unwrap(),
+            format("select 'from where' from t", Lang::Sql, 2).unwrap(),
+            "SELECT 'from where'\nFROM t"
+        );
+        assert_eq!(
+            format(
+                "function f(a){\nif(a){\nreturn [1,\n2];\n}\n}",
+                Lang::JavaScript,
+                2
+            )
+            .unwrap(),
             "function f(a){\n  if(a){\n    return [1,\n      2];\n  }\n}"
         );
         // A brace inside a string or comment doesn't change the indent.
-        assert_eq!(format("a {\nb = \"}\"; // }\nc\n}", Lang::Rust, 4).unwrap(), "a {\n    b = \"}\"; // }\n    c\n}");
+        assert_eq!(
+            format("a {\nb = \"}\"; // }\nc\n}", Lang::Rust, 4).unwrap(),
+            "a {\n    b = \"}\"; // }\n    c\n}"
+        );
         // Python keeps its indentation; only spaces at line ends and extra blank lines go.
-        assert_eq!(format("def f():   \n\tx = 1\n\n\n\n    return x  \n", Lang::Python, 4).unwrap(), "def f():\n    x = 1\n\n    return x");
+        assert_eq!(
+            format(
+                "def f():   \n\tx = 1\n\n\n\n    return x  \n",
+                Lang::Python,
+                4
+            )
+            .unwrap(),
+            "def f():\n    x = 1\n\n    return x"
+        );
     }
 }

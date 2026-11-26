@@ -13,7 +13,10 @@ use crate::icons::Icon;
 use crate::store::{self, Clip, ClipData, Folder, now_secs};
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self, BadgeKind, Kind, MenuFlags, TileKind};
-use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, pos2, vec2,
+};
 
 /// Space between the action row's buttons and between the panel's blocks.
 pub const GAP: f32 = 8.0;
@@ -33,7 +36,9 @@ fn width_id() -> egui::Id {
 /// a narrow window), kept between `shell::detail_size`'s bounds.
 pub fn panel_width(ctx: &egui::Context, width: f32) -> f32 {
     let (default, min, max) = crate::shell::detail_size(width);
-    ctx.data_mut(|d| d.get_persisted::<f32>(width_id())).unwrap_or(default).clamp(min, max.max(min))
+    ctx.data_mut(|d| d.get_persisted::<f32>(width_id()))
+        .unwrap_or(default)
+        .clamp(min, max.max(min))
 }
 
 /// Take the detail panel's place at the right of `ui` (its fill and the hairline on its left),
@@ -52,7 +57,12 @@ pub fn reserve(ui: &mut Ui, id: &str) -> Rect {
 /// scrolling when it is taller than the room above the shortcut strip. Then the drag handle on
 /// its left edge.
 pub fn contents<R>(ui: &mut Ui, rect: Rect, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(id));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min))
+            .id_salt(id),
+    );
     child.shrink_clip_rect(rect);
     let r = egui::ScrollArea::vertical()
         .id_salt((id, "scroll"))
@@ -78,12 +88,23 @@ pub fn contents<R>(ui: &mut Ui, rect: Rect, id: &str, add: impl FnOnce(&mut Ui) 
 /// from the list straight to the panel's buttons).
 fn resize_handle(ui: &mut Ui, panel: Rect) {
     let ctx = ui.ctx().clone();
-    let handle = Rect::from_center_size(pos2(panel.left(), panel.center().y), vec2(6.0, panel.height()));
-    let resp = ui.interact(handle, egui::Id::unique("detail-panel-resize"), Sense::DRAG | Sense::HOVER);
+    let handle = Rect::from_center_size(
+        pos2(panel.left(), panel.center().y),
+        vec2(6.0, panel.height()),
+    );
+    let resp = ui.interact(
+        handle,
+        egui::Id::unique("detail-panel-resize"),
+        Sense::DRAG | Sense::HOVER,
+    );
     if resp.hovered() || resp.dragged() {
         ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         let pal = th::pal(&ctx);
-        ui.painter().with_clip_rect(handle.expand(1.0)).vline(panel.left(), panel.y_range(), Stroke::new(2.0, pal.accent_fill));
+        ui.painter().with_clip_rect(handle.expand(1.0)).vline(
+            panel.left(),
+            panel.y_range(),
+            Stroke::new(2.0, pal.accent_fill),
+        );
     }
     if let (true, Some(p)) = (resp.dragged(), resp.interact_pointer_pos()) {
         let (_, min, max) = crate::shell::detail_size(ctx.content_rect().width());
@@ -143,26 +164,42 @@ pub(crate) struct RowPress {
 /// neutral icon that turns danger on hover). In a narrow panel Delete, then the second use
 /// button, move into More actions. `more` adds the item's own actions to that menu; `delete` is
 /// what Delete is called ("Delete", "Remove from history").
-pub(crate) fn action_row(ui: &mut Ui, auto_paste: bool, pinned: bool, delete: &str, more: impl FnOnce(&mut Ui)) -> RowPress {
+pub(crate) fn action_row(
+    ui: &mut Ui,
+    auto_paste: bool,
+    pinned: bool,
+    delete: &str,
+    more: impl FnOnce(&mut Ui),
+) -> RowPress {
     let t = crate::i18n::t;
     let mut press = RowPress::default();
     let fit = row_fit_in(ui, ui.available_width(), auto_paste);
     let pal = th::pal(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
-        if widgets::button(ui, Kind::Primary, enter_label(auto_paste)).hint("", "⏎").clicked() {
+        if widgets::button(ui, Kind::Primary, enter_label(auto_paste))
+            .hint("", "⏎")
+            .clicked()
+        {
             press.how = Some(How::Use);
         }
         if fit >= RowFit::NoDelete {
             let (label, how) = second_use(auto_paste);
             let r = widgets::button(ui, Kind::Secondary, label);
-            let r = if auto_paste { r.hint("⌘", "⏎").on_hover_text(t("Copy it without pasting")) } else { r.on_hover_text(t("Copy, step aside and paste into the app you were using")) };
+            let r = if auto_paste {
+                r.hint("⌘", "⏎").on_hover_text(t("Copy it without pasting"))
+            } else {
+                r.on_hover_text(t("Copy, step aside and paste into the app you were using"))
+            };
             if r.clicked() {
                 press.how = Some(how);
             }
         }
         let pin = if pinned { "Unpin" } else { "Pin" };
-        if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false).hint("⌘", "P").clicked() {
+        if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false)
+            .hint("⌘", "P")
+            .clicked()
+        {
             press.pin = true;
         }
         let button = widgets::icon_button(ui, Icon::More, "More actions");
@@ -177,7 +214,15 @@ pub(crate) fn action_row(ui: &mut Ui, auto_paste: bool, pinned: bool, delete: &s
                     let (label, second) = second_use(auto_paste);
                     let keys = auto_paste.then(|| th::sc("⌘", "⏎"));
                     let icon = if auto_paste { Icon::Copy } else { Icon::Paste };
-                    if widgets::menu_item(ui, Some(icon), label, keys.as_deref(), MenuFlags::default()).clicked() {
+                    if widgets::menu_item(
+                        ui,
+                        Some(icon),
+                        label,
+                        keys.as_deref(),
+                        MenuFlags::default(),
+                    )
+                    .clicked()
+                    {
                         press.how = Some(second);
                         ui.close();
                     }
@@ -186,7 +231,18 @@ pub(crate) fn action_row(ui: &mut Ui, auto_paste: bool, pinned: bool, delete: &s
                 more(ui);
                 if fit < RowFit::All {
                     widgets::menu_separator(ui);
-                    if widgets::menu_item(ui, Some(Icon::Trash), delete, Some(&th::sc("⌘", "⌫")), MenuFlags { danger: true, ..Default::default() }).clicked() {
+                    if widgets::menu_item(
+                        ui,
+                        Some(Icon::Trash),
+                        delete,
+                        Some(&th::sc("⌘", "⌫")),
+                        MenuFlags {
+                            danger: true,
+                            ..Default::default()
+                        },
+                    )
+                    .clicked()
+                    {
                         press.delete = true;
                         ui.close();
                     }
@@ -194,7 +250,10 @@ pub(crate) fn action_row(ui: &mut Ui, auto_paste: bool, pinned: bool, delete: &s
             });
         if fit == RowFit::All {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button_with(ui, Icon::Trash, delete, false, true).hint("⌘", "⌫").clicked() {
+                if widgets::icon_button_with(ui, Icon::Trash, delete, false, true)
+                    .hint("⌘", "⌫")
+                    .clicked()
+                {
                     press.delete = true;
                 }
             });
@@ -223,13 +282,28 @@ pub fn paint_tile(p: &egui::Painter, rect: Rect, tile: &Tile) {
             // The middle square of the picture, so it fills the tile without stretching.
             let sz = tex.size_vec2();
             let side = sz.x.min(sz.y).max(1.0);
-            let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(side / sz.x.max(1.0), side / sz.y.max(1.0)));
-            p.add(egui::epaint::RectShape::filled(rect, r, Color32::WHITE).with_texture(tex.id(), uv));
-            p.rect_stroke(rect, r, Stroke::new(1.0, pal.border_subtle), StrokeKind::Inside);
+            let uv = Rect::from_center_size(
+                pos2(0.5, 0.5),
+                vec2(side / sz.x.max(1.0), side / sz.y.max(1.0)),
+            );
+            p.add(
+                egui::epaint::RectShape::filled(rect, r, Color32::WHITE).with_texture(tex.id(), uv),
+            );
+            p.rect_stroke(
+                rect,
+                r,
+                Stroke::new(1.0, pal.border_subtle),
+                StrokeKind::Inside,
+            );
         }
         Tile::Swatch(c) => {
             p.rect_filled(rect, r, *c);
-            p.rect_stroke(rect, r, Stroke::new(1.0, pal.border_subtle), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                r,
+                Stroke::new(1.0, pal.border_subtle),
+                StrokeKind::Inside,
+            );
         }
     }
 }
@@ -237,19 +311,48 @@ pub fn paint_tile(p: &egui::Painter, rect: Rect, tile: &Tile) {
 /// The header: the tile, the title (`Heading`, cut with "…") and one badge at the right.
 pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badge: Option<(&str, BadgeKind)>) {
     let pal = th::pal(ui.ctx());
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
-    let t = Rect::from_min_size(pos2(row.left(), row.center().y - tok::TILE / 2.0), Vec2::splat(tok::TILE));
+    let (row, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
+    let t = Rect::from_min_size(
+        pos2(row.left(), row.center().y - tok::TILE / 2.0),
+        Vec2::splat(tok::TILE),
+    );
     paint_tile(ui.painter(), t, tile);
     let mut right = row.right();
     if let Some((text, kind)) = badge {
-        let w = ui.painter().layout_no_wrap(text.to_string(), th::font_at(ui.ctx(), Step::Caption, Weight::Medium), pal.text_primary).size().x + 16.0;
-        let b = Rect::from_min_size(pos2(row.right() - w, row.center().y - tok::BADGE_H / 2.0), vec2(w, tok::BADGE_H));
-        ui.scope_builder(UiBuilder::new().max_rect(b), |ui| widgets::badge(ui, text, kind));
+        let w = ui
+            .painter()
+            .layout_no_wrap(
+                text.to_string(),
+                th::font_at(ui.ctx(), Step::Caption, Weight::Medium),
+                pal.text_primary,
+            )
+            .size()
+            .x
+            + 16.0;
+        let b = Rect::from_min_size(
+            pos2(row.right() - w, row.center().y - tok::BADGE_H / 2.0),
+            vec2(w, tok::BADGE_H),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(b), |ui| {
+            widgets::badge(ui, text, kind)
+        });
         right = b.left() - GAP;
     }
-    let title_rect = Rect::from_min_max(pos2(t.right() + 12.0, row.top()), pos2(right, row.bottom()));
-    let label = egui::Label::new(RichText::new(title).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary)).truncate();
-    ui.scope_builder(UiBuilder::new().max_rect(title_rect).layout(Layout::left_to_right(Align::Center)), |ui| ui.add(label));
+    let title_rect =
+        Rect::from_min_max(pos2(t.right() + 12.0, row.top()), pos2(right, row.bottom()));
+    let label = egui::Label::new(
+        RichText::new(title)
+            .font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold))
+            .color(pal.text_primary),
+    )
+    .truncate();
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(title_rect)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| ui.add(label),
+    );
 }
 
 /// The content box: `window` fill, radius `R_CARD`, padding 12, no edge.
@@ -272,10 +375,21 @@ pub fn meta_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> 
     let body = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = META_GAP;
-        ui.allocate_ui_with_layout(vec2(META_LABEL, Step::Body.line_height()), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_width(META_LABEL);
-            ui.add(egui::Label::new(RichText::new(label).font(body.clone()).color(pal.text_secondary)).truncate());
-        });
+        ui.allocate_ui_with_layout(
+            vec2(META_LABEL, Step::Body.line_height()),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_width(META_LABEL);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label)
+                            .font(body.clone())
+                            .color(pal.text_secondary),
+                    )
+                    .truncate(),
+                );
+            },
+        );
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -289,13 +403,22 @@ pub fn meta_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> 
 pub fn meta_text(ui: &mut Ui, label: &str, value: &str) {
     let pal = th::pal(ui.ctx());
     let body = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
-    meta_row(ui, label, |ui| ui.add(egui::Label::new(RichText::new(value).font(body).color(pal.text_primary)).wrap()));
+    meta_row(ui, label, |ui| {
+        ui.add(egui::Label::new(RichText::new(value).font(body).color(pal.text_primary)).wrap())
+    });
 }
 
 /// A note under the details (`Label`, `text_secondary`).
 pub fn note(ui: &mut Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
 }
 
 /// The countdown of a temporary item (spec §6.1): "Removes itself in 40 s" with a timer icon, then
@@ -307,18 +430,30 @@ pub fn countdown(ui: &mut Ui, left: u64, total: u64) {
         ui.spacing_mut().item_spacing.x = GAP;
         crate::icons::show(ui, Icon::Timer, 16.0, color);
         let text = crate::i18n::tf("Removes itself in {}", &[&crate::views::time_left(left)]);
-        ui.label(RichText::new(text).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(color));
+        ui.label(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Body, Weight::Medium))
+                .color(color),
+        );
     });
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
     let r = CornerRadius::same(tok::R_BAR);
     ui.painter().rect_filled(bar, r, pal.temporary_bg);
     let frac = (left as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), r, color);
+    ui.painter().rect_filled(
+        Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())),
+        r,
+        color,
+    );
 }
 
 /// The countdown's colour: `temporary`, then `danger` once 10 seconds or less are left.
 pub fn countdown_color(pal: &th::Pal, left: u64) -> Color32 {
-    if left <= 10 { pal.danger } else { pal.temporary }
+    if left <= 10 {
+        pal.danger
+    } else {
+        pal.temporary
+    }
 }
 
 /// A "#4078FF" style colour code, if the text is one (the swatch tile and the colour view).
@@ -336,7 +471,9 @@ pub fn color_code(text: &str) -> Option<Color32> {
 /// stored as plain text.)
 pub fn is_link(text: &str) -> bool {
     let t = text.trim();
-    (t.starts_with("https://") || t.starts_with("http://")) && t.len() > 8 && !t.chars().any(char::is_whitespace)
+    (t.starts_with("https://") || t.starts_with("http://"))
+        && t.len() > 8
+        && !t.chars().any(char::is_whitespace)
 }
 
 /// The tile of a text item's row and header: secrets, temporary and hidden items, code, links,
@@ -361,7 +498,13 @@ impl ShelfApp {
     /// The detail panel of a History item: header, countdown (temporary items), the action row,
     /// the language row (code), the content, Keep / Save to Secrets (temporary items) and the
     /// details. Secrets have their own (`secret_preview`).
-    pub(crate) fn history_detail(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, st: &store::Settings) {
+    pub(crate) fn history_detail(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &egui::Context,
+        c: &Clip,
+        st: &store::Settings,
+    ) {
         if let Some(sid) = c.secret_id() {
             self.secret_preview(ui, ctx, c, sid);
             return;
@@ -371,7 +514,11 @@ impl ShelfApp {
         ui.spacing_mut().item_spacing.y = 12.0;
         let revealed = self.reveal.contains_key(&c.id);
         let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
-        let texture = if c.is_image() { self.texture_for(ctx, c.id) } else { None };
+        let texture = if c.is_image() {
+            self.texture_for(ctx, c.id)
+        } else {
+            None
+        };
         let tile = match &texture {
             Some(tex) => Tile::Picture(tex),
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
@@ -399,7 +546,11 @@ impl ShelfApp {
         if let Some(exp) = c.expires_at {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
-                countdown(ui, exp.saturating_sub(now_secs()), st.sensitive_ttl_secs.max(1) as u64);
+                countdown(
+                    ui,
+                    exp.saturating_sub(now_secs()),
+                    st.sensitive_ttl_secs.max(1) as u64,
+                );
             });
         }
 
@@ -424,27 +575,55 @@ impl ShelfApp {
             let mut format = false;
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
-                let room = ui.allocate_ui_with_layout(vec2(ui.available_width(), tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = GAP;
-                    ui.label(RichText::new(crate::i18n::tc("code", "Language")).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_secondary));
-                    let mut choice = None;
-                    let r = widgets::select_named(ui, "detail-language", Some(crate::i18n::tc("code", "Language")), lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
-                    r.hint("⌘", "E");
-                    if let Some(how) = choice {
-                        self.apply_lang_choice(ctx, c.id, how);
-                    }
-                    let room = ui.available_width() >= format_w;
-                    if room {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
-                        });
-                    }
-                    room
-                })
-                .inner;
+                let room = ui
+                    .allocate_ui_with_layout(
+                        vec2(ui.available_width(), tok::CONTROL_H),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = GAP;
+                            ui.label(
+                                RichText::new(crate::i18n::tc("code", "Language"))
+                                    .font(th::font_at(ctx, Step::Body, Weight::Regular))
+                                    .color(pal.text_secondary),
+                            );
+                            let mut choice = None;
+                            let r = widgets::select_named(
+                                ui,
+                                "detail-language",
+                                Some(crate::i18n::tc("code", "Language")),
+                                lang.name(),
+                                120.0,
+                                |ui| choice = self.lang_menu(ui, Some(lang)),
+                            );
+                            r.hint("⌘", "E");
+                            if let Some(how) = choice {
+                                self.apply_lang_choice(ctx, c.id, how);
+                            }
+                            let room = ui.available_width() >= format_w;
+                            if room {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    format = widgets::button_icon(
+                                        ui,
+                                        Kind::Secondary,
+                                        Some(Icon::Menu),
+                                        "Format",
+                                    )
+                                    .hint("⇧⌘", "F")
+                                    .on_hover_text(t(lang.formatter_note()))
+                                    .clicked();
+                                });
+                            }
+                            room
+                        },
+                    )
+                    .inner;
                 if !room {
                     ui.horizontal(|ui| {
-                        format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
+                        format =
+                            widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format")
+                                .hint("⇧⌘", "F")
+                                .on_hover_text(t(lang.formatter_note()))
+                                .clicked();
                     });
                 }
             });
@@ -454,11 +633,16 @@ impl ShelfApp {
         }
 
         // The content; it scrolls, and leaves room for the details.
-        let detail_rows = 3 + usize::from(!masked) + usize::from(c.source.is_some()) + 2 * usize::from(c.is_image());
+        let detail_rows = 3
+            + usize::from(!masked)
+            + usize::from(c.source.is_some())
+            + 2 * usize::from(c.is_image());
         let reserve = detail_rows as f32 * (Step::Body.line_height() + 12.0) + 48.0;
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
-            ClipData::Text(text) => self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h),
+            ClipData::Text(text) => {
+                self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h)
+            }
             ClipData::Image { .. } => {
                 if let Some(tex) = &texture {
                     content_box(ui, |ui| {
@@ -476,10 +660,18 @@ impl ShelfApp {
         if c.expires_at.is_some() && c.text().is_some() {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                if widgets::button(ui, Kind::Secondary, "Keep").hint("⌘", "T").on_hover_text(t("Keep it (not temporary)")).clicked() {
+                if widgets::button(ui, Kind::Secondary, "Keep")
+                    .hint("⌘", "T")
+                    .on_hover_text(t("Keep it (not temporary)"))
+                    .clicked()
+                {
                     self.toggle_temporary(c.id);
                 }
-                if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Lock), "Save to Secrets…").hint("⌘", "S").on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
+                if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Lock), "Save to Secrets…")
+                    .hint("⌘", "S")
+                    .on_hover_text(t("Keep it in your system's secure vault under a name"))
+                    .clicked()
+                {
                     self.save_clip_to_secrets(c.id);
                 }
             });
@@ -492,7 +684,12 @@ impl ShelfApp {
                 meta_row(ui, t("Name"), |ui| {
                     let mut name = c.name.clone().unwrap_or_default();
                     let r = widgets::boxed(ui, ui.available_width(), false, |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut name).frame(egui::Frame::NONE).hint_text(store::default_picture_name(*width, *height)).desired_width(ui.available_width()))
+                        ui.add(
+                            egui::TextEdit::singleline(&mut name)
+                                .frame(egui::Frame::NONE)
+                                .hint_text(store::default_picture_name(*width, *height))
+                                .desired_width(ui.available_width()),
+                        )
                     });
                     if r.inner.changed() {
                         self.store.lock().unwrap().rename_clip(c.id, &name);
@@ -500,14 +697,26 @@ impl ShelfApp {
                 });
             }
             meta_text(ui, t("Copied"), &store::shown_date(c.created));
-            let last = if c.last_used == 0 { t("never").to_string() } else { store::shown_date(c.last_used) };
+            let last = if c.last_used == 0 {
+                t("never").to_string()
+            } else {
+                store::shown_date(c.last_used)
+            };
             meta_text(ui, t("Last used"), &last);
             meta_text(ui, t("Times used"), &c.uses.to_string());
             match &c.data {
                 // While the text is hidden its size would describe it (#39).
                 ClipData::Text(_) if masked => {}
-                ClipData::Text(text) => meta_text(ui, t("Size"), &crate::views::text_size(text, c.lang.is_some() || text.lines().count() > 1)),
-                ClipData::Image { width, height } => meta_text(ui, t("Dimensions"), &crate::i18n::tf("{} × {} pixels", &[width, height])),
+                ClipData::Text(text) => meta_text(
+                    ui,
+                    t("Size"),
+                    &crate::views::text_size(text, c.lang.is_some() || text.lines().count() > 1),
+                ),
+                ClipData::Image { width, height } => meta_text(
+                    ui,
+                    t("Dimensions"),
+                    &crate::i18n::tf("{} × {} pixels", &[width, height]),
+                ),
                 ClipData::Secret { .. } => {}
             }
             if let Some(app) = &c.source {
@@ -515,14 +724,27 @@ impl ShelfApp {
             }
         });
         if c.sensitive.is_some() {
-            note(ui, t("These temporary items stay in memory only: they are never saved to disk."));
+            note(
+                ui,
+                t("These temporary items stay in memory only: they are never saved to disk."),
+            );
         }
     }
 
     /// A text item's content box: coloured code, a colour's swatch, hidden text with Show / Hide
     /// (masked again after 10 s), or the text.
     #[allow(clippy::too_many_arguments)]
-    fn text_content(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, text: &str, masked: bool, revealed: bool, mono: bool, max_h: f32) {
+    fn text_content(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &egui::Context,
+        c: &Clip,
+        text: &str,
+        masked: bool,
+        revealed: bool,
+        mono: bool,
+        max_h: f32,
+    ) {
         let t = crate::i18n::t;
         let pal = th::pal(ctx);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
@@ -533,27 +755,66 @@ impl ShelfApp {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
                     let label = if revealed { "Hide" } else { "Show" };
-                    let w = widgets::button_width(ui, label) + 24.0 + if revealed { 30.0 } else { 0.0 };
+                    let w =
+                        widgets::button_width(ui, label) + 24.0 + if revealed { 30.0 } else { 0.0 };
                     let room = (ui.available_width() - w).max(40.0);
-                    ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
-                        ui.set_width(room);
-                        if masked {
-                            // The masked form is painted, never read out: a screen reader hears
-                            // "Hidden item" (spec §7.1).
-                            let k = c.sensitive.unwrap_or(store::Sensitive::Manual);
-                            let g = ui.painter().layout(store::mask(text, k), code_font.clone(), pal.text_primary, room);
-                            let (r, resp) = ui.allocate_exact_size(vec2(room, g.size().y.max(tok::CONTROL_H)), Sense::hover());
-                            ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, pal.text_primary);
-                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, crate::i18n::t("Hidden item")));
-                        } else {
-                            egui::ScrollArea::vertical().id_salt("detail-content").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-                                ui.add(egui::Label::new(RichText::new(text).font(code_font.clone()).color(pal.text_primary)).wrap().selectable(true));
-                            });
-                        }
-                    });
+                    ui.allocate_ui_with_layout(
+                        vec2(room, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(room);
+                            if masked {
+                                // The masked form is painted, never read out: a screen reader hears
+                                // "Hidden item" (spec §7.1).
+                                let k = c.sensitive.unwrap_or(store::Sensitive::Manual);
+                                let g = ui.painter().layout(
+                                    store::mask(text, k),
+                                    code_font.clone(),
+                                    pal.text_primary,
+                                    room,
+                                );
+                                let (r, resp) = ui.allocate_exact_size(
+                                    vec2(room, g.size().y.max(tok::CONTROL_H)),
+                                    Sense::hover(),
+                                );
+                                ui.painter().galley(
+                                    pos2(r.left(), r.center().y - g.size().y / 2.0),
+                                    g,
+                                    pal.text_primary,
+                                );
+                                resp.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Label,
+                                        true,
+                                        crate::i18n::t("Hidden item"),
+                                    )
+                                });
+                            } else {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("detail-content")
+                                    .max_height(max_h)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(text)
+                                                    .font(code_font.clone())
+                                                    .color(pal.text_primary),
+                                            )
+                                            .wrap()
+                                            .selectable(true),
+                                        );
+                                    });
+                            }
+                        },
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         let icon = if revealed { Icon::EyeOff } else { Icon::Eye };
-                        if widgets::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").on_hover_text(t(label)).clicked() {
+                        if widgets::button_icon(ui, Kind::Secondary, Some(icon), label)
+                            .hint("⌘", "I")
+                            .on_hover_text(t(label))
+                            .clicked()
+                        {
                             self.toggle_reveal(ctx, c.id);
                         }
                         if let Some(&shown_at) = self.reveal.get(&c.id) {
@@ -563,32 +824,72 @@ impl ShelfApp {
                 });
                 return;
             }
-            egui::ScrollArea::vertical().id_salt("detail-content").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-                if let Some(lang) = c.lang {
-                    let job = crate::code::highlight(text, lang, &pal, Step::Mono.size(), ui.available_width());
-                    ui.add(egui::Label::new(job).wrap().selectable(true));
-                } else if let Some(col) = color_code(text) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-                        paint_tile(ui.painter(), r, &Tile::Swatch(col));
-                        ui.add(egui::Label::new(RichText::new(text.trim()).font(code_font.clone()).color(pal.text_primary)).selectable(true));
-                    });
-                } else {
-                    let font = if mono { code_font.clone() } else { body.clone() };
-                    ui.add(egui::Label::new(RichText::new(text).font(font).color(pal.text_primary)).wrap().selectable(true));
-                }
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("detail-content")
+                .max_height(max_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if let Some(lang) = c.lang {
+                        let job = crate::code::highlight(
+                            text,
+                            lang,
+                            &pal,
+                            Step::Mono.size(),
+                            ui.available_width(),
+                        );
+                        ui.add(egui::Label::new(job).wrap().selectable(true));
+                    } else if let Some(col) = color_code(text) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+                            paint_tile(ui.painter(), r, &Tile::Swatch(col));
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(text.trim())
+                                        .font(code_font.clone())
+                                        .color(pal.text_primary),
+                                )
+                                .selectable(true),
+                            );
+                        });
+                    } else {
+                        let font = if mono {
+                            code_font.clone()
+                        } else {
+                            body.clone()
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text).font(font).color(pal.text_primary),
+                            )
+                            .wrap()
+                            .selectable(true),
+                        );
+                    }
+                });
         });
     }
 
     /// The action row of a History item, with More actions holding what is used less often:
     /// Save to Secrets…, Make temporary / Keep, Add to snippets ▸, Show as code ▸.
-    fn history_actions(&mut self, ui: &mut Ui, ctx: &egui::Context, c: &Clip, auto_paste: bool) -> RowPress {
+    fn history_actions(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &egui::Context,
+        c: &Clip,
+        auto_paste: bool,
+    ) -> RowPress {
         use th::sc;
         let t = crate::i18n::t;
         let text = c.text().is_some();
-        let folders: Vec<(u64, String)> = self.store.lock().unwrap().folders.iter().map(|f| (f.id, f.name.clone())).collect();
+        let folders: Vec<(u64, String)> = self
+            .store
+            .lock()
+            .unwrap()
+            .folders
+            .iter()
+            .map(|f| (f.id, f.name.clone()))
+            .collect();
         let mut secrets = false;
         let mut temporary = false;
         let mut lang = None;
@@ -596,35 +897,89 @@ impl ShelfApp {
         let store = self.store.clone();
         let press = action_row(ui, auto_paste, c.pinned, "Delete", |ui| {
             if text {
-                if widgets::menu_item(ui, Some(Icon::Lock), "Save to Secrets…", Some(&sc("⌘", "S")), MenuFlags::default()).on_hover_text(t("Keep it in your system's secure vault under a name")).clicked() {
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Lock),
+                    "Save to Secrets…",
+                    Some(&sc("⌘", "S")),
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t("Keep it in your system's secure vault under a name"))
+                .clicked()
+                {
                     secrets = true;
                     ui.close();
                 }
-                let mark = if c.sensitive.is_some() { "Keep it (not temporary)" } else { "Make temporary" };
-                if widgets::menu_item(ui, Some(Icon::Timer), mark, Some(&sc("⌘", "T")), MenuFlags::default()).on_hover_text(t("Temporary items delete themselves after the time set in Settings")).clicked() {
+                let mark = if c.sensitive.is_some() {
+                    "Keep it (not temporary)"
+                } else {
+                    "Make temporary"
+                };
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Timer),
+                    mark,
+                    Some(&sc("⌘", "T")),
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t(
+                    "Temporary items delete themselves after the time set in Settings",
+                ))
+                .clicked()
+                {
                     temporary = true;
                     ui.close();
                 }
             }
             if c.sensitive.is_none() {
                 // Add this item (text or picture) to a snippet folder of your choice.
-                let sub = widgets::menu_item(ui, Some(Icon::Snippet), "Add to snippets", Some(&sc("⇧⌘", "S")), MenuFlags { submenu: true, ..Default::default() });
+                let sub = widgets::menu_item(
+                    ui,
+                    Some(Icon::Snippet),
+                    "Add to snippets",
+                    Some(&sc("⇧⌘", "S")),
+                    MenuFlags {
+                        submenu: true,
+                        ..Default::default()
+                    },
+                );
                 egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.set_min_width(200.0);
                     widgets::menu_header(ui, "Choose a folder");
                     for (id, name) in &folders {
                         // A folder's name is shown as the person wrote it.
-                        if widgets::menu_item(ui, Some(Icon::Folder), name, None, MenuFlags::default()).clicked() {
+                        if widgets::menu_item(
+                            ui,
+                            Some(Icon::Folder),
+                            name,
+                            None,
+                            MenuFlags::default(),
+                        )
+                        .clicked()
+                        {
                             target = Some(Some(*id));
                             ui.close();
                         }
                     }
                     widgets::menu_separator(ui);
-                    if widgets::menu_item(ui, Some(Icon::Plus), "New folder…", None, MenuFlags::default()).clicked() {
+                    if widgets::menu_item(
+                        ui,
+                        Some(Icon::Plus),
+                        "New folder…",
+                        None,
+                        MenuFlags::default(),
+                    )
+                    .clicked()
+                    {
                         let mut s = store.lock().unwrap();
                         let id = s.new_id();
-                        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
+                        s.folders.push(Folder {
+                            id,
+                            name: t("New folder").into(),
+                            enabled: true,
+                            ..Default::default()
+                        });
                         s.touch();
                         target = Some(Some(id));
                         ui.close();
@@ -634,7 +989,8 @@ impl ShelfApp {
                 if text && c.lang.is_none() {
                     let sub = widgets::menu_item(ui, Some(Icon::Code), "Show as code", Some(&sc("⌘", "E")), MenuFlags { submenu: true, ..Default::default() })
                         .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
-                    egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| lang = self.lang_menu(ui, None));
+                    egui::containers::menu::SubMenu::new()
+                        .show(ui, &sub, |ui| lang = self.lang_menu(ui, None));
                 }
             }
         });
@@ -655,11 +1011,18 @@ impl ShelfApp {
 
     /// The languages to show a text item as: "Plain text", "Detect automatically", then each
     /// language (the current one checked). Returns the choice.
-    pub(crate) fn lang_menu(&self, ui: &mut Ui, current: Option<crate::code::Lang>) -> Option<LangChoice> {
+    pub(crate) fn lang_menu(
+        &self,
+        ui: &mut Ui,
+        current: Option<crate::code::Lang>,
+    ) -> Option<LangChoice> {
         let mut choice = None;
         ui.set_min_width(200.0);
         ui.spacing_mut().item_spacing.y = 0.0;
-        let check = |on: bool| MenuFlags { checked: Some(on), ..Default::default() };
+        let check = |on: bool| MenuFlags {
+            checked: Some(on),
+            ..Default::default()
+        };
         if widgets::menu_item(ui, None, "Plain text", None, check(current.is_none())).clicked() {
             choice = Some(LangChoice::Set(None));
             ui.close();
@@ -669,14 +1032,18 @@ impl ShelfApp {
             ui.close();
         }
         widgets::menu_separator(ui);
-        egui::ScrollArea::vertical().max_height(256.0).show(ui, |ui| {
-            for l in crate::code::Lang::ALL {
-                if widgets::menu_item(ui, None, l.name(), None, check(current == Some(l))).clicked() {
-                    choice = Some(LangChoice::Set(Some(l)));
-                    ui.close();
+        egui::ScrollArea::vertical()
+            .max_height(256.0)
+            .show(ui, |ui| {
+                for l in crate::code::Lang::ALL {
+                    if widgets::menu_item(ui, None, l.name(), None, check(current == Some(l)))
+                        .clicked()
+                    {
+                        choice = Some(LangChoice::Set(Some(l)));
+                        ui.close();
+                    }
                 }
-            }
-        });
+            });
         choice
     }
 
@@ -724,8 +1091,16 @@ mod tests {
                     got.push(row_fit_in(ui, tok::DETAIL_W_NARROW - 2.0 * PAD, auto_paste));
                 });
                 out.textures_delta.clear();
-                assert_eq!(got[0], RowFit::All, "{lang:?} at 340 (auto paste {auto_paste})");
-                assert!(got[1] >= RowFit::NoDelete, "{lang:?} at 300 (auto paste {auto_paste}): {:?}", got[1]);
+                assert_eq!(
+                    got[0],
+                    RowFit::All,
+                    "{lang:?} at 340 (auto paste {auto_paste})"
+                );
+                assert!(
+                    got[1] >= RowFit::NoDelete,
+                    "{lang:?} at 300 (auto paste {auto_paste}): {:?}",
+                    got[1]
+                );
             }
         }
         set_language(Language::English);
@@ -736,7 +1111,12 @@ mod tests {
     #[test]
     fn a_single_url_text_gets_the_link_tile() {
         let mut s = crate::store::Store::empty(None);
-        for t in ["https://example.com/docs/getting-started", "see https://example.com", "#4078FF", "plain words"] {
+        for t in [
+            "https://example.com/docs/getting-started",
+            "see https://example.com",
+            "#4078FF",
+            "plain words",
+        ] {
             s.add_text(t.into());
         }
         let tile = |text: &str| {
@@ -752,7 +1132,10 @@ mod tests {
         assert_eq!(tile("#4078FF"), "swatch");
         assert_eq!(tile("plain words"), "Text");
         assert!(is_link("http://a.b/c") && !is_link("https://") && !is_link("ftp://x"));
-        assert_eq!(color_code("#4078ff"), Some(Color32::from_rgb(0x40, 0x78, 0xff)));
+        assert_eq!(
+            color_code("#4078ff"),
+            Some(Color32::from_rgb(0x40, 0x78, 0xff))
+        );
         assert_eq!(color_code("4078FF"), None);
     }
 

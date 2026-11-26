@@ -13,7 +13,8 @@ use std::path::Path;
 fn png_bytes(n: u32) -> Vec<u8> {
     let img = image::RgbaImage::from_raw(n, n, app_icon::rgba(n)).expect("icon size");
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).expect("encode png");
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .expect("encode png");
     out.into_inner()
 }
 
@@ -45,12 +46,17 @@ fn write(path: &Path, bytes: &[u8]) {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "assets/icons".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "assets/icons".into());
     let out = Path::new(&out);
     for n in [16, 32, 48, 64, 128, 256, 512, 1024] {
         write(&out.join("png").join(format!("{n}.png")), &png_bytes(n));
     }
-    write(&out.join("clipcraft.ico"), &ico_bytes(&[16, 24, 32, 48, 64, 128, 256]));
+    write(
+        &out.join("clipcraft.ico"),
+        &ico_bytes(&[16, 24, 32, 48, 64, 128, 256]),
+    );
     let set = out.join("ClipCraft.iconset");
     for n in [16, 32, 128, 256, 512] {
         write(&set.join(format!("icon_{n}x{n}.png")), &png_bytes(n));

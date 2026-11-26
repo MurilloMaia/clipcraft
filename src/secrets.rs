@@ -39,11 +39,20 @@ pub fn fingerprint(key: &FpKey, text: &str) -> u64 {
 pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
     let parse = |v: &str| -> Option<FpKey> {
         let (a, b) = v.trim().split_once('-')?;
-        Some([u64::from_str_radix(a, 16).ok()?, u64::from_str_radix(b, 16).ok()?])
+        Some([
+            u64::from_str_radix(a, 16).ok()?,
+            u64::from_str_radix(b, 16).ok()?,
+        ])
     };
-    let Some(dir) = dir else { return ([random_u64(), random_u64()], true) };
+    let Some(dir) = dir else {
+        return ([random_u64(), random_u64()], true);
+    };
     let path = dir.join("fingerprint.key");
-    if let Some(k) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse) {
+    if let Some(k) = std::fs::read_to_string(&path)
+        .ok()
+        .as_deref()
+        .and_then(parse)
+    {
         return (k, false);
     }
     let key = [random_u64(), random_u64()];
@@ -61,7 +70,12 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
 fn random_u64() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     h.finish()
 }
 
@@ -85,7 +99,9 @@ impl Vault {
 
     pub fn set(&mut self, id: u64, value: &str) -> Result<(), String> {
         match self {
-            Vault::System => Self::entry(id)?.set_password(value).map_err(|e| e.to_string()),
+            Vault::System => Self::entry(id)?
+                .set_password(value)
+                .map_err(|e| e.to_string()),
             Vault::Memory(m) => {
                 m.insert(id, value.to_string());
                 Ok(())
@@ -136,7 +152,10 @@ mod tests {
 
     #[test]
     fn fingerprint_key_is_kept_locally_and_reused() {
-        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/fp-key"));
+        let dir = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/test-tmp/fp-key"
+        ));
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(dir.join("fingerprint.key"), "not a key");
         let (k1, new1) = super::local_fingerprint_key(Some(&dir));
@@ -147,7 +166,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(dir.join("fingerprint.key")).unwrap().permissions().mode() & 0o777;
+            let mode = std::fs::metadata(dir.join("fingerprint.key"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600);
         }
     }

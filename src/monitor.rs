@@ -1,8 +1,8 @@
 //! Background clipboard watcher: notices new copies (text and pictures), and
 //! removes expiring sensitive items even while the window is hidden.
 
-use eframe::egui;
 use crate::store::{Store, hash_image, hash_text, now_secs};
+use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -64,7 +64,8 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 };
 
                 // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
-                let front = crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
+                let front =
+                    crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
                 if let Some(a) = &front {
                     store.lock().unwrap().note_recent_app(a);
                 }
@@ -79,17 +80,34 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     let excluded = s.excluded_copy(front.as_ref(), before.as_ref(), &marks.types);
                     let from = front.as_ref().map(|a| a.name.clone());
                     let (skip, reason) = if let Some(app) = &excluded {
-                        s.last_copy = crate::store::LastCopy { app: Some(app.clone()), saved: false, reason: "excluded app", at: crate::store::now_secs() };
+                        s.last_copy = crate::store::LastCopy {
+                            app: Some(app.clone()),
+                            saved: false,
+                            reason: "excluded app",
+                            at: crate::store::now_secs(),
+                        };
                         (true, "")
                     } else if marks.transient {
                         (true, "marked short-lived")
                     } else if marks.remote && s.settings.ignore_remote {
                         (true, "from another device")
                     } else {
-                        (false, if marks.confidential { "marked confidential" } else { "" })
+                        (
+                            false,
+                            if marks.confidential {
+                                "marked confidential"
+                            } else {
+                                ""
+                            },
+                        )
                     };
                     if excluded.is_none() {
-                        s.last_copy = crate::store::LastCopy { app: from, saved: !skip, reason, at: crate::store::now_secs() };
+                        s.last_copy = crate::store::LastCopy {
+                            app: from,
+                            saved: !skip,
+                            reason,
+                            at: crate::store::now_secs(),
+                        };
                     }
                     (skip, marks.confidential)
                 };
@@ -124,7 +142,11 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                             let mut s = store.lock().unwrap();
                             s.last_seen = h;
                             let (skip, _) = decide(&mut s);
-                            if !paused && !skip && s.clips.first().is_none_or(|c| c.hash != h) && !std::mem::take(&mut s.ignore_next) {
+                            if !paused
+                                && !skip
+                                && s.clips.first().is_none_or(|c| c.hash != h)
+                                && !std::mem::take(&mut s.ignore_next)
+                            {
                                 s.copy_source = front.clone();
                                 s.add_image(img.width, img.height, img.bytes.into_owned(), h);
                                 s.copy_source = None;
@@ -154,7 +176,9 @@ fn press_paste() {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     const KEY_V: u16 = 9; // kVK_ANSI_V
-    let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else { return };
+    let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
+        return;
+    };
     for down in [true, false] {
         if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), KEY_V, down) {
             ev.set_flags(CGEventFlags::CGEventFlagCommand);
@@ -167,7 +191,9 @@ fn press_paste() {
 #[cfg(not(target_os = "macos"))]
 fn press_paste() {
     use enigo::{Direction, Key, Keyboard, Settings};
-    let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else { return };
+    let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else {
+        return;
+    };
     let _ = enigo.key(Key::Control, Direction::Press);
     let _ = enigo.key(Key::Unicode('v'), Direction::Click);
     let _ = enigo.key(Key::Control, Direction::Release);

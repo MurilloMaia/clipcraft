@@ -19,8 +19,14 @@ pub enum KeyScreen {
 
 impl KeyScreen {
     #[cfg(test)]
-    pub const ALL: [KeyScreen; 6] =
-        [KeyScreen::Window, KeyScreen::History, KeyScreen::Snippets, KeyScreen::Secrets, KeyScreen::Settings, KeyScreen::Popup];
+    pub const ALL: [KeyScreen; 6] = [
+        KeyScreen::Window,
+        KeyScreen::History,
+        KeyScreen::Snippets,
+        KeyScreen::Secrets,
+        KeyScreen::Settings,
+        KeyScreen::Popup,
+    ];
 
     fn title(self) -> &'static str {
         let t = crate::i18n::t;
@@ -40,7 +46,11 @@ impl KeyScreen {
 pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)> {
     let t = crate::i18n::t;
     let enter = t(crate::app::enter_label(auto_paste));
-    let quick = if auto_paste { t("Paste item 1–9") } else { t("Copy item 1–9") };
+    let quick = if auto_paste {
+        t("Paste item 1–9")
+    } else {
+        t("Copy item 1–9")
+    };
     match screen {
         KeyScreen::Window => vec![
             (sc("⌥⌘", "← →"), t("Previous / next tab")),
@@ -110,7 +120,11 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
 }
 
 /// The lines for the strip: the screen's own first, then the ones that work everywhere.
-pub fn strip_lines(tab: crate::app::Tab, popup: bool, auto_paste: bool) -> Vec<(String, &'static str)> {
+pub fn strip_lines(
+    tab: crate::app::Tab,
+    popup: bool,
+    auto_paste: bool,
+) -> Vec<(String, &'static str)> {
     if popup {
         return lines(KeyScreen::Popup, auto_paste);
     }
@@ -166,18 +180,33 @@ pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_co
     let hc = pal.theme == th::ColorTheme::HighContrast;
     for (c, chunk) in lines.chunks(rows).enumerate() {
         let x = rect.left() + c as f32 * col_w;
-        let keys: Vec<_> = chunk.iter().map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.text_secondary)).collect();
+        let keys: Vec<_> = chunk
+            .iter()
+            .map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.text_secondary))
+            .collect();
         let cap_w = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 8.0).max(tok::KEYCAP_H);
         let key_w = keys.iter().map(cap_w).fold(0.0, f32::max) + 12.0;
         for (r, ((_, what), key)) in chunk.iter().zip(keys).enumerate() {
             let y = rect.top() + (r as f32 + 0.5) * STRIP_ROW_H;
-            let cap = egui::Rect::from_min_size(pos2(x, y - tok::KEYCAP_H / 2.0), vec2(cap_w(&key), tok::KEYCAP_H));
+            let cap = egui::Rect::from_min_size(
+                pos2(x, y - tok::KEYCAP_H / 2.0),
+                vec2(cap_w(&key), tok::KEYCAP_H),
+            );
             painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
             if hc {
-                painter.rect_stroke(cap, egui::CornerRadius::same(tok::R_BADGE), egui::Stroke::new(1.0, pal.border_control), egui::StrokeKind::Inside);
+                painter.rect_stroke(
+                    cap,
+                    egui::CornerRadius::same(tok::R_BADGE),
+                    egui::Stroke::new(1.0, pal.border_control),
+                    egui::StrokeKind::Inside,
+                );
             }
             painter.galley(cap.center() - key.size() / 2.0, key, pal.text_secondary);
-            let mut job = egui::text::LayoutJob::simple_singleline(what.to_string(), what_font.clone(), pal.text_secondary);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                what.to_string(),
+                what_font.clone(),
+                pal.text_secondary,
+            );
             job.wrap.max_width = (col_w - key_w - 12.0).max(10.0);
             job.wrap.max_rows = 1;
             job.wrap.break_anywhere = true;
@@ -190,8 +219,15 @@ pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_co
 
 /// The screens of the full list, in its two columns (`04-07`): History and Secrets on the left,
 /// the rest on the right. A narrow pane shows them in one column, in this order.
-const REFERENCE_COLUMNS: [&[KeyScreen]; 2] =
-    [&[KeyScreen::History, KeyScreen::Secrets], &[KeyScreen::Window, KeyScreen::Settings, KeyScreen::Snippets, KeyScreen::Popup]];
+const REFERENCE_COLUMNS: [&[KeyScreen]; 2] = [
+    &[KeyScreen::History, KeyScreen::Secrets],
+    &[
+        KeyScreen::Window,
+        KeyScreen::Settings,
+        KeyScreen::Snippets,
+        KeyScreen::Popup,
+    ],
+];
 
 /// Below this width the full list takes one column.
 const REFERENCE_TWO_COLUMNS: f32 = 520.0;
@@ -202,7 +238,11 @@ const REFERENCE_TWO_COLUMNS: f32 = 520.0;
 pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
     use th::{Step, Weight};
     let pal = th::pal(ui.ctx());
-    ui.label(RichText::new(crate::i18n::t("Keyboard shortcuts")).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+    ui.label(
+        RichText::new(crate::i18n::t("Keyboard shortcuts"))
+            .font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold))
+            .color(pal.text_primary),
+    );
     ui.add_space(2.0);
     ui.add(
         egui::Label::new(
@@ -219,14 +259,33 @@ pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
             if i > 0 {
                 ui.add_space(12.0);
             }
-            ui.label(RichText::new(screen.title()).font(th::font_at(ui.ctx(), Step::Body, Weight::Medium)).color(pal.text_primary));
-            egui::Grid::new(("shortcut-reference", screen as u8)).num_columns(2).min_col_width(96.0).spacing([16.0, 4.0]).show(ui, |ui| {
-                for (keys, what) in lines(screen, auto_paste) {
-                    ui.label(RichText::new(keys).font(body.clone()).color(pal.text_primary));
-                    ui.add(egui::Label::new(RichText::new(what).font(body.clone()).color(pal.text_secondary)).wrap());
-                    ui.end_row();
-                }
-            });
+            ui.label(
+                RichText::new(screen.title())
+                    .font(th::font_at(ui.ctx(), Step::Body, Weight::Medium))
+                    .color(pal.text_primary),
+            );
+            egui::Grid::new(("shortcut-reference", screen as u8))
+                .num_columns(2)
+                .min_col_width(96.0)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    for (keys, what) in lines(screen, auto_paste) {
+                        ui.label(
+                            RichText::new(keys)
+                                .font(body.clone())
+                                .color(pal.text_primary),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(what)
+                                    .font(body.clone())
+                                    .color(pal.text_secondary),
+                            )
+                            .wrap(),
+                        );
+                        ui.end_row();
+                    }
+                });
         }
     };
     if ui.available_width() >= REFERENCE_TWO_COLUMNS {
@@ -256,14 +315,20 @@ pub fn note_row_focus(ctx: &egui::Context, resp: &egui::Response) {
 /// button, tab or chip (#41): Enter presses that, as Space does. A text field (the search box)
 /// and a list row leave it to the list.
 pub fn enter_for_list(ctx: &egui::Context) -> bool {
-    let Some(focused) = ctx.memory(|m| m.focused()) else { return true };
+    let Some(focused) = ctx.memory(|m| m.focused()) else {
+        return true;
+    };
     ctx.text_edit_focused() || ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(focused)
 }
 
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
-pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> crate::app::ListKeys {
+pub fn take_list_keys(
+    ctx: &egui::Context,
+    search_id: Option<egui::Id>,
+    search: &str,
+) -> crate::app::ListKeys {
     let text_focused = ctx.text_edit_focused();
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     if text_focused && !search_focused {
@@ -287,7 +352,17 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
             pin: i.consume_key(Modifiers::COMMAND, Key::P),
         };
         k.new = i.consume_key(Modifiers::COMMAND, Key::N);
-        let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+        let digits = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
         for (n, key) in digits.iter().enumerate() {
             if i.consume_key(Modifiers::COMMAND, *key) {
                 k.quick = Some(n);
@@ -313,21 +388,37 @@ mod tests {
 
     fn press(key: Key, modifiers: Modifiers) -> egui::RawInput {
         egui::RawInput {
-            events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
             ..Default::default()
         }
     }
 
     /// One Snippets / Secrets frame: the keys are read first, then the search box and another
     /// text field (a snippet's title, say) are drawn; `focus` picks which one has the focus.
-    fn list_frame(ctx: &egui::Context, input: egui::RawInput, search: &mut String, other: &mut String, focus_search: bool) -> crate::app::ListKeys {
+    fn list_frame(
+        ctx: &egui::Context,
+        input: egui::RawInput,
+        search: &mut String,
+        other: &mut String,
+        focus_search: bool,
+    ) -> crate::app::ListKeys {
         let id = egui::Id::unique("test-list-search");
         let mut keys = crate::app::ListKeys::default();
         let mut out = ctx.run_ui(input, |ui| {
             keys = take_list_keys(ui.ctx(), Some(id), search);
             let s = ui.add(egui::TextEdit::singleline(search).id(id));
             let o = ui.add(egui::TextEdit::singleline(other));
-            if focus_search { s.request_focus() } else { o.request_focus() }
+            if focus_search {
+                s.request_focus()
+            } else {
+                o.request_focus()
+            }
         });
         out.textures_delta.clear();
         keys
@@ -343,7 +434,9 @@ mod tests {
         let mut draw = |ctx: &egui::Context, focus: Option<bool>| {
             let mut out = ctx.run_ui(Default::default(), |ui| {
                 let chip = crate::widgets::chip_with(ui, None, "Text", None, false);
-                let row = ui.allocate_exact_size(egui::vec2(200.0, 30.0), egui::Sense::click()).1;
+                let row = ui
+                    .allocate_exact_size(egui::vec2(200.0, 30.0), egui::Sense::click())
+                    .1;
                 note_row_focus(ui.ctx(), &row);
                 ids = (chip.id, row.id);
                 match focus {
@@ -361,7 +454,10 @@ mod tests {
         assert!(!enter_for_list(&ctx), "a focused chip keeps Enter");
         draw(&ctx, Some(false));
         draw(&ctx, None);
-        assert!(enter_for_list(&ctx), "a focused row leaves Enter to the list");
+        assert!(
+            enter_for_list(&ctx),
+            "a focused row leaves Enter to the list"
+        );
     }
 
     #[test]
@@ -370,7 +466,13 @@ mod tests {
         // the search box has the focus, so ↓ and Enter did nothing after typing a query.
         let ctx = egui::Context::default();
         let (mut search, mut other) = ("gh".to_string(), String::new());
-        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, true);
+        list_frame(
+            &ctx,
+            egui::RawInput::default(),
+            &mut search,
+            &mut other,
+            true,
+        );
         assert!(ctx.text_edit_focused());
     }
 
@@ -378,14 +480,74 @@ mod tests {
     fn arrows_and_enter_reach_the_list_from_its_search_box() {
         let ctx = egui::Context::default();
         let (mut search, mut other) = ("gh".to_string(), String::new());
-        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, true);
-        assert!(list_frame(&ctx, press(Key::ArrowDown, Modifiers::NONE), &mut search, &mut other, true).down);
-        assert!(list_frame(&ctx, press(Key::ArrowUp, Modifiers::NONE), &mut search, &mut other, true).up);
-        assert!(list_frame(&ctx, press(Key::Enter, Modifiers::NONE), &mut search, &mut other, true).enter);
-        assert!(list_frame(&ctx, press(Key::Enter, Modifiers::COMMAND), &mut search, &mut other, true).copy_only);
+        list_frame(
+            &ctx,
+            egui::RawInput::default(),
+            &mut search,
+            &mut other,
+            true,
+        );
+        assert!(
+            list_frame(
+                &ctx,
+                press(Key::ArrowDown, Modifiers::NONE),
+                &mut search,
+                &mut other,
+                true
+            )
+            .down
+        );
+        assert!(
+            list_frame(
+                &ctx,
+                press(Key::ArrowUp, Modifiers::NONE),
+                &mut search,
+                &mut other,
+                true
+            )
+            .up
+        );
+        assert!(
+            list_frame(
+                &ctx,
+                press(Key::Enter, Modifiers::NONE),
+                &mut search,
+                &mut other,
+                true
+            )
+            .enter
+        );
+        assert!(
+            list_frame(
+                &ctx,
+                press(Key::Enter, Modifiers::COMMAND),
+                &mut search,
+                &mut other,
+                true
+            )
+            .copy_only
+        );
         // ← → move the text cursor, and ⌘⌫ edits the text that is there.
-        assert!(!list_frame(&ctx, press(Key::ArrowLeft, Modifiers::NONE), &mut search, &mut other, true).left);
-        assert!(!list_frame(&ctx, press(Key::Backspace, Modifiers::COMMAND), &mut search, &mut other, true).delete);
+        assert!(
+            !list_frame(
+                &ctx,
+                press(Key::ArrowLeft, Modifiers::NONE),
+                &mut search,
+                &mut other,
+                true
+            )
+            .left
+        );
+        assert!(
+            !list_frame(
+                &ctx,
+                press(Key::Backspace, Modifiers::COMMAND),
+                &mut search,
+                &mut other,
+                true
+            )
+            .delete
+        );
         assert_ne!(search, "gh", "⌘⌫ never reached the search box");
         // Enter left the focus in the box.
         assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("test-list-search"))));
@@ -395,10 +557,28 @@ mod tests {
     fn other_text_fields_keep_their_keys() {
         let ctx = egui::Context::default();
         let (mut search, mut other) = (String::new(), "Title".to_string());
-        list_frame(&ctx, egui::RawInput::default(), &mut search, &mut other, false);
-        let k = list_frame(&ctx, press(Key::ArrowDown, Modifiers::NONE), &mut search, &mut other, false);
+        list_frame(
+            &ctx,
+            egui::RawInput::default(),
+            &mut search,
+            &mut other,
+            false,
+        );
+        let k = list_frame(
+            &ctx,
+            press(Key::ArrowDown, Modifiers::NONE),
+            &mut search,
+            &mut other,
+            false,
+        );
         assert!(!k.down && !k.enter && !k.delete);
-        let k = list_frame(&ctx, press(Key::Enter, Modifiers::NONE), &mut search, &mut other, false);
+        let k = list_frame(
+            &ctx,
+            press(Key::Enter, Modifiers::NONE),
+            &mut search,
+            &mut other,
+            false,
+        );
         assert!(!k.enter);
     }
 
@@ -406,7 +586,9 @@ mod tests {
     fn without_a_text_field_every_key_goes_to_the_list() {
         let ctx = egui::Context::default();
         let mut k = crate::app::ListKeys::default();
-        let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| k = take_list_keys(ui.ctx(), None, ""));
+        let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| {
+            k = take_list_keys(ui.ctx(), None, "")
+        });
         out.textures_delta.clear();
         assert!(k.left);
     }
@@ -438,8 +620,20 @@ mod tests {
         // #31: one set of keys for the same actions.
         let popup = lines(KeyScreen::Popup, true);
         let history = lines(KeyScreen::History, true);
-        for what in ["Pin / unpin", "Delete", "Show / hide hidden text", "Save to Secrets…", "Copy only", "Paste item 1–9", "Paste"] {
-            let key = |l: &[(String, &str)]| l.iter().find(|(_, w)| *w == crate::i18n::t(what)).map(|(k, _)| k.clone());
+        for what in [
+            "Pin / unpin",
+            "Delete",
+            "Show / hide hidden text",
+            "Save to Secrets…",
+            "Copy only",
+            "Paste item 1–9",
+            "Paste",
+        ] {
+            let key = |l: &[(String, &str)]| {
+                l.iter()
+                    .find(|(_, w)| *w == crate::i18n::t(what))
+                    .map(|(k, _)| k.clone())
+            };
             assert_eq!(key(&popup), key(&history), "{what}");
             assert!(key(&popup).is_some(), "{what} missing from the pop-up");
         }
@@ -448,11 +642,26 @@ mod tests {
     #[test]
     fn enter_follows_the_paste_setting() {
         // #27's wording: "Paste" or "Copy", never "Use".
-        for (auto, enter, quick) in [(true, "Paste", "Paste item 1–9"), (false, "Copy", "Copy item 1–9")] {
-            for screen in [KeyScreen::History, KeyScreen::Snippets, KeyScreen::Secrets, KeyScreen::Popup] {
+        for (auto, enter, quick) in [
+            (true, "Paste", "Paste item 1–9"),
+            (false, "Copy", "Copy item 1–9"),
+        ] {
+            for screen in [
+                KeyScreen::History,
+                KeyScreen::Snippets,
+                KeyScreen::Secrets,
+                KeyScreen::Popup,
+            ] {
                 let l = lines(screen, auto);
-                assert!(l.iter().any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)), "{screen:?}");
-                assert!(l.iter().any(|(_, w)| *w == crate::i18n::t(quick)), "{screen:?}");
+                assert!(
+                    l.iter()
+                        .any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)),
+                    "{screen:?}"
+                );
+                assert!(
+                    l.iter().any(|(_, w)| *w == crate::i18n::t(quick)),
+                    "{screen:?}"
+                );
                 assert!(l.iter().all(|(_, w)| !w.starts_with("Use")), "{screen:?}");
             }
         }
@@ -470,7 +679,10 @@ mod tests {
     fn the_strip_leaves_the_list_its_room() {
         // History at 900 × 600: 22 lines in four columns, all shown.
         let n = strip_lines(crate::app::Tab::History, false, true).len();
-        assert_eq!(strip_body_height(n, 872.0, 180.0), (n.div_ceil(4)) as f32 * STRIP_ROW_H);
+        assert_eq!(
+            strip_body_height(n, 872.0, 180.0),
+            (n.div_ceil(4)) as f32 * STRIP_ROW_H
+        );
         // A short window: whole rows up to the cap, the rest scrolls.
         let h = strip_body_height(n, 600.0, 100.0);
         assert!(h <= 100.0 && h % STRIP_ROW_H == 0.0);
