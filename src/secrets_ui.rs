@@ -364,7 +364,7 @@ impl ShelfApp {
                     for x in secrets.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q)) {
                         let r = crate::theme::nav_item(ui, self.sel_secret == Some(x.id), crate::icons::Icon::Lock, &x.name, SECRET);
                         if self.sel_secret == Some(x.id) && self.scroll_to_sel {
-                            r.scroll_to_me(None);
+                            crate::shell::reveal_above_strip(ui, r.rect);
                             self.scroll_to_sel = false;
                         }
                         crate::keys::note_row_focus(ctx, &r);
@@ -383,6 +383,8 @@ impl ShelfApp {
                             self.pick(ctx, Pick::Secret(x.id), how);
                         }
                     }
+                    // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                    crate::shell::pad_for_strip(ui);
                 });
             });
 
@@ -560,14 +562,15 @@ impl ShelfApp {
         egui::Grid::new("secret-details").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if let Some(m) = &meta {
                 crate::app::detail_label(ui, crate::i18n::t("Saved on"), weak);
-                ui.label(store::shown_date(m.created));
+                ui.add(egui::Label::new(store::shown_date(m.created)).wrap());
                 ui.end_row();
                 crate::app::detail_label(ui, crate::i18n::t("Used"), weak);
-                ui.label(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) });
+                ui.add(egui::Label::new(if m.uses == 0 { crate::i18n::t("not yet").to_string() } else { crate::i18n::tf("{} times", &[&m.uses]) }).wrap());
                 ui.end_row();
             }
             crate::app::detail_label(ui, crate::i18n::t("Stored in"), weak);
-            ui.label(place);
+            // Wrapped, so a long vault name never widens the 300-point narrow panel.
+            ui.add(egui::Label::new(place).wrap());
             ui.end_row();
         });
     }

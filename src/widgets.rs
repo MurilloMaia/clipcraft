@@ -405,7 +405,6 @@ pub fn slider_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// nothing is drawn beside it.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let name = crate::i18n::t(name);
-    let pal = th::pal(ui.ctx());
     let (target, mut resp) = ui.allocate_exact_size(vec2(tok::SWITCH.0, tok::CONTROL_H), Sense::click());
     if resp.clicked() {
         *on = !*on;
@@ -414,21 +413,27 @@ pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let rect = Rect::from_center_size(target.center(), vec2(tok::SWITCH.0, tok::SWITCH.1));
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    let k = th::anim(ui.ctx(), resp.id.with("knob"), *on, tok::MOTION_FAST);
-    if *on {
+    paint_switch(ui, &p, &resp, rect, *on, t.hover);
+    finish(ui, &resp, rect, tok::R_FULL, egui::Role::CheckBox, name, Some(*on));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The track and knob of a switch in `rect` (36 × 20), the knob sliding over `MOTION_FAST`.
+fn paint_switch(ui: &Ui, p: &egui::Painter, resp: &Response, rect: Rect, on: bool, hover: f32) {
+    let pal = th::pal(ui.ctx());
+    let k = th::anim(ui.ctx(), resp.id.with("knob"), on, tok::MOTION_FAST);
+    if on {
         p.rect_filled(rect, cr(tok::R_FULL), pal.accent_fill);
         if hc(&pal) {
             p.rect_stroke(rect, cr(tok::R_FULL), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
         }
     } else {
-        p.rect_filled(rect, cr(tok::R_FULL), th::lerp(pal.surface, pal.hover, t.hover));
+        p.rect_filled(rect, cr(tok::R_FULL), th::lerp(pal.surface, pal.hover, hover));
         p.rect_stroke(rect, cr(tok::R_FULL), Stroke::new(tok::STROKE_CONTROL, pal.border_control), StrokeKind::Inside);
     }
     let d = th::lerp_f(tok::SWITCH_KNOB.1, tok::SWITCH_KNOB.0, k);
     let x = th::lerp_f(rect.left() + 4.0 + d / 2.0, rect.right() - 3.0 - d / 2.0, k);
-    p.circle_filled(pos2(x, rect.center().y), d / 2.0, if *on { pal.accent_on_fill } else { pal.border_control });
-    finish(ui, &resp, rect, tok::R_FULL, egui::Role::CheckBox, name, Some(*on));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    p.circle_filled(pos2(x, rect.center().y), d / 2.0, if on { pal.accent_on_fill } else { pal.border_control });
 }
 
 /// The 18-point box of a checkbox or the circle of a radio, at `center`.
@@ -1211,6 +1216,10 @@ pub struct SidebarItem<'a> {
     pub hide_icon: bool,
     /// Its role: None is a top-level item (`Tab`), or `ListItem` for a child.
     pub role: Option<egui::Role>,
+    /// What a screen reader says, when it is more than the label ("History, 18 items").
+    pub name: Option<&'a str>,
+    /// Dimmed: label and icon in `text_tertiary` (a folder left out of the menu and pop-up).
+    pub muted: bool,
 }
 
 /// A sidebar item (or any list item drawn like one): full width, 32 high (44 with a second line),
@@ -1238,7 +1247,14 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
     let mut x = rect.left() + 12.0 + indent;
     let first_y = if item.second.is_some() { rect.top() + 14.0 } else { rect.center().y };
     if let (Some(ic), false) = (item.icon, item.hide_icon) {
-        icons::paint_at(&p, ic, pos2(x + 8.0, first_y), 16.0, if strong { pal.accent_text } else { pal.text_secondary });
+        let icon_fg = if strong {
+            pal.accent_text
+        } else if item.muted {
+            pal.text_tertiary
+        } else {
+            pal.text_secondary
+        };
+        icons::paint_at(&p, ic, pos2(x + 8.0, first_y), 16.0, icon_fg);
         x += 24.0;
     }
     let mut right = rect.right() - 8.0;
@@ -1246,7 +1262,13 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
         right = p.text(pos2(right, first_y), Align2::RIGHT_CENTER, n.to_string(), font(ui, Step::Caption, Weight::Regular), pal.text_tertiary).left() - 8.0;
     }
     let label_font = font(ui, Step::Body, if strong { Weight::Medium } else { Weight::Regular });
-    let fg = if strong { pal.text_primary } else { th::lerp(pal.text_secondary, pal.text_primary, t.hover) };
+    let fg = if strong {
+        pal.text_primary
+    } else if item.muted {
+        pal.text_tertiary
+    } else {
+        th::lerp(pal.text_secondary, pal.text_primary, t.hover)
+    };
     let lr = th::text_elided(&p, pos2(x, first_y), Align2::LEFT_CENTER, item.label, label_font, fg, right - x - if item.dot { 12.0 } else { 0.0 });
     if item.dot {
         update_dot(&p, pos2(lr.right() + 8.0, first_y));
@@ -1255,11 +1277,86 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
         th::text_elided(&p, pos2(x, rect.bottom() - 12.0), Align2::LEFT_CENTER, s, font(ui, Step::Caption, Weight::Regular), pal.text_tertiary, right - x);
     }
     let role = item.role.unwrap_or(if item.child { egui::Role::ListItem } else { egui::Role::Tab });
-    finish(ui, &resp, rect, r, role, item.label, Some(item.current));
+    finish(ui, &resp, rect, r, role, item.name.unwrap_or(item.label), Some(item.current || item.open));
     if item.open {
         resp.ctx.accesskit_node_builder(resp.id, |n| n.set_expanded(true));
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A sidebar item in the rail (spec §4.17, rail variant): 36 × 36, the icon alone, centred;
+/// current = `selected` fill and an `accent_text` icon; the update dot at the icon's top right.
+/// `label` is the tooltip; `name` what a screen reader says (a `Tab`, selected when current).
+pub fn rail_item(ui: &mut Ui, icon: Icon, label: &str, name: &str, current: bool, dot: bool) -> Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tok::RAIL_ITEM), Sense::click());
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let r = radius();
+    if current {
+        p.rect_filled(rect, cr(r), pal.selected);
+        if hc(&pal) {
+            p.rect_stroke(rect, cr(r), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+        }
+    } else if t.hover > 0.0 {
+        p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
+    }
+    let fg = if current { pal.accent_text } else { th::lerp(pal.text_secondary, pal.text_primary, t.hover) };
+    icons::paint_at(&p, icon, rect.center(), 16.0, fg);
+    if dot {
+        update_dot(&p, rect.center() + vec2(7.0, -7.0));
+    }
+    finish(ui, &resp, rect, r, egui::Role::Tab, name, Some(current));
+    resp.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The Saving row at the foot of the sidebar (spec §5.1): 32 high, "Saving copies" in
+/// `text_secondary` and a switch; paused, a pause icon, "Paused" in `text_primary` Medium and the
+/// switch off. The whole row is one switch named "Save new copies" (a click anywhere toggles).
+pub fn saving_row(ui: &mut Ui, on: bool) -> Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::click());
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let r = radius();
+    if t.hover > 0.0 {
+        p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
+    }
+    let track = Rect::from_center_size(pos2(rect.right() - 8.0 - tok::SWITCH.0 / 2.0, rect.center().y), vec2(tok::SWITCH.0, tok::SWITCH.1));
+    paint_switch(ui, &p, &resp, track, on, t.hover);
+    let mut x = rect.left() + 12.0;
+    let room = track.left() - 8.0;
+    if on {
+        th::text_elided(&p, pos2(x, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t("Saving copies"), font(ui, Step::Body, Weight::Regular), pal.text_secondary, room - x);
+    } else {
+        icons::paint_at(&p, Icon::Pause, pos2(x + 8.0, rect.center().y), 16.0, pal.text_primary);
+        x += 24.0;
+        th::text_elided(&p, pos2(x, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t("Paused"), font(ui, Step::Body, Weight::Medium), pal.text_primary, room - x);
+    }
+    finish(ui, &resp, rect, r, egui::Role::Switch, crate::i18n::t("Save new copies"), Some(on));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The Saving row in the rail (spec §5.3): a 36 × 36 button, a `success` dot while saving, a
+/// pause glyph in `temporary` while paused; the same switch and name as `saving_row`, and the
+/// state as its tooltip.
+pub fn saving_rail(ui: &mut Ui, on: bool) -> Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tok::RAIL_ITEM), Sense::click());
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let r = radius();
+    if t.hover > 0.0 {
+        p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
+    }
+    if on {
+        p.circle_filled(rect.center(), 4.0, pal.success);
+    } else {
+        icons::paint_at(&p, Icon::Pause, rect.center(), 16.0, pal.temporary);
+    }
+    finish(ui, &resp, rect, r, egui::Role::Switch, crate::i18n::t("Save new copies"), Some(on));
+    let tip = if on { crate::i18n::t("Saving copies") } else { crate::i18n::t("Paused") };
+    resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 // ------------------------------------------------------------------ the components gallery

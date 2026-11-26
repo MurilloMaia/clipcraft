@@ -8,7 +8,7 @@
 //! through the legacy `Pal` fields (`bg0`, `primary`, …), which later phases remove.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
+    self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Shape, Stroke,
     StrokeKind, Vec2, epaint::Shadow, pos2, vec2,
 };
 
@@ -610,6 +610,17 @@ pub mod tok {
     pub const ROW_INDEX_W: f32 = 20.0;
     pub const ROW_PIN_W: f32 = 12.0;
     pub const ROW_TIME_W: f32 = 44.0;
+    /// The app shell (spec §2.3, §5.3): the sidebar and its rail, a rail item, the width below
+    /// which the sidebar becomes the rail, the width from which the detail panel gets its full
+    /// size, the detail panel (full and narrow) and the room the list column always keeps.
+    pub const SIDEBAR_W: f32 = 224.0;
+    pub const RAIL_W: f32 = 52.0;
+    pub const RAIL_ITEM: f32 = 36.0;
+    pub const RAIL_BREAKPOINT: f32 = 860.0;
+    pub const WIDE_BREAKPOINT: f32 = 900.0;
+    pub const DETAIL_W: f32 = 340.0;
+    pub const DETAIL_W_NARROW: f32 = 300.0;
+    pub const LIST_MIN_W: f32 = 320.0;
 
     /// Motion (spec §2.4): hover and press cross-fades, selection fade, shortcut badges.
     pub const MOTION_FAST: f32 = 0.09;
@@ -780,15 +791,6 @@ pub(crate) fn over(top: Color32, bg: Color32) -> Color32 {
     Color32::from_rgb(m(top.r(), bg.r()), m(top.g(), bg.g()), m(top.b(), bg.b()))
 }
 
-/// Tint of a chosen list item still drawn as a tint (the Snippets folders until phase 5): the
-/// accent at this alpha. Legacy, removed in phase 9.
-pub const SELECTED_TINT: u8 = 22;
-/// Fill of a hovered list item (`nav_item`, the Settings sections, the Snippets folders),
-/// `h` being how far the hover has faded in (0 to 1): the opaque `hover` token, faded in.
-pub fn list_hover_fill(pal: &Pal, h: f32) -> Color32 {
-    alpha(pal.hover, (255.0 * h.clamp(0.0, 1.0)) as u8)
-}
-
 /// Fills of a selected History or Snippets row, bottom first: the opaque `selected` token
 /// (faded in with `sel`), so the row's text does not depend on the glass, grid and glows behind
 /// the list (#90); at 0.8 opacity while `pressed`. (Two layers, as the rows still paint them.)
@@ -944,97 +946,6 @@ pub fn bottom_fade_to<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutpu
     mesh.add_triangle(0, 1, 3);
     mesh.add_triangle(0, 3, 2);
     ui.painter().with_clip_rect(view.expand2(vec2(4.0, 0.0))).add(Shape::mesh(mesh));
-}
-
-/// A row that scrolls sideways when it doesn't fit (the History filter chips, #17), with a
-/// clear sign that it does: on each side with more to see, the row fades out under a round
-/// ‹ or › button that scrolls it by most of its width.
-pub fn hscroll_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let goto_id = ui.scope_id().with((id_salt, "goto"));
-    let mut area = egui::ScrollArea::horizontal().id_salt(id_salt).auto_shrink([false, true]);
-    if let Some(x) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(goto_id)) {
-        area = area.horizontal_scroll_offset(x);
-    }
-    let out = area.show(ui, add);
-    // (`inner_rect` can be taller than the row: it is the room the area was given.)
-    let view = Rect::from_min_size(out.inner_rect.min, vec2(out.inner_rect.width(), out.content_size.y.min(out.inner_rect.height())));
-    let max = out.content_size.x - view.width();
-    let offset = out.state.clamped_offset().x;
-    if max <= 1.0 {
-        return out.inner;
-    }
-    let ctx = ui.ctx().clone();
-    let mut goto = None;
-    // Tab onto a chip that is partly or wholly hidden scrolls it clear of the fades and the
-    // ‹ › buttons (#67 added them; the row did not follow the keyboard focus before).
-    let content = Rect::from_min_size(view.min - vec2(offset, 0.0), vec2(out.content_size.x, view.height()));
-    let focused = ctx.memory(|m| m.focused()).filter(|id| *id != goto_id.with(false) && *id != goto_id.with(true));
-    if let Some(r) = focused.and_then(|id| ctx.read_response(id)) {
-        if r.gained_focus() && r.layer_id == ui.layer_id() && content.expand(1.0).contains_rect(r.rect) {
-            goto = reveal_offset(offset, max, (view.left(), view.right()), (r.rect.left(), r.rect.right()));
-        }
-    }
-    let pal = pal(&ctx);
-    let bg = pal.window;
-    let p = ui.painter().with_clip_rect(view.expand2(vec2(0.0, 2.0)));
-    let step = (view.width() * 0.7).max(80.0);
-    for (right, more) in [(false, offset > 1.0), (true, offset < max - 1.0)] {
-        if !more {
-            continue;
-        }
-        // Fade: clear to the background over about 45 points, then solid under the button.
-        let d = if right { -1.0 } else { 1.0 };
-        let edge = if right { view.right() } else { view.left() };
-        let (y0, y1) = (view.top() - 2.0, view.bottom() + 2.0);
-        let mut mesh = Mesh::default();
-        for (x, col) in [(edge + 72.0 * d, alpha(bg, 0)), (edge + 48.0 * d, alpha(bg, 170)), (edge + 26.0 * d, bg), (edge, bg)] {
-            mesh.colored_vertex(pos2(x, y0), col);
-            mesh.colored_vertex(pos2(x, y1), col);
-        }
-        for k in [0, 2, 4] {
-            mesh.add_triangle(k, k + 1, k + 3);
-            mesh.add_triangle(k, k + 3, k + 2);
-        }
-        p.add(Shape::mesh(mesh));
-        let c = pos2(edge + 12.0 * d, view.center().y);
-        let rect = Rect::from_center_size(c, Vec2::splat(22.0));
-        let resp = ui.interact(rect, goto_id.with(right), Sense::click());
-        let h = anim(&ctx, resp.id.with("h"), resp.hovered(), 0.10);
-        p.circle(c, 11.0, lerp(pal.bg2, pal.bg0, 0.3 * (1.0 - h)), Stroke::new(1.0, lerp(pal.hair_strong, pal.primary, h)));
-        let col = lerp(pal.text, pal.strong, h);
-        p.line(vec![c + vec2(2.0 * d, -4.0), c + vec2(-2.0 * d, 0.0), c + vec2(2.0 * d, 4.0)], Stroke::new(1.6, col));
-        let name = if right { crate::i18n::t("Scroll right") } else { crate::i18n::t("Scroll left") };
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-        if shows_focus(&resp) {
-            p.circle_stroke(c, 12.0, Stroke::new(FOCUS_RING_W, pal.focus_ring));
-        }
-        if resp.clicked() {
-            goto = Some(if right { (offset + step).min(max) } else { (offset - step).max(0.0) });
-        }
-    }
-    if let Some(x) = goto {
-        ctx.data_mut(|d| d.insert_temp(goto_id, x));
-        ctx.request_repaint();
-    }
-    out.inner
-}
-
-/// Room kept free at each end of a scrolling row for its fade and ‹ › button.
-const HSCROLL_EDGE: f32 = 48.0;
-
-/// The offset that shows all of `item` (left, right, on screen) in a row whose `view` (left,
-/// right) is scrolled by `offset` of at most `max`, clear of the edge buttons; None when it
-/// already is. Where the row stops (offset 0 or `max`) there is no button, so no room is kept.
-fn reveal_offset(offset: f32, max: f32, view: (f32, f32), item: (f32, f32)) -> Option<f32> {
-    let (lo, hi) = (view.0 + HSCROLL_EDGE, view.1 - HSCROLL_EDGE);
-    let to = if item.0 < lo {
-        (offset - (lo - item.0)).max(0.0)
-    } else if item.1 > hi {
-        (offset + (item.1 - hi)).min(max)
-    } else {
-        return None;
-    };
-    ((to - offset).abs() > 0.5).then_some(to)
 }
 
 /// Window background: the `window` colour, then (unless Background is Plain or the theme draws
@@ -1374,16 +1285,6 @@ pub fn keycap(ui: &mut egui::Ui, text: &str) {
     crate::widgets::keycap(ui, text);
 }
 
-/// Small colored dot followed by text (status bar counts, until phase 3 replaces the bar).
-pub fn dot_label(ui: &mut egui::Ui, color: Color32, number: usize, text: &str) {
-    let pal = pal(ui.ctx());
-    let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 3.0, color);
-    let caption = font_at(ui.ctx(), Step::Caption, Weight::Regular);
-    ui.label(RichText::new(number.to_string()).font(caption.clone()).color(pal.text_secondary));
-    ui.label(RichText::new(crate::i18n::t(text)).font(caption).color(pal.text_tertiary));
-}
-
 /// A kind tile (`widgets::kind_tile`) centred on `center`. The colour picks the kind: the
 /// palette's (or the old fixed) pinned, temporary, secret or danger colour gives that kind's
 /// tile; anything else is a neutral kind (text, code, picture).
@@ -1721,21 +1622,6 @@ mod tests {
         assert_eq!(badge_spot(badge(200.0), &[], screen), badge(200.0));
     }
 
-
-    #[test]
-    fn reveal_offset_keeps_the_item_clear_of_the_edges() {
-        let view = (0.0, 300.0);
-        // Already clear: nothing to do.
-        assert_eq!(reveal_offset(100.0, 500.0, view, (60.0, 120.0)), None);
-        // Cut off on the right: scroll just far enough to clear the › button.
-        assert_eq!(reveal_offset(0.0, 500.0, view, (230.0, 290.0)), Some(38.0));
-        // Under the ‹ button: scroll back.
-        assert_eq!(reveal_offset(200.0, 500.0, view, (10.0, 70.0)), Some(162.0));
-        // Never past the ends of the row.
-        assert_eq!(reveal_offset(20.0, 500.0, view, (-20.0, 40.0)), Some(0.0));
-        assert_eq!(reveal_offset(480.0, 500.0, view, (290.0, 340.0)), Some(500.0));
-        assert_eq!(reveal_offset(0.0, 500.0, view, (0.0, 40.0)), None);
-    }
 
     /// From the #79 review: the ring is drawn without the window's focus only in a check
     /// picture that pressed Tab, never in a normal run that has CLIPCRAFT_TAB set.
@@ -2211,6 +2097,7 @@ pub(crate) mod a11y_check {
         pub label: Option<String>,
         pub selected: Option<bool>,
         pub toggled: Option<accesskit::Toggled>,
+        pub expanded: Option<bool>,
     }
 
     pub fn input(events: Vec<egui::Event>) -> egui::RawInput {
@@ -2240,7 +2127,7 @@ pub(crate) mod a11y_check {
             .map(|u| {
                 u.nodes
                     .into_iter()
-                    .map(|(_, n)| Node { role: n.role(), label: n.label().map(str::to_string), selected: n.is_selected(), toggled: n.toggled() })
+                    .map(|(_, n)| Node { role: n.role(), label: n.label().map(str::to_string), selected: n.is_selected(), toggled: n.toggled(), expanded: n.is_expanded() })
                     .collect()
             })
             .unwrap_or_default();
@@ -2287,16 +2174,6 @@ mod a11y_tests {
             super::ghost_button(ui, "Cancel", false);
             use super::Named as _;
             super::ghost_icon(ui, Some(crate::icons::Icon::Trash), "", true).named("Delete");
-            // A row too long for its width gets the ‹ › buttons.
-            ui.allocate_ui(egui::vec2(200.0, 40.0), |ui| {
-                super::hscroll_row(ui, "test-chips", |ui| {
-                    ui.horizontal(|ui| {
-                        for i in 0..12 {
-                            super::chip(ui, false, &format!("Chip {i}"), None, pal.primary);
-                        }
-                    })
-                });
-            });
         };
         frame(&ctx, input(vec![]), draw);
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
@@ -2309,7 +2186,6 @@ mod a11y_tests {
         assert_eq!(named(&nodes, crate::i18n::t("Copy")).role, Role::Button);
         assert_eq!(named(&nodes, crate::i18n::t("Cancel")).role, Role::Button);
         assert_eq!(named(&nodes, "Delete").role, Role::Button);
-        assert_eq!(named(&nodes, crate::i18n::t("Scroll right")).role, Role::Button);
         // No clickable thing in the tree is left without a name.
         let nameless: Vec<_> = nodes.iter().filter(|n| matches!(n.role, Role::Button | Role::ListItem | Role::Tab) && n.label.is_none()).collect();
         assert!(nameless.is_empty(), "nameless controls: {nameless:#?}");
@@ -2339,58 +2215,5 @@ mod a11y_tests {
             order.push(ctx.memory(|m| m.focused()).expect("Tab gave the focus to something"));
         }
         assert_eq!(order, ids, "Tab follows the layout");
-    }
-
-    /// From the #79 review: at 760 points wide, Tab onto a filter chip that the row cut off
-    /// left it hidden. Now the row scrolls until the focused chip is whole and clear of the
-    /// fade and the ‹ › buttons, and back again for Shift+Tab.
-    #[test]
-    fn tab_onto_a_hidden_chip_scrolls_it_into_view() {
-        let ctx = context();
-        // The chips' rects and the row's, as the last frame laid them out.
-        let laid = std::cell::RefCell::new((Vec::<egui::Rect>::new(), egui::Rect::NOTHING));
-        let draw = |ui: &mut egui::Ui| {
-            let pal = super::pal(ui.ctx());
-            let mut chips = Vec::new();
-            let view = ui
-                .allocate_ui(egui::vec2(300.0, 40.0), |ui| {
-                    super::hscroll_row(ui, "test-reveal", |ui| {
-                        ui.horizontal(|ui| {
-                            for i in 0..10 {
-                                chips.push(super::chip(ui, false, &format!("Chip {i}"), None, pal.primary).rect);
-                            }
-                        })
-                    });
-                    ui.min_rect()
-                })
-                .inner;
-            *laid.borrow_mut() = (chips, view);
-        };
-        frame(&ctx, input(vec![]), &draw);
-        let shift_tab = || {
-            input(vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::SHIFT }])
-        };
-        let check = |press: egui::RawInput, want: usize| {
-            frame(&ctx, press, &draw);
-            for _ in 0..3 {
-                frame(&ctx, input(vec![]), &draw);
-            }
-            let (chips, view) = laid.borrow().clone();
-            let r = chips[want];
-            let edge = super::HSCROLL_EDGE;
-            let at_start = chips[0].left() >= view.left() - 0.5;
-            let at_end = chips[chips.len() - 1].right() <= view.right() + 0.5;
-            let lo = if at_start { view.left() } else { view.left() + edge };
-            let hi = if at_end { view.right() } else { view.right() - edge };
-            assert!(r.left() >= lo - 0.5 && r.right() <= hi + 0.5, "chip {want} at {r:?} is not clear inside {lo}..{hi}");
-        };
-        for i in 0..10 {
-            check(tab(), i);
-        }
-        // The › button comes after the chips, then the ‹ one; Shift+Tab walks back.
-        frame(&ctx, shift_tab(), &draw);
-        for i in (0..9).rev() {
-            check(shift_tab(), i);
-        }
     }
 }

@@ -899,4 +899,16 @@ pub const PT: &[(&str, &str)] = &[
     ("Badges, keycaps, shortcut badge, status lines", "Etiquetas, teclas, etiqueta de atalho, linhas de estado"),
     ("Sidebar and rows", "Barra lateral e linhas"),
     ("Banner, menu, toasts, dialog", "Faixa, menu, avisos, diálogo"),
+    // Slate P3
+    ("{} item", "{} item"),
+    ("{} items", "{} itens"),
+    ("{} secret", "{} secret"),
+    ("{} secrets", "{} secrets"),
+    ("shortcut {}", "atalho {}"),
+    ("↑ ↓ to move, Return to paste", "↑ ↓ para mover, Return para colar"),
+    ("↑ ↓ to move, Return to copy", "↑ ↓ para mover, Return para copiar"),
+    ("↑ ↓ to move, Enter to paste", "↑ ↓ para mover, Enter para colar"),
+    ("↑ ↓ to move, Enter to copy", "↑ ↓ para mover, Enter para copiar"),
+    ("Filter", "Filtro"),
+    ("Settings section", "Seção das configurações"),
 ];

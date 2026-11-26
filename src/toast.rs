@@ -12,9 +12,8 @@ use crate::theme as th;
 use crate::widgets;
 use eframe::egui::{self, Align2, vec2};
 
-/// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13; the status bar
-/// is 26 high until phase 3).
-pub const TOAST_Y: f32 = -(26.0 + 12.0);
+/// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13, §5.3).
+pub const TOAST_Y: f32 = -(th::tok::STATUS_H + 12.0);
 
 /// A toast's (opacity, downward offset) `age` seconds after it showed, with `left` seconds to go:
 /// in, a fade and an 8-point rise over `MOTION_BASE`; out, a fade over `MOTION_FAST`. Reduce
@@ -140,7 +139,8 @@ impl ShelfApp {
         let base = if self.undo.is_some() { TOAST_Y - th::tok::TOAST_H - 8.0 } else { TOAST_Y };
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, base + dy))
+            // Centred on the content column, right of the sidebar (spec §5.3).
+            .anchor(Align2::CENTER_BOTTOM, vec2(self.content_left / 2.0, base + dy))
             .order(egui::Order::Foreground)
             .interactable(error)
             .show(ctx, |ui| {
