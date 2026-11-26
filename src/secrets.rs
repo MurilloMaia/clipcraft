@@ -57,14 +57,29 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
     }
     let key = [random_u64(), random_u64()];
     let _ = std::fs::create_dir_all(dir);
-    if std::fs::write(&path, format!("{:016x}-{:016x}", key[0], key[1])).is_ok() {
+    if write_private(&path, format!("{:016x}-{:016x}", key[0], key[1]).as_bytes()).is_ok() {
         #[cfg(unix)]
         {
+            // A file that was already there (unreadable as a key) keeps its old mode otherwise.
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
     }
     (key, true)
+}
+
+/// Write `bytes` to `path`, a new file being readable by its owner only from the start (Unix
+/// 0600), so there is no moment when other accounts on the computer could read it.
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)
 }
 
 fn random_u64() -> u64 {
@@ -173,5 +188,33 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+    }
+
+    /// A new key file is private from the moment it is made, not only once it is written.
+    #[test]
+    fn a_new_key_file_is_private_and_reads_back() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("fp-key-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("private.txt");
+        super::write_private(&path, b"0123456789abcdef-fedcba9876543210").unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"0123456789abcdef-fedcba9876543210"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // Shorter content replaces the old one entirely.
+        super::write_private(&path, b"x").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        let (k, new) = super::local_fingerprint_key(Some(&dir));
+        assert!(new);
+        assert_eq!(super::local_fingerprint_key(Some(&dir)), (k, false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
