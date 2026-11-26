@@ -418,21 +418,39 @@ impl ShelfApp {
 
         // Code: its language and Format, only for an item already shown as code.
         if let (Some(lang), None) = (c.lang, c.sensitive) {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                ui.label(RichText::new(crate::i18n::tc("code", "Language")).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_secondary));
-                let mut choice = None;
-                let r = widgets::select(ui, "detail-language", lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
-                r.hint("⌘", "E");
-                if let Some(how) = choice {
-                    self.apply_lang_choice(ctx, c.id, how);
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked() {
-                        self.format_clip(ctx, c.id);
+            // Format sits at the right end of the row, or on the next line when the narrow panel
+            // has no room for it beside the select (it must never cover the select).
+            let format_w = widgets::button_width(ui, "Format") + 24.0;
+            let mut format = false;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = GAP;
+                let room = ui.allocate_ui_with_layout(vec2(ui.available_width(), tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    ui.label(RichText::new(crate::i18n::tc("code", "Language")).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_secondary));
+                    let mut choice = None;
+                    let r = widgets::select(ui, "detail-language", lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
+                    r.hint("⌘", "E");
+                    if let Some(how) = choice {
+                        self.apply_lang_choice(ctx, c.id, how);
                     }
-                });
+                    let room = ui.available_width() >= format_w;
+                    if room {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
+                        });
+                    }
+                    room
+                })
+                .inner;
+                if !room {
+                    ui.horizontal(|ui| {
+                        format = widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format").hint("⇧⌘", "F").on_hover_text(t(lang.formatter_note())).clicked();
+                    });
+                }
             });
+            if format {
+                self.format_clip(ctx, c.id);
+            }
         }
 
         // The content; it scrolls, and leaves room for the details.
@@ -453,8 +471,9 @@ impl ShelfApp {
             ClipData::Secret { .. } => {} // secret_preview
         }
 
-        // Temporary and hidden text: keep it, or put it in the vault.
-        if c.sensitive.is_some() && c.text().is_some() {
+        // Temporary text: keep it, or put it in the vault (spec §6.1). Not for an item that is
+        // only hidden: "Keep" would un-hide it (More actions still offers both).
+        if c.expires_at.is_some() && c.text().is_some() {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                 if widgets::button(ui, Kind::Secondary, "Keep").hint("⌘", "T").on_hover_text(t("Keep it (not temporary)")).clicked() {
