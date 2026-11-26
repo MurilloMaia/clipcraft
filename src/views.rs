@@ -755,6 +755,57 @@ mod tests {
         assert_eq!(clear_frame(&ctx, egui::RawInput::default()).1.as_deref(), Some("Clear everything"), "Shift-Tab from Cancel reaches it last of all, not first");
     }
 
+    /// P5's two-button dialogs ("Replace value", "Save new value") and in-place confirms ("Delete
+    /// secret", "Delete folder", "Delete snippet") with `dialog_buttons`' placement: Cancel has the
+    /// focus, Tab goes to the confirm, then back round to Cancel; Enter on Cancel cancels.
+    #[test]
+    fn two_button_dialogs_tab_cancel_then_confirm() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let focused_after = |ctx: &egui::Context, input: egui::RawInput, draw: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut out = ctx.run_ui(input, |ui| draw(ui));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.take().and_then(|u| {
+                let focus = u.focus;
+                u.nodes.into_iter().find(|(nid, _)| *nid == focus).and_then(|(_, n)| n.label().map(str::to_string))
+            })
+        };
+        // A modal like "Replace the value saved in …?".
+        for (confirm, kind) in [("Replace value", crate::widgets::Kind::DangerFill), ("Save new value", crate::widgets::Kind::Primary)] {
+            let ctx = crate::theme::a11y_check::context();
+            let id = egui::Id::unique(("test-two-button", confirm));
+            let mut pressed = None;
+            let mut draw = |ui: &mut egui::Ui| {
+                egui::Modal::new(id).show(ui.ctx(), |ui| {
+                    let b = crate::widgets::dialog_buttons(ui, "Cancel", confirm, kind, None);
+                    super::focus_once(ui, id, &b.cancel);
+                    if b.cancel.clicked() {
+                        pressed = Some("Cancel");
+                    } else if b.confirm.clicked() {
+                        pressed = Some(confirm);
+                    }
+                });
+            };
+            focused_after(&ctx, egui::RawInput::default(), &mut draw);
+            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"));
+            focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
+            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some(confirm), "Tab from Cancel");
+            focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
+            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"), "and round again");
+            focused_after(&ctx, key(egui::Key::Enter, egui::Modifiers::NONE), &mut draw);
+            assert_eq!(pressed, Some("Cancel"), "Enter presses Cancel only");
+        }
+        // The in-place confirm of the Snippets and Secrets screens.
+        let ctx = crate::theme::a11y_check::context();
+        let id = egui::Id::unique("test-in-place");
+        let mut draw = |ui: &mut egui::Ui| {
+            let _ = crate::snippets_ui::confirm_in_place(ui, id, "Delete this secret? You can't undo this.", "Delete secret");
+        };
+        focused_after(&ctx, egui::RawInput::default(), &mut draw);
+        assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"));
+        focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
+        assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Delete secret"));
+    }
+
     /// Spec §7.4 `dialog_buttons_fit`: "Clear history?"'s three buttons fit its row in English
     /// and in Portuguese (`07-11`, the tightest dialog), at 480 points.
     #[test]

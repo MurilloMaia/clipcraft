@@ -1,12 +1,11 @@
 //! The Secrets screen (Slate, spec §6.3) and the "Save to Secrets" / "Change value…" dialogs:
 //! the list in the middle column, the selected secret on the right.
 
-use crate::app::{How, Pick, SECRET, ShelfApp};
+use crate::app::{How, Pick, ShelfApp};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::snippets_ui::{Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box};
 use crate::store;
-use crate::theme::Named as _;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2};
