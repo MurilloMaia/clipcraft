@@ -1,0 +1,418 @@
+{
+ "00-01-colour-tokens": [
+  1841,
+  1093
+ ],
+ "00-02-type-space-radius": [
+  949,
+  1455
+ ],
+ "00-03-components": [
+  1529,
+  2482
+ ],
+ "00-04-icons": [
+  1009,
+  479
+ ],
+ "00-05-accents": [
+  1677,
+  1203
+ ],
+ "00-06-motion": [
+  1005,
+  609
+ ],
+ "01-01-history-text": [
+  1029,
+  759
+ ],
+ "01-02-history-code": [
+  1029,
+  759
+ ],
+ "01-03-history-image": [
+  1029,
+  759
+ ],
+ "01-04-history-colour": [
+  1029,
+  759
+ ],
+ "01-05-history-temporary": [
+  1029,
+  759
+ ],
+ "01-06-history-secret": [
+  1029,
+  759
+ ],
+ "01-07-history-more-menu": [
+  1293,
+  759
+ ],
+ "01-08-history-no-match": [
+  1313,
+  759
+ ],
+ "01-09-history-empty": [
+  1029,
+  759
+ ],
+ "01-10-history-paused": [
+  1029,
+  759
+ ],
+ "01-11-history-paste-blocked": [
+  1505,
+  759
+ ],
+ "01-12-history-shortcut-overlay": [
+  1029,
+  759
+ ],
+ "01-13-history-keyboard-focus": [
+  1029,
+  759
+ ],
+ "01-14-history-narrow-760x480": [
+  889,
+  639
+ ],
+ "01-15-history-pt": [
+  1029,
+  759
+ ],
+ "01-16-history-narrow-pt": [
+  889,
+  639
+ ],
+ "01-17-history-loading": [
+  1029,
+  759
+ ],
+ "01-18-history-error": [
+  1313,
+  759
+ ],
+ "02-01-snippets-text": [
+  1029,
+  759
+ ],
+ "02-02-snippets-code-description": [
+  1029,
+  759
+ ],
+ "02-03-snippets-all-search": [
+  1373,
+  759
+ ],
+ "02-04-snippets-empty": [
+  1313,
+  759
+ ],
+ "02-05-snippets-folder-edit": [
+  1029,
+  759
+ ],
+ "02-06-snippets-pt": [
+  1029,
+  759
+ ],
+ "02-07-snippets-delete-folder": [
+  1029,
+  759
+ ],
+ "02-08-snippets-narrow-760x480": [
+  889,
+  639
+ ],
+ "02-09-snippets-narrow-pt": [
+  889,
+  639
+ ],
+ "02-10-snippets-delete-confirm": [
+  1029,
+  759
+ ],
+ "03-01-secrets": [
+  1029,
+  759
+ ],
+ "03-02-secrets-shown": [
+  1029,
+  759
+ ],
+ "03-03-secrets-delete-confirm": [
+  1029,
+  759
+ ],
+ "03-04-secrets-empty": [
+  1029,
+  759
+ ],
+ "03-05-secrets-pt": [
+  1029,
+  759
+ ],
+ "03-06-secrets-vault-locked": [
+  1313,
+  759
+ ],
+ "04-01-general": [
+  1029,
+  1309
+ ],
+ "04-02-appearance": [
+  1333,
+  1413
+ ],
+ "04-03-popup": [
+  1313,
+  1009
+ ],
+ "04-04-menu-bar": [
+  1029,
+  1253
+ ],
+ "04-05-types": [
+  1293,
+  905
+ ],
+ "04-06-exclude-apps": [
+  1029,
+  969
+ ],
+ "04-07-shortcuts": [
+  1029,
+  1821
+ ],
+ "04-08-privacy": [
+  1373,
+  1142
+ ],
+ "04-09-advanced": [
+  1029,
+  781
+ ],
+ "04-10-about": [
+  1373,
+  1367
+ ],
+ "04-11-about-update-states": [
+  1437,
+  971
+ ],
+ "04-12-general-pt": [
+  1029,
+  1325
+ ],
+ "04-13-settings-narrow": [
+  889,
+  639
+ ],
+ "05-01-popup-preview": [
+  849,
+  572
+ ],
+ "05-02-popup-compact": [
+  509,
+  644
+ ],
+ "05-03-popup-snippets-description": [
+  849,
+  488
+ ],
+ "05-04-popup-minimal": [
+  509,
+  351
+ ],
+ "05-05-popup-empty-nomatch": [
+  1317,
+  488
+ ],
+ "05-06-popup-shortcuts": [
+  849,
+  572
+ ],
+ "05-07-popup-pt": [
+  849,
+  572
+ ],
+ "06-01-welcome": [
+  1029,
+  759
+ ],
+ "06-02-welcome-clipy": [
+  1029,
+  759
+ ],
+ "06-03-welcome-pt": [
+  1617,
+  529
+ ],
+ "06-04-still-running": [
+  1029,
+  759
+ ],
+ "06-05-welcome-clipy-not-found": [
+  1029,
+  759
+ ],
+ "06-06-welcome-clipy-no-match": [
+  1029,
+  759
+ ],
+ "06-07-welcome-paste-permission": [
+  1533,
+  759
+ ],
+ "06-08-welcome-privacy": [
+  1029,
+  759
+ ],
+ "07-01-clear-history": [
+  1029,
+  759
+ ],
+ "07-02-restore-factory": [
+  1029,
+  759
+ ],
+ "07-03-restore-everything-confirm": [
+  1029,
+  759
+ ],
+ "07-04-save-to-secrets": [
+  1029,
+  759
+ ],
+ "07-05-change-secret-value": [
+  1029,
+  759
+ ],
+ "07-06-replace-value-confirm": [
+  1029,
+  759
+ ],
+ "07-07-lower-history-limit": [
+  1029,
+  759
+ ],
+ "07-08-remove-old-items": [
+  1029,
+  759
+ ],
+ "07-09-app-picker": [
+  1029,
+  759
+ ],
+ "07-10-shortcut-by-hand": [
+  1029,
+  759
+ ],
+ "07-11-dialogs-pt": [
+  1029,
+  759
+ ],
+ "07-12-app-picker-loading": [
+  1029,
+  759
+ ],
+ "07-13-button-order-per-system": [
+  1121,
+  567
+ ],
+ "08-01-toasts": [
+  1479,
+  661
+ ],
+ "08-02-toast-undo-in-context": [
+  1029,
+  759
+ ],
+ "09-01-tray-macos": [
+  889,
+  854
+ ],
+ "09-02-tray-windows": [
+  889,
+  1000
+ ],
+ "09-03-tray-linux": [
+  1073,
+  1050
+ ],
+ "09-04-tray-states": [
+  1017,
+  703
+ ],
+ "10-01-window-macos": [
+  1029,
+  759
+ ],
+ "10-02-window-windows": [
+  1029,
+  763
+ ],
+ "10-03-window-gnome": [
+  1029,
+  769
+ ],
+ "10-04-window-kde": [
+  1029,
+  1863
+ ],
+ "10-05-keys-and-fonts": [
+  1807,
+  1105
+ ],
+ "11-01-history-light": [
+  1029,
+  759
+ ],
+ "11-02-history-dark": [
+  1029,
+  759
+ ],
+ "11-03-history-midnight": [
+  1029,
+  759
+ ],
+ "11-04-history-sepia": [
+  1029,
+  759
+ ],
+ "11-05-history-forest": [
+  1029,
+  759
+ ],
+ "11-06-history-high-contrast": [
+  1029,
+  759
+ ],
+ "11-07-popups-all-themes": [
+  1285,
+  965
+ ],
+ "11-09-history-light-effects": [
+  1029,
+  759
+ ],
+ "11-10-history-dark-effects": [
+  1029,
+  759
+ ],
+ "11-08-components-all-themes": [
+  1561,
+  1471
+ ],
+ "12-01-screen-reader-names": [
+  1453,
+  759
+ ],
+ "12-02-focus-order-and-targets": [
+  1453,
+  868
+ ]
+}
