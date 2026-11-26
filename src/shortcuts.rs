@@ -336,22 +336,12 @@ impl ShelfApp {
             }
             // "Type the shortcut": tick the modifiers and choose the key (07-10).
             let button = w::icon_button(ui, Icon::Keyboard, "Type the shortcut");
-            let popup_id = type_shortcut_id(key);
-            if matches!(key, RecKey::Action(crate::app::HotAction::History)) && ui.ctx().data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id())).is_some() {
-                egui::Popup::open_id(ui.ctx(), popup_id);
+            let hook = matches!(key, RecKey::Action(crate::app::HotAction::History)) && ui.ctx().data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id())).is_some();
+            if let Some(text) = type_shortcut_popover(ui, &button, type_shortcut_id(key), &mut self.manual, hook) {
+                *value = text;
+                self.recording = None;
+                changed = true;
             }
-            egui::Popup::from_toggle_button_response(&button)
-                .id(popup_id)
-                .width(tok::POPOVER_W_WIDE)
-                .frame(w::popover_frame(&pal))
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
-                    if let Some(text) = type_shortcut(ui, &mut self.manual) {
-                        *value = text;
-                        self.recording = None;
-                        changed = true;
-                    }
-                });
             if !value.is_empty() {
                 if w::ghost_icon_button(ui, Icon::Close, "Remove this shortcut").clicked() {
                     value.clear();
@@ -386,6 +376,52 @@ impl ShelfApp {
 /// The pop-over of a recorder's "Type the shortcut" button.
 fn type_shortcut_id(key: RecKey) -> egui::Id {
     egui::Id::unique(("type-the-shortcut", key))
+}
+
+/// The "Type the shortcut" pop-over under `button` (432 wide), toggled by it. Returns the
+/// shortcut when "Use this shortcut" was pressed.
+///
+/// Its open state is kept here (`ctx.data`, under `popup_id`), not in egui's popup memory: egui
+/// keeps one open popup at a time, so the key drop-down inside (a `ComboBox`, which opens through
+/// that memory) would otherwise close the pop-over before a key could be picked. For the same
+/// reason it closes itself on a click outside, and not while the key list is open (a click in
+/// that list lands outside the pop-over's rectangle). Esc, Cancel and "Use this shortcut" close it
+/// too.
+pub(crate) fn type_shortcut_popover(ui: &mut egui::Ui, button: &egui::Response, popup_id: egui::Id, manual: &mut Manual, force_open: bool) -> Option<String> {
+    use crate::theme::{self as th, tok};
+    use crate::widgets as w;
+    let ctx = ui.ctx().clone();
+    let open_key = popup_id.with("open");
+    let was_open = ctx.data(|d| d.get_temp::<bool>(open_key)).unwrap_or(false);
+    let mut open = was_open;
+    if button.clicked() {
+        open = !open;
+    }
+    if force_open {
+        open = true;
+    }
+    // A drop-down inside was open when this frame began: its clicks are its own.
+    let list_open = egui::Popup::is_any_open(&ctx);
+    let mut out = None;
+    let shown = egui::Popup::from_response(button)
+        .id(popup_id)
+        .open_bool(&mut open)
+        .width(tok::POPOVER_W_WIDE)
+        .frame(w::popover_frame(&th::pal(&ctx)))
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+        .show(|ui| type_shortcut(ui, manual));
+    if let Some(r) = shown {
+        out = r.inner;
+        let click_outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !r.response.rect.contains(p)));
+        if was_open && !list_open && click_outside && !button.clicked() {
+            open = false;
+        }
+    }
+    if out.is_some() {
+        open = false;
+    }
+    ctx.data_mut(|d| d.insert_temp(open_key, open));
+    out
 }
 
 /// Check pictures only (`CLIPCRAFT_OPEN_POPOVER=type-shortcut`): the next "Open ClipCraft"
@@ -598,5 +634,97 @@ mod tests {
         let (got, _) = run(&mut m, vec![button(false)]);
         assert_eq!(got.as_deref(), Some("Ctrl+Alt+Shift+R"));
         assert!(HotKey::from_str("Ctrl+Alt+Shift+R").is_ok());
+    }
+
+    /// The review's finding on #116: the pop-over and its key drop-down both used egui's popup
+    /// memory, which keeps one open popup, so opening the key list closed the pop-over and no key
+    /// could be picked. Here everything goes through the real controls, as a person would: open
+    /// the pop-over with its button, tick ⌃ and ⌥, open the Key list, pick "D", press "Use this
+    /// shortcut". The pop-over stays open throughout, and the result is a valid shortcut.
+    #[test]
+    fn type_the_shortcut_works_through_its_own_controls() {
+        use egui::accesskit::Role;
+        type Node = (Role, Option<String>, Option<String>, bool, Option<egui::Rect>);
+        let ctx = crate::theme::a11y_check::context();
+        let mut m = Manual::default();
+        let popup_id = egui::Id::unique("test-type-the-shortcut");
+        let frame = |m: &mut Manual, events: Vec<egui::Event>| -> (Option<String>, Vec<Node>) {
+            let mut got = None;
+            let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| {
+                ui.add_space(20.0);
+                let button = crate::widgets::icon_button(ui, crate::icons::Icon::Keyboard, "Type the shortcut");
+                got = type_shortcut_popover(ui, &button, popup_id, m, false);
+            });
+            out.textures_delta.clear();
+            let nodes = out
+                .platform_output
+                .accesskit_update
+                .take()
+                .map(|u| {
+                    u.nodes
+                        .into_iter()
+                        .map(|(_, n)| {
+                            let b = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
+                            (n.role(), n.label().map(str::to_string), n.value().map(str::to_string), n.is_disabled(), b)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (got, nodes)
+        };
+        let find = |nodes: &[Node], role: Role, names: &[&str]| -> Option<Node> {
+            nodes.iter().find(|(r, l, v, _, _)| *r == role && [l.as_deref(), v.as_deref()].into_iter().flatten().any(|s| names.contains(&s))).cloned()
+        };
+        // Click at the centre of `rect`, over three frames (move, press, release); returns what
+        // the last frame gave and the tree after it.
+        let click = |m: &mut Manual, rect: egui::Rect| {
+            let c = rect.center();
+            let b = |pressed| egui::Event::PointerButton { pos: c, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            frame(m, vec![egui::Event::PointerMoved(c)]);
+            frame(m, vec![b(true)]);
+            let (got, _) = frame(m, vec![b(false)]);
+            let (_, nodes) = frame(m, vec![]);
+            (got, nodes)
+        };
+        let use_names = ["Use this shortcut", "Usar este atalho"];
+        let (_, nodes) = frame(&mut m, vec![]);
+        assert!(find(&nodes, Role::Button, &use_names).is_none(), "closed at first");
+        let open = find(&nodes, Role::Button, &["Type the shortcut", "Digitar o atalho"]).expect("the button").4.unwrap();
+        let (_, nodes) = click(&mut m, open);
+        let (_, _, _, disabled, _) = find(&nodes, Role::Button, &use_names).expect("the pop-over opened");
+        assert!(disabled, "nothing chosen yet");
+        let mac = cfg!(target_os = "macos");
+        for name in if mac { ["⌃ Control", "⌥ Option"] } else { ["Ctrl", "Alt"] } {
+            let r = find(&nodes, Role::CheckBox, &[name]).expect(name).4.unwrap();
+            let (_, after) = click(&mut m, r);
+            assert!(find(&after, Role::Button, &use_names).is_some(), "still open after ticking {name}");
+        }
+        assert!(m.mods.ctrl && m.mods.alt);
+        // The Key drop-down: open it, and the pop-over stays open with the list beside it.
+        let (_, nodes) = frame(&mut m, vec![]);
+        let select = nodes.iter().find(|(r, ..)| *r == Role::ComboBox).cloned().expect("the Key drop-down").4.unwrap();
+        let (_, nodes) = click(&mut m, select);
+        assert!(find(&nodes, Role::Button, &use_names).is_some(), "opening the key list keeps the pop-over open");
+        let d = find(&nodes, Role::MenuItemCheckBox, &["D"]).expect("the key list shows D").4.unwrap();
+        let (_, nodes) = click(&mut m, d);
+        assert_eq!(m.key, "D");
+        let (_, _, _, disabled, rect) = find(&nodes, Role::Button, &use_names).expect("still open after picking the key");
+        assert!(!disabled, "a modifier and a key: ready");
+        let (got, nodes) = click(&mut m, rect.unwrap());
+        assert_eq!(got.as_deref(), Some("Ctrl+Alt+D"));
+        assert!(HotKey::from_str("Ctrl+Alt+D").is_ok());
+        assert!(find(&nodes, Role::Button, &use_names).is_none(), "using it closes the pop-over");
+
+        // A click outside closes it; Esc too.
+        let (_, nodes) = click(&mut m, open);
+        assert!(find(&nodes, Role::Button, &use_names).is_some());
+        let (_, nodes) = click(&mut m, egui::Rect::from_center_size(egui::pos2(880.0, 580.0), egui::vec2(4.0, 4.0)));
+        assert!(find(&nodes, Role::Button, &use_names).is_none(), "a click outside closes it");
+        click(&mut m, open);
+        let esc = |pressed| egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        frame(&mut m, vec![esc(true)]);
+        frame(&mut m, vec![esc(false)]);
+        let (_, nodes) = frame(&mut m, vec![]);
+        assert!(find(&nodes, Role::Button, &use_names).is_none(), "Esc closes it");
     }
 }

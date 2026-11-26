@@ -306,6 +306,17 @@ fn pick<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &s
     changed
 }
 
+/// The choices of a numeric drop-down, plus the stored value when it is none of them (a
+/// hand-edited file), so the drop-down never shows blank.
+fn with_current<T: PartialEq + Copy + PartialOrd>(choices: &[T], current: T) -> Vec<T> {
+    let mut v = choices.to_vec();
+    if !v.contains(&current) {
+        v.push(current);
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    v
+}
+
 /// `segmented` for a stored number: the option within `tol` of the value is the chosen one (none
 /// when the stored value is in between; it is kept until another is picked). Translated.
 fn segmented_f32(ui: &mut egui::Ui, value: &mut f32, options: &[(f32, &str)], tol: f32) -> bool {
@@ -642,7 +653,9 @@ fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
 
     group(ui, "Snippet description");
     row(ui, "Open it beside the list after", |ui| {
-        let labels: Vec<(u32, String)> = [0u32, 1, 2, 3, 5].into_iter().map(|n| (n, if n == 0 { t("Never").to_string() } else { tf("{} s", &[&n]) })).collect();
+        // A value from a hand-edited file shows as itself (kept until another is picked).
+        let values = with_current(&[0u32, 1, 2, 3, 5], st.popup_desc_secs);
+        let labels: Vec<(u32, String)> = values.into_iter().map(|n| (n, if n == 0 { t("Never").to_string() } else { tf("{} s", &[&n]) })).collect();
         let opts: Vec<(u32, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
         pick(ui, &mut st.popup_desc_secs, &opts, 120.0);
         note(ui, "When you rest on a snippet that has a description, a side panel opens with it and closes again when you move on. With the preview panel on, the description is there right away.");
@@ -751,7 +764,7 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
     row(ui, "Tidying", |ui| {
         ui.horizontal(|ui| {
             unit_label(ui, t("Indent with"));
-            let labels: Vec<(usize, String)> = [2usize, 4, 8].into_iter().map(|n| (n, tf("{} spaces", &[&n]))).collect();
+            let labels: Vec<(usize, String)> = with_current(&[2usize, 4, 8], st.code_indent).into_iter().map(|n| (n, tf("{} spaces", &[&n]))).collect();
             let opts: Vec<(usize, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
             pick(ui, &mut st.code_indent, &opts, 120.0);
         });
@@ -2183,5 +2196,26 @@ mod tests {
                 ThemeCard::HighContrast => "High contrast",
             }
         }
+    }
+
+    /// A number from a hand-edited file that isn't one of a drop-down's choices shows as itself
+    /// (it showed blank before), and is kept.
+    #[test]
+    fn a_drop_down_shows_a_stored_value_that_is_not_a_choice() {
+        assert_eq!(with_current(&[0u32, 1, 2, 3, 5], 4), vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(with_current(&[2usize, 4, 8], 4), vec![2, 4, 8]);
+        let ctx = crate::theme::a11y_check::context();
+        let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
+        st.popup_desc_secs = 4;
+        st.code_indent = 3;
+        let before = serde_json::to_string(&st).unwrap();
+        let shown = |nodes: &[Probe], text: &str| nodes.iter().any(|n| [n.label.as_deref(), n.value.as_deref()].into_iter().flatten().any(|l| l.contains(text)));
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| {
+            popup_settings(ui, st);
+        });
+        assert!(shown(&nodes, &crate::i18n::tf("{} s", &[&4])), "4 s is shown");
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| types(ui, st));
+        assert!(shown(&nodes, &crate::i18n::tf("{} spaces", &[&3])), "3 spaces is shown");
+        assert_eq!(serde_json::to_string(&st).unwrap(), before, "and kept");
     }
 }

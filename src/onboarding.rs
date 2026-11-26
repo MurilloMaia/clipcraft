@@ -140,11 +140,14 @@ fn small(ui: &mut egui::Ui, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
 }
 
+/// The height of the page dots' row.
+const DOTS_H: f32 = 12.0;
+
 /// The page dots: the current one a 16 × 6 accent pill, the others 6-point dots.
 fn page_dots(ui: &mut egui::Ui, n: usize, current: usize) -> egui::Response {
     let pal = th::pal(ui.ctx());
     let width = (n as f32 - 1.0) * 10.0 + 16.0;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, tok::CONTROL_H), egui::Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, DOTS_H), egui::Sense::hover());
     let mut x = rect.left();
     for i in 0..n {
         if i == current {
@@ -158,6 +161,35 @@ fn page_dots(ui: &mut egui::Ui, n: usize, current: usize) -> egui::Response {
     let label = tf("Page {} of {}", &[&(current + 1), &n]);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     resp
+}
+
+/// What the welcome's footer drew.
+struct WelcomeFooter {
+    dots: egui::Response,
+    skip: egui::Response,
+    back: Option<egui::Response>,
+    next: egui::Response,
+}
+
+/// The welcome's footer: the page dots on a row of their own, centred, so no button (however
+/// long its words: "Começar a usar o ClipCraft" + "Voltar") can cover them; then Skip at the
+/// left and Back + Next / "Start using ClipCraft" at the right.
+fn welcome_footer(ui: &mut egui::Ui, pages: usize, current: usize, step: WelcomeStep) -> WelcomeFooter {
+    ui.add_space(4.0);
+    let dots = ui.vertical_centered(|ui| page_dots(ui, pages, current)).inner;
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label = if step == WelcomeStep::Finish { "Start using ClipCraft" } else { "Next" };
+            let next = th::Hint::hint(w::button(ui, Kind::Primary, label), "", "⏎");
+            let back = (current > 0).then(|| w::button(ui, Kind::Secondary, "Back"));
+            WelcomeFooter { dots, skip, back, next }
+        })
+        .inner
+    })
+    .inner
 }
 
 impl ShelfApp {
@@ -177,7 +209,7 @@ impl ShelfApp {
         th::dialog(ctx, modal_id).show(ctx, |ui| {
             // A 480 × 400 sheet (padding 20): the page, then the footer.
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
-            let page_h = (400.0 - 40.0 - tok::CONTROL_H - 12.0).min(ctx.content_rect().height() - 160.0).max(160.0);
+            let page_h = (400.0 - 40.0 - tok::CONTROL_H - DOTS_H - 32.0).min(ctx.content_rect().height() - 160.0).max(160.0);
             egui::ScrollArea::vertical().id_salt("welcome-page").max_height(page_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_min_height(page_h);
                 ui.spacing_mut().item_spacing.y = 12.0;
@@ -191,36 +223,22 @@ impl ShelfApp {
                     WelcomePage::Privacy => self.welcome_privacy(ui, &mut wl, mac),
                 }
             });
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
-                if skip.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
-                    wl.import_settings = false;
-                    done = true;
+            let step = wl.step(mac);
+            let f = welcome_footer(ui, pages.len(), wl.page.min(pages.len() - 1), step);
+            if f.skip.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+                wl.import_settings = false;
+                done = true;
+            }
+            // Enter goes on (or starts ClipCraft on the last page); it never ticks Clipy.
+            if f.next.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any())) {
+                match step {
+                    WelcomeStep::Next => wl.next(mac),
+                    WelcomeStep::Finish => done = true,
                 }
-                let step = wl.step(mac);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if step == WelcomeStep::Finish { "Start using ClipCraft" } else { "Next" };
-                    let next = th::Hint::hint(w::button(ui, Kind::Primary, label), "", "⏎");
-                    // Enter goes on (or starts ClipCraft on the last page); it never ticks Clipy.
-                    if next.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any())) {
-                        match step {
-                            WelcomeStep::Next => wl.next(mac),
-                            WelcomeStep::Finish => done = true,
-                        }
-                    }
-                    if wl.page > 0 && w::button(ui, Kind::Secondary, "Back").clicked() {
-                        wl.back();
-                    }
-                });
-                // The dots, centred under the page.
-                let row = ui.min_rect();
-                let dots_w = (pages.len() as f32 - 1.0) * 10.0 + 16.0;
-                let at = egui::Rect::from_center_size(egui::pos2(row.center().x, row.center().y), egui::vec2(dots_w, tok::CONTROL_H));
-                let current = wl.page.min(pages.len() - 1);
-                ui.put(at, |ui: &mut egui::Ui| page_dots(ui, pages.len(), current));
-            });
+            }
+            if f.back.is_some_and(|b| b.clicked()) {
+                wl.back();
+            }
         });
         if done {
             self.recording = None;
@@ -736,5 +754,38 @@ mod tests {
         assert!(!reset_allowed(ResetLevel::Everything, ""));
         assert!(!reset_allowed(ResetLevel::Everything, "RESE"));
         assert!(reset_allowed(ResetLevel::Everything, " reset "));
+    }
+
+    /// The review's finding on #116: on the last page the dots sat on "Back" ("Voltar" in pt).
+    /// Every page, in both languages, at the sheet's width: the dots touch no button.
+    #[test]
+    fn welcome_dots_never_touch_a_button() {
+        use crate::i18n::{Language, set_language};
+        let ctx = crate::theme::a11y_check::context();
+        for lang in [Language::English, Language::Portuguese] {
+            for mac in [true, false] {
+                let n = WelcomePage::all(mac).len();
+                for current in 0..n {
+                    let step = if current + 1 == n { WelcomeStep::Finish } else { WelcomeStep::Next };
+                    let mut rects = None;
+                    for _ in 0..2 {
+                        set_language(lang);
+                        let mut out = ctx.run_ui(crate::theme::a11y_check::input(vec![]), |ui| {
+                            ui.set_width(tok::DIALOG_W_FORM - 40.0);
+                            let f = welcome_footer(ui, n, current, step);
+                            rects = Some((f.dots.rect, vec![f.skip.rect, f.next.rect].into_iter().chain(f.back.map(|b| b.rect)).collect::<Vec<_>>()));
+                        });
+                        out.textures_delta.clear();
+                    }
+                    let (dots, buttons) = rects.unwrap();
+                    for b in &buttons {
+                        assert!(!dots.intersects(*b), "{lang:?}, mac {mac}, page {}: dots {dots:?} touch a button {b:?}", current + 1);
+                    }
+                    assert_eq!(buttons.len(), if current > 0 { 3 } else { 2 }, "Back from page 2 on");
+                    assert!(buttons.iter().all(|b| b.right() <= tok::DIALOG_W_FORM - 40.0 + 1.0), "{lang:?} page {}: the buttons fit the sheet", current + 1);
+                }
+            }
+        }
+        set_language(Language::English);
     }
 }
