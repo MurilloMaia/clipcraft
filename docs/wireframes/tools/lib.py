@@ -15,9 +15,63 @@ CMDS = []          # the script
 COMP = {}          # component name -> step name
 STYLE_IDS = {}     # text style name -> [refs]
 NOTES = []         # (ref, label)
-STYLE_MAP = {}     # (size, weight, mono) -> text style name
 LANG = "en"
 OS = "mac"
+
+# ---------------------------------------------------------------- scales (bound to the Metrics variables)
+SPACE = {2: "space/0.5", 4: "space/1", 8: "space/2", 12: "space/3", 16: "space/4", 20: "space/5", 24: "space/6", 32: "space/8"}
+_SNAP = {1: 2, 3: 4, 5: 4, 6: 8, 7: 8, 10: 8, 14: 12, 18: 16, 22: 24, 26: 24, 28: 32, 30: 32, 36: 32}
+RADII = {"bar": 2, "badge": 4, "control": 6, "card": 8, "dialog": 12, "full": 999}
+_RNAME = {2: "bar", 4: "badge", 6: "control", 8: "card", 12: "dialog", 999: "full"}
+_RSNAP = {3: 4, 5: 6, 7: 8, 9: 999, 10: 12, 11: 999, 16: 999, 22: 999}
+OS_MODE = {"mac": "macOS", "win": "Windows", "gnome": "GNOME", "kde": "KDE"}
+CONTROL_R = {"mac": 6, "win": 4, "gnome": 6, "kde": 4}
+BIND = {}          # (field, variable) -> [refs]
+ESTYLE = {}        # effect style name -> [refs]
+OFFSCALE = []      # values that had to be snapped (should stay empty)
+
+
+def space(v):
+    """A gap or padding value on the spacing scale (2 4 8 12 16 20 24 32; artboards may use 40 48 64)."""
+    if v in SPACE or v == 0 or (v > 32 and v % 8 == 0):
+        return v
+    OFFSCALE.append(v)
+    return _SNAP.get(v, min(SPACE, key=lambda s: abs(s - v)))
+
+
+def radius(r):
+    """(value, token): r is a token name or a number on the radius scale. 'control' follows the system."""
+    if isinstance(r, str):
+        return (CONTROL_R[OS] if r == "control" else RADII[r]), r
+    if r not in _RNAME:
+        OFFSCALE.append(("r", r))
+        r = _RSNAP.get(r, 6)
+    name = _RNAME[r]
+    return (CONTROL_R[OS] if name == "control" else r), name
+
+
+# ---------------------------------------------------------------- type scale: five steps, fixed line heights
+STYLE_MAP = {
+    (20, "Semi Bold", False): "Title/20", (15, "Semi Bold", False): "Heading/15",
+    (13, "Regular", False): "Body/13", (13, "Medium", False): "Body/13 Medium",
+    (12, "Regular", False): "Label/12", (12, "Medium", False): "Label/12 Medium",
+    (11, "Regular", False): "Caption/11", (11, "Medium", False): "Caption/11 Medium",
+    (12, "Regular", True): "Mono/12",
+}
+LINE = {20: 28, 15: 20, 13: 18, 12: 16, 11: 14}
+MONO_LINE = 18
+
+
+def type_step(size, wt, mono):
+    """Any request lands on one of the nine styles."""
+    if mono:
+        return 12, "Regular"
+    if size >= 18:
+        return 20, "Semi Bold"
+    if size >= 14:
+        return 15, "Semi Bold"
+    return size, ("Regular" if wt == "Regular" else "Medium")
+
 
 # ---------------------------------------------------------------- language and keys
 _pt = {}
@@ -25,25 +79,75 @@ _src = os.path.join(os.path.dirname(__file__), "..", "..", "..", "src", "i18n_pt
 if os.path.exists(_src):
     for a, b in re.findall(r'\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,?\s*\)', open(_src, encoding="utf8").read()):
         _pt[a.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")] = b.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
-# Words the new design adds (not in src/i18n_pt.rs yet).
+NB = " "
+# Words the new design adds or rewrites (not in src/i18n_pt.rs yet), and the sample content of the
+# Portuguese frames. The glossary of src/i18n_pt.rs is kept: "Secrets" / "o secret" stay in English
+# (#23), the exclude feature is "apps ignorados" (#22), pausing is "Pausado" / "o salvamento" (#20).
 _pt.update({
     "Color theme": "Tema de cores", "Default": "Padrão", "Midnight": "Meia-noite", "Sepia": "Sépia", "Forest": "Floresta",
     "High contrast": "Alto contraste", "Library": "Biblioteca", "Details": "Detalhes", "Content": "Conteúdo",
-    "Actions": "Ações", "Filter": "Filtrar", "Search settings": "Buscar nas configurações",
+    "Actions": "Ações", "Filter": "Filtrar", "Search settings": "Buscar nas configurações", "System": "Sistema",
+    # M18 / M19 rewrites
+    "Remove from history": "Remover do histórico", "Copy only": "Apenas copiar", "Match system": "Automático (sistema)",
+    "Exclude apps": "Apps ignorados", "Recent": "Recentes", "Last used": "Último uso", "Times used": "Vezes usado", "From": "Origem",
+    "Keep": "Manter", "Type the shortcut": "Digitar o atalho", "Delete secret": "Apagar secret", "Delete snippet": "Apagar snippet",
+    "Delete this snippet? You can't undo this.": "Apagar este snippet? Não dá para desfazer.",
+    "Delete this secret? You can't undo this.": "Apagar este secret? Não dá para desfazer.",
+    "Delete this folder and its snippets? You can't undo this.": "Apagar esta pasta e os snippets dela? Não dá para desfazer.",
+    "This can't be undone.": "Não dá para desfazer.", "{} characters": "{} caracteres", "now": "agora", "never": "nunca",
+    "Paused. New copies aren't saved.": "Pausado. Novas cópias não são salvas.", "Resume": "Retomar",
+    "macOS is blocking paste. Items are copied; press ⌘V yourself.": "O macOS está bloqueando a colagem. Os itens são copiados; aperte ⌘V.",
+    "Fix…": "Resolver…", "Folder": "Pasta", "Show in the menu-bar menu and the snippets pop-up": "Mostrar no menu da barra de menus e no pop-up de snippets",
+    "Show in the tray menu and the snippets pop-up": "Mostrar no menu da bandeja e no pop-up de snippets",
+    "↑ ↓ to move, Return to paste": "↑ ↓ para mover, Return para colar", "↑ ↓ to move, Enter to paste": "↑ ↓ para mover, Enter para colar",
+    "⌘ + number pastes that row": "⌘ + número cola a linha", "All shortcuts…": "Todos os atalhos…",
+    "Nothing copied yet": "Nada copiado ainda", "No matches": "Nenhum resultado", "No folders yet": "Nenhuma pasta ainda", "No secrets yet": "Nenhum secret ainda",
+    "No snippets in this folder": "Nenhum snippet nesta pasta",
+    "Couldn't open the history": "Não foi possível abrir o histórico", "Try again": "Tentar de novo",
+    "The system vault is locked": "O cofre do sistema está bloqueado", "Unlock…": "Desbloquear…", "Loading…": "Carregando…",
+    "Secrets are stored in {}, not in ClipCraft's files.": "Os secrets ficam no {}, não nos arquivos do ClipCraft.",
+    "This theme has its own accent.": "Este tema tem sua própria cor.",
+    "Sepia, Midnight, Forest and High contrast use their own colors.": "Sépia, Meia-noite, Floresta e Alto contraste usam cores próprias.",
+    "Back": "Voltar", "Next": "Avançar", "Shortcut": "Atalho", "Position": "Posição", "Apps": "Apps", "Confidential copies": "Cópias confidenciais",
+    "Network": "Rede", "How ClipCraft spots sensitive text": "Como o ClipCraft detecta texto sensível", "Resume saving": "Retomar o salvamento",
+    "Not a valid pattern: missing }": "Padrão inválido: falta }", "Add by name": "Adicionar pelo nome", "Solid": "Opaco", "Clear": "Transparente",
+    "Characters shown per item": "Caracteres mostrados por item", "Picture size": "Tamanho das imagens", "Format": "Formatar",
+    "Show icons for pinned and temporary items": "Mostrar ícones de itens fixados e temporários",
+    "Use number keys as shortcuts (⌘ + number)": "Usar teclas numéricas como atalho (⌘ + número)",
+    "Secrets always show with a lock and their name only.": "Os secrets sempre aparecem com um cadeado e só o nome.",
+    "Paste": "Colar", "Open a folder": "Abrir uma pasta", "Action": "Ação", "Keys and clicks": "Teclas e cliques",
+    # sample content of the Portuguese frames
+    "Meeting notes: move the launch review to Thursday 3pm and invite the design team.": "Anotações da reunião: adiar a revisão do lançamento para quinta às 15h e chamar o time de design.",
+    "Order #48213 — tracking 1Z999AA10123456784": "Pedido nº 48213 — rastreio 1Z999AA10123456784", "Bank card": "Cartão do banco",
+    "GitHub token": "Token do GitHub", "Wi-Fi at home": "Wi-Fi de casa", "Thanks": "Obrigado", "Signature": "Assinatura", "Notes": "Notas",
+    "Replies": "Respostas", "Stamps": "Carimbos", "Sample config": "Config de exemplo", "Best regards,": "Atenciosamente,",
+    "Thanks for getting in touch! I'll get back to you soon.": "Obrigado pelo contato! Respondo em breve.",
+    "Thanks for getting in touch!\nI'll get back to you soon.": "Obrigado pelo contato!\nRespondo em breve.",
+    "Preview": "Pré-visualização",
 })
 
+_MODS = "⌃⌥⇧⌘"
 
+
+def chord(s):
+    """Modifier glyphs in Apple's order: ⌃ ⌥ ⇧ ⌘, then the key."""
+    return re.sub("[%s]{2,}" % _MODS, lambda m: "".join(sorted(m.group(0), key=_MODS.index)), s)
+
+
+_MAC = [("⌘ (Ctrl on Windows and Linux)", "⌘"), ("⌘ (Ctrl no Windows e no Linux)", "⌘"), ("⌘/Ctrl", "⌘"), ("⌘ / Ctrl", "⌘"), ("⌥ Option / Alt", "⌥"), ("⇧ Shift", "⇧"),
+        ("menu-bar / tray", "menu-bar"), ("Enter to paste", "Return to paste"), ("Enter para colar", "Return para colar"), ("Enter to copy", "Return to copy"),
+        ("Works with Enter", "Works with Return"), ("Funciona com Enter", "Funciona com Return")]
 _OSX = [("⌘ (Ctrl on Windows and Linux)", "Ctrl"), ("⌘ (Ctrl no Windows e no Linux)", "Ctrl"), ("⌘/Ctrl", "Ctrl"), ("⌘ / Ctrl", "Ctrl"), ("⌥ Option / Alt", "Alt"), ("⇧ Shift", "Shift"),
+        ("menu-bar / tray", "tray"), ("Return", "Enter"),
         ("⌃, ⌥ or ⌘", "Ctrl, Alt or Win"), ("⌘-click", "Ctrl-click"), ("⌥⌘⌫", "Ctrl+Alt+Backspace"), ("⌥⌘", "Ctrl+Alt+"), ("⇧⌘", "Ctrl+Shift+"), ("⌘⏎", "Ctrl+Enter"), ("⌘⌫", "Ctrl+Backspace"),
-        ("⌃Space", "Ctrl+Space"), ("⌘", "Ctrl+"), ("⌃", "Ctrl+"), ("⌥", "Alt+"), ("⇧", "Shift+"), ("⏎", "Enter"), ("⌫", "Backspace"), ("⇥", "Tab"), ("Ctrl+ ", "Ctrl "), ("Ctrl+,", "Ctrl+,")]
+        ("⌃Space", "Ctrl+Space"), ("⌘ + ", "Ctrl + "), ("⌘", "Ctrl+"), ("⌃", "Ctrl+"), ("⌥", "Alt+"), ("⇧", "Shift+"), ("⏎", "Enter"), ("⌫", "Backspace"), ("⇥", "Tab"), ("Ctrl+ ", "Ctrl "), ("Ctrl+,", "Ctrl+,")]
 WARN = []
 
 
 def osx(s):
-    """Prose with Mac key symbols, as shown on Windows and Linux (the app does this with theme::sc)."""
-    if OS == "mac":
-        return s
-    for a, b in _OSX:
+    """Per-system wording: Mac key symbols in Apple's order on a Mac, words on Windows and Linux. Never "X / Y"."""
+    s = chord(s)
+    for a, b in (_MAC if OS == "mac" else _OSX):
         s = s.replace(a, b)
     return s
 
@@ -65,10 +169,17 @@ def LP(prefix, *a):
     return L(prefix, *a)
 
 
+def ago(n, unit):
+    """One unit style everywhere: number, no-break space, unit ("32 s", "2 min", "1 d")."""
+    return f"{n}{NB}{unit}"
+
+
 def K(keys):
-    """A shortcut as shown on this system: '⌘⇧V' on a Mac, 'Ctrl+Shift+V' elsewhere."""
-    if OS == "mac" or not keys:
+    """A shortcut as shown on this system: '⇧⌘V' on a Mac (⌃⌥⇧⌘ order), 'Ctrl+Shift+V' elsewhere."""
+    if not keys:
         return keys
+    if OS == "mac":
+        return chord(keys)
     m = {"⌘": "Ctrl", "⌃": "Ctrl", "⌥": "Alt", "⇧": "Shift"}
     mods, i = [], 0
     while i < len(keys) and keys[i] in m:
@@ -100,22 +211,32 @@ def _flat(kids):
     return out
 
 
+# Elevation: three effect styles whose colour is bound to shadow/color (none in High contrast).
 SHADOWS = {
-    "window": [{"type": "dropShadow", "color": "#00000047", "offset": [0, 18], "radius": 44}],
-    "pop": [{"type": "dropShadow", "color": "#00000040", "offset": [0, 8], "radius": 24}],
-    "card": [{"type": "dropShadow", "color": "#0000001F", "offset": [0, 1], "radius": 3}],
+    "window": ("Elevation/Window", [{"type": "dropShadow", "color": "#14181F2E", "offset": [0, 16], "radius": 40}]),
+    "pop": ("Elevation/Pop-over", [{"type": "dropShadow", "color": "#14181F2E", "offset": [0, 8], "radius": 24}]),
+    "card": ("Elevation/Card", [{"type": "dropShadow", "color": "#14181F2E", "offset": [0, 1], "radius": 2}]),
 }
 
 
 def F(*kids, name=None, d=None, gap=0, pad=0, w=None, h=None, fill=None, stroke=None, sw=1, sides=None, r=0,
       main=None, cross=None, clip=False, shadow=None, at=None, op=None, mode=None, note=None, kind="frame",
-      dash=None, wrap=False, glow=False, amode=None):
-    """A frame. d='h'|'v' turns on auto layout. w/h: number, 'fill', or None (hug with auto layout)."""
+      dash=None, wrap=False, glow=False, amode=None, salign="inside", minw=None):
+    """A frame. d='h'|'v' turns on auto layout. w/h: number, 'fill', or None (hug with auto layout).
+    gap / pad snap to the spacing scale and r to the radius scale; both are bound to Metrics variables."""
     p = {"fill": col(fill)}
+    binds = []
     if d:
         p["layout"] = "horizontal" if d == "h" else "vertical"
+        gap = space(gap)
         p["gap"] = gap
-        p["padding"] = pad if not isinstance(pad, (list, tuple)) else list(pad)
+        pads = [space(x) for x in (pad if isinstance(pad, (list, tuple)) else [pad] * 4)]
+        p["padding"] = pads
+        if gap:
+            binds.append(("gap", SPACE.get(gap)))
+        for side, v in zip(("paddingTop", "paddingRight", "paddingBottom", "paddingLeft"), pads):
+            if v:
+                binds.append((side, SPACE.get(v)))
         if main:
             p["mainAlign"] = main
         if cross:
@@ -132,19 +253,24 @@ def F(*kids, name=None, d=None, gap=0, pad=0, w=None, h=None, fill=None, stroke=
     if stroke:
         p["stroke"] = col(stroke)
         p["strokeWeight"] = sw
-        p["strokeAlign"] = "inside"
+        p["strokeAlign"] = salign
         if sides:
             p["strokeSides"] = [c in sides for c in "trbl"]
         if dash:
             p["dashes"] = dash
     if r:
-        p["cornerRadius"] = r
+        val, tok = radius(r)
+        p["cornerRadius"] = val
+        binds.append(("cornerRadius", "radius/" + tok))
+    if minw:
+        p["minWidth"] = minw
     p["clip"] = bool(clip)
-    if shadow:
-        p["effects"] = SHADOWS[shadow]
     if op is not None:
         p["opacity"] = op
-    n = {"k": kind, "name": name, "p": p, "c": _flat(kids), "mode": mode, "note": note, "amode": amode}
+    if not name:
+        name = "Row" if d == "h" else "Column" if d == "v" else "Box"
+    n = {"k": kind, "name": name, "p": p, "c": _flat(kids), "mode": mode, "note": note, "amode": amode, "os": OS,
+         "binds": [b for b in binds if b[1]], "estyle": SHADOWS[shadow][0] if shadow else None}
     if glow and not shadow:
         n["glow"] = True
     if isinstance(w, (int, float)):
@@ -159,18 +285,17 @@ def F(*kids, name=None, d=None, gap=0, pad=0, w=None, h=None, fill=None, stroke=
 
 def Tx(text, size=13, c="text/primary", wt="Regular", w=None, mono=False, lines=None, align=None, lh=None,
        ls=None, deco=None, op=None, at=None, name=None, note=None, style=None):
-    p = {"fill": col(c), "fontFamily": MONO if mono else FONT, "fontStyle": wt, "fontSize": size}
-    if lh:
-        p["lineHeight"] = lh
-    if ls:
-        p["letterSpacing"] = ls
+    """Text in one of the nine text styles (see STYLE_MAP); the line height comes from the style."""
+    size, wt = type_step(size, wt, mono)
+    p = {"fill": col(c), "fontFamily": MONO if mono else FONT, "fontStyle": wt, "fontSize": size,
+         "lineHeight": MONO_LINE if mono else LINE[size]}
     if align:
         p["textAlign"] = align
     if deco:
         p["textDecoration"] = deco
     if op is not None:
         p["opacity"] = op
-    n = {"k": "text", "text": str(text).replace("▾", "⌄"), "p": p, "name": name, "note": note, "style": style}
+    n = {"k": "text", "text": str(text).replace("▾", "⌄"), "p": p, "name": name, "note": note, "style": style, "os": OS}
     if OS != "mac" and any(ch in n["text"] for ch in "⌘⌥⇧⌃⏎⌫⇥"):
         WARN.append(n["text"][:80])
     if w == "fill":
@@ -240,21 +365,47 @@ ICONS = {
     "wifi": "M2 6.5C5.5 3.5 10.5 3.5 14 6.5 M4.2 9C6.5 7.2 9.5 7.2 11.8 9 M8 11.8L8 12.2",
     "app": "M4.5 3.5L11.5 3.5L11.5 13.5L4.5 13.5Z M6.5 2.5L9.5 2.5L9.5 4.5L6.5 4.5Z M6.5 7.5L9.5 7.5 M6.5 10L9.5 10",
     "help": "M8 2.5A5.5 5.5 0 1 0 8 13.5A5.5 5.5 0 1 0 8 2.5 M6.3 6.3A1.8 1.8 0 1 1 8 8.3L8 9.3 M8 11L8 11.4",
+    "link": "M7 9A2.6 2.6 0 0 0 10.7 9L12.7 7A2.6 2.6 0 0 0 9 3.3L8.2 4.1 M9 7A2.6 2.6 0 0 0 5.3 7L3.3 9A2.6 2.6 0 0 0 7 12.7L7.8 11.9",
+    "wrench": "M10.5 2.5A3.2 3.2 0 0 0 7.2 6.6L2.5 11.3L4.7 13.5L9.4 8.8A3.2 3.2 0 0 0 13.5 5.5L11.3 7.2L9.3 6.7L8.8 4.7Z",
+    "menubar": "M2 3L14 3L14 13L2 13Z M2 5.5L14 5.5 M4 4.2L6.5 4.2",
+    "funnel": "M2.5 3.5L13.5 3.5L9.5 8.5L9.5 12.5L6.5 13.5L6.5 8.5Z",
+    "contrast": "M8 2.5A5.5 5.5 0 1 0 8 13.5A5.5 5.5 0 1 0 8 2.5 M8 2.5L8 13.5 M8 5.5L12.6 5.5 M8 8L13.5 8 M8 10.5L12.6 10.5",
+    "indent": "M2.5 4L13.5 4 M7 8L13.5 8 M2.5 12L13.5 12 M2.5 6.5L4.5 8L2.5 9.5",
+    "rows": "M2.5 3.5L13.5 3.5L13.5 7L2.5 7Z M2.5 9L13.5 9L13.5 12.5L2.5 12.5Z",
+    "dot": "M8 5.5A2.5 2.5 0 1 0 8 10.5A2.5 2.5 0 1 0 8 5.5",
 }
 
 
-def Ic(name, c="text/secondary", sw=1.5, note=None, at=None):
-    v = {"k": "vector", "path": ICONS[name], "x": 0, "y": 0,
+def scale_path(d, s):
+    """Scale an icon path (M, L, C, A, Z with absolute coordinates) by s."""
+    out = []
+    for cmdl, args in re.findall(r"([MLCAZ])([^MLCAZ]*)", d):
+        nums = [float(x) for x in args.replace(",", " ").split()]
+        if cmdl == "A":
+            for i in range(0, len(nums), 7):
+                a = nums[i:i + 7]
+                nums[i:i + 7] = [a[0] * s, a[1] * s, a[2], a[3], a[4], a[5] * s, a[6] * s]
+        else:
+            nums = [x * s for x in nums]
+        out.append(cmdl + " ".join(("%g" % x) for x in nums))
+    return " ".join(out)
+
+
+def Ic(name, c="text/secondary", sw=1.5, note=None, at=None, size=16):
+    """A line icon: 16 pt box, 1.5 pt stroke (24 pt and 12 pt are the same drawing, scaled; the stroke stays 1.5)."""
+    path = ICONS[name] if size == 16 else scale_path(ICONS[name], size / 16)
+    v = {"k": "vector", "path": path, "x": 0, "y": 0, "name": "glyph", "os": OS,
          "p": {"fill": "none", "stroke": col(c), "strokeWeight": sw, "strokeCap": "round", "strokeJoin": "round"}}
-    f = F(v, name="icon/" + name, w=16, h=16, note=note, at=at)
+    f = F(v, name="icon/" + name, w=size, h=size, note=note, at=at)
     return f
 
 
 def El(size, fill, stroke=None, sw=1, at=None):
+    """A circle. Raw hex is used only for system chrome (traffic lights) and app-icon placeholders."""
     p = {"fill": col(fill)}
     if stroke:
         p.update(stroke=col(stroke), strokeWeight=sw, strokeAlign="inside")
-    n = {"k": "ellipse", "w": size, "h": size, "p": p}
+    n = {"k": "ellipse", "w": size, "h": size, "p": p, "os": OS}
     if at:
         p["absolute"] = True
         n["x"], n["y"] = at
@@ -262,7 +413,7 @@ def El(size, fill, stroke=None, sw=1, at=None):
 
 
 def Inst(comp, w=None, note=None, **props):
-    return {"k": "inst", "comp": comp, "iprops": props, "w": w, "note": note}
+    return {"k": "inst", "comp": comp, "iprops": props, "w": w, "note": note, "os": OS}
 
 
 def sp(w=None, h=None):
@@ -279,7 +430,7 @@ def vline():
 
 
 # ---------------------------------------------------------------- emitter
-def emit(n, parent=None, x=None, y=None):
+def emit(n, parent=None, x=None, y=None, pos="mac"):
     ref = f"n{next(_n)}"
     k = n["k"]
     if k == "inst":
@@ -313,8 +464,14 @@ def emit(n, parent=None, x=None, y=None):
     if k == "vector":
         prm["path"] = n["path"]
     if n.get("glow"):
-        prm["props"]["effects"] = [{"type": "dropShadow", "color": "#00000000", "offset": [0, 0], "radius": 14, "spread": 1}]
+        prm["props"]["effects"] = [{"type": "dropShadow", "color": "#00000000", "offset": [0, 0], "radius": 12, "spread": 0}]
     CMDS.append({"command": "node.create", "as": ref, "params": prm})
+    for field, var in n.get("binds", []):
+        BIND.setdefault((field, var), []).append({"$ref": ref})
+    if n.get("estyle"):
+        ESTYLE.setdefault(n["estyle"], []).append({"$ref": ref})
+    if n.get("os", "mac") != pos:
+        CMDS.append({"command": "variable.setMode", "params": {"ids": [{"$ref": ref}], "collection": "Metrics", "mode": OS_MODE[n["os"]]}})
     if n.get("glow"):
         CMDS.append({"command": "variable.bind", "params": {"ids": [{"$ref": ref}], "field": "effects/0/color", "variable": "fx/glow"}})
     if n.get("amode"):
@@ -330,7 +487,7 @@ def emit(n, parent=None, x=None, y=None):
     if n.get("prop"):
         CMDS.append({"command": "component.addProperty", "params": {"id": {"$ref": ref}, "name": n["prop"], "type": "text"}})
     for c in n.get("c", []):
-        emit(c, ref)
+        emit(c, ref, pos=n.get("os", pos))
     return ref
 
 

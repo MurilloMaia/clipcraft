@@ -23,11 +23,11 @@ if __name__ == "__main__":
         if not only or key in only:
             lib.LANG, lib.OS = "en", "mac"
             fn()
-    for name, ids in lib.STYLE_IDS.items():
-        cmd("style.apply", ids=ids, style=name)
-    for ref, label in lib.NOTES:
-        cmd("annotation.add", id={"$ref": ref}, label=label, category="Accessible name")
+    finish()
     json.dump(lib.CMDS, open(out, "w"), ensure_ascii=False)
-    print(len(lib.CMDS), "commands,", len(lib.NOTES), "annotations")
+    json.dump(ui.BOARDS, open(out + ".frames", "w"))
+    print(len(lib.CMDS), "commands,", len(lib.NOTES), "annotations,", len(ui.BOARDS), "frames")
+    if lib.OFFSCALE:
+        print("WARNING: off-scale spacing / radius values were snapped:", sorted(set(map(str, lib.OFFSCALE))), file=sys.stderr)
     for w in sorted(set(lib.WARN)):
         print("WARNING: Mac key symbol in a Windows / Linux frame:", w, file=sys.stderr)
