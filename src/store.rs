@@ -342,7 +342,7 @@ impl AppRef {
             ("proton", &["proton"][..]),
         ] {
             if squashed.contains(name) || id.contains(name) {
-                keys.extend(extra.iter().map(|s| s.to_string()));
+                keys.extend(extra.iter().map(std::string::ToString::to_string));
             }
         }
         keys.iter().any(|k| ty.contains(k.as_str()))
@@ -697,13 +697,20 @@ impl Store {
         dirs::data_dir().map(|d| d.join("ClipCraft"))
     }
 
+    /// The person's data, from [`Store::default_dir`].
     pub fn load() -> Self {
-        let dir = Self::default_dir();
+        Self::load_from(Self::default_dir())
+    }
+
+    /// The data in `dir` (None: memory only), loaded as the app loads it. A file that is there
+    /// but can't be read as JSON is kept aside (see [`read_or_set_aside`]) rather than replaced
+    /// by the next save.
+    pub fn load_from(dir: Option<PathBuf>) -> Self {
         let mut s = Self::empty(dir.clone());
         s.vault = crate::secrets::Vault::System;
         if let Some(dir) = &dir {
-            if let Ok(b) = std::fs::read(dir.join("secrets.json"))
-                && let Ok(v) = serde_json::from_slice(&b)
+            if let Ok(Some(v)) =
+                read_or_set_aside(dir, "secrets.json", |b| serde_json::from_slice(b).ok())
             {
                 s.secrets = v;
             }
@@ -712,10 +719,7 @@ impl Store {
             if s.first_run {
                 s.settings = Settings::first_install();
             }
-            if let Some(v) = std::fs::read(dir.join("settings.json"))
-                .ok()
-                .and_then(|b| Settings::from_file(&b))
-            {
+            if let Ok(Some(v)) = read_or_set_aside(dir, "settings.json", Settings::from_file) {
                 s.settings = v;
             }
             // History lives in SQLite (history.db). An older history.json is moved over once
@@ -744,9 +748,9 @@ impl Store {
                 Err(e) => {
                     // Couldn't open the database: keep using the plain file.
                     eprintln!("history database unavailable ({e}); using history.json");
-                    if let Ok(b) = std::fs::read(&old_json)
-                        && let Ok(v) = serde_json::from_slice::<HistoryFile>(&b)
-                    {
+                    if let Ok(Some(v)) = read_or_set_aside(dir, "history.json", |b| {
+                        serde_json::from_slice::<HistoryFile>(b).ok()
+                    }) {
                         s.clips = v.clips;
                         s.next_id = v.next_id.max(1);
                     }
@@ -754,12 +758,9 @@ impl Store {
             }
             // Starter snippets come in the computer's language.
             crate::i18n::set_language(s.settings.language);
-            match std::fs::read(dir.join("snippets.json")) {
-                Ok(b) => {
-                    if let Ok(v) = serde_json::from_slice(&b) {
-                        s.folders = v;
-                    }
-                }
+            match read_or_set_aside(dir, "snippets.json", |b| serde_json::from_slice(b).ok()) {
+                Ok(Some(v)) => s.folders = v,
+                Ok(None) => {}
                 Err(_) => s.folders = starter_folders(&mut s.next_id),
             }
         }
@@ -912,7 +913,7 @@ impl Store {
         self.fp_key = Some(key);
         if new && self.secrets.iter().any(|x| x.fp.is_some()) {
             // Made with an older key: they are refreshed as each secret is used.
-            for x in self.secrets.iter_mut() {
+            for x in &mut self.secrets {
                 x.fp = None;
             }
             self.touch();
@@ -1156,7 +1157,7 @@ impl Store {
     /// Delete a snippet (and its picture file, if it had one).
     pub fn remove_snippet(&mut self, id: u64) {
         let mut had_image = false;
-        for f in self.folders.iter_mut() {
+        for f in &mut self.folders {
             if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
                 had_image = f.snippets[pos].image.is_some();
                 f.snippets.remove(pos);
@@ -1609,6 +1610,27 @@ impl Store {
     }
 }
 
+/// Read `dir/name` and `parse` it. Err: the file couldn't be read (usually: it isn't there).
+/// Ok(None): it was read but isn't valid; it is renamed to `name.unreadable-<seconds>` and
+/// left in the folder, so the next save can't overwrite what may still be recovered from it.
+fn read_or_set_aside<T>(
+    dir: &std::path::Path,
+    name: &str,
+    parse: impl FnOnce(&[u8]) -> Option<T>,
+) -> std::io::Result<Option<T>> {
+    let path = dir.join(name);
+    let bytes = std::fs::read(&path)?;
+    if let Some(v) = parse(&bytes) {
+        return Ok(Some(v));
+    }
+    let aside = dir.join(format!("{name}.unreadable-{}", now_secs()));
+    match std::fs::rename(&path, &aside) {
+        Ok(()) => eprintln!("{name} couldn't be read; kept as {}", aside.display()),
+        Err(e) => eprintln!("{name} couldn't be read, nor kept aside: {e}"),
+    }
+    Ok(None)
+}
+
 fn write_json<T: Serialize>(path: &std::path::Path, value: &T) {
     if let Ok(b) = serde_json::to_vec_pretty(value) {
         let tmp = path.with_extension("tmp");
@@ -1704,7 +1726,9 @@ pub fn local_zone() -> jiff::tz::TimeZone {
     // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
     // TZ isn't parsed again for every date on screen.
     static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
-    let mut fallback = FALLBACK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut fallback = FALLBACK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((at, tz)) = &*fallback
         && at.elapsed() < Duration::from_secs(300)
     {
@@ -1921,8 +1945,8 @@ fn is_password_like(t: &str) -> bool {
     {
         return false; // looks like an e-mail address
     }
-    let lower = t.chars().any(|c| c.is_lowercase());
-    let upper = t.chars().any(|c| c.is_uppercase());
+    let lower = t.chars().any(char::is_lowercase);
+    let upper = t.chars().any(char::is_uppercase);
     let digit = t.chars().any(|c| c.is_ascii_digit());
     let symbol = t.chars().any(|c| !c.is_alphanumeric());
     let classes = [lower, upper, digit, symbol].iter().filter(|b| **b).count();
@@ -1938,7 +1962,7 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
     let t = text.trim();
     match kind {
         Sensitive::Card => {
-            let digits: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+            let digits: String = t.chars().filter(char::is_ascii_digit).collect();
             let last = &digits[digits.len().saturating_sub(4)..];
             format!("•••• •••• •••• {last}")
         }
@@ -2084,9 +2108,56 @@ mod tests {
         out + &old_data_report()
     }
 
+    /// A data file that is there but isn't valid JSON (a crash mid-write by an older version, a
+    /// bad hand edit) is kept aside, never overwritten by the next save; the others still load.
+    #[test]
+    fn unreadable_files_are_kept_aside_not_overwritten() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let broken = br#"[{"id": 3, "name": "Replies", "snippets": [{"id": 4, "#;
+        std::fs::write(dir.join("snippets.json"), broken).unwrap();
+        std::fs::write(dir.join("secrets.json"), "not json").unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"max_history": 321}"#).unwrap();
+
+        let mut s = Store::load_from(Some(dir.clone()));
+        assert_eq!(s.settings.max_history, 321, "a valid file still loads");
+        assert!(s.folders.is_empty() && s.secrets.is_empty());
+        s.touch();
+        s.save();
+
+        let aside = |name: &str| -> Vec<Vec<u8>> {
+            let prefix = format!("{name}.unreadable-");
+            let mut v: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+                .map(|e| std::fs::read(e.path()).unwrap())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            aside("snippets.json"),
+            vec![broken.to_vec()],
+            "kept byte for byte"
+        );
+        assert_eq!(aside("secrets.json"), vec![b"not json".to_vec()]);
+        assert!(
+            aside("settings.json").is_empty(),
+            "nothing set aside for a valid file"
+        );
+        // A missing file is not "unreadable": a new install still gets the starter snippets.
+        let fresh = dir.join("fresh");
+        std::fs::create_dir_all(&fresh).unwrap();
+        assert!(!Store::load_from(Some(fresh)).folders.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A data folder as ClipCraft 0.4.3 wrote it (files frozen here by hand), loaded the way the
-    /// app loads it, with every stored time and every date made from it. Run only in the
-    /// one-zone process, which is alone in reading CLIPCRAFT_DATA_DIR.
+    /// app loads it (`Store::load_from`), with every stored time and every date made from it.
+    /// Run only in the one-zone process.
     fn old_data_report() -> String {
         let zone = std::env::var("CLIPCRAFT_TEST_ZONE")
             .unwrap()
@@ -2124,10 +2195,7 @@ mod tests {
                 .unwrap();
             }
         }
-        // SAFETY: this runs alone in its own test process (see local_dates_in_one_zone).
-        unsafe { std::env::set_var("CLIPCRAFT_DATA_DIR", &dir) };
-        let s = Store::load();
-        unsafe { std::env::remove_var("CLIPCRAFT_DATA_DIR") };
+        let s = Store::load_from(Some(dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
 
         let now = 1_798_761_600; // 2027-01-01 00:00 UTC
@@ -2715,7 +2783,11 @@ mod tests {
             id: "com.apple.Safari".into(),
             ..Default::default()
         };
-        let types = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let types = |v: &[&str]| {
+            v.iter()
+                .map(std::string::ToString::to_string)
+                .collect::<Vec<_>>()
+        };
         // In front: ignored.
         assert!(s.excluded_copy(Some(&onepw), None, &[]).is_some());
         // Copied from its quick-access panel while Safari stayed in front: caught by its clipboard type.
@@ -2785,7 +2857,7 @@ mod tests {
     /// The `Settings` of ClipCraft 0.4.4 (a65950a, the release before Slate), field by field and
     /// with its serde attributes: the shape an older build reads a new settings.json into.
     #[derive(serde::Deserialize)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "only deserialized: the fields are never read")]
     struct Settings044 {
         pub max_history: usize,
         pub group_size: usize,

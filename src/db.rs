@@ -301,10 +301,9 @@ mod tests {
         let json = serde_json::json!({ "next_id": old.next_id, "clips": old.clips });
         std::fs::write(dir.join("history.json"), json.to_string()).unwrap();
 
-        // SAFETY: only this test reads CLIPCRAFT_DATA_DIR.
-        unsafe { std::env::set_var("CLIPCRAFT_DATA_DIR", &dir) };
-        let s = Store::load();
-        unsafe { std::env::remove_var("CLIPCRAFT_DATA_DIR") };
+        // Loaded from the folder directly: setting CLIPCRAFT_DATA_DIR here would race with the
+        // other tests that read the environment in this process.
+        let s = Store::load_from(Some(dir.clone()));
 
         let texts: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
         assert_eq!(texts, vec!["second", "first"]);
