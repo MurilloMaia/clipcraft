@@ -202,7 +202,7 @@ impl ShelfApp {
                 ui.label(RichText::new(tf("You have version {}.", &[&crate::update::running_version()])).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary));
             });
             if !r.notes.is_empty() {
-                egui::Frame::new().fill(pal.window).corner_radius(CornerRadius::same(tok::R_CARD)).inner_margin(Margin::same(12)).show(ui, |ui| {
+                egui::Frame::new().fill(pal.surface).stroke(egui::Stroke::new(1.0, pal.border_subtle)).corner_radius(CornerRadius::same(tok::R_CARD)).inner_margin(Margin::same(12)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::vertical().id_salt("update-notes").max_height(140.0).show(ui, |ui| {
                         ui.add(egui::Label::new(RichText::new(notes_as_text(&r.notes)).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_primary)).wrap());
