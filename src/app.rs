@@ -775,7 +775,7 @@ impl ShelfApp {
                     app.sel_snippet = Some(sn.id);
                 }
             }
-            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp or secret
+            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link
             // (check pictures only: read with --screenshot alone).
             let kind = screenshot.as_ref().and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok()).unwrap_or_default();
             let found = s.clips.iter().find(|c| match kind.as_str() {
@@ -783,6 +783,8 @@ impl ShelfApp {
                 "image" => c.is_image(),
                 "temp" => c.expires_at.is_some(),
                 "secret" => c.secret_id().is_some(),
+                "color" => c.sensitive.is_none() && c.text().is_some_and(|t| crate::detail::color_code(t).is_some()),
+                "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
                 _ => false,
             });
             if let Some(c) = found {
