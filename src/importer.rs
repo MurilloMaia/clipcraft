@@ -270,20 +270,136 @@ pub fn added_message(folders: usize, snippets: usize) -> String {
     tf("Added {} with {}.", &[&tn(folders, "{} folder", "{} folders"), &tn(snippets, "{} snippet", "{} snippets")])
 }
 
-/// Add imported folders with fresh ids. Returns (folders, snippets) added.
-pub fn add_folders(store: &mut Store, mut folders: Vec<Folder>) -> (usize, usize) {
-    let mut n = 0;
-    for f in folders.iter_mut() {
-        f.id = store.new_id();
-        for sn in f.snippets.iter_mut() {
-            sn.id = store.new_id();
-            n += 1;
+/// What an import did (see `merge_folders`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// Folders that did not exist yet and were added.
+    pub new_folders: usize,
+    /// Snippets added (to new or to existing folders).
+    pub snippets: usize,
+    /// Snippets left out because the same one (title, text, picture) was already there.
+    pub skipped: usize,
+    /// Shortcuts left empty because another folder, snippet or app action already uses them.
+    pub cleared_shortcuts: usize,
+}
+
+/// A shortcut in a form two spellings of the same keys share ("CmdOrCtrl+Shift+V" and
+/// "shift+cmdorctrl+v"): the hot key's id when it parses, else the trimmed lowercase text.
+fn shortcut_key(hotkey: &str) -> Option<String> {
+    let text = hotkey.trim();
+    if text.is_empty() {
+        return None;
+    }
+    use std::str::FromStr;
+    Some(match global_hotkey::hotkey::HotKey::from_str(text) {
+        Ok(h) => format!("#{}", h.id()),
+        Err(_) => text.to_lowercase(),
+    })
+}
+
+/// Every shortcut in use: the app's own actions, every folder's and every snippet's.
+fn shortcuts_in_use(store: &Store) -> std::collections::HashSet<String> {
+    let s = &store.settings;
+    let actions = [&s.hotkey_history, &s.hotkey_snippets, &s.hotkey_secrets, &s.hotkey_clear, &s.hotkey_settings];
+    let mut used: std::collections::HashSet<String> = actions.iter().filter_map(|h| shortcut_key(h)).collect();
+    for f in &store.folders {
+        used.extend(shortcut_key(&f.hotkey));
+        used.extend(f.snippets.iter().filter_map(|sn| shortcut_key(&sn.hotkey)));
+    }
+    used
+}
+
+/// Keeps `hotkey` if nothing uses it yet (and marks it used); empties it otherwise.
+fn claim_shortcut(hotkey: &mut String, used: &mut std::collections::HashSet<String>, cleared: &mut usize) {
+    if let Some(k) = shortcut_key(hotkey) {
+        if !used.insert(k) {
+            hotkey.clear();
+            *cleared += 1;
         }
     }
-    let count = folders.len();
-    store.folders.extend(folders);
+}
+
+/// The same snippet: title, text and picture size alike.
+fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
+    a.title == b.title && a.content == b.content && a.image == b.image
+}
+
+/// Bring imported folders in without making copies of what is already here.
+///
+/// - `into: Some(id)`: from a folder's own pop-over. Every imported snippet goes into that
+///   folder; the folder keeps its name and its shortcut.
+/// - `into: None`: from All snippets, the empty Snippets screen or the welcome. A folder whose
+///   name matches an existing one (any capitals) is merged into it; the others are added.
+///
+/// Either way a snippet that is already in the target folder is skipped, every new item gets a
+/// fresh id, and a shortcut that something else already uses is left empty, so an export read
+/// back in never makes two folders or snippets answer the same keys.
+pub fn merge_folders(store: &mut Store, folders: Vec<Folder>, into: Option<u64>) -> Imported {
+    let mut out = Imported::default();
+    let mut used = shortcuts_in_use(store);
+    let into = into.filter(|id| store.folders.iter().any(|f| f.id == *id));
+    for mut f in folders {
+        let target = into.or_else(|| {
+            let name = f.name.trim().to_lowercase();
+            store.folders.iter().find(|x| x.name.trim().to_lowercase() == name).map(|x| x.id)
+        });
+        let ti = match target.and_then(|id| store.folders.iter().position(|x| x.id == id)) {
+            Some(i) => i,
+            None => {
+                f.id = store.new_id();
+                claim_shortcut(&mut f.hotkey, &mut used, &mut out.cleared_shortcuts);
+                let snippets = std::mem::take(&mut f.snippets);
+                store.folders.push(f);
+                out.new_folders += 1;
+                for mut sn in snippets {
+                    // Duplicates inside the file itself are skipped too.
+                    if store.folders.last().unwrap().snippets.iter().any(|x| same_snippet(x, &sn)) {
+                        out.skipped += 1;
+                        continue;
+                    }
+                    sn.id = store.new_id();
+                    claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
+                    store.folders.last_mut().unwrap().snippets.push(sn);
+                    out.snippets += 1;
+                }
+                continue;
+            }
+        };
+        for mut sn in f.snippets {
+            if store.folders[ti].snippets.iter().any(|x| same_snippet(x, &sn)) {
+                out.skipped += 1;
+                continue;
+            }
+            sn.id = store.new_id();
+            claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
+            store.folders[ti].snippets.push(sn);
+            out.snippets += 1;
+        }
+    }
     store.touch();
-    (count, n)
+    out
+}
+
+/// The message after an import: what was added, then what was skipped or left without its
+/// shortcut. `folder`: the folder it was imported into (from its own pop-over).
+pub fn imported_message(r: Imported, folder: Option<&str>) -> String {
+    use crate::i18n::{t, tf, tn};
+    let mut parts = vec![if r.snippets == 0 && r.new_folders == 0 {
+        t("Nothing new: those snippets are already here.").to_string()
+    } else if let Some(name) = folder {
+        tf("Added to “{}”: {}.", &[&name, &tn(r.snippets, "{} snippet", "{} snippets")])
+    } else if r.new_folders == 0 {
+        tf("Added {}.", &[&tn(r.snippets, "{} snippet", "{} snippets")])
+    } else {
+        added_message(r.new_folders, r.snippets)
+    }];
+    if r.skipped > 0 && (r.snippets > 0 || r.new_folders > 0) {
+        parts.push(tn(r.skipped, "{} was already there and was skipped.", "{} were already there and were skipped."));
+    }
+    if r.cleared_shortcuts > 0 {
+        parts.push(tn(r.cleared_shortcuts, "{} shortcut was already in use and was left empty.", "{} shortcuts were already in use and were left empty."));
+    }
+    parts.join(" ")
 }
 
 // ------------------------------------------------------------------ backup
