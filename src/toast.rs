@@ -62,6 +62,22 @@ impl Toast {
     }
 }
 
+const QUEUED_ERROR: &str = "queued-error-toast";
+
+/// An error toast from UI code that has no `ShelfApp` at hand (a free widget function).
+/// `msg` is a plain, translated sentence; it shows when the toasts are next drawn.
+pub fn queue_error(ctx: &egui::Context, msg: impl Into<String>) {
+    let msg = msg.into();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(QUEUED_ERROR), msg));
+    // The toasts may already be drawn for this frame (the welcome comes after them).
+    ctx.request_repaint();
+}
+
+/// The error shown when System Settings would not open on the Accessibility page.
+pub fn settings_open_failed() -> &'static str {
+    crate::i18n::t("Couldn't open System Settings. Open it yourself and go to Privacy & Security → Accessibility.")
+}
+
 impl ShelfApp {
     /// A success message ("Copied").
     pub(crate) fn toast(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
@@ -83,6 +99,9 @@ impl ShelfApp {
     }
 
     pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
+        if let Some(msg) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(QUEUED_ERROR))) {
+            self.toast_error(ctx, msg, None);
+        }
         let Some(toast) = self.toast.clone() else { return };
         let now = ctx.input(|i| i.time);
         if now > toast.until {

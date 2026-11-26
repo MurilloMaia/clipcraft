@@ -197,7 +197,9 @@ impl ShelfApp {
         ui.horizontal_wrapped(|ui| {
             if let Some(r) = newer.as_ref().filter(|r| crate::update::is_release_page(&r.url)) {
                 if th::ghost_icon(ui, Some(Icon::Expand), "Open the release page", false).on_hover_text(&r.url).clicked() {
-                    crate::platform::open_url(&r.url);
+                    if !crate::platform::open_url(&r.url) {
+                        self.toast_error(ctx, t("Couldn't open the release page in your browser."), None);
+                    }
                 }
             }
             ui.add_enabled_ui(!state.checking, |ui| {
@@ -319,7 +321,9 @@ impl ShelfApp {
                             crate::platform::ask_paste_permission();
                         }
                         if th::ghost_button(ui, "Open Accessibility settings", false).clicked() {
-                            crate::platform::open_paste_permission_settings();
+                            if !crate::platform::open_paste_permission_settings() {
+                                self.toast_error(ctx, crate::toast::settings_open_failed(), None);
+                            }
                         }
                     });
                     crate::views::paste_permission_hints(ui, &who);
@@ -409,7 +413,9 @@ impl ShelfApp {
         ui.horizontal_wrapped(|ui| {
             if let Some(dir) = &data_dir {
                 if th::ghost_icon(ui, Some(Icon::Folder), "Open the data folder", false).clicked() {
-                    crate::platform::open_folder(dir);
+                    if !crate::platform::open_folder(dir) {
+                        self.toast_error(ctx, t("Couldn't open the data folder."), None);
+                    }
                 }
             }
             if th::ghost_icon(ui, Some(Icon::Copy), "Copy support details", false)

@@ -753,7 +753,7 @@ fn folder_item(ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, count: usize
         th::glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
         p.rect_filled(bar, CornerRadius::same(2), pal.primary);
     } else if h > 0.0 {
-        p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+        p.rect_filled(rect, CornerRadius::same(9), th::list_hover_fill(&pal, h));
     }
     let dim = if enabled { 1.0 } else { 0.5 };
     crate::icons::paint_at(p, icon, pos2(rect.left() + 18.0, rect.center().y), 14.0, if on { pal.primary } else { pal.weak.gamma_multiply(dim) });

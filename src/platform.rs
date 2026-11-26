@@ -3,19 +3,40 @@
 
 use eframe::egui::{self, ViewportCommand};
 
-/// Show a folder in the system's file manager (Finder, Explorer, …).
-pub fn open_folder(path: &std::path::Path) {
+/// Show a folder in the system's file manager (Finder, Explorer, …). Only an existing
+/// directory is opened: a file, or on macOS an app or other bundle (a directory too), would
+/// be launched instead of shown. Returns false when nothing was opened.
+pub fn open_folder(path: &std::path::Path) -> bool {
+    if !is_plain_folder(path) {
+        return false;
+    }
     #[cfg(target_os = "macos")]
-    objc2::rc::autoreleasepool(|_| {
-        if let Some(url) = objc2_foundation::NSURL::from_directory_path(path) {
-            objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
-        }
+    return objc2::rc::autoreleasepool(|_| {
+        objc2_foundation::NSURL::from_directory_path(path).is_some_and(|url| objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url))
     });
     #[cfg(not(target_os = "macos"))]
     {
         let program = if cfg!(target_os = "windows") { "explorer" } else { "xdg-open" };
-        let _ = std::process::Command::new(program).arg(path).spawn();
+        std::process::Command::new(program).arg(path).spawn().is_ok()
     }
+}
+
+/// An existing directory that the file manager shows rather than runs.
+fn is_plain_folder(path: &std::path::Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Some(full) = path.to_str() else { return false };
+        let package = objc2::rc::autoreleasepool(|_| {
+            objc2_app_kit::NSWorkspace::sharedWorkspace().isFilePackageAtPath(&objc2_foundation::NSString::from_str(full))
+        });
+        if package {
+            return false;
+        }
+    }
+    true
 }
 
 /// On macOS links and settings pages are opened in-process with NSWorkspace, never by
@@ -41,17 +62,18 @@ fn is_web_link(url: &str) -> bool {
 const ACCESSIBILITY_SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
 /// Open a web page in the default browser. Only https links: nothing else is ever opened.
-pub fn open_url(url: &str) {
+/// Returns false when the page could not be opened.
+pub fn open_url(url: &str) -> bool {
     if !is_web_link(url) {
-        return;
+        return false;
     }
     #[cfg(target_os = "macos")]
-    mac_open_url(url);
+    return mac_open_url(url);
     // Not `cmd /C start`, which would read the & in a link as a second command.
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    return std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn().is_ok();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    return std::process::Command::new("xdg-open").arg(url).spawn().is_ok();
 }
 
 /// Step the window aside. With a tray icon it goes fully into the tray
@@ -190,12 +212,13 @@ pub fn ask_paste_permission() {
     }
 }
 
-/// Open the system page where the permission is switched on.
-pub fn open_paste_permission_settings() {
+/// Open the system page where the permission is switched on. Returns false when System
+/// Settings could not be opened (always true where there is no such page).
+pub fn open_paste_permission_settings() -> bool {
     #[cfg(target_os = "macos")]
-    {
-        mac_open_url(ACCESSIBILITY_SETTINGS_URL);
-    }
+    return mac_open_url(ACCESSIBILITY_SETTINGS_URL);
+    #[cfg(not(target_os = "macos"))]
+    true
 }
 
 #[cfg(target_os = "macos")]
@@ -667,6 +690,32 @@ mod linux_front_tests {
         let text = "[Desktop Entry]\nName=Text Editor\nName[pt]=Editor de texto\nExec=env GTK_THEME=x gnome-text-editor %U\n[Desktop Action new]\nName=New Window\nExec=other\n";
         assert_eq!(desktop_entry(text), Some(("Text Editor".into(), Some("gnome-text-editor".into()))));
         assert_eq!(desktop_entry("[Desktop Entry]\nName=Hidden\nNoDisplay=true\n"), None);
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    #[test]
+    fn opens_only_existing_folders() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-open-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        assert!(super::is_plain_folder(&dir));
+        assert!(!super::is_plain_folder(&file));
+        assert!(!super::is_plain_folder(&dir.join("missing")));
+        assert!(!super::open_folder(&file));
+        assert!(!super::open_folder(&dir.join("missing")));
+        // A bundle is a directory, but opening it would launch it.
+        #[cfg(target_os = "macos")]
+        {
+            let app = dir.join("Something.app");
+            std::fs::create_dir_all(app.join("Contents")).unwrap();
+            assert!(!super::is_plain_folder(&app));
+            assert!(!super::open_folder(&app));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -388,7 +388,9 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
                 platform::ask_paste_permission();
             }
             if crate::theme::ghost_button(ui, "Open Accessibility settings", false).clicked() {
-                platform::open_paste_permission_settings();
+                if !platform::open_paste_permission_settings() {
+                    crate::toast::queue_error(ui.ctx(), crate::toast::settings_open_failed());
+                }
             }
         });
         paste_permission_hints(ui, &who);
@@ -828,7 +830,7 @@ pub fn setup_style(ctx: &egui::Context) {
         v.selection.stroke = Stroke::new(1.0, p.primary);
         v.warn_fg_color = p.temp;
         v.error_fg_color = p.danger;
-        let hover_fill = if p.dark { Color32::from_white_alpha(10) } else { alpha(p.primary, 18) };
+        let hover_fill = crate::theme::egui_hover_fill(p);
         v.widgets.noninteractive.bg_fill = p.bg1;
         v.widgets.noninteractive.weak_bg_fill = p.bg1;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.hair);
