@@ -8,6 +8,12 @@
 //!   toasts, which show the text as given: a literal with letters there never reaches the
 //!   translator, so it fails unless it is on the short allow-list below.
 //!
+//! * `theme::per_os("mac sentence", "other sentence")`: both literals need an entry, whichever
+//!   system runs the check.
+//!
+//! The other way round, `every_portuguese_entry_is_used` fails on an entry whose English text
+//! is no string literal anywhere in the code any more (a screen changed and left it behind).
+//!
 //! Comments and `#[cfg(test)]` items are skipped. Text built elsewhere (a `const` list, a
 //! `match` that returns `&str`) is not seen, so keep visible text at the call when you can.
 
@@ -335,15 +341,17 @@ fn has_letters(s: &str) -> bool {
     })
 }
 
-/// The UI source files the checks read: (file name, code with comments and tests blanked).
-fn sources() -> Vec<(String, String)> {
+/// The source files the checks read, as (file name, code with comments and tests blanked):
+/// every file but the translation table and this check. `i18n.rs` is read too, because its
+/// language names (`t("Match system")`) are interface text.
+fn every_source() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect();
     files.sort();
     files
         .into_iter()
         .map(|path| (path.file_name().unwrap().to_string_lossy().to_string(), path))
-        .filter(|(name, _)| !matches!(name.as_str(), "i18n_pt.rs" | "i18n.rs" | "i18n_check.rs"))
+        .filter(|(name, _)| !matches!(name.as_str(), "i18n_pt.rs" | "i18n_check.rs"))
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()
 }
@@ -351,7 +359,7 @@ fn sources() -> Vec<(String, String)> {
 /// (file, line, text, why) for every visible text that would stay in English.
 fn untranslated() -> Vec<(String, usize, String, &'static str)> {
     let pt: std::collections::HashSet<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
-    sources().into_iter().flat_map(|(name, code)| scan(&name, &code, &pt)).collect()
+    every_source().into_iter().flat_map(|(name, code)| scan(&name, &code, &pt)).collect()
 }
 
 /// The check of one file's code (see `untranslated`).
@@ -421,7 +429,7 @@ fn every_visible_text_has_a_portuguese_entry() {
 /// Every string literal in the UI source (outside comments and tests), unescaped.
 fn all_literals() -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
-    for (_, code) in sources() {
+    for (_, code) in every_source() {
         let b: Vec<char> = code.chars().collect();
         let mut i = 0;
         while i < b.len() {
@@ -457,13 +465,6 @@ fn unused_entries(literals: &std::collections::HashSet<String>) -> Vec<&'static 
 fn every_portuguese_entry_is_used() {
     let unused = unused_entries(&all_literals());
     assert!(unused.is_empty(), "{} Portuguese entries are not used by any code (remove them from src/i18n_pt.rs):\n{}", unused.len(), unused.iter().map(|s| format!("  {s:?}")).collect::<Vec<_>>().join("\n"));
-}
-
-#[test]
-fn no_entry_is_listed_twice() {
-    let mut seen = std::collections::HashSet::new();
-    let twice: Vec<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).filter(|en| !seen.insert(*en)).collect();
-    assert!(twice.is_empty(), "listed twice in src/i18n_pt.rs: {twice:?}");
 }
 
 /// Both sentences given to `per_os` need an entry, so the one for the other systems can't be

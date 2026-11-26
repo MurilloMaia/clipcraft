@@ -209,6 +209,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Hide the Dock icon while hidden", "Esconder o ícone do Dock enquanto escondido"),
     // Settings: Appearance
     ("Language", "Idioma"),
+    ("Match system", "Igual ao sistema"),
     ("This computer is set to {}.", "Este computador está em {}."),
     ("Theme", "Tema"),
     ("Accent color", "Cor de destaque"),
