@@ -20,7 +20,9 @@ def pop_rows(sel=1, icons=True, hints=False, n=8):
 def pop_head(tab=0, preview=True, hints=False, q="", foc=True):
     k = None
     if hints:
-        k = at(ui.hint("⌃Space"), -8, -8)
+        k = ui.hint("⌃Space", maxw=32)   # too wide for the 32 pt button: no badge, the strip names it
+        if k:
+            k = at(k, round((32 - ui.hint_w(k["c"][0]["text"])) / 2), -8)
     pv = icon_btn("panel", note=L("Preview (⌃Space)") + (", toggle button, on" if preview else ", toggle button, off"), on=preview)
     if k:
         pv["c"].append(k)
@@ -168,7 +170,7 @@ def welcome_page():
 def d_clear():
     return dialog(L("Clear history?"), note_text(L("This removes what you copied. Pinned items can stay."), "text/primary", 13),
                   status("danger", L("This can't be undone.") + " " + L("What is on the system clipboard now is cleared too.")),
-                  left=btn(L("Clear everything")), cancel=btn(L("Cancel")), confirm=btn(L("Keep pinned, clear the rest"), "danger-fill"), w=480)
+                  left=btn(L("Clear everything"), "danger"), cancel=btn(L("Cancel")), confirm=btn(L("Keep pinned, clear the rest"), "danger-fill"), w=480)
 
 
 def d_reset(level=0):

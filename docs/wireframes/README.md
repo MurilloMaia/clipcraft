@@ -423,6 +423,13 @@ whole window shadow on one background.
 23 Major findings were applied, three of them in part (C3, M15, M18), and all 18 Minor findings, one in
 part (m17). The deviations are in the right-hand column.
 
+Fixed in review: shortcut badges are measured per glyph, so none is wider than its control (the delete
+button shows "⌫" alone; the pop-up's preview button has no badge, because even "Space" does not fit, and
+the strip names the chord); the narrow detail panel puts "Open in Secrets" under "Remove from history"
+when both do not fit, so neither language is cut; "Clear everything" keeps a danger outline beside the
+danger-filled "Keep pinned, clear the rest"; the PT pop-up placeholder is translated; the Heights and
+Radii labels in `00-02` fit their boxes.
+
 Frames added: `00-06-motion`, `01-17-history-loading`, `01-18-history-error`,
 `02-10-snippets-delete-confirm`, `03-06-secrets-vault-locked`, `06-07-welcome-paste-permission`,
 `06-08-welcome-privacy`, `07-12-app-picker-loading`, `07-13-button-order-per-system`. No frame was

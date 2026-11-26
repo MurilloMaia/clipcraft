@@ -105,7 +105,7 @@ frame shows the whole section; in the app the content scrolls.
 
 | Feature today | Where | Change |
 |---|---|---|
-| Opens from any app (`⌘⇧V`), at the pointer / under the icon / middle / last place | `05-01-popup-preview` | Same |
+| Opens from any app (`⇧⌘V`), at the pointer / under the icon / middle / last place | `05-01-popup-preview` | Same |
 | History / Snippets switch (Tab), Preview toggle (`⌃Space`), Window button (open the full window) | Header of `05-01`: search field, then the History / Snippets switch (two icon segments), Preview and Window buttons | One header row instead of two |
 | Search field ("Type to search", fuzzy and pattern variants); can be switched off (just type) | `05-01`, `05-04-popup-minimal` | Same |
 | Rows: source-app icon, pin, title, language badge, `⌘1–9`, picture height, colour swatch, secrets by name | `05-01`, `05-02-popup-compact` | The same row as the window; the row number is the `⌘` digit; the app icon sits on the tile corner |
@@ -177,7 +177,7 @@ in `01-12-history-shortcut-overlay` and `05-06-popup-shortcuts`.
 
 | Scope | Shortcuts |
 |---|---|
-| Global (set by the user) | Open history `⌘⇧V`, Snippets `⌘⇧B`, Secrets, Clear history, Open settings; one per snippet folder and per snippet |
+| Global (set by the user) | Open history `⇧⌘V`, Snippets `⇧⌘B`, Secrets, Clear history, Open settings; one per snippet folder and per snippet |
 | Everywhere in the window | `⌥⌘← →` previous / next tab, `⌥⌘1–4` go to tab, `⌘,` Settings, `⌥⌘P` pause or resume, `⌥⌘⌫` Clear history…, `⌘Q` quit |
 | History | `⌘F` search, `↑ ↓` move, `⏎` paste (or copy), `⌘⏎` copy only, `⌘1–9` item 1–9, `⌘P` pin, `⌘I` show / hide, `⌘S` Save to Secrets…, `⇧⌘S` Add to snippets, `⌘T` temporary / keep, `⌘E` code / plain text, `⇧⌘F` format, `⌘O` Open in Secrets, `⌘⌫` delete, `⌘Z` undo delete, `esc` clear the search or hide |
 | Snippets | `↑ ↓` move, `← →` folders, `⏎` use, `⌘⏎` copy only, `⌘1–9`, `⌘N` new snippet, `⇧⌘N` new folder, `⌘E`, `⇧⌘F`, `⌘⌫` delete snippet |

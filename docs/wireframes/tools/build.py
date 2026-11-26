@@ -125,9 +125,9 @@ def design_system():
            ("Label 12 / 16", "field labels, helper text (text/secondary), metadata"), ("Caption 11 / 14", "timestamps, counts, units, keycaps (text/tertiary)"),
            ("Mono 12 / 18", "code, colour codes, shown secrets, {date} templates, regex fields. Never prose.")]
     space = [F(F(w=v, h=16, r="bar", fill="accent/fill"), Tx(f"{n.split('/')[1]}  ·  {v}", 11, "text/secondary"), name=n, d="h", gap=8, cross="center") for v, n in lib.SPACE.items()]
-    radii = [F(F(w=56, h=40, r=n, fill="bg/surface", stroke="border/control"), Tx(f"{n} {'full' if r == 999 else r}", 11, "text/secondary"), name=n, d="v", gap=8, cross="center")
+    radii = [F(F(w=56, h=40, r=n, fill="bg/surface", stroke="border/control"), Tx(n if r == 999 else f"{n} {r}", 11, "text/secondary"), name=n, d="v", gap=8, cross="center")
              for n, r in lib.RADII.items()]
-    sizes = [F(F(Tx(n, 11, "text/secondary"), d="h", w=152, h=hh, r="control", fill="bg/surface", stroke="border/control", main="center", cross="center"), Tx(f"{hh} pt", 11, "text/tertiary"), name=n, d="h", gap=8, cross="center")
+    sizes = [F(F(Tx(n, 11, "text/secondary"), d="h", w=216, h=hh, pad=[0, 8, 0, 8], r="control", fill="bg/surface", stroke="border/control", main="center", cross="center"), Tx(f"{hh} pt", 11, "text/tertiary"), name=n, d="h", gap=8, cross="center")
              for n, hh in (("control, status bar, compact row", 32), ("list row (window and pop-up)", 40), ("row, spacious", 48))]
     elev = [F(F(Tx(n, 11, "text/secondary"), d="h", w=120, h=56, r="card", fill="bg/raised", main="center", cross="center", shadow=k), name=n, d="v", pad=16) for k, n in (("card", "Card 0 1 2"), ("pop", "Pop-over 0 8 24"), ("window", "Window 0 16 40"))]
     fonts = [Tx(s, 12, "text/secondary", w=560) for s in (
@@ -290,6 +290,17 @@ def vault():
     return L("your macOS Keychain") if lib.OS == "mac" else L("Windows Credential Manager") if lib.OS == "win" else L("your system keyring (Secret Service)")
 
 
+def secret_actions(w):
+    """Remove from history, then the Open in Secrets link: on one line when both fit the panel (16 pt padding
+    each side), otherwise the link goes under the button, so no label is cut in either language."""
+    rm, label = L("Remove from history"), L("Open in Secrets")
+    link = F(Ic("external", "accent/text"), Tx(label, 13, "accent/text", "Medium", note=label + ", link, " + K("⌘O")),
+             name="Open in Secrets", d="h", gap=8, cross="center")
+    if 7.0 * len(rm) + 24 + 8 + 16 + 8 + 7.0 * len(label) <= w - 32:
+        return F(btn(rm, raw=True), sp(), link, name="Secret actions", d="h", gap=8, w="fill", cross="center")
+    return F(btn(rm, raw=True), link, name="Secret actions", d="v", gap=12, w="fill")
+
+
 def detail(kind="text", hints=False, w=PANEL_W, more=None, name="Detail panel"):
     """One panel spec for the window and the pop-up: padding 16, gap 12, title Heading 15, one metadata vocabulary."""
     hd = lambda t, *b, k=kind: F(tile(k), Tx(t, 15, "text/primary", "Semi Bold", w="fill", lines=1), *b, name="Header", d="h", gap=8, w="fill", cross="center")
@@ -342,8 +353,7 @@ def detail(kind="text", hints=False, w=PANEL_W, more=None, name="Detail panel"):
                 content_box(F(Tx("••••••••••••", 13, w="fill"), btn(L("Show"), icon="eye", key="⌘I" if hints else None), d="h", gap=8, w="fill", cross="center", name="Hidden value")),
                 kv([(L("Saved on"), today), *used, (L("Stored in"), vault())]),
                 note_text(L("The secret itself stays saved in Secrets") + ". " + L("When you copy a secret it never enters the history.")),
-                F(btn(L("Remove from history"), raw=True), sp(), Ic("external", "accent/text"), Tx(L("Open in Secrets"), 13, "accent/text", "Medium", note=L("Open in Secrets") + ", link, " + K("⌘O")),
-                  name="Secret actions", d="h", gap=8, w="fill", cross="center")]
+                secret_actions(w)]
     return F(*body, more, name=name, d="v", gap=12, pad=16, w=w, h="fill", fill=ui.surface(), stroke="border/subtle", sides="l", clip=True)
 
 

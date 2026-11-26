@@ -86,7 +86,7 @@ NB = " "
 _pt.update({
     "Color theme": "Tema de cores", "Default": "Padrão", "Midnight": "Meia-noite", "Sepia": "Sépia", "Forest": "Floresta",
     "High contrast": "Alto contraste", "Library": "Biblioteca", "Details": "Detalhes", "Content": "Conteúdo",
-    "Actions": "Ações", "Filter": "Filtrar", "Search settings": "Buscar nas configurações", "System": "Sistema",
+    "Actions": "Ações", "Filter": "Filtrar", "Search settings": "Buscar nas configurações", "Search history": "Buscar no histórico", "System": "Sistema",
     # M18 / M19 rewrites
     "Remove from history": "Remover do histórico", "Copy only": "Apenas copiar", "Match system": "Automático (sistema)",
     "Exclude apps": "Apps ignorados", "Recent": "Recentes", "Last used": "Último uso", "Times used": "Vezes usado", "From": "Origem",

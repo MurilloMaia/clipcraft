@@ -46,7 +46,8 @@ def grid(w, h, step=32):
 
 
 def hint_w(text):
-    return 6.4 * len(text) + 8
+    """Width of a shortcut badge: Caption/11 Medium, about 7 pt per letter and 12.5 pt per key symbol."""
+    return sum(7.0 if ord(ch) < 128 else 12.5 for ch in text) + 8
 
 
 def hint(keys, at=None, maxw=None):
@@ -54,7 +55,9 @@ def hint(keys, at=None, maxw=None):
     never wider than its control (then only the last key is shown; the strip has the whole chord)."""
     t = K(keys)
     if maxw and hint_w(t) > maxw:
-        t = t.split("+")[-1] if "+" in t else t[-1]
+        t = t.split("+")[-1] if "+" in t else t.lstrip("⌃⌥⇧⌘")
+        if hint_w(t) > maxw:
+            return None   # not even the last key fits: the strip names the chord
     return F(Tx(t, 11, "bg/surface", "Medium"), name="Shortcut badge", d="h", pad=[0, 4, 0, 4], h=16, r="badge",
              fill="text/primary", main="center", cross="center", at=at)
 
@@ -69,8 +72,9 @@ def btn_frame(label, kind="secondary", state="Default", icon=None, chev=False, k
     badge = None
     if key:
         k = hint(key, maxw=wd)
-        bw = hint_w(k["c"][0]["text"])
-        k["p"]["absolute"], k["x"], k["y"] = True, round((wd - bw) / 2), -8
+        if k:
+            bw = hint_w(k["c"][0]["text"])
+            k["p"]["absolute"], k["x"], k["y"] = True, round((wd - bw) / 2), -8
         badge = k
     n = F(Ic(icon, tc) if icon else None, t, Ic("chev-d", tc) if chev else None, badge,
           name=f"Button/{kind}", d="h", gap=8, pad=[0, 12, 0, 12], h=32, w=w, r="control", fill=fill, stroke=stroke,
@@ -97,7 +101,8 @@ def icon_btn(icon, kind="secondary", note=None, key=None, c=None, foc=False, on=
     k = None
     if key:
         k = hint(key, maxw=32)
-        k["p"]["absolute"], k["x"], k["y"] = True, round((32 - hint_w(k["c"][0]["text"])) / 2), -8
+        if k:
+            k["p"]["absolute"], k["x"], k["y"] = True, round((32 - hint_w(k["c"][0]["text"])) / 2), -8
     n = F(Ic(icon, c or tc), k, name="Icon button/" + icon, d="h", w=32, h=32, r="control", fill=fill, stroke=stroke,
           main="center", cross="center", note=(note + ", button") if note and "button" not in note else note)
     return focus(n) if foc else n
