@@ -628,7 +628,6 @@ pub const PT: &[(&str, &str)] = &[
     ("Close", "Fechar"),
     ("Add to snippets", "Adicionar aos snippets"),
     ("Using an item", "Usar um item"),
-    ("Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:", "Segure ⌘ (Ctrl no Windows e Linux) em qualquer tela, no pop-up ou num diálogo:"),
     ("Show each action's shortcut as a badge on its button", "Mostrar o atalho de cada ação como um selo no botão"),
     ("Show a strip at the bottom listing the screen's shortcuts", "Mostrar uma faixa embaixo com os atalhos da tela"),
     ("The strip is part of the window: it never opens over other windows or dialogs.", "A faixa faz parte da janela: nunca abre por cima de outras janelas ou diálogos."),
@@ -1003,4 +1002,6 @@ pub const PT: &[(&str, &str)] = &[
     ("Use number keys as shortcuts (Ctrl + number)", "Usar números como atalhos (Ctrl + número)"),
     ("Picture width", "Largura da imagem"),
     ("Picture height", "Altura da imagem"),
+    ("Hold ⌘ on any screen, in the pop-up or in a dialog:", "Segure ⌘ em qualquer tela, no pop-up ou num diálogo:"),
+    ("Hold Ctrl on any screen, in the pop-up or in a dialog:", "Segure Ctrl em qualquer tela, no pop-up ou num diálogo:"),
 ];

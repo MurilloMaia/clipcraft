@@ -1472,7 +1472,7 @@ impl ShelfApp {
         note(ui, "Snippet folders and single snippets get their own shortcuts on the Snippets screen.");
 
         group(ui, "Discover them");
-        note(ui, "Hold ⌘ (Ctrl on Windows and Linux) on any screen, in the pop-up or in a dialog:");
+        note(ui, th::per_os("Hold ⌘ on any screen, in the pop-up or in a dialog:", "Hold Ctrl on any screen, in the pop-up or in a dialog:"));
         checkbox(ui, &mut st.shortcut_badges, "Show each action's shortcut as a badge on its button", None);
         checkbox(ui, &mut st.shortcut_card, "Show a strip at the bottom listing the screen's shortcuts", None);
         note(ui, "The strip is part of the window: it never opens over other windows or dialogs.");
