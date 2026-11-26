@@ -599,17 +599,60 @@ pub const LAST_COPY_SECS: u64 = 6;
 
 /// The shortcut strip over the bottom of `content` (from the sidebar's right edge to the window's,
 /// just above the status bar): an `Area`, so it never changes the size of what is under it. At
-/// most a quarter of the window high; what doesn't fit scrolls.
+/// most a quarter of the window high; what doesn't fit scrolls. (The tests' plain strip; the app
+/// draws it with its extras, `strip_overlay_with`.)
+#[cfg(test)]
 pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'static str)]) -> Rect {
+    strip_overlay_with(ctx, content, lines, &StripExtras::default()).rect
+}
+
+/// What the strip shows besides its lines.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StripExtras<'a> {
+    /// A note after the title ("⌘ + number pastes that row"), on the list screens.
+    pub note: Option<&'a str>,
+    /// A button at the right ("All shortcuts…", in the pop-up) instead of the quiet "Full list:
+    /// Settings → Shortcuts".
+    pub link: Option<&'a str>,
+    /// Exactly this many columns (the pop-up's two), instead of as many as fit; then every line
+    /// shows (no quarter-of-the-window cap: keep such a list short).
+    pub columns: Option<usize>,
+}
+
+/// The strip as drawn: where it is, and whether its button was pressed.
+pub struct StripOut {
+    pub rect: Rect,
+    pub link: bool,
+}
+
+/// The note after the strip's title on a list screen: "⌘ + number pastes that row" (Ctrl
+/// outside the Mac; "copies" when pasting isn't automatic).
+pub fn strip_note(auto_paste: bool) -> String {
+    let key = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    if auto_paste { tf("{} + number pastes that row", &[&key]) } else { tf("{} + number copies that row", &[&key]) }
+}
+
+/// The strip over the bottom of `content` with its extras (the window's, or the pop-up's six keys
+/// in two columns with "All shortcuts…", spec §6.9).
+pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, &'static str)], extras: &StripExtras) -> StripOut {
     let pal = th::pal(ctx);
     let margin = Margin::symmetric(16, 8);
     let inner_w = content.width() - margin.sum().x;
-    let body_h = crate::keys::strip_body_height(lines.len(), inner_w, ctx.content_rect().height() * 0.25 - STRIP_CHROME_H);
+    let max_h = ctx.content_rect().height() * 0.25 - STRIP_CHROME_H;
+    let (min_col, body_h) = match extras.columns {
+        // A short list in fixed columns (the pop-up's six keys): every line shows.
+        Some(n) => {
+            let n = n.max(1);
+            ((inner_w / n as f32).floor().max(1.0), lines.len().div_ceil(n) as f32 * crate::keys::STRIP_ROW_H)
+        }
+        None => (crate::keys::STRIP_MIN_COL, crate::keys::strip_body_height(lines.len(), inner_w, max_h)),
+    };
     let frame = egui::Frame::new()
         .fill(pal.raised)
         .stroke(Stroke::new(1.0, if pal.theme == th::ColorTheme::HighContrast { pal.border_control } else { pal.border_subtle }))
         .inner_margin(margin);
-    egui::Area::new(egui::Id::unique("shortcut-strip"))
+    let mut link = false;
+    let rect = egui::Area::new(egui::Id::unique("shortcut-strip"))
         .order(egui::Order::Middle)
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(content.left_bottom())
@@ -618,9 +661,20 @@ pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'sta
             frame.show(ui, |ui| {
                 ui.set_width(inner_w);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
                     ui.label(egui::RichText::new(t("Keyboard shortcuts")).font(th::font_at(ctx, Step::Label, Weight::Medium)).color(pal.text_primary));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(t("Full list: Settings → Shortcuts")).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
+                        match extras.link {
+                            Some(text) => link = widgets::text_button(ui, text, None).clicked(),
+                            None => {
+                                ui.add(egui::Label::new(egui::RichText::new(t("Full list: Settings → Shortcuts")).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
+                            }
+                        }
+                        if let Some(note) = extras.note {
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                ui.add(egui::Label::new(egui::RichText::new(note).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
+                            });
+                        }
                     });
                 });
                 egui::ScrollArea::vertical()
@@ -628,11 +682,12 @@ pub fn strip_overlay(ctx: &egui::Context, content: Rect, lines: &[(String, &'sta
                     .min_scrolled_height(body_h)
                     .max_height(body_h)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, crate::keys::STRIP_MIN_COL));
+                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, min_col));
             });
         })
         .response
-        .rect
+        .rect;
+    StripOut { rect, link }
 }
 
 fn strip_reserve_key() -> egui::Id {
@@ -885,6 +940,7 @@ impl ShelfApp {
     pub(crate) fn shortcut_strip(&mut self, ctx: &egui::Context, content: Rect) {
         if self.dialog_open() || self.recording.is_some() {
             let _ = set_strip_reserve(ctx, 0.0);
+            th::set_hint_block(ctx, None);
             return;
         }
         let held = th::hint_prefs(ctx).1 && th::command_held(ctx) && {
@@ -901,10 +957,16 @@ impl ShelfApp {
         };
         if !held && !self.strip_on {
             let _ = set_strip_reserve(ctx, 0.0);
+            th::set_hint_block(ctx, None);
             return;
         }
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
-        let strip = strip_overlay(ctx, content, &crate::keys::strip_lines(self.tab, false, auto_paste));
+        // The list screens' note: the number keys paste the rows (whose keycaps show now).
+        let note = (self.tab != Tab::Settings).then(|| strip_note(auto_paste));
+        let extras = StripExtras { note: note.as_deref(), ..Default::default() };
+        let strip = strip_overlay_with(ctx, content, &crate::keys::strip_lines(self.tab, false, auto_paste), &extras).rect;
+        // No badge or keycap is drawn over the strip (#69 review: ⌘8, ⌘9 sat on it).
+        th::set_hint_block(ctx, Some(strip));
         // The strip just appeared (or changed height): the selected row moves above it.
         if set_strip_reserve(ctx, strip.height()) {
             self.scroll_to_sel = true;

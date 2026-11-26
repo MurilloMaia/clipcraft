@@ -3,7 +3,7 @@
 //! (#34).
 
 use crate::theme::{self as th, sc};
-use eframe::egui::{self, FontId, Key, Modifiers, RichText, Sense, pos2, vec2};
+use eframe::egui::{self, Key, Modifiers, RichText, Sense, pos2, vec2};
 
 /// The screens that have shortcuts of their own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,7 +129,8 @@ pub fn columns(width: f32, min_col: f32) -> usize {
     ((width / min_col).floor() as usize).clamp(1, 4)
 }
 
-pub const STRIP_ROW_H: f32 = 18.0;
+/// One line of the strip: a 20-point keycap and 4 points around it (spec §5.3, `01-12`).
+pub const STRIP_ROW_H: f32 = 24.0;
 
 /// The minimum width of one column of the strip.
 pub const STRIP_MIN_COL: f32 = 210.0;
@@ -142,9 +143,12 @@ pub fn strip_body_height(lines: usize, width: f32, max_h: f32) -> f32 {
     rows.min(fit) as f32 * STRIP_ROW_H
 }
 
-/// The shortcuts in columns, filled top to bottom. Each column's keys get the room they need,
-/// and a description that doesn't fit what is left ends in "…": nothing is drawn over anything.
+/// The shortcuts in columns, filled top to bottom: each key as a neutral keycap (spec §4.12,
+/// §5.3: `hover` fill, `Caption` Medium `text_secondary`, Inter, so "⌘O" never reads "⌘0"), then
+/// what it does in `Label` `text_secondary`. Each column's keycaps get the room they need, and a
+/// description that doesn't fit what is left ends in "…": nothing is drawn over anything.
 pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_col: f32) {
+    use th::{Step, Weight, tok};
     if lines.is_empty() {
         return;
     }
@@ -155,22 +159,30 @@ pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_co
     let rows = lines.len().div_ceil(cols);
     let (rect, _) = ui.allocate_exact_size(vec2(w, rows as f32 * STRIP_ROW_H), Sense::hover());
     let painter = ui.painter_at(rect);
-    // Proportional letters for the keys too: in the mono font "⌘O" looks like "⌘0".
-    let key_font = FontId::proportional(12.0);
+    let key_font = th::font_at(ui.ctx(), Step::Caption, Weight::Medium);
+    let what_font = th::font_at(ui.ctx(), Step::Label, Weight::Regular);
+    let cap_fill = th::over(pal.hover, pal.raised);
+    let hc = pal.theme == th::ColorTheme::HighContrast;
     for (c, chunk) in lines.chunks(rows).enumerate() {
         let x = rect.left() + c as f32 * col_w;
-        let keys: Vec<_> = chunk.iter().map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.primary)).collect();
-        let key_w = keys.iter().map(|g| g.size().x).fold(0.0, f32::max) + 10.0;
+        let keys: Vec<_> = chunk.iter().map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.text_secondary)).collect();
+        let cap_w = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 8.0).max(tok::KEYCAP_H);
+        let key_w = keys.iter().map(cap_w).fold(0.0, f32::max) + 12.0;
         for (r, ((_, what), key)) in chunk.iter().zip(keys).enumerate() {
             let y = rect.top() + (r as f32 + 0.5) * STRIP_ROW_H;
-            painter.galley(pos2(x, y - key.size().y / 2.0), key, pal.primary);
-            let mut job = egui::text::LayoutJob::simple_singleline(what.to_string(), FontId::proportional(12.0), pal.text);
+            let cap = egui::Rect::from_min_size(pos2(x, y - tok::KEYCAP_H / 2.0), vec2(cap_w(&key), tok::KEYCAP_H));
+            painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
+            if hc {
+                painter.rect_stroke(cap, egui::CornerRadius::same(tok::R_BADGE), egui::Stroke::new(1.0, pal.border_control), egui::StrokeKind::Inside);
+            }
+            painter.galley(cap.center() - key.size() / 2.0, key, pal.text_secondary);
+            let mut job = egui::text::LayoutJob::simple_singleline(what.to_string(), what_font.clone(), pal.text_secondary);
             job.wrap.max_width = (col_w - key_w - 12.0).max(10.0);
             job.wrap.max_rows = 1;
             job.wrap.break_anywhere = true;
             job.wrap.overflow_character = Some('…');
             let g = ui.fonts_mut(|f| f.layout_job(job));
-            painter.galley(pos2(x + key_w, y - g.size().y / 2.0), g, pal.text);
+            painter.galley(pos2(x + key_w, y - g.size().y / 2.0), g, pal.text_secondary);
         }
     }
 }

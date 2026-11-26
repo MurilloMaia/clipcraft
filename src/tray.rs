@@ -209,118 +209,177 @@ fn thumbnail(store: &mut Store, id: u64) -> Option<Icon> {
     Icon::from_rgba(small.into_raw(), tw, th).ok()
 }
 
-fn clip_item(store: &mut Store, c: &store::Clip, n: Option<usize>, shortcut: Option<usize>) -> Box<dyn IsMenuItem> {
-    let text = label(store, c, n);
-    let id = format!("clip:{}", c.id);
-    let accel = shortcut.and_then(|k| format!("CmdOrCtrl+{k}").parse::<Accelerator>().ok());
-    let icon = match &c.data {
-        ClipData::Image { .. } if store.settings.tray_show_images => thumbnail(store, c.id),
-        ClipData::Text(t) if store.settings.tray_color_preview && c.sensitive.is_none() => color_code(t).and_then(swatch),
-        _ => None,
-    };
-    match icon {
-        Some(i) => Box::new(IconMenuItem::with_id(id, text, true, Some(i), accel)),
-        None => Box::new(MenuItem::with_id(id, text, true, accel)),
-    }
+/// What a menu item shows before its text: a picture's thumbnail or a colour code's swatch.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ItemIcon {
+    None,
+    Thumbnail(u64),
+    Swatch([u8; 3]),
 }
 
-fn build_menu(store: &mut Store, newer: Option<&str>) -> Menu {
-    let menu = Menu::new();
-    let st = store.settings.clone();
-    let sep = || PredefinedMenuItem::separator();
-    let header = |t: &str| MenuItem::new(t, false, None);
+/// One line of the menu, before it is made into `muda` items: the menu's order and words are
+/// decided here (and tested on every system), the drawing is the system's.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Line {
+    /// A disabled line that names the group under it ("Pinned", "History", "Snippets").
+    Header(String),
+    /// A disabled line that says why a group is empty.
+    Note(String),
+    Item { id: String, text: String, enabled: bool, accel: Option<String>, icon: ItemIcon },
+    /// A line with a tick (Ignore next copy).
+    Check { id: String, text: String, checked: bool },
+    Sub { text: String, lines: Vec<Line> },
+    Separator,
+}
 
-    let ordered: Vec<store::Clip> = store.ordered().into_iter().cloned().collect();
-    let pinned: Vec<&store::Clip> = ordered.iter().filter(|c| c.pinned).collect();
-    let rest: Vec<&store::Clip> = ordered.iter().filter(|c| !c.pinned).collect();
+fn item(id: &str, text: &str, accel: Option<&str>) -> Line {
+    Line::Item { id: id.to_string(), text: text.to_string(), enabled: true, accel: accel.map(str::to_string), icon: ItemIcon::None }
+}
+
+fn clip_line(store: &Store, c: &store::Clip, n: Option<usize>, shortcut: Option<usize>) -> Line {
+    let icon = match &c.data {
+        ClipData::Image { .. } if store.settings.tray_show_images => ItemIcon::Thumbnail(c.id),
+        ClipData::Text(t) if store.settings.tray_color_preview && c.sensitive.is_none() => color_code(t).map_or(ItemIcon::None, ItemIcon::Swatch),
+        _ => ItemIcon::None,
+    };
+    Line::Item { id: format!("clip:{}", c.id), text: label(store, c, n), enabled: true, accel: shortcut.map(|k| format!("CmdOrCtrl+{k}")), icon }
+}
+
+/// The menu (spec §6.10, `09-01` … `09-04`): a "Pinned" header above the pinned items; the history header ("History", or "History
+/// (paused)") with the numbered items and their number keys, the rest in groups "11 – 20"; the
+/// snippet folders; the Secrets submenu; "Pause saving" ("Resume saving", without a tick, while
+/// paused), Ignore next copy, Clear history…; Open ClipCraft…, Edit snippets…, Manage secrets…,
+/// Settings…; the update line when a newer version is out, Check for updates; Quit ClipCraft. The ids `parse` reads never change. The same
+/// order on every system; the keys are shown the system's way (⌘1 / Ctrl+1), and ⌘Q only on
+/// the Mac, where the menu-bar menu shows it.
+pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::Os) -> Vec<Line> {
+    let t = crate::i18n::t;
+    let st = &store.settings;
+    let mut out = Vec::new();
+
+    let ordered = store.ordered();
+    let pinned: Vec<&store::Clip> = ordered.iter().copied().filter(|c| c.pinned).collect();
+    let rest: Vec<&store::Clip> = ordered.iter().copied().filter(|c| !c.pinned).collect();
     let first = if st.numbers_from_zero { 0 } else { 1 };
 
-    let folders: Vec<store::Folder> = store.folders.iter().filter(|f| f.enabled).cloned().collect();
-    let snippets = |menu: &Menu| {
+    let snippets = |out: &mut Vec<Line>| {
+        let folders: Vec<&store::Folder> = store.folders.iter().filter(|f| f.enabled).collect();
         if !st.tray_show_snippets || folders.is_empty() {
             return;
         }
-        let _ = menu.append(&header("Snippets"));
-        for f in &folders {
-            let sub = Submenu::new(f.name.replace('&', "&&"), true);
-            if f.snippets.is_empty() {
-                let _ = sub.append(&MenuItem::new(crate::i18n::t("Empty"), false, None));
+        out.push(Line::Header(t("Snippets").to_string()));
+        for f in folders {
+            let mut lines: Vec<Line> = f.snippets.iter().map(|sn| item(&format!("snip:{}", sn.id), &sn.title.replace('&', "&&"), None)).collect();
+            if lines.is_empty() {
+                lines.push(Line::Note(t("Empty").to_string()));
             }
-            for sn in &f.snippets {
-                let _ = sub.append(&MenuItem::with_id(format!("snip:{}", sn.id), sn.title.replace('&', "&&"), true, None));
-            }
-            let _ = menu.append(&sub);
+            out.push(Line::Sub { text: f.name.replace('&', "&&"), lines });
         }
-        let _ = menu.append(&sep());
+        out.push(Line::Separator);
     };
 
     if st.snippets_above_history {
-        snippets(&menu);
+        snippets(&mut out);
     }
 
-    let _ = menu.append(&header(if store.paused { crate::i18n::t("History (paused)") } else { crate::i18n::t("History") }));
-    if ordered.is_empty() {
-        let _ = menu.append(&MenuItem::new(crate::i18n::t("   Nothing copied yet"), false, None));
+    if !pinned.is_empty() {
+        out.push(Line::Header(t("Pinned").to_string()));
+        for c in &pinned {
+            out.push(clip_line(store, c, None, None));
+        }
     }
-    for c in &pinned {
-        let item = clip_item(store, c, None, None);
-        let _ = menu.append(item.as_ref());
+    out.push(Line::Header(if store.paused { t("History (paused)") } else { t("History") }.to_string()));
+    if ordered.is_empty() {
+        out.push(Line::Note(t("Nothing copied yet").to_string()));
     }
     // Number keys pick the first ten numbered items (wherever they are shown).
     let shortcut = |i: usize| -> Option<usize> { (st.tray_number_shortcuts && i < 10).then_some((i + first) % 10) };
     let inline = st.tray_inline.min(rest.len());
     for (i, c) in rest.iter().take(inline).enumerate() {
-        let item = clip_item(store, c, Some(i + first), shortcut(i));
-        let _ = menu.append(item.as_ref());
+        out.push(clip_line(store, c, Some(i + first), shortcut(i)));
     }
     // The rest goes into folders of `group_size`, like "11 – 20".
     let g = st.group_size.max(1);
     let mut start = inline;
     while start < rest.len() {
         let end = (start + g).min(rest.len());
-        let sub = Submenu::new(format!("{} – {}", start + first, end - 1 + first), true);
-        for (i, c) in rest[start..end].iter().enumerate() {
-            let item = clip_item(store, c, Some(start + i + first), shortcut(start + i));
-            let _ = sub.append(item.as_ref());
-        }
-        let _ = menu.append(&sub);
+        let lines = rest[start..end].iter().enumerate().map(|(i, c)| clip_line(store, c, Some(start + i + first), shortcut(start + i))).collect();
+        out.push(Line::Sub { text: format!("{} – {}", start + first, end - 1 + first), lines });
         start = end;
     }
-    let _ = menu.append(&sep());
+    out.push(Line::Separator);
 
     if !st.snippets_above_history {
-        snippets(&menu);
+        snippets(&mut out);
     }
 
     if !store.secrets.is_empty() {
-        let sub = Submenu::new("🔒 Secrets", true);
-        for x in &store.secrets {
-            let _ = sub.append(&MenuItem::with_id(format!("secret:{}", x.id), x.name.replace('&', "&&"), true, None));
-        }
-        let _ = menu.append(&sub);
-        let _ = menu.append(&sep());
+        let lines = store.secrets.iter().map(|x| item(&format!("secret:{}", x.id), &x.name.replace('&', "&&"), None)).collect();
+        out.push(Line::Sub { text: format!("🔒 {}", t("Secrets")), lines });
+        out.push(Line::Separator);
     }
 
-    let _ = menu.append(&CheckMenuItem::with_id(PAUSE, crate::i18n::t("Pause saving"), true, store.paused, None));
-    let _ = menu.append(&CheckMenuItem::with_id(IGNORE_NEXT, crate::i18n::t("Ignore next copy"), true, store.ignore_next, None));
+    // While paused the item says what it will do, without a tick (`09-04`).
+    out.push(item(PAUSE, if store.paused { t("Resume saving") } else { t("Pause saving") }, None));
+    out.push(Line::Check { id: IGNORE_NEXT.to_string(), text: t("Ignore next copy").to_string(), checked: store.ignore_next });
     if st.tray_clear_item {
-        let text = if st.confirm_clear { crate::i18n::t("Clear history…") } else { crate::i18n::t("Clear history") };
-        let _ = menu.append(&MenuItem::with_id(CLEAR, text, !rest.is_empty(), None));
+        let text = if st.confirm_clear { t("Clear history…") } else { t("Clear history") };
+        out.push(Line::Item { id: CLEAR.to_string(), text: text.to_string(), enabled: !rest.is_empty(), accel: None, icon: ItemIcon::None });
     }
-    let _ = menu.append(&sep());
-    let _ = menu.append(&MenuItem::with_id(SHOW, crate::i18n::t("Open ClipCraft…"), true, None));
-    let _ = menu.append(&MenuItem::with_id(SNIPPETS, crate::i18n::t("Edit snippets…"), true, None));
-    let _ = menu.append(&MenuItem::with_id(SECRETS, crate::i18n::t("Manage secrets…"), true, None));
-    let settings_accel = "CmdOrCtrl+Comma".parse::<Accelerator>().ok();
-    let _ = menu.append(&MenuItem::with_id(SETTINGS, crate::i18n::t("Settings…"), true, settings_accel));
-    let _ = menu.append(&sep());
-    // The quiet indicator (#74): one line when a newer version is out, and the manual check.
+    out.push(Line::Separator);
+    out.push(item(SHOW, t("Open ClipCraft…"), None));
+    out.push(item(SNIPPETS, t("Edit snippets…"), None));
+    out.push(item(SECRETS, t("Manage secrets…"), None));
+    out.push(item(SETTINGS, t("Settings…"), Some("CmdOrCtrl+Comma")));
+    out.push(Line::Separator);
+    // The quiet indicator (#74, #91): one line when a newer version is out (it opens About),
+    // and the manual check.
     if let Some(v) = newer {
-        let _ = menu.append(&MenuItem::with_id(UPDATE, crate::i18n::tf("Version {} is available…", &[&v]), true, None));
+        out.push(item(UPDATE, &crate::i18n::tf("Version {} is available…", &[&v]), None));
     }
-    let _ = menu.append(&MenuItem::with_id(CHECK_UPDATES, crate::i18n::t("Check for updates"), true, None));
-    let _ = menu.append(&sep());
-    let _ = menu.append(&MenuItem::with_id(QUIT, crate::i18n::t("Quit ClipCraft"), true, None));
+    out.push(item(CHECK_UPDATES, t("Check for updates"), None));
+    out.push(Line::Separator);
+    let quit_key = (os == crate::theme::Os::Mac).then_some("CmdOrCtrl+Q");
+    out.push(item(QUIT, t("Quit ClipCraft"), quit_key));
+    out
+}
+
+/// The `muda` items for some lines (pictures loaded as their items are made).
+fn append_lines(store: &mut Store, lines: &[Line], add: &mut dyn FnMut(&dyn IsMenuItem)) {
+    for line in lines {
+        match line {
+            Line::Header(text) | Line::Note(text) => add(&MenuItem::new(text, false, None)),
+            Line::Separator => add(&PredefinedMenuItem::separator()),
+            Line::Check { id, text, checked } => add(&CheckMenuItem::with_id(id.as_str(), text, true, *checked, None)),
+            Line::Item { id, text, enabled, accel, icon } => {
+                let accel = accel.as_deref().and_then(|a| a.parse::<Accelerator>().ok());
+                let icon = match icon {
+                    ItemIcon::None => None,
+                    ItemIcon::Thumbnail(clip) => thumbnail(store, *clip),
+                    ItemIcon::Swatch(rgb) => swatch(*rgb),
+                };
+                match icon {
+                    Some(i) => add(&IconMenuItem::with_id(id.as_str(), text, *enabled, Some(i), accel)),
+                    None => add(&MenuItem::with_id(id.as_str(), text, *enabled, accel)),
+                }
+            }
+            Line::Sub { text, lines } => {
+                let sub = Submenu::new(text, true);
+                append_lines(store, lines, &mut |i| {
+                    let _ = sub.append(i);
+                });
+                add(&sub);
+            }
+        }
+    }
+}
+
+fn build_menu(store: &mut Store, newer: Option<&str>) -> Menu {
+    let lines = menu_lines(store, newer, crate::theme::os());
+    let menu = Menu::new();
+    append_lines(store, &lines, &mut |i| {
+        let _ = menu.append(i);
+    });
     menu
 }
 
@@ -394,4 +453,130 @@ fn color_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::BadIco
         }
     }
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Os;
+
+    const ALL_OS: [Os; 4] = [Os::Mac, Os::Windows, Os::Gnome, Os::Kde];
+
+    /// The ids of the menu's own items (not the clips, snippets and secrets), top to bottom.
+    fn command_ids(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Item { id, .. } | Line::Check { id, .. } if !id.contains(':') => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn find<'a>(lines: &'a [Line], want: &str) -> Option<&'a Line> {
+        lines.iter().find(|l| matches!(l, Line::Item { id, .. } | Line::Check { id, .. } if id == want))
+    }
+
+    fn header_at(lines: &[Line], text: &str) -> Option<usize> {
+        lines.iter().position(|l| matches!(l, Line::Header(h) if h == text))
+    }
+
+    /// Every item is there on every system, in the spec's order (§6.10), and each id still means
+    /// what `parse` reads (menu ids never change).
+    #[test]
+    fn tray_menu_items_are_present_on_every_system() {
+        let mut s = crate::views::demo_store();
+        s.settings.tray_clear_item = true;
+        for os in ALL_OS {
+            let lines = menu_lines(&s, Some("9.9.9"), os);
+            assert_eq!(
+                command_ids(&lines),
+                [PAUSE, IGNORE_NEXT, CLEAR, SHOW, SNIPPETS, SECRETS, SETTINGS, UPDATE, CHECK_UPDATES, QUIT],
+                "{os:?}"
+            );
+            for id in command_ids(&lines) {
+                assert!(parse(&id).is_some(), "{os:?}: {id} is not read back");
+            }
+            // The clips, snippets and secrets the menu lists are read back too.
+            let mut picked = 0;
+            let mut walk = vec![lines.clone()];
+            while let Some(ls) = walk.pop() {
+                for l in ls {
+                    match l {
+                        Line::Item { id, .. } if id.contains(':') => {
+                            assert!(parse(&id).is_some(), "{id}");
+                            picked += 1;
+                        }
+                        Line::Sub { lines, .. } => walk.push(lines),
+                        _ => {}
+                    }
+                }
+            }
+            assert!(picked > 10, "{os:?}: the demo history, snippets and secrets are listed");
+            // Settings… shows its key everywhere (⌘, / Ctrl+,); Quit shows ⌘Q on the Mac only.
+            assert!(matches!(find(&lines, SETTINGS), Some(Line::Item { accel: Some(a), .. }) if a == "CmdOrCtrl+Comma"));
+            let quit_key = matches!(find(&lines, QUIT), Some(Line::Item { accel: Some(_), .. }));
+            assert_eq!(quit_key, os == Os::Mac, "{os:?}");
+            // The update line only while a newer version is out.
+            assert!(find(&menu_lines(&s, None, os), UPDATE).is_none());
+        }
+    }
+
+    /// "Pinned" names the pinned rows above the history (`09-01`); the history's own numbered
+    /// rows come after its header, with number keys.
+    #[test]
+    fn pinned_rows_have_their_own_header() {
+        let s = crate::views::demo_store();
+        assert!(s.clips.iter().any(|c| c.pinned), "the demo data has pinned items");
+        let lines = menu_lines(&s, None, Os::Mac);
+        let pinned = header_at(&lines, crate::i18n::t("Pinned")).expect("a Pinned header");
+        let history = header_at(&lines, crate::i18n::t("History")).expect("a History header");
+        assert!(pinned < history);
+        let between: Vec<&Line> = lines[pinned + 1..history].iter().collect();
+        let pinned_ids: Vec<String> = s.ordered().iter().filter(|c| c.pinned).map(|c| format!("clip:{}", c.id)).collect();
+        assert_eq!(between.len(), pinned_ids.len());
+        assert!(between.iter().zip(&pinned_ids).all(|(l, id)| matches!(l, Line::Item { id: i, accel: None, .. } if i == id)));
+        assert!(matches!(&lines[history + 1], Line::Item { accel: Some(a), .. } if a == "CmdOrCtrl+1"));
+        // Without pinned items there is no Pinned header.
+        let mut none = crate::views::demo_store();
+        none.clips.iter_mut().for_each(|c| c.pinned = false);
+        assert!(header_at(&menu_lines(&none, None, Os::Mac), crate::i18n::t("Pinned")).is_none());
+    }
+
+    /// While paused the pause item reads "Resume saving" and has no tick (spec §6.10), and the
+    /// history header says it is paused; its id is the same.
+    #[test]
+    fn tray_labels_while_paused() {
+        let mut s = crate::views::demo_store();
+        for paused in [false, true] {
+            s.paused = paused;
+            let lines = menu_lines(&s, None, Os::Windows);
+            let want = if paused { crate::i18n::t("Resume saving") } else { crate::i18n::t("Pause saving") };
+            assert!(matches!(find(&lines, PAUSE), Some(Line::Item { text, .. }) if text == want), "paused={paused}");
+            assert!(!lines.iter().any(|l| matches!(l, Line::Check { id, .. } if id == PAUSE)), "never a ticked item");
+            let header = if paused { crate::i18n::t("History (paused)") } else { crate::i18n::t("History") };
+            assert!(header_at(&lines, header).is_some());
+        }
+        assert!(matches!(parse(PAUSE), Some(Action::TogglePause)));
+        // Ignore next copy keeps its tick.
+        s.ignore_next = true;
+        assert!(matches!(find(&menu_lines(&s, None, Os::Mac), IGNORE_NEXT), Some(Line::Check { checked: true, .. })));
+    }
+
+    /// Nothing copied yet (`09-04`): the history header with its note, and every command.
+    #[test]
+    fn an_empty_history_still_has_every_command() {
+        let s = crate::views::empty_demo_store();
+        let lines = menu_lines(&s, None, Os::Gnome);
+        let history = header_at(&lines, crate::i18n::t("History")).unwrap();
+        assert!(matches!(&lines[history + 1], Line::Note(n) if n == crate::i18n::t("Nothing copied yet")));
+        assert!(header_at(&lines, crate::i18n::t("Pinned")).is_none());
+        for id in [PAUSE, IGNORE_NEXT, SHOW, SNIPPETS, SECRETS, SETTINGS, CHECK_UPDATES, QUIT] {
+            assert!(find(&lines, id).is_some(), "{id}");
+        }
+        // Clear history is there but off while there is nothing to clear.
+        if let Some(Line::Item { enabled, .. }) = find(&lines, CLEAR) {
+            assert!(!enabled);
+        }
+    }
 }
