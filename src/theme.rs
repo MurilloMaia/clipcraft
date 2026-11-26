@@ -892,23 +892,49 @@ pub fn bottom_fade<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R
 
 /// `bottom_fade` into a given background (a list on a plain panel, like the pop-up's).
 pub fn bottom_fade_to<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, bg: Color32) {
+    bottom_fade_keeping(ui, out, bg, None);
+}
+
+/// `bottom_fade_to` that never covers `keep` (the selected row): the fade starts below it, and
+/// is left out when the row reaches the bottom. A tall picture row selected at the end of the
+/// list stays fully readable.
+pub fn bottom_fade_keeping<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, bg: Color32, keep: Option<Rect>) {
     let view = out.inner_rect;
     let below = out.content_size.y - out.state.clamped_offset().y - view.height();
-    if below <= 1.0 {
-        return;
-    }
-    // Shorter as the end comes near, so the last lines are never hidden under it.
-    let h = below.min(36.0);
+    let band = fade_band(view, below, keep);
+    ui.ctx().data_mut(|d| d.insert_temp(Id::unique("list-fade"), band));
+    let Some((top, bottom)) = band else { return };
     // Leave the scroll handle uncovered.
     let (x0, x1) = (view.left() - 2.0, view.right() - SCROLL_HANDLE_ROOM - 2.0);
     let mut mesh = Mesh::default();
-    for (y, col) in [(view.bottom() - h, alpha(bg, 0)), (view.bottom(), alpha(bg, 235))] {
+    for (y, col) in [(top, alpha(bg, 0)), (bottom, alpha(bg, 235))] {
         mesh.colored_vertex(pos2(x0, y), col);
         mesh.colored_vertex(pos2(x1, y), col);
     }
     mesh.add_triangle(0, 1, 3);
     mesh.add_triangle(0, 3, 2);
     ui.painter().with_clip_rect(view.expand2(vec2(4.0, 0.0))).add(Shape::mesh(mesh));
+}
+
+/// The band the last `bottom_fade_keeping` drew (for tests).
+#[cfg(test)]
+pub fn last_list_fade(ctx: &egui::Context) -> Option<(f32, f32)> {
+    ctx.data(|d| d.get_temp::<Option<(f32, f32)>>(Id::unique("list-fade"))).flatten()
+}
+
+/// The band a list's bottom fade covers, top to bottom, for a scroll view with `below` points of
+/// content under it: up to 36 high, shorter as the end comes near (so the last lines are never
+/// hidden under it), and never over `keep` (a selected row on screen). `None`: no fade.
+pub fn fade_band(view: Rect, below: f32, keep: Option<Rect>) -> Option<(f32, f32)> {
+    if below <= 1.0 {
+        return None;
+    }
+    let mut top = view.bottom() - below.min(36.0);
+    if let Some(k) = keep.filter(|k| k.bottom() > top && k.top() < view.bottom()) {
+        top = k.bottom();
+    }
+    // Under 4 points it reads as a smudge, not a fade.
+    (view.bottom() - top >= 4.0).then_some((top, view.bottom()))
 }
 
 /// Window background: the `window` colour, then (unless Background is Plain or the theme draws
@@ -1254,8 +1280,16 @@ pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &st
 /// A shortcut as shown on this computer: `sc("⌥⌘", "1")` → "⌥⌘1" on a Mac, "Ctrl+Alt+1" elsewhere.
 /// Modifiers are given with the Mac symbols ⌃ ⌥ ⇧ ⌘.
 pub fn sc(mods: &str, key: &str) -> String {
-    if cfg!(target_os = "macos") {
-        return format!("{mods}{key}");
+    sc_for(os(), mods, key)
+}
+
+/// `sc` for a given system (spec §5.2, `10-05`): on a Mac the symbols in Apple's order
+/// ⌃ ⌥ ⇧ ⌘ whatever order they were given in, then the key; elsewhere the words
+/// Ctrl+Alt+Shift+key.
+pub fn sc_for(os: Os, mods: &str, key: &str) -> String {
+    if os == Os::Mac {
+        let ordered: String = ['⌃', '⌥', '⇧', '⌘'].into_iter().filter(|m| mods.contains(*m)).collect();
+        return format!("{ordered}{key}");
     }
     let mut parts: Vec<&str> = Vec::new();
     if mods.contains('⌘') || mods.contains('⌃') {
@@ -1274,6 +1308,47 @@ pub fn sc(mods: &str, key: &str) -> String {
     };
     parts.push(key);
     parts.join("+")
+}
+
+/// A word that differs per system (spec §5.2): the interface never shows "X / Y" for two
+/// systems. Whole sentences that differ pick theirs with `per_os`, so each stays one
+/// translatable string.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Word {
+    /// The key that uses an item: "Return" on a Mac, "Enter" elsewhere.
+    Return,
+    /// The key held to see the shortcuts: "⌘" on a Mac, "Ctrl" elsewhere.
+    Command,
+    /// The Option key: "⌥ Option" on a Mac, "Alt" elsewhere.
+    Alt,
+    /// Where secrets are kept (`secrets::Vault::place`): the system's own name for its vault.
+    Vault,
+}
+
+/// `os_word` on this computer.
+pub fn os_word(w: Word) -> &'static str {
+    os_word_for(os(), w)
+}
+
+/// The English word; callers translate it with `i18n::t` where it is shown alone.
+pub fn os_word_for(os: Os, w: Word) -> &'static str {
+    let mac = os == Os::Mac;
+    match w {
+        Word::Return => if mac { "Return" } else { "Enter" },
+        Word::Command => if mac { "⌘" } else { "Ctrl" },
+        Word::Alt => if mac { "⌥ Option" } else { "Alt" },
+        Word::Vault => match os {
+            Os::Mac => "your macOS Keychain",
+            Os::Windows => "Windows Credential Manager",
+            Os::Gnome | Os::Kde => "your system keyring (Secret Service)",
+        },
+    }
+}
+
+/// The macOS wording or the one for every other system ("menu bar" / "tray"), for whole
+/// sentences that differ (spec §5.2).
+pub fn per_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
+    if os() == Os::Mac { mac } else { other }
 }
 
 /// Shortcut helpers chosen in Settings → Shortcuts: (badges on buttons, the shortcuts card).
@@ -1737,6 +1812,68 @@ mod tests {
         assert_eq!(os_from(false, false, Some("ubuntu:GNOME")), Os::Gnome);
         assert_eq!(os_from(false, false, None), Os::Gnome);
         assert_eq!([Os::Mac, Os::Windows, Os::Gnome, Os::Kde].map(control_radius_for), [6, 4, 6, 4]);
+    }
+
+    /// The list's bottom fade never covers a selected row on screen (a tall picture row at the
+    /// end of the view): it starts under the row, or is left out.
+    #[test]
+    fn list_fade_never_covers_the_selected_row() {
+        let view = Rect::from_min_max(pos2(0.0, 40.0), pos2(380.0, 440.0));
+        assert_eq!(fade_band(view, 0.0, None), None, "nothing below: no fade");
+        assert_eq!(fade_band(view, 100.0, None), Some((404.0, 440.0)));
+        assert_eq!(fade_band(view, 20.0, None), Some((420.0, 440.0)), "shorter near the end");
+        // A 72-point picture row selected near the bottom: the fade starts under it.
+        let row = Rect::from_min_max(pos2(0.0, 360.0), pos2(380.0, 432.0));
+        assert_eq!(fade_band(view, 100.0, Some(row)), Some((432.0, 440.0)));
+        // Reaching the bottom (or cut by it): no fade at all.
+        for bottom in [438.0, 440.0, 470.0] {
+            let row = Rect::from_min_max(pos2(0.0, bottom - 72.0), pos2(380.0, bottom));
+            assert_eq!(fade_band(view, 100.0, Some(row)), None, "row to {bottom}");
+        }
+        // A selected row well above the fade, or scrolled out of view, changes nothing.
+        for row in [Rect::from_min_max(pos2(0.0, 100.0), pos2(380.0, 140.0)), Rect::from_min_max(pos2(0.0, 500.0), pos2(380.0, 540.0))] {
+            assert_eq!(fade_band(view, 100.0, Some(row)), Some((404.0, 440.0)));
+        }
+    }
+
+    /// Shortcut labels per system (`10-05`): Mac symbols in Apple's order ⌃ ⌥ ⇧ ⌘ whatever order
+    /// the caller wrote, then the key; words Ctrl+Alt+Shift+key elsewhere, Return as Enter.
+    #[test]
+    fn shortcut_labels_per_system() {
+        assert_eq!(sc_for(Os::Mac, "⇧⌘", "V"), "⇧⌘V");
+        assert_eq!(sc_for(Os::Mac, "⌘⇧", "V"), "⇧⌘V");
+        assert_eq!(sc_for(Os::Mac, "⌘⌥", "⌫"), "⌥⌘⌫");
+        assert_eq!(sc_for(Os::Mac, "⌘⇧⌥⌃", "K"), "⌃⌥⇧⌘K");
+        assert_eq!(sc_for(Os::Mac, "⌘", "⏎"), "⌘⏎");
+        for os in [Os::Windows, Os::Gnome, Os::Kde] {
+            assert_eq!(sc_for(os, "⇧⌘", "V"), "Ctrl+Shift+V");
+            assert_eq!(sc_for(os, "⌘⌥", "⌫"), "Ctrl+Alt+Backspace");
+            assert_eq!(sc_for(os, "⌘", "⏎"), "Ctrl+Enter");
+            assert_eq!(sc_for(os, "⌃", "Space"), "Ctrl+Space");
+        }
+    }
+
+    /// The per-system words (spec §5.2): Return / Enter, ⌘ / Ctrl, ⌥ Option / Alt, and each
+    /// system's own name for its vault (`07-13`). No word names two systems ("X / Y").
+    #[test]
+    fn words_per_system() {
+        let all = [Os::Mac, Os::Windows, Os::Gnome, Os::Kde];
+        assert_eq!(all.map(|o| os_word_for(o, Word::Return)), ["Return", "Enter", "Enter", "Enter"]);
+        assert_eq!(all.map(|o| os_word_for(o, Word::Command)), ["⌘", "Ctrl", "Ctrl", "Ctrl"]);
+        assert_eq!(all.map(|o| os_word_for(o, Word::Alt)), ["⌥ Option", "Alt", "Alt", "Alt"]);
+        assert_eq!(
+            all.map(|o| os_word_for(o, Word::Vault)),
+            ["your macOS Keychain", "Windows Credential Manager", "your system keyring (Secret Service)", "your system keyring (Secret Service)"]
+        );
+        for o in all {
+            for w in [Word::Return, Word::Command, Word::Alt, Word::Vault] {
+                let word = os_word_for(o, w);
+                assert!(!word.contains(" / "), "{o:?} {w:?}: {word}");
+            }
+            // The vault's name is shown inside translated sentences, so it has its Portuguese.
+            let vault = os_word_for(o, Word::Vault);
+            assert!(crate::i18n_pt::PT.iter().any(|(en, _)| *en == vault), "{vault} has its Portuguese");
+        }
     }
 
     #[test]

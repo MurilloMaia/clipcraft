@@ -117,28 +117,41 @@ pub fn show(ctx: &egui::Context) {
 
 /// How a shortcut such as "CmdOrCtrl+Shift+V" reads on this computer.
 pub fn pretty_hotkey(s: &str) -> String {
-    let mac = cfg!(target_os = "macos");
-    s.split('+')
-        .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+    pretty_hotkey_for(s, cfg!(target_os = "macos"))
+}
+
+/// `pretty_hotkey` for a Mac or not (spec §5.2, `10-05`): the modifiers always come in the
+/// system's order, whatever order the stored text has: Apple's ⌃ ⌥ ⇧ ⌘ on a Mac,
+/// Ctrl+Alt+Shift+Win elsewhere, then the key. ("CmdOrCtrl+Shift+V" reads "⇧⌘V", not "⌘⇧V".)
+pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
+    // Slots in display order: 0 ⌃ / Ctrl, 1 ⌥ / Alt, 2 ⇧ / Shift, 3 ⌘ / Win.
+    let mut slots: [Option<&str>; 4] = [None; 4];
+    let mut keys: Vec<String> = Vec::new();
+    for p in s.split('+') {
+        match p.trim().to_ascii_lowercase().as_str() {
             "cmdorctrl" | "commandorcontrol" | "cmdorcontrol" | "commandorctrl" => {
-                if mac { "⌘".into() } else { "Ctrl".into() }
+                if mac { slots[3] = Some("⌘") } else { slots[0] = Some("Ctrl") }
             }
-            "cmd" | "command" | "super" | "meta" => {
-                if mac { "⌘".into() } else { "Win".into() }
-            }
-            "ctrl" | "control" => if mac { "⌃".into() } else { "Ctrl".into() },
-            "shift" => if mac { "⇧".into() } else { "Shift".into() },
-            "alt" | "option" => if mac { "⌥".into() } else { "Alt".into() },
-            _ => key_label(p.trim()),
-        })
-        .collect::<Vec<String>>()
-        .join(if mac { "" } else { "+" })
+            "cmd" | "command" | "super" | "meta" => slots[3] = Some(if mac { "⌘" } else { "Win" }),
+            "ctrl" | "control" => slots[0] = Some(if mac { "⌃" } else { "Ctrl" }),
+            "shift" => slots[2] = Some(if mac { "⇧" } else { "Shift" }),
+            "alt" | "option" => slots[1] = Some(if mac { "⌥" } else { "Alt" }),
+            "" => {}
+            _ => keys.push(key_label_for(p.trim(), mac)),
+        }
+    }
+    let parts: Vec<String> = slots.into_iter().flatten().map(str::to_string).chain(keys).collect();
+    parts.join(if mac { "" } else { "+" })
 }
 
 /// A key as people read it (#49): "←" for "ArrowLeft", "[" for "BracketLeft", ";" for
 /// "Semicolon". Takes the global-shortcut library's name; letters come out in capitals.
 pub fn key_label(name: &str) -> String {
-    let mac = cfg!(target_os = "macos");
+    key_label_for(name, cfg!(target_os = "macos"))
+}
+
+/// `key_label` for a Mac or not: Return reads "⏎" on a Mac (as in `theme::sc`), "Enter" elsewhere.
+pub fn key_label_for(name: &str, mac: bool) -> String {
     let lower = name.to_ascii_lowercase();
     let bare = lower.strip_prefix("key").or_else(|| lower.strip_prefix("digit")).filter(|r| r.len() == 1).unwrap_or(&lower);
     match bare {
@@ -158,7 +171,7 @@ pub fn key_label(name: &str) -> String {
         "minus" => "-".into(),
         "equal" => "=".into(),
         "space" => crate::i18n::t("Space").into(),
-        "enter" | "return" => "Enter".into(),
+        "enter" | "return" => if mac { "⏎".into() } else { "Enter".into() },
         "tab" => if mac { "⇥".into() } else { "Tab".into() },
         "backspace" => if mac { "⌫".into() } else { "Backspace".into() },
         "delete" => if mac { "⌦".into() } else { "Delete".into() },
@@ -730,6 +743,26 @@ mod folder_tests {
             assert!(!super::open_folder(&app));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    /// A stored shortcut reads in the system's order (`10-05`), whatever order the text has:
+    /// Apple's ⌃ ⌥ ⇧ ⌘ on a Mac, Ctrl+Alt+Shift+Win elsewhere; Return is ⏎ / Enter.
+    #[test]
+    fn hotkeys_read_in_the_system_order() {
+        use super::pretty_hotkey_for as p;
+        assert_eq!(p("CmdOrCtrl+Shift+V", true), "⇧⌘V");
+        assert_eq!(p("Shift+CmdOrCtrl+V", true), "⇧⌘V");
+        assert_eq!(p("CmdOrCtrl+Alt+R", true), "⌥⌘R");
+        assert_eq!(p("Cmd+Ctrl+Shift+Alt+P", true), "⌃⌥⇧⌘P");
+        assert_eq!(p("CmdOrCtrl+Enter", true), "⌘⏎");
+        assert_eq!(p("CmdOrCtrl+Shift+V", false), "Ctrl+Shift+V");
+        assert_eq!(p("Shift+Alt+CmdOrCtrl+V", false), "Ctrl+Alt+Shift+V");
+        assert_eq!(p("Cmd+Shift+ArrowLeft", false), "Shift+Win+←");
+        assert_eq!(p("CmdOrCtrl+Enter", false), "Ctrl+Enter");
+        assert_eq!(p("F5", false), "F5");
     }
 }
 

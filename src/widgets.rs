@@ -379,9 +379,56 @@ pub fn boxed<R>(ui: &mut Ui, width: f32, error: bool, add: impl FnOnce(&mut Ui) 
     })
 }
 
-/// A drop-down: egui's combo box in a 32-point field (its menu is styled by `apply_style`).
+/// A drop-down: egui's combo box in a 32-point field (its menu is styled by `apply_style`), with
+/// the spec's chevron (§4.7) in place of egui's triangle. A screen reader names it by the form
+/// line it sits on (`form_label`), and reads the current choice as its value.
 pub fn select<R>(ui: &mut Ui, id_salt: &str, current_text: &str, width: f32, add_menu: impl FnOnce(&mut Ui) -> R) -> Response {
-    th::field_scope(ui, |ui| egui::ComboBox::from_id_salt(id_salt).selected_text(current_text).width(width).show_ui(ui, add_menu).response)
+    let name = form_label(ui.ctx());
+    select_named(ui, id_salt, name.as_deref(), current_text, width, add_menu)
+}
+
+/// `select` with its name given (a drop-down whose label is not a form line's).
+pub fn select_named<R>(ui: &mut Ui, id_salt: &str, name: Option<&str>, current_text: &str, width: f32, add_menu: impl FnOnce(&mut Ui) -> R) -> Response {
+    let resp = th::field_scope(ui, |ui| egui::ComboBox::from_id_salt(id_salt).selected_text(current_text).width(width).icon(select_chevron).show_ui(ui, add_menu).response);
+    name_control(resp, name)
+}
+
+/// The chevron of a drop-down (§4.7): `ChevronDown` (up while its menu is open), 16 points, in
+/// `text_secondary`. For `egui::ComboBox::icon`.
+pub fn select_chevron(ui: &Ui, rect: Rect, _visuals: &egui::style::WidgetVisuals, open: bool) {
+    let pal = th::pal(ui.ctx());
+    let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    let color = if ui.is_enabled() { pal.text_secondary } else { pal.text_tertiary };
+    icons::paint_at(ui.painter(), icon, rect.center(), 16.0, color);
+}
+
+fn form_label_key() -> egui::Id {
+    egui::Id::unique("form-line-label")
+}
+
+/// The label of the form line being drawn (`settings_ui::row`), so the drop-downs and number
+/// fields on it get it as their accessible name. `None` outside a form line.
+pub fn set_form_label(ctx: &egui::Context, label: Option<&str>) {
+    ctx.data_mut(|d| match label {
+        Some(l) if !l.is_empty() => {
+            d.insert_temp(form_label_key(), l.to_string());
+        }
+        _ => d.remove::<String>(form_label_key()),
+    });
+}
+
+pub fn form_label(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|d| d.get_temp::<String>(form_label_key()))
+}
+
+/// Give a drop-down or number field its accessible name (#41 follow-up): `name`, else the form
+/// line's label. egui names neither (a drop-down reads only its value, a number field its
+/// suffix).
+pub fn name_control(resp: Response, name: Option<&str>) -> Response {
+    match name.map(str::to_string).or_else(|| form_label(&resp.ctx)) {
+        Some(n) => resp.accessible_name(n),
+        None => resp,
+    }
 }
 
 /// egui's sliders drawn in `add` in the Slate look (spec §4.5): the rail in `hover`, the filled
@@ -748,6 +795,11 @@ pub fn dialog_buttons_width(ui: &Ui, cancel: &str, confirm: &str, extra_left: Op
 /// action. Tab from the focused Cancel never jumps to the far-left action (before, the row was
 /// laid out left to right, so the third action came right after Cancel when Tab wrapped round).
 pub fn dialog_buttons(ui: &mut Ui, cancel: &str, confirm: &str, confirm_kind: Kind, extra_left: Option<(&str, Kind)>) -> DialogButtons {
+    dialog_buttons_for(ui, th::os(), cancel, confirm, confirm_kind, extra_left)
+}
+
+/// `dialog_buttons` laid out for a given system (the per-system tests draw all four).
+pub fn dialog_buttons_for(ui: &mut Ui, os: th::Os, cancel: &str, confirm: &str, confirm_kind: Kind, extra_left: Option<(&str, Kind)>) -> DialogButtons {
     ui.add_space(4.0);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
     let (cw, fw) = (button_width(ui, cancel), button_width(ui, confirm));
@@ -755,7 +807,7 @@ pub fn dialog_buttons(ui: &mut Ui, cancel: &str, confirm: &str, confirm_kind: Ki
     // Places, right to left: the system's order for the two main buttons, the third at the far
     // left.
     let right = row.right();
-    let (cancel_x, confirm_x) = if cancel_first(th::os()) { (right - fw - 8.0 - cw, right - fw) } else { (right - cw, right - cw - 8.0 - fw) };
+    let (cancel_x, confirm_x) = if cancel_first(os) { (right - fw - 8.0 - cw, right - fw) } else { (right - cw, right - cw - 8.0 - fw) };
     let at = |x: f32, w: f32| Rect::from_min_size(pos2(x, row.top()), vec2(w, tok::CONTROL_H));
     let mut put = |rect: Rect, kind: Kind, text: &str| ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| button(ui, kind, text)).inner;
     // Made (so reached by Tab) safest first.
@@ -1289,6 +1341,17 @@ pub struct SidebarItem<'a> {
 /// A sidebar item (or any list item drawn like one): full width, 32 high (44 with a second line),
 /// padding 12 / 8, radius `control_radius()`.
 pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
+    sidebar_item_inner(ui, item)
+}
+
+/// The room a sidebar item's count takes at its trailing end: the number and the 8-point gap
+/// before it (0 when no count shows: none, zero, or an open group). Its shortcut badge sits
+/// left of it, so the badge never covers the count.
+pub fn sidebar_count_room(ui: &Ui, count: Option<usize>, open: bool) -> f32 {
+    count.filter(|n| *n > 0 && !open).map_or(0.0, |n| galley(ui, &n.to_string(), font(ui, Step::Caption, Weight::Regular)).size().x + 8.0)
+}
+
+fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     let pal = th::pal(ui.ctx());
     let h = if item.second.is_some() { tok::SIDEBAR_ITEM_TWO_LINES_H } else { tok::SIDEBAR_ITEM_H };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
@@ -1861,15 +1924,25 @@ mod tests {
     fn dialog_button_order_per_system() {
         assert!(cancel_first(th::Os::Mac) && cancel_first(th::Os::Gnome));
         assert!(!cancel_first(th::Os::Windows) && !cancel_first(th::Os::Kde));
-        let ctx = context();
-        let mut got = None;
-        frame(&ctx, input(vec![]), |ui| {
-            let b = dialog_buttons(ui, "Cancel", "Delete", Kind::DangerFill, Some(("Browse…", Kind::Secondary)));
-            got = Some((b.cancel.rect, b.confirm.rect, b.extra.unwrap().rect));
-        });
-        let (cancel, confirm, extra) = got.unwrap();
-        assert!(extra.right() < cancel.left().min(confirm.left()), "the third action is at the far left");
-        assert_eq!(cancel.left() < confirm.left(), cancel_first(th::os()));
+        // Drawn for every system (`07-13`): right-aligned, 8 apart, the third action at the far
+        // left on all of them.
+        for os in [th::Os::Mac, th::Os::Windows, th::Os::Gnome, th::Os::Kde] {
+            let ctx = context();
+            let mut got = None;
+            frame(&ctx, input(vec![]), |ui| {
+                let row_right = ui.max_rect().right();
+                let b = dialog_buttons_for(ui, os, "Cancel", "Delete", Kind::DangerFill, Some(("Browse…", Kind::Secondary)));
+                got = Some((b.cancel.rect, b.confirm.rect, b.extra.unwrap().rect, row_right));
+            });
+            let (cancel, confirm, extra, right) = got.unwrap();
+            assert!(extra.right() < cancel.left().min(confirm.left()), "{os:?}: the third action is at the far left");
+            assert_eq!(cancel.left() < confirm.left(), cancel_first(os), "{os:?}: order");
+            let (first, last) = if cancel_first(os) { (cancel, confirm) } else { (confirm, cancel) };
+            assert!((last.right() - right).abs() < 0.5, "{os:?}: right-aligned");
+            assert!((last.left() - first.right() - 8.0).abs() < 0.5, "{os:?}: 8 apart");
+        }
+        // And the app uses this system's order.
+        assert_eq!(cancel_first(th::os()), matches!(th::os(), th::Os::Mac | th::Os::Gnome));
     }
 
     /// The component colours this file adds reach their contrast in every theme and accent (the

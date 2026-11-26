@@ -1,7 +1,7 @@
 use crate::theme::Named as _;
 use crate::platform;
 use crate::store::{
-    self, Clip, ClipData, Sensitive, Store, ThemeChoice,
+    self, Clip, ClipData, Sensitive, Store,
     hash_image, hash_text, now_secs,
 };
 use eframe::egui::{
@@ -520,8 +520,9 @@ pub struct ShelfApp {
     pub(crate) last_save: f64,
     pub(crate) toast: Option<crate::toast::Toast>,
     pub(crate) focus_search: bool,
-    /// The theme fields last handed to egui and the title bar (spec §3.2).
-    pub(crate) applied_theme: Option<(ThemeChoice, crate::theme::ColorTheme)>,
+    /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
+    /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
+    pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
     pub(crate) confirm_clear: bool,
     pub(crate) tray: Option<crate::tray::Tray>,
     pub(crate) tray_error: Option<String>,
@@ -1549,14 +1550,19 @@ impl eframe::App for ShelfApp {
             let s = self.store.lock().unwrap();
             (s.settings.theme, s.settings.color_theme)
         };
-        if self.applied_theme != Some(look) {
-            let (theme, color) = look;
+        let x11 = crate::platform::x11_session();
+        let (theme, color) = look;
+        if self.applied_theme.map(|k| (k.theme, k.color)) != Some(look) {
             ctx.set_theme(crate::settings_ui::egui_theme(theme, color));
+        }
+        // On X11 the System card pins the base egui resolved, so a later change of the system's
+        // theme (once egui hears of it) changes the key and the title bar follows (spec §5.2).
+        let key = crate::settings_ui::title_bar_key(theme, color, x11, ctx.theme() == egui::Theme::Dark);
+        if self.applied_theme != Some(key) {
             // The native title bar follows the card: System hands it back to the system (so
             // macOS keeps following the system's appearance), the others pin their base.
-            let x11 = crate::platform::x11_session();
             ctx.send_viewport_cmd(ViewportCommand::SetTheme(crate::settings_ui::title_bar_theme(theme, color, x11, ctx.theme() == egui::Theme::Dark)));
-            self.applied_theme = Some(look);
+            self.applied_theme = Some(key);
         }
 
         // Keep watching in the background when the window is closed, like a menu-bar helper.

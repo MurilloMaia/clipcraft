@@ -911,10 +911,11 @@ impl ShelfApp {
                 let text = sn.image.is_none();
                 let avail = ui.available_width();
                 let fmt_w = ui.painter().layout_no_wrap(t("Format").to_string(), th::font_at(ctx, Step::Body, Weight::Medium), Color32::PLACEHOLDER).size().x + 24.0;
-                // Each drop-down needs its text plus its arrow and padding.
+                // Each drop-down needs its text plus its chevron and padding (as egui lays it out).
                 let lang_text = sn.lang.map_or(t("Plain text").to_string(), |l| l.name().to_string());
                 let text_w = |s: &str| ui.painter().layout_no_wrap(s.to_string(), th::font_at(ctx, Step::Body, Weight::Regular), Color32::PLACEHOLDER).size().x;
-                let need = text_w(&folder.name).min(140.0).max(text_w(&lang_text)) + 56.0;
+                let sp = ui.spacing();
+                let need = text_w(&folder.name).min(140.0).max(text_w(&lang_text)) + 2.0 * sp.button_padding.x + sp.icon_spacing + sp.icon_width + 6.0;
                 let inline_fmt = text && (avail - fmt_w - 16.0) / 2.0 >= need;
                 let sel_w = match (text, inline_fmt) {
                     (false, _) => avail,
@@ -937,11 +938,12 @@ impl ShelfApp {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         field_label(ui, t("Folder"));
                         th::field_scope(ui, |ui| {
-                            egui::ComboBox::from_id_salt("snippet-folder").selected_text(folder.name.clone()).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).show_ui(ui, |ui| {
+                            let r = egui::ComboBox::from_id_salt("snippet-folder").selected_text(folder.name.clone()).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).icon(w::select_chevron).show_ui(ui, |ui| {
                                 for f in folders {
                                     ui.selectable_value(&mut target, f.id, f.name.clone());
                                 }
-                            })
+                            });
+                            w::name_control(r.response, Some(t("Folder")));
                         });
                     });
                     if text {
@@ -953,7 +955,7 @@ impl ShelfApp {
                                 None => t("Plain text").to_string(),
                             };
                             let combo = th::field_scope(ui, |ui| {
-                                egui::ComboBox::from_id_salt("snippet-lang").selected_text(current).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).height(260.0).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt("snippet-lang").selected_text(current).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).height(260.0).icon(w::select_chevron).show_ui(ui, |ui| {
                                     if ui.selectable_label(sn.lang.is_none(), t("Plain text")).clicked() {
                                         *set_lang = Some((sn.id, None));
                                     }
@@ -968,7 +970,7 @@ impl ShelfApp {
                                     }
                                 })
                             });
-                            combo.response.hint("⌘", "E").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
+                            w::name_control(combo.response, Some(t("Show as"))).hint("⌘", "E").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                         });
                     }
                     if inline_fmt {

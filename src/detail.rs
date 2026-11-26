@@ -428,7 +428,7 @@ impl ShelfApp {
                     ui.spacing_mut().item_spacing.x = GAP;
                     ui.label(RichText::new(crate::i18n::tc("code", "Language")).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_secondary));
                     let mut choice = None;
-                    let r = widgets::select(ui, "detail-language", lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
+                    let r = widgets::select_named(ui, "detail-language", Some(crate::i18n::tc("code", "Language")), lang.name(), 120.0, |ui| choice = self.lang_menu(ui, Some(lang)));
                     r.hint("⌘", "E");
                     if let Some(how) = choice {
                         self.apply_lang_choice(ctx, c.id, how);

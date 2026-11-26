@@ -451,7 +451,7 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         w::checkbox(ui, &mut b.mods.ctrl, if mac { "⌃ Control" } else { "Ctrl" }, None);
-        w::checkbox(ui, &mut b.mods.alt, if mac { "⌥ Option" } else { "Alt" }, None);
+        w::checkbox(ui, &mut b.mods.alt, crate::theme::os_word(crate::theme::Word::Alt), None);
         w::checkbox(ui, &mut b.mods.shift, if mac { "⇧ Shift" } else { "Shift" }, None);
         w::checkbox(ui, &mut b.mods.cmd, if mac { "⌘ Command" } else { "Win" }, None);
     });
@@ -459,7 +459,7 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
     ui.horizontal(|ui| {
         ui.label(RichText::new(t("Key")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
         let current = if b.key.is_empty() { "—".to_string() } else { platform::key_label(&b.key) };
-        w::select(ui, "type-shortcut-key", &current, 120.0, |ui| {
+        w::select_named(ui, "type-shortcut-key", Some(t("Key")), &current, 120.0, |ui| {
             for k in manual_keys() {
                 let label = platform::key_label(&k);
                 let flags = w::MenuFlags { checked: Some(b.key == k), ..Default::default() };

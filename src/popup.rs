@@ -729,6 +729,7 @@ impl ShelfApp {
                 } else if !query.is_empty() {
                     self.popup_filter_chip(ui, &query);
                 }
+                let mut sel_rect: Option<egui::Rect> = None;
                 let list = egui::ScrollArea::vertical().id_salt(("popup-list", tab == PopupTab::History)).auto_shrink([false, false]).show(ui, |ui| {
                     // A 2-point inset inside the clip, so focus rings are whole (spec §7.1).
                     egui::Frame::new().inner_margin(egui::Margin::same(2)).show(ui, |ui| {
@@ -738,6 +739,9 @@ impl ShelfApp {
                         }
                         for (i, e) in entries.iter().enumerate() {
                             let resp = self.popup_row(ui, ctx, e, i, i == sel, &query, &st);
+                            if i == sel {
+                                sel_rect = Some(resp.rect);
+                            }
                             if i == sel && scroll_sel {
                                 // Rows differ in height (pictures); this one ends above the strip.
                                 crate::shell::reveal_above_strip(ui, resp.rect);
@@ -763,7 +767,8 @@ impl ShelfApp {
                     });
                 });
                 // The row cut off at the bottom fades out, so the list says it goes on (#36).
-                th::bottom_fade_to(ui, &list, pal.window);
+                // It never covers the selected row (a tall picture row at the end stays readable).
+                th::bottom_fade_keeping(ui, &list, pal.window, sel_rect);
             });
 
         if let Some(rect) = side {
@@ -1658,6 +1663,37 @@ mod tests {
             let strip = ctx.memory(|m| m.area_rect(egui::Id::unique("shortcut-strip"))).expect("the strip shows");
             let (b, _) = rows_of(&nodes).into_iter().find(|(_, s)| *s).unwrap();
             assert!(b.y1 <= strip.top() as f64 + 0.5, "the selected row {b:?} is under the strip at {}", strip.top());
+        }
+
+        /// Phase 8 (P7 review): walking down through a list with tall picture rows, the "list
+        /// continues" fade at the bottom never covers the selected row.
+        #[test]
+        fn bottom_fade_leaves_the_selected_row_readable() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            app.store.lock().unwrap().settings.popup_image_height = 72;
+            app.store.lock().unwrap().settings.popup_preview = false;
+            app.open_popup(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.0, vec![]);
+            let n = app.popup_entries().len();
+            let mut t = 1.1;
+            let mut faded_under_a_row = 0;
+            for step in 1..n {
+                frame(&ctx, &mut app, t, vec![press(Key::ArrowDown, Modifiers::NONE)]);
+                frame(&ctx, &mut app, t + 0.3, vec![]);
+                let nodes = frame(&ctx, &mut app, t + 0.6, vec![]);
+                t += 0.7;
+                let row = nodes
+                    .iter()
+                    .filter(|(_, n)| n.role() == accesskit::Role::ListItem && n.is_selected() == Some(true))
+                    .find_map(|(_, n)| n.bounds())
+                    .expect("a selected row");
+                if let Some((top, _)) = crate::theme::last_list_fade(&ctx) {
+                    assert!(top as f64 >= row.y1 - 0.5, "step {step}: the fade from {top} covers the selected row {row:?}");
+                    faded_under_a_row += 1;
+                }
+            }
+            assert!(faded_under_a_row > 0, "the list is long enough to fade");
         }
 
         /// Spec §4.3, §6.9: while ⌘ is held the row numbers become keycaps in place (the digit

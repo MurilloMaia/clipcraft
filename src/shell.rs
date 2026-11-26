@@ -41,6 +41,12 @@ impl SidebarMode {
     }
 }
 
+/// Where a sidebar item's shortcut badge may go: the item less the room its count takes at the
+/// trailing end (the badge sits inside the trailing end of what is left).
+pub fn hint_area(item: Rect, count_room: f32) -> Rect {
+    item.with_max_x(item.right() - count_room)
+}
+
 /// The sidebar for a window `width` points wide: the rail below `RAIL_BREAKPOINT` (860).
 pub fn sidebar_mode_for_width(width: f32) -> SidebarMode {
     if width < tok::RAIL_BREAKPOINT { SidebarMode::Rail } else { SidebarMode::Full }
@@ -455,7 +461,9 @@ pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, sa
                         })
                         .inner;
                     if let Some(h) = &e.hint {
-                        th::paint_hint(ui.ctx(), resp.rect, h);
+                        // Beside the count, never over it (P8: the badge used to cover it).
+                        let room = if mode == SidebarMode::Full { widgets::sidebar_count_room(ui, e.count, e.open) } else { 0.0 };
+                        th::paint_hint(ui.ctx(), hint_area(resp.rect, room), h);
                     }
                     if resp.gained_focus() || (reveal_current && e.current) {
                         resp.scroll_to_me(None);
@@ -582,7 +590,7 @@ pub fn status_left(tab: Tab, last: &crate::store::LastCopy, now: u64, auto_paste
     if tab == Tab::Settings {
         return None;
     }
-    let mac = cfg!(target_os = "macos");
+    let mac = th::os_word(th::Word::Return) == "Return";
     let hint = match (mac, auto_paste) {
         (true, true) => t("↑ ↓ to move, Return to paste"),
         (true, false) => t("↑ ↓ to move, Return to copy"),
@@ -628,7 +636,7 @@ pub struct StripOut {
 /// The note after the strip's title on a list screen: "⌘ + number pastes that row" (Ctrl
 /// outside the Mac; "copies" when pasting isn't automatic).
 pub fn strip_note(auto_paste: bool) -> String {
-    let key = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    let key = th::os_word(th::Word::Command);
     if auto_paste { tf("{} + number pastes that row", &[&key]) } else { tf("{} + number copies that row", &[&key]) }
 }
 
@@ -1158,6 +1166,44 @@ mod tests {
             out = sidebar_contents(ui, entries, mode, saving, true, true, false);
         });
         out
+    }
+
+    /// While ⌘ (Ctrl) is held, each closed item's shortcut badge sits left of its count, never
+    /// over it (P7 review), and no two badges overlap.
+    #[test]
+    fn sidebar_badges_sit_beside_the_counts() {
+        crate::i18n::set_language(Language::English);
+        let ctx = context();
+        let entries = nav_entries(&model(Tab::Snippets));
+        let mut out = SidebarOut::default();
+        let mut t = 1.0;
+        while t < 1.5 {
+            let mut inp = input(vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND)]);
+            inp.time = Some(t);
+            frame(&ctx, inp, |ui| {
+                th::track_hold(ui.ctx());
+                out = draw_sidebar(ui, &entries, SidebarMode::Full, true);
+            });
+            t += 0.05;
+        }
+        let badges = th::placed_badges(&ctx);
+        let mut checked = 0;
+        for e in entries.iter().filter(|e| e.hint.is_some()) {
+            let Some((_, item)) = out.items.iter().find(|(target, _)| *target == e.target) else { continue };
+            let badge = badges.iter().find(|b| item.contains_rect(**b)).unwrap_or_else(|| panic!("{}: no badge in {item:?} ({badges:?})", e.label));
+            if let Some(n) = e.count.filter(|n| *n > 0 && !e.open) {
+                let caption = th::font_at(&ctx, Step::Caption, Weight::Regular);
+                let count_w = ctx.fonts_mut(|f| f.layout_no_wrap(n.to_string(), caption, egui::Color32::WHITE).size().x);
+                let count = Rect::from_min_max(egui::pos2(item.right() - 8.0 - count_w, item.top()), egui::pos2(item.right() - 8.0, item.bottom()));
+                assert!(!badge.intersects(count), "{}: badge {badge:?} covers its count {count:?}", e.label);
+                assert!(badge.right() <= count.left() - 4.0, "{}: the badge sits clear of the count", e.label);
+                checked += 1;
+            }
+        }
+        assert!(checked >= 2, "History and Secrets show a count and a badge: {checked}");
+        for (i, a) in badges.iter().enumerate() {
+            assert!(badges.iter().skip(i + 1).all(|b| !a.intersects(*b)), "{a:?} overlaps another badge");
+        }
     }
 
     /// Screen readers get each sidebar item as a tab or list item with its state and its count
