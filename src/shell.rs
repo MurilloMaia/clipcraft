@@ -660,11 +660,13 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
         .stroke(Stroke::new(1.0, if pal.theme == th::ColorTheme::HighContrast { pal.border_control } else { pal.border_subtle }))
         .inner_margin(margin);
     let mut link = false;
+    let mut link_rect = None;
     let rect = egui::Area::new(egui::Id::unique("shortcut-strip"))
         .order(egui::Order::Middle)
         .pivot(Align2::LEFT_BOTTOM)
         .fixed_pos(content.left_bottom())
         .constrain(false)
+        .interactable(!strip_click_through(ctx))
         .show(ctx, |ui| {
             frame.show(ui, |ui| {
                 ui.set_width(inner_w);
@@ -673,7 +675,11 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
                     ui.label(egui::RichText::new(t("Keyboard shortcuts")).font(th::font_at(ctx, Step::Label, Weight::Medium)).color(pal.text_primary));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match extras.link {
-                            Some(text) => link = widgets::text_button(ui, text, None).clicked(),
+                            Some(text) => {
+                                let r = widgets::text_button(ui, text, None);
+                                link = r.clicked();
+                                link_rect = Some(r.rect);
+                            }
                             None => {
                                 ui.add(egui::Label::new(egui::RichText::new(t("Full list: Settings → Shortcuts")).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
                             }
@@ -695,7 +701,24 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
         })
         .response
         .rect;
+    ctx.data_mut(|d| d.insert_temp::<Option<Rect>>(strip_link_key(), link_rect));
     StripOut { rect, link }
+}
+
+fn strip_link_key() -> egui::Id {
+    egui::Id::unique("shortcut-strip-link")
+}
+
+/// Does the strip let the pointer through to the rows under it? While ⌘ (Ctrl) is held, which
+/// is how the strip is usually shown: a ⌘-click is meant for the row under the pointer (it
+/// copies that row only), never for the strip, which is only a list of keys. Its one control,
+/// the pop-up's "All shortcuts…", still takes the click when the pointer is on it. Without ⌘
+/// (the strip pinned open by the status bar's button) the strip keeps the pointer as before, so
+/// its list can be scrolled.
+fn strip_click_through(ctx: &egui::Context) -> bool {
+    let (command, pointer) = ctx.input(|i| (i.modifiers.command, i.pointer.latest_pos()));
+    let on_link = ctx.data(|d| d.get_temp::<Option<Rect>>(strip_link_key())).flatten().zip(pointer).is_some_and(|(r, p)| r.contains(p));
+    command && !on_link
 }
 
 fn strip_reserve_key() -> egui::Id {
@@ -1508,6 +1531,79 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The phase-9 review: with ⌘ held long enough for the strip to show, a ⌘-click on a row
+    /// under the strip reaches the row (it copies that row only), not the strip. The pop-up's
+    /// "All shortcuts…" on the strip still takes a ⌘-click, and without ⌘ (the strip pinned open)
+    /// the strip keeps the pointer as before.
+    #[test]
+    fn command_click_under_the_strip_reaches_the_row() {
+        use egui::{Event, Modifiers, PointerButton};
+        let lines = crate::keys::strip_lines(Tab::History, false, true);
+        // Click at the point `at` picks (from the strip, its button and the rows), holding `mods`.
+        // Gives the rows that were clicked, the row under the point, and whether the strip's
+        // button was pressed.
+        let click = |mods: Modifiers, with_link: bool, at: &dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2| {
+            let ctx = context();
+            let mut rows: Vec<Rect> = Vec::new();
+            let mut clicked: Vec<usize> = Vec::new();
+            let mut strip = Rect::NOTHING;
+            let mut link = false;
+            let mut time = 0.0;
+            let mut run = |events: Vec<Event>, rows: &mut Vec<Rect>, clicked: &mut Vec<usize>, strip: &mut Rect, link: &mut bool| {
+                // The held keys come first, as the window system reports them. A tenth of a
+                // second per frame, so a press and its release make a click.
+                time += 0.1;
+                let all = std::iter::once(Event::ModifiersChanged(mods)).chain(events).collect();
+                let input = egui::RawInput { time: Some(time), ..sized(900.0, 600.0, all) };
+                frame(&ctx, input, |ui| {
+                    egui::Panel::bottom("status").exact_size(tok::STATUS_H).show(ui, |_| {});
+                    let content = ui.available_rect_before_wrap();
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        rows.clear();
+                        for n in 0..14 {
+                            let r = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+                            if r.1.clicked() {
+                                clicked.push(n);
+                            }
+                            rows.push(r.0);
+                        }
+                    });
+                    let extras = StripExtras { link: with_link.then_some("All shortcuts…"), ..Default::default() };
+                    let out = strip_overlay_with(ui.ctx(), content, &lines, &extras);
+                    *strip = out.rect;
+                    *link |= out.link;
+                });
+            };
+            for _ in 0..2 {
+                run(vec![], &mut rows, &mut clicked, &mut strip, &mut link);
+            }
+            let link_rect = ctx.data(|d| d.get_temp::<Option<Rect>>(strip_link_key())).flatten();
+            let pos = at(strip, link_rect, &rows);
+            run(vec![Event::PointerMoved(pos)], &mut rows, &mut clicked, &mut strip, &mut link);
+            run(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: mods }], &mut rows, &mut clicked, &mut strip, &mut link);
+            run(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: mods }], &mut rows, &mut clicked, &mut strip, &mut link);
+            let under = rows.iter().position(|r| r.contains(pos));
+            (clicked, under, link)
+        };
+        // Low in the strip's list, at its left: a row of the list lies under that point.
+        let on_row = |strip: Rect, _: Option<Rect>, rows: &[Rect]| {
+            let p = pos2(strip.left() + 60.0, strip.bottom() - 12.0);
+            assert!(strip.contains(p) && rows.iter().any(|r| r.contains(p)), "a row is under the strip at {p:?}");
+            p
+        };
+        let on_link = |_: Rect, link: Option<Rect>, _: &[Rect]| link.expect("the strip has its button").center();
+
+        for with_link in [false, true] {
+            let (clicked, under, _) = click(Modifiers::COMMAND, with_link, &on_row);
+            assert_eq!(clicked, vec![under.unwrap()], "link={with_link}: the ⌘-click reached the row under the strip");
+        }
+        let (clicked, _, link) = click(Modifiers::COMMAND, true, &on_link);
+        assert!(link, "the strip's own button still takes a ⌘-click");
+        assert!(clicked.is_empty(), "and the row under the button does not");
+        let (clicked, _, _) = click(Modifiers::NONE, false, &on_row);
+        assert!(clicked.is_empty(), "without ⌘ (the strip pinned open) the strip keeps the pointer");
     }
 
     /// The status bar: the last-copy line for a few seconds after a copy, then the key hint on a
