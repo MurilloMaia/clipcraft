@@ -3,8 +3,9 @@
 //! accessibility helpers. Every colour value equals `docs/wireframes/tools/tokens.py`, and a test
 //! checks that it does (`contrast_tests::rust_tokens_equal_tokens_py`).
 //!
-//! Phase 1 of the redesign: the screens still have their earlier ("Cryo") shapes, drawn in the
-//! Slate colours through the legacy `Pal` fields (`bg0`, `primary`, …), which later phases remove.
+//! Phases 1 and 2 of the redesign: the components are Slate's (`crate::widgets`, which the old
+//! helpers here wrap), while the screens keep their earlier layouts and still reach some colours
+//! through the legacy `Pal` fields (`bg0`, `primary`, …), which later phases remove.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
@@ -1745,6 +1746,48 @@ mod tests {
         assert!(!forces_focus_ring(false, Some(three)));
         assert!(!forces_focus_ring(true, None));
         assert!(!forces_focus_ring(false, None));
+    }
+
+    /// Reduce motion (spec §2.4, `00-06`): every movement is instant, but opacity fades stay, at
+    /// `MOTION_FAST`. Without it both take their time.
+    #[test]
+    fn reduce_motion_keeps_only_opacity_fades() {
+        assert_eq!(move_secs(true, tok::MOTION_BASE), 0.0);
+        assert_eq!(fade_secs(true, tok::MOTION_BASE), tok::MOTION_FAST);
+        assert_eq!(fade_secs(true, tok::MOTION_FAST), tok::MOTION_FAST);
+        assert_eq!((move_secs(false, 0.2), fade_secs(false, 0.2)), (0.2, 0.2));
+        for reduce in [true, false] {
+            let ctx = egui::Context::default();
+            set_reduce_motion(&ctx, reduce);
+            let (a, f) = (Id::unique("move"), Id::unique("fade"));
+            let at = |t: f64| egui::RawInput { time: Some(t), predicted_dt: 1.0 / 60.0, ..Default::default() };
+            let mut got = (0.0, 0.0, 0.0);
+            for (i, t) in [0.0, 1.0 / 60.0, 2.0 / 60.0].into_iter().enumerate() {
+                let on = i > 0;
+                let mut out = ctx.run_ui(at(t), |ui| {
+                    got = (anim(ui.ctx(), a, on, tok::MOTION_BASE), fade(ui.ctx(), f, on, tok::MOTION_BASE), follow(ui.ctx(), a.with("f"), if on { 10.0 } else { 0.0 }, tok::MOTION_BASE));
+                });
+                out.textures_delta.clear();
+            }
+            let (moved, faded, followed) = got;
+            if reduce {
+                assert_eq!(moved, 1.0, "a movement jumps to its end");
+                assert_eq!(followed, 10.0, "a followed value jumps too");
+                assert!(faded > 0.0 && faded < 1.0, "a fade still fades: {faded}");
+            } else {
+                assert!(moved < 1.0 && faded < 1.0 && followed < 10.0, "{got:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn os_and_control_radius() {
+        assert_eq!(os_from(true, false, None), Os::Mac);
+        assert_eq!(os_from(false, true, Some("KDE")), Os::Windows);
+        assert_eq!(os_from(false, false, Some("KDE")), Os::Kde);
+        assert_eq!(os_from(false, false, Some("ubuntu:GNOME")), Os::Gnome);
+        assert_eq!(os_from(false, false, None), Os::Gnome);
+        assert_eq!([Os::Mac, Os::Windows, Os::Gnome, Os::Kde].map(control_radius_for), [6, 4, 6, 4]);
     }
 
     #[test]

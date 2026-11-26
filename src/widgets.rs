@@ -1274,10 +1274,10 @@ pub fn gallery(ui: &mut Ui) {
         // only clickable things are the controls, which the 32-point test walks).
         ui.style_mut().interaction.selectable_labels = false;
         egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-            ui.columns(2, |cols| {
-                let (left, right) = cols.split_at_mut(1);
-                gallery_left(&mut left[0], &pal);
-                gallery_right(&mut right[0], &pal);
+            ui.columns(3, |cols| {
+                gallery_controls(&mut cols[0], &pal);
+                gallery_choices_and_rows(&mut cols[1], &pal);
+                gallery_overlays(&mut cols[2], &pal);
             });
         });
     });
@@ -1301,13 +1301,13 @@ fn caption(ui: &mut Ui, pal: &Pal, text: &str) {
 /// One state of the states grid: Paste, Copy only, Delete, a field, a row, a sidebar item.
 fn state_column(ui: &mut Ui, pal: &Pal, name: &str, n: usize) {
     ui.vertical(|ui| {
-        ui.set_width(150.0);
+        ui.set_width(124.0);
         caption(ui, pal, name);
         button(ui, Kind::Primary, "Paste");
         button(ui, Kind::Secondary, "Copy only");
         icon_button_with(ui, Icon::Trash, "Delete", false, true);
         let mut wifi = String::from("Wi-Fi");
-        boxed(ui, 140.0, false, |ui| ui.add(egui::TextEdit::singleline(&mut wifi).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).font(font(ui, Step::Body, Weight::Regular))));
+        boxed(ui, 120.0, false, |ui| ui.add(egui::TextEdit::singleline(&mut wifi).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).font(font(ui, Step::Body, Weight::Regular))));
         let pressed = name == "Pressed";
         list_row(ui, &RowSpec { index: Some(1), icon: Icon::Text, tile: TileKind::Neutral, title: crate::i18n::t("Notes"), masked: false, badge: None, pinned: false, time: None, temporary: false, selected: pressed });
         sidebar_item(ui, &SidebarItem { icon: Some(Icon::History), label: crate::i18n::t("History"), current: pressed, ..Default::default() });
@@ -1315,7 +1315,7 @@ fn state_column(ui: &mut Ui, pal: &Pal, name: &str, n: usize) {
     });
 }
 
-fn gallery_left(ui: &mut Ui, pal: &Pal) {
+fn gallery_controls(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Buttons: one filled accent button per window; delete is a neutral icon at rest", |ui| {
         ui.horizontal_wrapped(|ui| {
             button(ui, Kind::Primary, "Paste");
@@ -1347,7 +1347,7 @@ fn gallery_left(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Fields", |ui| {
         ui.horizontal(|ui| {
             let mut search = String::new();
-            search_field(ui, &mut search, "Search history", Some(&th::sc("⌘", "F")), 220.0);
+            search_field(ui, &mut search, "Search history", Some(&th::sc("⌘", "F")), 180.0);
             let mut pos = 0;
             select(ui, "gallery-select", crate::i18n::t("At the pointer"), 140.0, |ui| {
                 ui.selectable_value(&mut pos, 0, crate::i18n::t("At the pointer"));
@@ -1364,6 +1364,9 @@ fn gallery_left(ui: &mut Ui, pal: &Pal) {
         });
         status(ui, StatusKind::Danger, crate::i18n::t("Not a valid pattern: missing }"));
     });
+}
+
+fn gallery_choices_and_rows(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Choices", |ui| {
         ui.horizontal_wrapped(|ui| {
             let (mut a, mut b) = (true, false);
@@ -1398,6 +1401,7 @@ fn gallery_left(ui: &mut Ui, pal: &Pal) {
             checkbox(ui, &mut shown, "In the menu and pop-up", None);
         });
     });
+    gallery_rows(ui, pal);
 }
 
 fn more_actions(ui: &mut Ui) {
@@ -1415,7 +1419,7 @@ fn more_actions(ui: &mut Ui) {
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
 }
 
-fn gallery_right(ui: &mut Ui, pal: &Pal) {
+fn gallery_rows(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Badges, keycaps, shortcut badge, status lines", |ui| {
         ui.horizontal_wrapped(|ui| {
             badge(ui, crate::i18n::t("Pinned"), BadgeKind::Pinned);
@@ -1426,6 +1430,8 @@ fn gallery_right(ui: &mut Ui, pal: &Pal) {
             badge(ui, crate::i18n::t("On"), BadgeKind::Success);
             badge(ui, crate::i18n::t("Off"), BadgeKind::Danger);
             badge(ui, crate::i18n::t("Folder"), BadgeKind::Accent);
+        });
+        ui.horizontal(|ui| {
             let keys = crate::views::hotkey_keys("shift+cmd+v");
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             chord(ui, &keys);
@@ -1456,6 +1462,9 @@ fn gallery_right(ui: &mut Ui, pal: &Pal) {
         list_row(ui, &RowSpec { index: Some(6), icon: Icon::Check, tile: TileKind::Success, title: "OK", masked: false, badge: None, pinned: false, time: None, temporary: false, selected: false });
         skeleton_row(ui);
     });
+}
+
+fn gallery_overlays(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Banner, menu, toasts, dialog", |ui| {
         let paused = banner(ui, BannerKind::Warning, Icon::Pause, crate::i18n::t("Paused. New copies aren't saved."), Some("Resume"), None);
         if paused.action || paused.open {
@@ -1471,14 +1480,17 @@ fn gallery_right(ui: &mut Ui, pal: &Pal) {
         ui.add_space(4.0);
         banner(ui, BannerKind::Danger, Icon::Keyboard, crate::i18n::t("Global shortcuts are unavailable"), None, None);
         ui.add_space(4.0);
-        ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
             menu_frame(pal).show(ui, |ui| {
-                ui.set_width(220.0);
-                menu_item(ui, Some(Icon::Lock), "Save to Secrets…", Some(&th::sc("⌘", "S")), MenuFlags::default());
-                menu_item(ui, Some(Icon::Timer), "Make temporary", Some(&th::sc("⌘", "T")), MenuFlags::default());
-                with_forced(ui, Forced::Hover, |ui| menu_item(ui, Some(Icon::Snippet), "Add to snippets", None, MenuFlags { submenu: true, ..Default::default() }));
-                menu_separator(ui);
-                menu_item(ui, Some(Icon::Trash), "Delete", Some(&th::sc("⌘", "⌫")), MenuFlags { danger: true, ..Default::default() });
+                ui.set_width(240.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    menu_item(ui, Some(Icon::Lock), "Save to Secrets…", Some(&th::sc("⌘", "S")), MenuFlags::default());
+                    menu_item(ui, Some(Icon::Timer), "Make temporary", Some(&th::sc("⌘", "T")), MenuFlags::default());
+                    with_forced(ui, Forced::Hover, |ui| menu_item(ui, Some(Icon::Snippet), "Add to snippets", None, MenuFlags { submenu: true, ..Default::default() }));
+                    menu_separator(ui);
+                    menu_item(ui, Some(Icon::Trash), "Delete", Some(&th::sc("⌘", "⌫")), MenuFlags { danger: true, ..Default::default() });
+                });
             });
             ui.vertical(|ui| {
                 for (look, msg) in [(ToastLook::Success, crate::i18n::t("Copied")), (ToastLook::Error, crate::i18n::t("Couldn't reach the clipboard"))] {
