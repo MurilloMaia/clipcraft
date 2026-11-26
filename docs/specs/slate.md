@@ -103,6 +103,15 @@ there must be **one** definition of each value, used by both the drawing code an
 Interface font: **Inter** Regular, Medium and Semi Bold, bundled (decision in Q1), then the symbol
 subsets that ship today (`src/fonts.rs`). Monospace: egui's Hack, then the symbol subsets.
 
+Inter is built into the app on **every** system, macOS included (the symbol subsets stay Linux and
+Windows only). Like DejaVu and Noto, it ships with: its licence as `assets/fonts/LICENSE-Inter.txt`
+(SIL Open Font License 1.1, with Inter's copyright line); an entry in the README's "Bundled fonts"
+section (file names, "Inter, by The Inter Project Authors", OFL 1.1, link to the licence file),
+whose opening sentence is reworded because Inter is not Linux / Windows only; and a reproducible
+subset step (extend `scripts/make-symbol-fonts.sh` or add a sibling script) that records the source
+version and the kept Unicode ranges. Copy the licence text exactly as Inter publishes it, and check
+it for a Reserved Font Name before naming the subset files.
+
 | Step | Size / line height | Weights | Used for |
 |---|---|---|---|
 | `Title` | 20 / 28 | Semi Bold | Settings page title, welcome page title |
@@ -435,7 +444,13 @@ very old files) changes as below. Existing files keep their stored values (Q2, Q
 | `mono_previews` | true | false |
 | `color_theme` | — | Default |
 
-`Settings::first_install()` keeps reading the system's reduce-motion setting.
+`Settings::first_install()` keeps reading the system's reduce-motion setting. Every other default
+stays as it is, in particular the owner's earlier decisions: `check_updates` on, `confirm_clear` on
+(clearing asks), `auto_paste` on with the paste-permission help.
+
+These defaults reach only files that lack the field. Every `settings.json` written by any release
+holds all of these fields (they exist since 0.1.0, and `Store::save` writes the whole struct), so
+existing users keep their accent, glow, glass, background and preview font; test 6 below proves it.
 
 ### 3.5 Tests (phase 1)
 
@@ -643,7 +658,7 @@ paste-blocked banner is *not* a pop-over (it opens in place, §6.1).
 | Component | Spec | Replaces |
 |---|---|---|
 | Badge `widgets::badge(ui, text, BadgeKind)` | Height 20, padding 8, radius 4, `Caption` Medium. Kinds: Neutral (`hover` / `text_secondary`), Accent (`selected` / `accent_text`), New (`accent_fill` / `accent_on_fill`), Pinned, Temporary, Secret, Danger, Success (their `*_bg` / colour) | `views::badge`, `badge_fill`, `badge_text`, `settings_ui::new_tag` |
-| Kind tile `widgets::kind_tile(p, rect, Kind)` | 24 × 24, radius `control_radius()`, fill the kind's `*_bg` (neutral kinds: `hover`), 16 pt icon in the kind colour (neutral: `text_secondary`). Picture: the thumbnail clipped to the tile with a 1 pt `border_subtle`. Colour code: the swatch with `border_subtle`. App overlay 12 pt with a 1 pt `window` edge outside | `theme::kind_badge`, the swatch and thumbnail code in the row painters |
+| Kind tile `widgets::kind_tile(p, rect, Kind)` | 24 × 24, radius `control_radius()`, fill the kind's `*_bg` (neutral kinds: `hover`), 16 pt icon in the kind colour (neutral: `text_secondary`). Neutral kinds: text, code, link (chain-link icon for text that is a single URL; still stored as plain text, FEATURES §14). Picture: the thumbnail clipped to the tile with a 1 pt `border_subtle`. Colour code: the swatch with `border_subtle`. App overlay 12 pt with a 1 pt `window` edge outside | `theme::kind_badge`, the swatch and thumbnail code in the row painters |
 | Update dot | 6 pt `accent_fill` circle | `views::update_dot_at` (one dot at a time, §5.1) |
 
 ### 4.12 Keycaps and shortcut badges
@@ -781,11 +796,11 @@ What egui / eframe 0.37 (winit 0.30) can and cannot do:
 | Capability | Status | Used? |
 |---|---|---|
 | Native title bar and frame (`ViewportBuilder` default) | Yes, every OS | **Yes** |
-| Light / dark native title bar: `ViewportCommand::SetTheme(SystemTheme)` → winit `set_theme` (macOS NSAppearance, Windows immersive dark mode, X11 `_GTK_THEME_VARIANT`, Wayland CSD frame) | Yes | **Yes**: send the active theme's base whenever it changes, beside `ctx.set_theme` |
-| Tint the native title bar to an arbitrary colour (Sepia, Forest, Midnight) | No (winit exposes no caption colour; would need DWM `DWMWA_CAPTION_COLOR` / NSWindow APIs directly) | No. Sepia gets the light system bar, Midnight / Forest / High contrast the dark one (README "hard" #9) |
+| Light / dark native title bar: `ViewportCommand::SetTheme(SystemTheme)` → winit `set_theme` (macOS NSAppearance, Windows immersive dark mode, X11 `_GTK_THEME_VARIANT`, Wayland CSD frame) | Yes | **Yes**: whenever the card changes, beside `ctx.set_theme`. The **System** card sends `SystemTheme::SystemDefault`, never the resolved base: on macOS `set_theme(Some(..))` pins the window's NSAppearance, and winit's `ThemeChanged` reads the window's `effectiveAppearance`, so a pinned window stops following the system. Every other card sends its fixed base (`Light` / `Dark`). Known winit quirk: on X11 `SystemDefault` writes the `dark` variant hint, so on X11 send the resolved base for System too (X11 has no `effectiveAppearance` problem); phase 8 checks it |
+| Tint the native title bar to an arbitrary colour (Sepia, Forest, Midnight) | Windows 11 only: winit 0.30 has `WindowExtWindows::set_title_background_color` / `set_title_text_color` (DWM caption colour), reachable without `unsafe` through `eframe::CreationContext::winit_window()`. macOS: no winit API (would need `unsafe` AppKit calls). X11 / Wayland: no | No in 0.6, so every system behaves the same. Sepia gets the light system bar, Midnight / Forest / High contrast the dark one (README "hard" #9). A Windows-only caption tint can be a later, separate issue |
 | macOS: content under a transparent title bar (`with_fullsize_content_view`, `with_titlebar_shown(false)`, `with_title_shown(false)`); traffic lights stay native, AppKit places them | Yes | No in 0.6 (Q7): it needs a draggable empty strip and title-height padding in the sidebar, and changes how the window looks in Mission Control |
 | No decorations + own title bar (`with_decorations(false)`, `ViewportCommand::StartDrag`, `BeginResize`, `Minimized`, `Maximized`, `Close`) | Possible | **No**: on Windows it loses snap layouts on the maximize button, Aero snap edges and the system menu; on GNOME / KDE it fights the user's theme; on every system it needs our own resize edges and double-click handling |
-| Windows Mica / acrylic backdrop | No | No |
+| Windows Mica / acrylic backdrop | winit 0.30 has `set_system_backdrop`, but egui paints an opaque window, so it would also need a transparent viewport and see-through panels everywhere | No |
 | GNOME on Wayland | eframe draws a client-side frame (winit's sctk-adwaita), not libadwaita's header bar; `SetTheme` switches it light / dark | Accept; it is what users see today |
 | KDE / X11 | The window manager's Breeze title bar | Accept |
 
@@ -1018,7 +1033,9 @@ names are PNG names under `docs/wireframes/png/`.
   icon on the tile. Preview panel: the **same detail panel as the window** (shared function, phase
   4), with Paste and Copy only; "More actions" holds Save to Secrets…. Footer: one 32 pt bar with
   Open ClipCraft, Settings…, and Clear history… last at the far right (Ghost buttons); can still be
-  switched off. Highlight of matches unchanged (`Highlight` setting). `popup_size` = 380 (+ 340).
+  switched off. Highlight of matches unchanged (`Highlight` setting). A folder's own shortcut still
+  opens the pop-up on that folder, with the scope named in the search placeholder (FEATURES §6).
+  `popup_size` = 380 (+ 340).
 - **Risks:** the pop-up is a separate viewport layout (`restore_full_layout`, `side_shift`): the
   wider preview must keep `side_panel_grows_right_unless_the_screen_ends` true. Keyboard tests in
   `popup.rs` (focus stays in the search box, delete keys edit text) must stay.
@@ -1110,7 +1127,8 @@ app makes), and checks:
 3. **Grid behind plain text**: the text colours, kind and state colours on
    `over(grid_line(pal, true), window)` at 4.5 and `border_control` at 3.0 (unselected rows sit on
    the window with the grid behind; `tokens.py` does not check this, the Rust test does; today all
-   pass, lowest Light `text_tertiary` 4.95).
+   pass, lowest Light `success` 4.91, then Light `text_tertiary` 4.95; `border_control` lowest
+   Light 3.28).
 4. **Lightness apart** (1.08:1): `selected` / `hover` in Sepia, Forest, Midnight; `pinned_bg` /
    `selected` and `pinned_bg` / `hover` in Sepia.
 5. **High contrast**: `glow_color`, `fx_grid*` alpha 0, glass opaque, `shadow` alpha 0, for every
@@ -1180,9 +1198,9 @@ without a successor** (list per phase in §9). New tests by phase:
 | Phase | New tests |
 |---|---|
 | 1 | §3.5 migration tests; §7.3 contrast module; `palette_for` rules (accent applied only to Default, glow scaling, HC draws nothing); type scale ≥ 11 |
-| 2 | Components gallery (`CLIPCRAFT_GALLERY`) headless: every control named (successor of `hand_drawn_controls_have_names_and_states`), Tab order + ring (successor of `tab_focus_shows_a_ring_in_layout_order`, ring now outside and 2 pt), targets ≥ 32, no raw colours in `widgets.rs`; glyph coverage with Inter (`every_glyph_the_app_draws_is_covered`) |
+| 2 | Components gallery (`CLIPCRAFT_GALLERY`) headless: every control named (successor of `hand_drawn_controls_have_names_and_states`), Tab order + ring (successor of `tab_focus_shows_a_ring_in_layout_order`, ring now outside and 2 pt), targets ≥ 32, no raw colours in `widgets.rs`; glyph coverage with Inter (`every_glyph_the_app_draws_is_covered`); every `Icon` has an emoji glyph; reduce motion keeps only opacity fades |
 | 3 | Breakpoints (`sidebar_mode_for_width`); sidebar names and states (successor of `pill_and_headers_are_named`); filter visibility (successor of `empty_filter_chips_are_hidden`, rule unchanged); sidebar keyboard (↑ ↓ move focus, Enter activates); `sidebar_labels_fit_in_both_languages`; strip overlay never changes the list's rect |
-| 4 | `detail_actions_fit_in_both_languages`; row slots line up (pin and time x equal across rows); toast placed in the list column |
+| 4 | `detail_actions_fit_in_both_languages`; row slots line up (pin and time x equal across rows); toast placed in the list column; `dialog_buttons_fit` (Clear history in pt); a single-URL text gets the link tile |
 | 5 | Folder pop-over stays open while recording; in-place deletes need two clicks |
 | 6 | Theme cards apply both fields; accent disabled for optional themes; effects disabled in HC; welcome pages (Enter on page 3 never applies Clipy) |
 | 7 | Badge placement (rewrite of `badges_never_overlap_and_stay_in_the_window`); pop-up size with the 380 + 340 layout; tray labels while paused |
@@ -1280,10 +1298,21 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 
 | Phase | Owns (may edit) | Must not edit |
 |---|---|---|
-| P4 | `app.rs` (history_tab, row, preview, more_menu, history keys), new `src/detail.rs`, `views.rs` (history helpers) | `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `about_ui.rs`, `onboarding.rs`, `popup.rs`, `tray.rs` |
-| P5 | `snippets_ui.rs`, `secrets_ui.rs` | `app.rs` except two-line hook wiring for its screenshot hooks, `settings_ui.rs`, `popup.rs` |
-| P6 | `settings_ui.rs`, `about_ui.rs`, `onboarding.rs`, `shortcuts.rs` (UI part), `app_picker.rs` | `app.rs` except hook wiring, `snippets_ui.rs`, `secrets_ui.rs`, `popup.rs` |
-| P7 | `popup.rs`, `tray.rs`, `theme.rs` (hint section), `shell.rs` (strip) | `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs` |
+| P4 | `app.rs` (history_tab, row, preview, more_menu, history keys), new `src/detail.rs`, `views.rs` (history helpers, `clear_dialog`, `paste_permission_row`), `secrets_ui.rs` **`secret_preview` only** (the secret variant of the History detail panel) | `snippets_ui.rs`, the rest of `secrets_ui.rs`, `settings_ui.rs`, `about_ui.rs`, `onboarding.rs`, `shortcuts.rs`, `popup.rs`, `tray.rs` |
+| P5 | `snippets_ui.rs`, `secrets_ui.rs` except `secret_preview` | `app.rs` except two-line hook wiring for its screenshot hooks, `views.rs`, `settings_ui.rs`, `shortcuts.rs`, `popup.rs` |
+| P6 | `settings_ui.rs`, `about_ui.rs`, `onboarding.rs`, `shortcuts.rs` (UI part, incl. `record_field` and "Type the shortcut"), `app_picker.rs` | `app.rs` except hook wiring, `views.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `popup.rs` |
+| P7 | `popup.rs`, `tray.rs`, `theme.rs` (hint section), `shell.rs` (strip) | `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `shortcuts.rs` |
+
+Shared helpers have one owner; the other phases call them unchanged and pick up the new look when
+the owner merges:
+
+- `shortcuts.rs` `record_field` (the recorder and "By hand ▾" → "Type the shortcut") belongs to
+  P6. P5's Folder pop-over and snippet editor call it as it is; the "Type the shortcut" icon button
+  in `02-05` appears there once P6 has merged, and P5's comparison of `02-05` may note it missing.
+  P5 owns only what is around the recorder (the pop-over staying open while recording).
+- `views::paste_permission_row` (the paste-blocked banner and its "Fix…" content) and
+  `views::clear_dialog` belong to P4. P6 calls `paste_permission_row` in General, About and
+  welcome page 2 without changing it.
 
 ### Phase 1: Tokens, theme engine and settings migration
 
@@ -1292,7 +1321,8 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
   `palette_for`, `glow_color`, `glass_fill`, `grid_line`; `background()` flat + grid (no gradient,
   no aurora); `apply_style` (moved from `views::setup_style`) for egui's two slots; legacy aliases;
   `color_theme` setting with lenient deserializer and `ThemeCard` (§3); new-install defaults (§3.4);
-  effective egui theme + `SetTheme` for the native title bar; restyle on look change
+  effective egui theme + `SetTheme` for the native title bar (§5.2: the System card sends
+  `SystemDefault`, except on X11); restyle on look change
   (`applied_look`); a plain seven-choice Theme row in today's Appearance page (chips are fine here;
   the cards come in P6) and the accent row disabled for optional themes; hooks `CLIPCRAFT_THEME`
   (extended), `CLIPCRAFT_ACCENT`, `CLIPCRAFT_FX`, `CLIPCRAFT_DENSITY`; the contrast module (§7.3)
@@ -1314,8 +1344,13 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 ### Phase 2: Components
 
 - **Issue:** [#103](https://github.com/MurilloMaia/clipcraft/issues/103)
-- **Scope:** Inter (Q1) in `src/fonts.rs` and `assets/fonts/` with its OFL licence, type scale and
-  `theme::font`; `src/widgets.rs` with every component of §4 and its states; focus ring outside
+- **Scope:** Inter (Q1) in `src/fonts.rs` and `assets/fonts/` with `LICENSE-Inter.txt`, the README
+  "Bundled fonts" entry and the subset script (§2.2), type scale and `theme::font`; the line icons
+  of `00-04` that `src/icons.rs` lacks today (eye-off, the four chevrons, paste, more, pause, play,
+  external, window, panel, undo, import, export, link, funnel, contrast, rows, menubar, help, …),
+  each with an emoji fallback for Icons → Emoji; motion (§2.4, `00-06`): `MOTION_*` tokens, the
+  reduce-motion opacity exception in `theme::anim`, the primary button's sheen removed;
+  `src/widgets.rs` with every component of §4 and its states; focus ring outside
   (§4.18); High contrast edges; the old helpers (`primary_button`, `tinted_*`, `ghost_*`,
   `chip*`, `keycap`, `kind_badge`, `nav_item`, `dialog`, `dialog_title`, `views::badge`,
   `section_header`, `empty_state`) re-implemented as wrappers so every screen picks the new look up;
@@ -1323,12 +1358,17 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
   restyled in place; `dialog_buttons` with per-OS order (uses `theme::os()`, which lands here);
   `CLIPCRAFT_GALLERY`; i18n scanner taught the new helpers.
 - **Files:** new `src/widgets.rs`, `src/theme.rs` (widgets section, focus ring, `os()`,
-  `control_radius()`), `src/fonts.rs`, `assets/fonts/`, `src/views.rs` (badge, section header,
-  empty state, `draw_undo` frame), `src/toast.rs`, `src/i18n_check.rs`, `src/app.rs` (gallery hook
-  only), `src/main.rs` only if needed for the gallery.
-- **Done when:** gallery screenshot matches `00-03` and `11-08` in all six themes; every screen
-  still works with the new controls; glyph test passes on macOS and in Linux Docker; binary size
-  growth from fonts stated in the PR; Tab order / names / ring tests pass with their successors.
+  `control_radius()`, motion), `src/icons.rs`, `src/fonts.rs`, `assets/fonts/`,
+  `scripts/make-symbol-fonts.sh` (or a sibling script), `README.md` ("Bundled fonts" only),
+  `src/views.rs` (badge, section header, empty state, `draw_undo` frame), `src/toast.rs`,
+  `src/i18n_check.rs`, `src/app.rs` (gallery hook only), `src/main.rs` only if needed for the
+  gallery.
+- **Done when:** gallery screenshot matches `00-03` and `11-08` in all six themes, and the icon set
+  matches `00-04`; toasts compared with `08-01`; every screen still works with the new controls;
+  glyph test passes on macOS and in Linux Docker; `LICENSE-Inter.txt` and the README entry are in
+  the PR; binary size growth from fonts stated in the PR; a test asserts every `Icon` has an emoji
+  glyph; reduce motion leaves only opacity fades (unit test on `theme::anim`); Tab order / names /
+  ring tests pass with their successors.
 - **Labels / effort:** visual, a11y · effort:L.
 
 ### Phase 3: Shell and sidebar
@@ -1356,14 +1396,19 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
 ### Phase 4: History and the detail panel
 
 - **Issue:** [#105](https://github.com/MurilloMaia/clipcraft/issues/105)
-- **Scope:** §6.1: list column, rows via `widgets::list_row`, section headers, banners (paused,
-  paste blocked with "Fix…"), empty / no match, the detail panel extracted into `src/detail.rs`
-  (shared with the pop-up in P7) with header, action row, content box, metadata vocabulary, code,
-  picture, colour, temporary, secret variants; More menu; undo toast in context; `CLIPCRAFT_SEARCH`.
-  Replace `app::PRIVATE` / `PIN` / `SECRET` in History.
-- **Files:** `src/app.rs`, new `src/detail.rs`, `src/views.rs` (history helpers), `src/i18n_pt.rs`.
-- **Done when:** `01-01` … `01-13`, `01-15`, `08-02` compared in Light and Dark (plus `11-0x` for
-  one item in each theme); virtualisation tests and `RowFit` tests pass in en and pt.
+- **Scope:** §6.1: list column, rows via `widgets::list_row` (including the chain-link tile for
+  text that is a link, FEATURES §14), section headers, banners (paused, paste blocked with "Fix…",
+  global shortcuts unavailable, tray icon couldn't be created), empty / no match, the detail panel
+  extracted into `src/detail.rs` (shared with the pop-up in P7) with header, action row, content
+  box, metadata vocabulary, code, picture, colour, temporary, secret variants (`secret_preview`);
+  More menu; undo toast in context; the Clear history dialog (`07-01`, `07-11`: Clear everything as
+  Danger outline at the far left, Keep pinned as Danger fill) through `widgets::dialog_buttons`;
+  `CLIPCRAFT_SEARCH`. Replace `app::PRIVATE` / `PIN` / `SECRET` in History.
+- **Files:** `src/app.rs`, new `src/detail.rs`, `src/views.rs` (history helpers, `clear_dialog`,
+  `paste_permission_row`), `src/secrets_ui.rs` (`secret_preview` only), `src/i18n_pt.rs`.
+- **Done when:** `01-01` … `01-13`, `01-15`, `07-01`, `07-11`, `08-02`, `12-01`, `12-02` compared in
+  Light and Dark (plus `11-0x` for one item in each theme); virtualisation tests and `RowFit` tests
+  pass in en and pt; `dialog_buttons_fit` passes for "Clear history?" in pt at 400.
 - **Labels / effort:** ux, visual · effort:M.
 
 ### Phase 5: Snippets and Secrets
@@ -1375,8 +1420,9 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
   `CLIPCRAFT_CONFIRM`, `CLIPCRAFT_OPEN_DIALOG=change-value|replace-value`.
 - **Files:** `src/snippets_ui.rs`, `src/secrets_ui.rs`, `src/i18n_pt.rs` (own block), hook wiring in
   `src/app.rs` (a few lines in `new()` only).
-- **Done when:** `02-01` … `02-10`, `03-01` … `03-05` (and `03-06` if built) compared in en and pt;
-  pop-over recording test passes.
+- **Done when:** `02-01` … `02-10`, `03-01` … `03-05` (and `03-06` if built) compared in en and pt
+  (`02-05`'s "Type the shortcut" button may be missing until P6 merges); pop-over recording test
+  passes.
 - **Labels / effort:** ux, visual · effort:M.
 
 ### Phase 6: Settings, About and the welcome
@@ -1391,7 +1437,7 @@ of the table, so merges stay mechanical; rebase on `main` before opening the PR.
   `CLIPCRAFT_OPEN_POPOVER=type-shortcut`, `CLIPCRAFT_OPEN_DIALOG=lower|old-items|still-running|reset-everything`.
 - **Files:** `src/settings_ui.rs`, `src/about_ui.rs`, `src/onboarding.rs`, `src/shortcuts.rs` (UI),
   `src/app_picker.rs`, `src/i18n_pt.rs` (own block), hook wiring in `src/app.rs`.
-- **Done when:** `04-01` … `04-12`, `06-01` … `06-08`, `07-02`, `07-03`, `07-07` … `07-12` compared
+- **Done when:** `04-01` … `04-12`, `06-01` … `06-08`, `07-02`, `07-03`, `07-07` … `07-10`, `07-12` compared
   in en and pt; settings migration and theme-card tests pass; every setting of FEATURES §5 present.
 - **Labels / effort:** ux, visual, i18n · effort:L.
 
@@ -1442,8 +1488,9 @@ Each has the default this spec uses (**default**) until the owner decides otherw
 
 1. **Q1. Bundle Inter?** Three static weights add roughly 0.6–0.9 MB before subsetting; without
    them egui has one weight and the Heading / Medium steps fall back to colour only. **Default:
-   bundle Inter Regular, Medium, Semi Bold, subset to Latin + the symbols in use, OFL licence in
-   `assets/fonts/`.**
+   bundle Inter Regular, Medium, Semi Bold on every system, subset to Latin + the symbols in use,
+   with `assets/fonts/LICENSE-Inter.txt`, a README "Bundled fonts" entry and a reproducible subset
+   script, as for DejaVu and Noto (§2.2).**
 2. **Q2. Effects and preview font for new installs.** **Default: Glow Off, Glass Solid,
    Background Plain, monospace previews off** (the calm look of the frames); existing users keep
    what they have.
