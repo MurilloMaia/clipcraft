@@ -6,7 +6,7 @@ use crate::app::{HotAction, PRIVATE, ShelfApp};
 use crate::platform;
 use crate::store::{self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice, TrayIconStyle};
 use crate::views::paste_permission_row;
-use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Margin, Panel, RichText, pos2, vec2};
+use eframe::egui::{self, Align, CornerRadius, Layout, Margin, Panel, RichText, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
@@ -160,7 +160,7 @@ fn appearance_preview(ui: &mut egui::Ui) {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0 * d), egui::Sense::hover());
                 let p = ui.painter();
                 if sel {
-                    p.rect_filled(r, CornerRadius::same(10), th::alpha(pal.primary, 22));
+                    p.rect_filled(r, CornerRadius::same(10), th::alpha(pal.primary, th::SELECTED_TINT));
                     p.rect_stroke(r, CornerRadius::same(10), egui::Stroke::new(1.0, th::alpha(pal.primary, 70)), egui::StrokeKind::Inside);
                     let bar = egui::Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 18.0));
                     th::glow(p, bar, 2, th::alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
@@ -481,10 +481,10 @@ impl ShelfApp {
                         let h = anim(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.10);
                         let p = ui.painter();
                         if on {
-                            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, 22));
+                            p.rect_filled(rect, CornerRadius::same(9), alpha(pal.primary, th::SELECTED_TINT));
                             active_y = Some(rect.center().y);
                         } else if h > 0.0 {
-                            p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+                            p.rect_filled(rect, CornerRadius::same(9), th::list_hover_fill(&pal, h));
                         }
                         let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
                         crate::icons::paint_at(p, sec.icon(), pos2(rect.left() + 18.0, rect.center().y), 15.0, if on { pal.primary } else { pal.weak });

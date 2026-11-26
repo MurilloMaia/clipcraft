@@ -257,6 +257,18 @@ pub(crate) fn grid_line(dark: bool, major: bool) -> Color32 {
 
 /// Tint of a selected list row: the accent at this alpha.
 pub const SELECTED_TINT: u8 = 22;
+/// Fill of a hovered list item (`nav_item`, the Settings sections, the Snippets folders),
+/// `h` being how far the hover has faded in (0 to 1).
+pub fn list_hover_fill(pal: &Pal, h: f32) -> Color32 {
+    let h = h.clamp(0.0, 1.0);
+    if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) }
+}
+
+/// Fill of a hovered egui widget: menu items, drop-down entries.
+pub fn egui_hover_fill(pal: &Pal) -> Color32 {
+    if pal.dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 18) }
+}
+
 /// How much deeper a selected History row's tint gets while the mouse button is held on it.
 /// More than this and its text drops below 4.5:1 (it was 18 before #90).
 pub const PRESSED_TINT: u8 = 8;
@@ -897,7 +909,7 @@ pub fn nav_item(ui: &mut egui::Ui, on: bool, icon: crate::icons::Icon, text: &st
         glow(p, bar, 2, alpha(pal.primary, (70.0 * pal.glow) as u8), 18, 1, [0, 0]);
         p.rect_filled(bar, CornerRadius::same(2), pal.primary);
     } else if h > 0.0 {
-        p.rect_filled(rect, CornerRadius::same(9), if pal.dark { Color32::from_white_alpha((10.0 * h) as u8) } else { alpha(pal.primary, (14.0 * h) as u8) });
+        p.rect_filled(rect, CornerRadius::same(9), list_hover_fill(&pal, h));
     }
     crate::icons::paint_at(p, icon, pos2(rect.left() + 18.0, rect.center().y), 14.0, icon_color);
     let col = if on { pal.strong } else { lerp(pal.text, pal.strong, h) };
@@ -1310,9 +1322,9 @@ mod tests {
                 // the most glass Settings → Appearance allows (`panel_fill_ctx`).
                 let glass_panel = alpha(pal.bg1, if dark { 255 - 60 } else { 255 - 40 });
                 let panels = [("panel", pal.bg1), ("glass panel at top", over(glass_panel, top)), ("glass panel at bottom", over(glass_panel, bottom))];
-                // The hover fills as the code paints them.
-                let list_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 14) };
-                let egui_hover = if dark { Color32::from_white_alpha(10) } else { alpha(pal.primary, 18) };
+                // The hover fills, from the same functions the drawing code uses.
+                let list_hover = list_hover_fill(&pal, 1.0);
+                let egui_hover = egui_hover_fill(&pal);
                 let mut surfaces = vec![
                     ("bg0".to_string(), pal.bg0),
                     ("bg1".to_string(), pal.bg1),
