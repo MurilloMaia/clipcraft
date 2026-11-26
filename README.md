@@ -40,10 +40,11 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
   with `cert.pem` from `security find-certificate -c "ClipCraft Local Signing" -p > cert.pem`):
   macOS privacy permissions (TCC) only accept a trusted certificate, so without it
   Accessibility is still refused. The script warns and reports `local=1 trusted=0` when this is
-  missing. After trusting, quit and reopen ClipCraft; if pasting is still refused, remove
-  ClipCraft from Accessibility with − and grant it again (or, the first time after ad-hoc
-  builds, `tccutil reset Accessibility io.github.murillomaia.clipcraft`, then "Ask for
-  permission" in the app). How to make the identity, troubleshooting, and the Developer ID
+  missing. If pasting is refused after the switch from ad-hoc builds: trust the certificate,
+  run `tccutil reset Accessibility io.github.murillomaia.clipcraft`, quit and reopen
+  ClipCraft, press "Ask for permission" in the app, then quit and reopen it again. If it is
+  still refused later, remove ClipCraft from Accessibility with − and press "Ask for
+  permission" again. How to make the identity, troubleshooting, and the Developer ID
   setup are in [docs/macos-signing.md](docs/macos-signing.md).
 - Windows: `cargo build --release && cargo packager --release --formats nsis` makes a
   per-user installer in `dist/` (`*-setup.exe`).
