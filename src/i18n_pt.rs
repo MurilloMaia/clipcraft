@@ -932,4 +932,12 @@ pub const PT: &[(&str, &str)] = &[
     ("Show in the tray menu and the snippets pop-up", "Mostrar no menu da bandeja e no pop-up de snippets"),
     ("Delete this snippet? You can undo it for a few seconds.", "Apagar este snippet? Dá para desfazer por alguns segundos."),
     ("Insert", "Inserir"),
+    // Slate P4
+    ("From", "Origem"),
+    ("Keep", "Manter"),
+    ("Link", "Link"),
+    ("Secret", "Secret"),
+    ("macOS is blocking paste. Items are copied; press ⌘V yourself.", "O macOS está bloqueando a colagem. Os itens são copiados; aperte ⌘V você mesmo."),
+    ("This can't be undone. What is on the system clipboard now is cleared too.", "Não dá para desfazer. O que está agora na área de transferência do sistema também é apagado."),
+    ("The secret itself stays saved in Secrets. When you copy a secret it never enters the history.", "O secret continua salvo em Secrets. Quando você copia um secret, ele nunca entra no histórico."),
 ];

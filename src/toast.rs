@@ -10,10 +10,43 @@ use crate::app::ShelfApp;
 use crate::icons::Icon;
 use crate::theme as th;
 use crate::widgets;
-use eframe::egui::{self, Align2, vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, pos2};
 
 /// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13, §5.3).
 pub const TOAST_Y: f32 = -(th::tok::STATUS_H + 12.0);
+
+/// Which of the two toasts shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Front {
+    /// The success, info or error toast.
+    Message,
+    /// "Deleted · Undo".
+    Undo,
+}
+
+/// One toast at a time (spec §4.13: a new toast replaces the one showing; they never stack):
+/// the one that showed last, given when each showed (None: not showing). The undo toast hidden
+/// by a newer message still works through ⌘Z, and shows again if its time isn't up when the
+/// message goes.
+pub fn front(message_at: Option<f64>, undo_at: Option<f64>) -> Option<Front> {
+    match (message_at, undo_at) {
+        (None, None) => None,
+        (Some(_), None) => Some(Front::Message),
+        (None, Some(_)) => Some(Front::Undo),
+        (Some(m), Some(u)) => Some(if m > u { Front::Message } else { Front::Undo }),
+    }
+}
+
+/// Where a toast's bottom centre goes: the middle of `column` (History's list column, or the
+/// content area), 12 points above the status bar of a window whose content ends at `bottom`.
+pub fn toast_anchor(column: Rect, bottom: f32) -> Pos2 {
+    pos2(column.center().x, bottom + TOAST_Y)
+}
+
+/// How wide a toast may grow in `column`: 12 from each side, at most 460.
+pub fn toast_max_width(column: Rect) -> f32 {
+    (column.width() - 24.0).clamp(160.0, 460.0)
+}
 
 /// A toast's (opacity, downward offset) `age` seconds after it showed, with `left` seconds to go:
 /// in, a fade and an 8-point rise over `MOTION_BASE`; out, a fade over `MOTION_FAST`. Reduce
@@ -113,6 +146,20 @@ impl ShelfApp {
         self.toast = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
     }
 
+    /// Where toasts go this frame: History's list column, else the content right of the sidebar.
+    pub(crate) fn toast_rect(&self, ctx: &egui::Context) -> Rect {
+        let window = ctx.content_rect();
+        self.toast_column.unwrap_or_else(|| Rect::from_min_max(pos2(window.left() + self.content_left, window.top()), window.max))
+    }
+
+    /// Which toast shows this frame (`front`).
+    pub(crate) fn toast_front(&self, ctx: &egui::Context) -> Option<Front> {
+        let now = ctx.input(|i| i.time);
+        let message = self.toast.as_ref().filter(|t| now <= t.until).map(|t| t.shown_at);
+        let undo = self.undo.as_ref().filter(|u| now <= u.until).map(|u| u.until - crate::undo::UNDO_SECS);
+        front(message, undo)
+    }
+
     pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
         if let Some(msg) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(QUEUED_ERROR))) {
             self.toast_error(ctx, msg, None);
@@ -135,18 +182,23 @@ impl ShelfApp {
             ToastKind::Error => widgets::ToastLook::Error,
         };
         let (icon, icon_color) = widgets::toast_icon(&pal, look);
-        // 12 points above the status bar; above the "Deleted · Undo" toast when that one shows.
-        let base = if self.undo.is_some() { TOAST_Y - th::tok::TOAST_H - 8.0 } else { TOAST_Y };
+        // A newer "Deleted · Undo" is showing in its place.
+        if self.toast_front(ctx) != Some(Front::Message) {
+            return;
+        }
+        let column = self.toast_rect(ctx);
         let mut close = false;
         let area = egui::Area::new(egui::Id::unique("toast"))
-            // Centred on the content column, right of the sidebar (spec §5.3).
-            .anchor(Align2::CENTER_BOTTOM, vec2(self.content_left / 2.0, base + dy))
+            // The bottom centre of the list column, 12 points above the status bar (spec §4.13).
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(toast_anchor(column, ctx.content_rect().bottom()) + egui::vec2(0.0, dy))
+            .constrain(false)
             .order(egui::Order::Foreground)
             .interactable(error)
             .show(ctx, |ui| {
                 ui.set_opacity(opacity);
                 widgets::toast_frame(&pal).show(ui, |ui| {
-                    ui.set_max_width(460.0);
+                    ui.set_max_width(toast_max_width(column));
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         widgets::toast_leading_icon(ui, icon, icon_color);
@@ -174,6 +226,34 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec §4.13: one toast at a time, the newest. An error after a deletion takes the undo
+    /// toast's place (so they never overlap); a deletion after a message takes the message's.
+    #[test]
+    fn one_toast_at_a_time_the_newest() {
+        assert_eq!(front(None, None), None);
+        assert_eq!(front(Some(1.0), None), Some(Front::Message));
+        assert_eq!(front(None, Some(1.0)), Some(Front::Undo));
+        assert_eq!(front(Some(2.0), Some(1.0)), Some(Front::Message), "an error after a deletion");
+        assert_eq!(front(Some(1.0), Some(2.0)), Some(Front::Undo), "a deletion after a message");
+        assert_eq!(front(Some(1.0), Some(1.0)), Some(Front::Undo));
+    }
+
+    /// Spec §4.13: toasts sit at the bottom centre of the list column (not the window), 12 points
+    /// above the 32-point status bar, and never wider than the column less 12 on each side.
+    #[test]
+    fn toasts_sit_in_the_list_column() {
+        // 900 × 600: sidebar 224, list 336, detail 340.
+        let column = Rect::from_min_max(pos2(224.0, 0.0), pos2(560.0, 568.0));
+        let at = toast_anchor(column, 600.0);
+        assert_eq!(at, pos2(392.0, 600.0 - 32.0 - 12.0));
+        assert!(at.x < 900.0 / 2.0 + 224.0 / 2.0, "left of the content's middle: the detail panel is not under it");
+        assert_eq!(toast_max_width(column), 312.0);
+        // Narrow 760 × 480 with the rail: list 760 - 52 - 300.
+        let narrow = Rect::from_min_max(pos2(52.0, 0.0), pos2(460.0, 448.0));
+        assert_eq!(toast_anchor(narrow, 480.0).x, 256.0);
+        assert!(toast_max_width(narrow) <= narrow.width() - 24.0);
+    }
 
     #[test]
     fn errors_stay_at_least_six_seconds() {

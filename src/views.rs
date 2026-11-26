@@ -18,11 +18,20 @@ impl ShelfApp {
             self.undo = None;
             return;
         }
+        // A newer message toast is showing in its place (⌘Z still undoes).
+        if self.toast_front(ctx) != Some(crate::toast::Front::Undo) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
         let pal = th::pal(ctx);
         let left = (until - now) as f32;
         let mut undo = false;
+        let column = self.toast_rect(ctx);
         egui::Area::new(egui::Id::unique("undo-toast"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(self.content_left / 2.0, crate::toast::TOAST_Y))
+            // The bottom centre of the list column, like every toast (spec §4.13).
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(crate::toast::toast_anchor(column, ctx.content_rect().bottom()))
+            .constrain(false)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 // The Slate toast (spec §4.13, `08-01`): its card and shadow come from the theme's
@@ -48,6 +57,10 @@ impl ShelfApp {
         }
     }
 
+    /// "Clear history?" (`07-01`, `07-11`): Clear everything (Danger outline) at the far left,
+    /// then Cancel and Keep pinned, clear the rest (Danger fill) in this system's order. Cancel is
+    /// the safe default: it has the focus, so Enter or Space presses it, and Tab goes from it to
+    /// Keep pinned, then Clear everything (never straight to the most destructive choice).
     pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
         let modal_id = egui::Id::unique("confirm-clear");
         if !self.confirm_clear {
@@ -56,41 +69,71 @@ impl ShelfApp {
         }
         let wipes_clipboard = self.store.lock().unwrap().settings.clear_system_clipboard;
         let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
-            ui.set_width(470.0);
-            crate::theme::dialog_title(ui, crate::i18n::t("Clear history?"));
-            ui.label(crate::i18n::t("This removes what you copied. Pinned items can stay."));
-            if wipes_clipboard {
-                ui.label(crate::i18n::t("What is on the system clipboard now is cleared too."));
-            }
-            crate::widgets::status(ui, crate::widgets::StatusKind::Danger, crate::i18n::t("This can't be undone."));
-            ui.add_space(8.0);
-            // `07-01`: Clear everything (Danger outline) at the far left, then Cancel and Keep
-            // pinned, clear the rest (Danger fill) in this system's order. Cancel is the safe
-            // default: it has the focus, so Enter or Space presses it.
-            let b = crate::widgets::dialog_buttons(
-                ui,
-                "Cancel",
-                "Keep pinned, clear the rest",
-                crate::widgets::Kind::DangerFill,
-                Some(("Clear everything", crate::widgets::Kind::Danger)),
-            );
-            let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
-            focus_once(ui, modal_id, &cancel);
-            if cancel.clicked() {
-                self.confirm_clear = false;
-            }
-            if b.confirm.clicked() {
-                self.clear_history(true);
-                self.confirm_clear = false;
-            }
-            if b.extra.is_some_and(|r| r.clicked()) {
-                self.clear_history(false);
-                self.confirm_clear = false;
+            match clear_dialog_body(ui, wipes_clipboard, modal_id) {
+                Some(ClearChoice::Cancel) => self.confirm_clear = false,
+                Some(ClearChoice::KeepPinned) => {
+                    self.clear_history(true);
+                    self.confirm_clear = false;
+                }
+                Some(ClearChoice::Everything) => {
+                    self.clear_history(false);
+                    self.confirm_clear = false;
+                }
+                None => {}
             }
         });
         if resp.should_close() {
             self.confirm_clear = false;
         }
+    }
+}
+
+/// What was chosen in "Clear history?".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClearChoice {
+    Cancel,
+    KeepPinned,
+    Everything,
+}
+
+/// The texts of "Clear history?"'s buttons: (cancel, confirm, the third at the far left).
+pub const CLEAR_BUTTONS: (&str, &str, &str) = ("Cancel", "Keep pinned, clear the rest", "Clear everything");
+
+/// The width of "Clear history?": 480 (its three buttons need more than a confirm's 400 in both
+/// languages, `07-01` and `07-11`), wider only if the buttons need it.
+pub fn clear_dialog_width(ui: &egui::Ui) -> f32 {
+    let (cancel, confirm, extra) = CLEAR_BUTTONS;
+    let buttons = crate::widgets::dialog_buttons_width(ui, cancel, confirm, Some(extra)) + 40.0;
+    buttons.max(crate::theme::tok::DIALOG_W_FORM)
+}
+
+/// The inside of "Clear history?": title, what it does, the warning, and the buttons. Returns
+/// what was pressed.
+pub fn clear_dialog_body(ui: &mut egui::Ui, wipes_clipboard: bool, modal_id: egui::Id) -> Option<ClearChoice> {
+    use crate::theme::{Step, Weight};
+    let pal = crate::theme::pal(ui.ctx());
+    ui.set_width(clear_dialog_width(ui) - 40.0);
+    ui.spacing_mut().item_spacing.y = 12.0;
+    crate::theme::dialog_title(ui, crate::i18n::t("Clear history?"));
+    ui.add(egui::Label::new(RichText::new(crate::i18n::t("This removes what you copied. Pinned items can stay.")).font(crate::theme::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary)).wrap());
+    let warning = if wipes_clipboard {
+        crate::i18n::t("This can't be undone. What is on the system clipboard now is cleared too.")
+    } else {
+        crate::i18n::t("This can't be undone.")
+    };
+    crate::widgets::status(ui, crate::widgets::StatusKind::Danger, warning);
+    let (cancel, confirm, extra) = CLEAR_BUTTONS;
+    let b = crate::widgets::dialog_buttons(ui, cancel, confirm, crate::widgets::Kind::DangerFill, Some((extra, crate::widgets::Kind::Danger)));
+    let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
+    focus_once(ui, modal_id, &cancel);
+    if cancel.clicked() {
+        Some(ClearChoice::Cancel)
+    } else if b.confirm.clicked() {
+        Some(ClearChoice::KeepPinned)
+    } else if b.extra.is_some_and(|r| r.clicked()) {
+        Some(ClearChoice::Everything)
+    } else {
+        None
     }
 }
 
@@ -178,52 +221,50 @@ pub fn empty_state(ui: &mut egui::Ui, icon: crate::icons::Icon, _color: Color32,
     crate::widgets::empty_state(ui, icon, title, helper, actions);
 }
 
-/// Shows whether macOS lets us paste for the person, with buttons to fix it.
+/// Shows whether macOS lets us paste for the person, with the steps and the buttons to fix it
+/// (#92, #94): what to switch on, to quit and reopen after, what to do when the switch already
+/// shows on, then "Ask for permission" and "Open Accessibility settings" (System Settings opened
+/// on that page through NSWorkspace). The paste-blocked banner shows this when "Fix…" opens it;
+/// Settings → General, About and the welcome call it as it is.
 pub fn paste_permission_row(ui: &mut egui::Ui) {
+    use crate::widgets::{Kind, StatusKind, button, button_icon, status};
     if platform::can_paste() {
-        ui.horizontal(|ui| {
-            let ok = crate::theme::pal(ui.ctx()).success;
-            crate::icons::show(ui, crate::icons::Icon::Check, 14.0, ok);
-            ui.colored_label(ok, crate::i18n::t("Allowed to paste into other apps"));
-        });
+        status(ui, StatusKind::Success, crate::i18n::t("Allowed to paste into other apps"));
+        return;
+    }
+    let who = platform::permission_app_name();
+    let msg = if who == "ClipCraft" {
+        crate::i18n::t("Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.").to_string()
     } else {
-        let who = platform::permission_app_name();
-        let msg = if who == "ClipCraft" {
-            crate::i18n::t("Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.").to_string()
-        } else {
-            crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
-        };
-        ui.colored_label(crate::theme::pal(ui.ctx()).temp, msg);
+        crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
+    };
+    let pal = crate::theme::pal(ui.ctx());
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.add(egui::Label::new(RichText::new(msg).font(crate::theme::font_at(ui.ctx(), crate::theme::Step::Label, crate::theme::Weight::Regular)).color(pal.text_primary)).wrap());
+        paste_permission_hints(ui, &who);
         ui.horizontal_wrapped(|ui| {
-            if crate::theme::ghost_button(ui, "Ask for permission", false).clicked() {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            if button(ui, Kind::Secondary, "Ask for permission").clicked() {
                 platform::ask_paste_permission();
             }
-            if crate::theme::ghost_button(ui, "Open Accessibility settings", false).clicked() {
-                if !platform::open_paste_permission_settings() {
-                    crate::toast::queue_error(ui.ctx(), crate::toast::settings_open_failed());
-                }
+            if button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::External), "Open Accessibility settings").clicked() && !platform::open_paste_permission_settings() {
+                crate::toast::queue_error(ui.ctx(), crate::toast::settings_open_failed());
             }
         });
-        paste_permission_hints(ui, &who);
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
-    }
+    });
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
 }
 
 /// The small print under "Not allowed to paste yet": restart after switching it on, and what
 /// to do when the switch already shows on. macOS keeps the switch of an earlier build of the
 /// app that it no longer matches to this one, so the old entry has to go first.
 pub fn paste_permission_hints(ui: &mut egui::Ui, who: &str) {
-    let weak = ui.visuals().weak_text_color();
-    ui.add(egui::Label::new(RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again.")).size(12.0).color(weak)).wrap());
+    let pal = crate::theme::pal(ui.ctx());
+    let font = crate::theme::font_at(ui.ctx(), crate::theme::Step::Label, crate::theme::Weight::Regular);
+    ui.add(egui::Label::new(RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again.")).font(font.clone()).color(pal.text_secondary)).wrap());
     if who == "ClipCraft" {
-        ui.add(
-            egui::Label::new(
-                RichText::new(crate::i18n::t("If it's already on, remove ClipCraft from the list with −, then press Ask for permission again."))
-                    .size(12.0)
-                    .color(weak),
-            )
-            .wrap(),
-        );
+        ui.add(egui::Label::new(RichText::new(crate::i18n::t("If it's already on, remove ClipCraft from the list with −, then press Ask for permission again.")).font(font).color(pal.text_secondary)).wrap());
     }
 }
 
@@ -266,21 +307,18 @@ fn title_up_to(c: &Clip, st: &store::Settings, revealed: bool, names: &std::coll
     }
 }
 
-pub fn ago(t: u64) -> String {
+/// How long ago, in a row's 44-point time slot (spec §4.3): "now", "32 s", "2 min", "3 h",
+/// "1 d" (number, no-break space, unit).
+pub fn short_ago(t: u64) -> String {
     let d = now_secs().saturating_sub(t);
-    match d {
-        0..=9 => crate::i18n::t("just now").into(),
-        10..=59 => crate::i18n::tf("{}s ago", &[&d]),
-        60..=3599 => crate::i18n::tf("{} min ago", &[&(d / 60)]),
-        3600..=86_399 => crate::i18n::tf("{} h ago", &[&(d / 3600)]),
-        // Short in English for the History row ("3 d ago"); Portuguese needs "há 1 dia" / "há 3
-        // dias", so one day has its own entry (#40).
-        _ => {
-            let n = d / 86_400;
-            let template = if n == 1 { crate::i18n::tc("one", "{} d ago") } else { crate::i18n::t("{} d ago") };
-            template.replacen("{}", &n.to_string(), 1)
-        }
-    }
+    let s = match d {
+        0..=9 => return crate::i18n::t("now").to_string(),
+        10..=59 => crate::i18n::tf("{} s", &[&d]),
+        60..=3599 => crate::i18n::tf("{} min", &[&(d / 60)]),
+        3600..=86_399 => crate::i18n::tf("{} h", &[&(d / 3600)]),
+        _ => crate::i18n::tf("{} d", &[&(d / 86_400)]),
+    };
+    s.replacen(' ', "\u{a0}", 1)
 }
 
 /// The time a temporary item has left, beside its ring in the list (#39): "40 s", "12 min",
@@ -545,17 +583,22 @@ pub fn add_demo_items(s: &mut Store, n: usize) {
 #[cfg(test)]
 mod tests {
 
+    /// The row's time slot, short and in the person's language (spec §4.3): "now", "32 s",
+    /// "2 min", "3 h", "1 d", the number and its unit held together by a no-break space.
     #[test]
-    fn days_ago_in_both_languages() {
+    fn row_times_are_short_in_both_languages() {
         use crate::i18n::{Language, set_language};
         let now = crate::store::now_secs();
         set_language(Language::English);
-        assert_eq!(super::ago(now - 86_400 - 5), "1 d ago");
-        assert_eq!(super::ago(now - 3 * 86_400 - 5), "3 d ago");
+        assert_eq!(super::short_ago(now), "now");
+        assert_eq!(super::short_ago(now - 32), "32\u{a0}s");
+        assert_eq!(super::short_ago(now - 150), "2\u{a0}min");
+        assert_eq!(super::short_ago(now - 3 * 3600 - 5), "3\u{a0}h");
+        assert_eq!(super::short_ago(now - 86_400 - 5), "1\u{a0}d");
         set_language(Language::Portuguese);
-        assert_eq!(super::ago(now - 86_400 - 5), "há 1 dia");
-        assert_eq!(super::ago(now - 3 * 86_400 - 5), "há 3 dias");
-        assert_eq!(super::ago(now - 32), "há 32 s");
+        assert_eq!(super::short_ago(now), "agora");
+        assert_eq!(super::short_ago(now - 32), "32\u{a0}s");
+        assert_eq!(super::short_ago(now - 3 * 86_400 - 5), "3\u{a0}d");
         set_language(Language::English);
     }
     use eframe::egui;
@@ -657,22 +700,82 @@ mod tests {
         }
     }
 
-    /// One frame of a dialog with a Cancel button that should be the safe default.
-    fn frame(ctx: &egui::Context, input: egui::RawInput) -> bool {
-        let id = egui::Id::unique("test-dialog");
-        let mut cancelled = false;
+    /// One frame of "Clear history?" as `clear_dialog` draws it. Returns what was pressed and
+    /// the name of the button that has the keyboard focus.
+    fn clear_frame(ctx: &egui::Context, input: egui::RawInput) -> (Option<super::ClearChoice>, Option<String>) {
+        let id = egui::Id::unique("test-clear-dialog");
+        let mut choice = None;
         let mut out = ctx.run_ui(input, |ui| {
-            egui::Modal::new(id).show(ui.ctx(), |ui| {
-                // As `clear_dialog` draws its buttons (the confirm comes before or after Cancel
-                // by system; Cancel keeps the focus either way).
-                let b = crate::widgets::dialog_buttons(ui, "Cancel", "Keep pinned, clear the rest", crate::widgets::Kind::DangerFill, Some(("Clear everything", crate::widgets::Kind::Danger)));
-                super::focus_once(ui, id, &b.cancel);
-                cancelled = b.cancel.clicked();
-                assert!(!b.confirm.clicked() && !b.extra.unwrap().clicked(), "Enter presses only Cancel");
-            });
+            egui::Modal::new(id).show(ui.ctx(), |ui| choice = super::clear_dialog_body(ui, true, id));
         });
         out.textures_delta.clear();
-        cancelled
+        let focused = out.platform_output.accesskit_update.take().and_then(|u| {
+            let focus = u.focus;
+            u.nodes.into_iter().find(|(nid, _)| *nid == focus).and_then(|(_, n)| n.label().map(str::to_string))
+        });
+        (choice, focused)
+    }
+
+    fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::RawInput {
+        egui::RawInput { events: vec![egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() }
+    }
+
+    /// Cancel is the safe default: Enter presses it, and nothing else, whichever side of the
+    /// confirm this system puts it.
+    #[test]
+    fn enter_in_a_dialog_presses_cancel() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = crate::theme::a11y_check::context();
+        clear_frame(&ctx, egui::RawInput::default());
+        let (choice, focused) = clear_frame(&ctx, egui::RawInput::default());
+        assert_eq!(choice, None);
+        assert_eq!(focused.as_deref(), Some("Cancel"));
+        let (choice, _) = clear_frame(&ctx, key(egui::Key::Enter, egui::Modifiers::NONE));
+        assert_eq!(choice, Some(super::ClearChoice::Cancel), "Enter presses only Cancel");
+    }
+
+    /// Tab from the focused Cancel goes to "Keep pinned, clear the rest", then "Clear everything",
+    /// then back to Cancel; Shift-Tab walks back. Before, the buttons were made left to right, so
+    /// Tab from Cancel (on macOS) wrapped round to "Clear everything", the most destructive one.
+    #[test]
+    fn clear_dialog_tab_order_is_safe() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = crate::theme::a11y_check::context();
+        clear_frame(&ctx, egui::RawInput::default());
+        assert_eq!(clear_frame(&ctx, egui::RawInput::default()).1.as_deref(), Some("Cancel"));
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            clear_frame(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE));
+            let (choice, focused) = clear_frame(&ctx, egui::RawInput::default());
+            assert_eq!(choice, None, "Tab presses nothing");
+            order.push(focused.unwrap_or_default());
+        }
+        assert_eq!(order, ["Keep pinned, clear the rest", "Clear everything", "Cancel"]);
+        clear_frame(&ctx, key(egui::Key::Tab, egui::Modifiers::SHIFT));
+        assert_eq!(clear_frame(&ctx, egui::RawInput::default()).1.as_deref(), Some("Clear everything"), "Shift-Tab from Cancel reaches it last of all, not first");
+    }
+
+    /// Spec §7.4 `dialog_buttons_fit`: "Clear history?"'s three buttons fit its row in English
+    /// and in Portuguese (`07-11`, the tightest dialog), at 480 points.
+    #[test]
+    fn dialog_buttons_fit() {
+        use crate::i18n::{Language, set_language};
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        crate::theme::apply_style(&ctx);
+        for lang in [Language::English, Language::Portuguese] {
+            set_language(lang);
+            let mut got = (0.0, 0.0);
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let (c, f, e) = super::CLEAR_BUTTONS;
+                got = (crate::widgets::dialog_buttons_width(ui, c, f, Some(e)), super::clear_dialog_width(ui));
+            });
+            out.textures_delta.clear();
+            let (buttons, width) = got;
+            assert_eq!(width, crate::theme::tok::DIALOG_W_FORM, "{lang:?}: the dialog keeps its 480 points");
+            assert!(buttons <= width - 40.0, "{lang:?}: {buttons} points of buttons in {width}");
+        }
+        set_language(Language::English);
     }
 
     /// #36: one header for every section, 24 points high (Slate), and a folding part that shows its
@@ -706,15 +809,4 @@ mod tests {
         assert_eq!(closed, Some(1));
     }
 
-    #[test]
-    fn enter_in_a_dialog_presses_cancel() {
-        let ctx = egui::Context::default();
-        assert!(!frame(&ctx, egui::RawInput::default()));
-        assert!(!frame(&ctx, egui::RawInput::default()));
-        let enter = egui::RawInput {
-            events: vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
-            ..Default::default()
-        };
-        assert!(frame(&ctx, enter));
-    }
 }

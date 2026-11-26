@@ -6,6 +6,7 @@ mod app_icon;
 mod app_picker;
 mod code;
 mod db;
+mod detail;
 mod fonts;
 mod i18n;
 mod i18n_pt;

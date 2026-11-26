@@ -715,30 +715,45 @@ pub fn cancel_first(os: th::Os) -> bool {
     matches!(os, th::Os::Mac | th::Os::Gnome)
 }
 
+/// The width `button` takes for `text` (translated here), with no icon.
+pub fn button_width(ui: &Ui, text: &str) -> f32 {
+    let g = galley(ui, crate::i18n::t(text), font(ui, Step::Body, Weight::Medium));
+    (12.0 + g.size().x + 12.0).max(tok::CONTROL_H)
+}
+
+/// The width `dialog_buttons` needs for its row, gaps included.
+pub fn dialog_buttons_width(ui: &Ui, cancel: &str, confirm: &str, extra_left: Option<&str>) -> f32 {
+    let main = button_width(ui, cancel) + 8.0 + button_width(ui, confirm);
+    match extra_left {
+        Some(e) => button_width(ui, e) + 16.0 + main,
+        None => main,
+    }
+}
+
 /// A dialog's button row: right-aligned, 8 apart, Cancel (Secondary) and the confirm (`confirm_kind`:
 /// Primary, or DangerFill when destructive) in this system's order, and an optional third action
 /// at the far left. Texts are translated. Cancel is the safe default: the caller gives it the
 /// focus (`views::focus_once`).
+///
+/// Tab walks them safest first, whatever their places: Cancel, then the confirm, then the third
+/// action. Tab from the focused Cancel never jumps to the far-left action (before, the row was
+/// laid out left to right, so the third action came right after Cancel when Tab wrapped round).
 pub fn dialog_buttons(ui: &mut Ui, cancel: &str, confirm: &str, confirm_kind: Kind, extra_left: Option<(&str, Kind)>) -> DialogButtons {
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let extra = extra_left.map(|(text, kind)| button(ui, kind, text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Right to left: the last button of the row comes first.
-            if cancel_first(th::os()) {
-                let confirm = button(ui, confirm_kind, confirm);
-                let cancel = button(ui, Kind::Secondary, cancel);
-                DialogButtons { cancel, confirm, extra }
-            } else {
-                let cancel = button(ui, Kind::Secondary, cancel);
-                let confirm = button(ui, confirm_kind, confirm);
-                DialogButtons { cancel, confirm, extra }
-            }
-        })
-        .inner
-    })
-    .inner
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
+    let (cw, fw) = (button_width(ui, cancel), button_width(ui, confirm));
+    let ew = extra_left.map_or(0.0, |(text, _)| button_width(ui, text));
+    // Places, right to left: the system's order for the two main buttons, the third at the far
+    // left.
+    let right = row.right();
+    let (cancel_x, confirm_x) = if cancel_first(th::os()) { (right - fw - 8.0 - cw, right - fw) } else { (right - cw, right - cw - 8.0 - fw) };
+    let at = |x: f32, w: f32| Rect::from_min_size(pos2(x, row.top()), vec2(w, tok::CONTROL_H));
+    let mut put = |rect: Rect, kind: Kind, text: &str| ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| button(ui, kind, text)).inner;
+    // Made (so reached by Tab) safest first.
+    let cancel = put(at(cancel_x, cw), Kind::Secondary, cancel);
+    let confirm = put(at(confirm_x, fw), confirm_kind, confirm);
+    let extra = extra_left.map(|(text, kind)| put(at(row.left(), ew), kind, text));
+    DialogButtons { cancel, confirm, extra }
 }
 
 /// A pop-over's card: as a dialog's, padding 16.
@@ -1131,6 +1146,19 @@ pub struct RowSpec<'a> {
 /// [badge] [pin 12] [time 44]`, `ROW_H` × density high, `selected` (opaque) when selected, `hover`
 /// on hover, a 3 × 16 `accent_fill` bar at x = 4 when selected. Read by its title.
 pub fn list_row(ui: &mut Ui, row: &RowSpec) -> Response {
+    list_row_named(ui, row, row.title)
+}
+
+/// Where `list_row` draws the 24-point kind tile of a row drawn in `rect` (for a thumbnail or a
+/// colour swatch drawn over it).
+pub fn row_tile_rect(rect: Rect) -> Rect {
+    let x = rect.left() + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W + 8.0;
+    Rect::from_min_size(pos2(x, rect.center().y - tok::TILE / 2.0), Vec2::splat(tok::TILE))
+}
+
+/// `list_row`, read by `name` instead of its title: "Hidden item" for a masked item, whose title
+/// (even masked) is never read out (spec §7.1).
+pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
     let pal = th::pal(ui.ctx());
     let h = (tok::ROW_H * th::density(ui.ctx())).max(tok::CONTROL_H);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
@@ -1155,7 +1183,7 @@ pub fn list_row(ui: &mut Ui, row: &RowSpec) -> Response {
         p.text(pos2(x + tok::ROW_INDEX_W, cy), Align2::RIGHT_CENTER, i.to_string(), caption.clone(), pal.text_tertiary);
     }
     x += tok::ROW_INDEX_W + 8.0;
-    kind_tile(&p, Rect::from_min_size(pos2(x, cy - tok::TILE / 2.0), Vec2::splat(tok::TILE)), row.icon, row.tile);
+    kind_tile(&p, row_tile_rect(rect), row.icon, row.tile);
     x += tok::TILE + 8.0;
     // From the right: time 44, pin 12, badge.
     let time_left = rect.right() - 8.0 - tok::ROW_TIME_W;
@@ -1187,7 +1215,7 @@ pub fn list_row(ui: &mut Ui, row: &RowSpec) -> Response {
     if row.masked {
         th::text_elided(&p, pos2(tr.right() + 8.0, cy), Align2::LEFT_CENTER, "••••••", body, pal.text_tertiary, title_right - tr.right() - 8.0);
     }
-    finish(ui, &resp, rect, r, egui::Role::ListItem, row.title, Some(row.selected));
+    finish(ui, &resp, rect, r, egui::Role::ListItem, name, Some(row.selected));
     resp
 }
 
