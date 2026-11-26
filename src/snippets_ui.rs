@@ -625,6 +625,10 @@ impl ShelfApp {
         Some(match crate::importer::read_snippets_file(&path) {
             Ok(found) => {
                 let r = crate::importer::merge_folders(&mut self.store.lock().unwrap(), found, into.map(|f| f.id));
+                // The shortcuts that came with the file work at once (none of them is taken).
+                if r.snippets > 0 || r.new_folders > 0 {
+                    self.apply_hotkeys();
+                }
                 (ToastKind::Success, crate::importer::imported_message(r, into.map(|f| f.name.as_str())), None)
             }
             Err(e) => (ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e)),

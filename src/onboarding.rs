@@ -361,6 +361,7 @@ impl ShelfApp {
                 match importer::read_snippets_file(&path) {
                     Ok(folders) => {
                         let r = importer::merge_folders(&mut self.store.lock().unwrap(), folders, None);
+                        self.apply_hotkeys();
                         wl.message = Some(Ok(importer::imported_message(r, None)));
                     }
                     Err(e) => wl.message = Some(Err(e)),
