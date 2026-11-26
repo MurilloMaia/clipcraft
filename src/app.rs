@@ -802,12 +802,23 @@ impl ShelfApp {
                 Ok("reset") => {
                     app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Settings, confirm: String::new() });
                 }
+                // Slate P6: the settings and welcome dialogs.
+                Ok(d @ ("lower" | "old-items")) => {
+                    app.tab = Tab::Settings;
+                    app.open_lowering_demo(&ctx, d == "old-items");
+                }
+                Ok("still-running") => app.close_hint = true,
+                Ok("reset-everything") => {
+                    app.reset_dialog = Some(crate::onboarding::ResetDialog { level: crate::onboarding::ResetLevel::Everything, confirm: String::new() });
+                }
                 Ok("secret") => match app.selected {
                     Some(id) if store.lock().unwrap().clips.iter().any(|c| c.id == id && c.text().is_some()) => app.save_clip_to_secrets(id),
                     _ => app.open_secret_dialog(None, "", ""),
                 },
                 _ => {}
             }
+            // Slate P6: CLIPCRAFT_WELCOME_PAGE=1|2|3 and CLIPCRAFT_OPEN_POPOVER=type-shortcut.
+            crate::onboarding::apply_welcome_hooks(&mut app, &ctx, |k| std::env::var(k).ok());
             // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
             // that update-check state, with no network (#74).
             if let Some(st) = std::env::var("CLIPCRAFT_UPDATE").ok().as_deref().and_then(crate::update::demo_state) {
