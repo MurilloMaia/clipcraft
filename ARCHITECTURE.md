@@ -162,8 +162,16 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
 - **`history.db`.** The history in SQLite (`rusqlite` with bundled SQLite, WAL journal). Each
   item is a row with a `rank` for its place in the list. `HistoryDb::sync` remembers a hash of
   each row as last written, so a new copy writes one row instead of the whole history. An older
-  `history.json` is moved into the database once and kept as `history.json.migrated`. If the
-  database can't be opened, the store falls back to `history.json`.
+  `history.json` is moved into an empty database once and kept as `history.json.migrated`.
+  A `history.db` that is there but can't be opened (no permission, not a database, locked), or
+  can't be read to the end (`HistoryDb::load` fails on any bad row: an SQLite error, a value of
+  the wrong type, JSON that isn't an item, a row keyed by another id than its item's), is
+  listed in `Store::unreadable` like the JSON files below. `Store::db` stays None: the
+  session keeps its history in memory, nothing is written to the file, and no `history.json`
+  is written in its place (`Store::save` never writes one). The file isn't renamed either, so
+  it is used again as soon as it reads, with nothing lost (#135). A `history.db` that isn't
+  there is made new. The next id is always above every stored id, so a new item can't take a
+  stored row's id.
 - **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
   is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
   keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the

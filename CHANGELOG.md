@@ -26,6 +26,13 @@ the installers and attaches them to a draft release on GitHub for review.
   The same goes for `fingerprint.key`: an unreadable one is no longer replaced, and the saved
   fingerprints of your secrets are kept, so copies of them are recognized again once the file
   can be read.
+- **A history ClipCraft can't read is no longer shown as empty or written over.** If
+  `history.db` is there but can't be opened (no permission, a damaged file, locked by another
+  program) or can't be read to the end, ClipCraft now says once that it couldn't read it, keeps
+  that session's history in memory only, and leaves the file exactly as it is. Before, the
+  history looked empty with no notice, a stray `history.json` was written next to it, and a
+  part-read database could have new items written over rows it still held. A missing
+  `history.db` is still made new. (#135)
 - **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
   environment could change a normal session: open another screen, switch to Portuguese, or
   (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without
