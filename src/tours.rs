@@ -30,6 +30,10 @@ use std::collections::BTreeMap;
 /// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
 pub const CATALOGUE_REV: u32 = 1;
 
+/// After this many Not nows (or ×), a tour is never offered again (§3.6, Q7). It stays in the
+/// hub.
+pub const OFFER_IGNORES: u8 = 2;
+
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
 #[allow(
@@ -162,25 +166,70 @@ pub enum SandboxKind {
     Real,
 }
 
-#[allow(
-    dead_code,
-    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
-)]
-/// What first shows a tour's contextual offer (§3.6). The app maps each to the moment it
-/// happens (T6).
+/// What first shows a tour's contextual offer (§3.6). A tour plugs into the offers by naming
+/// its trigger ([`Tour::offer_on`]); the app (`tour_offer.rs`) says which triggers hold each
+/// frame, and [`offer_now`] picks the offer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trigger {
-    /// A screen or a Settings section is opened.
+    /// A screen or a Settings section is open.
     TabOpened(Tab),
     SectionOpened(Section),
-    /// The first temporary item appears.
+    /// History shows a temporary item.
     FirstTemporary,
-    /// The first picture appears.
+    /// History shows a picture.
     FirstPicture,
-    /// The pop-up opens for the first time without the welcome tour done.
+    /// The pop-up was opened in this run, and the full window is back (the card is drawn
+    /// there). Offered only while the welcome tour isn't done.
     FirstPopup,
-    /// The window is closed for the first time.
+    /// The window is closed for the first time: not a card, but "Show me how it works" in
+    /// "ClipCraft is still running".
     FirstClose,
+    /// The history can't be read: not a card, but "What happened?" on the Start fresh banner,
+    /// there whenever the banner is (not a timed offer).
+    Unreadable,
+}
+
+impl Trigger {
+    /// Is it offered with the offer card? The first close and an unreadable history have
+    /// their own places, in the dialog and the banner they come with.
+    pub fn is_card(self) -> bool {
+        !matches!(self, Trigger::FirstClose | Trigger::Unreadable)
+    }
+}
+
+/// One run of the app's offers (§3.6, Q7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OfferRun {
+    /// An offer card was shown in this run: a second trigger waits for the next run.
+    pub shown: bool,
+    /// The welcome tour was left unfinished before this run started: it is offered once more
+    /// in this run (§3.8), never in the run it was left in.
+    pub welcome_left: bool,
+}
+
+/// The offer card to show now, if any (§3.6): none once one was shown in this run (Q7), none
+/// while the app isn't `quiet` (a tour running, a dialog, menu or pop-over open, the pop-up
+/// showing, the window without the focus), else the first tour of `tours` (the §2.1 rank)
+/// whose trigger is among those `seen` now and that [`ToursState::may_offer`] allows. The
+/// welcome tour has no trigger: it comes at the start of a run, once ([`OfferRun`]).
+pub fn offer_now(
+    state: &ToursState,
+    run: OfferRun,
+    tours: &[&'static Tour],
+    seen: &[Trigger],
+    quiet: bool,
+) -> Option<&'static Tour> {
+    if run.shown || !quiet {
+        return None;
+    }
+    tours.iter().copied().find(|t| {
+        let now = if t.id == TourId::Welcome {
+            run.welcome_left
+        } else {
+            t.offer_on.is_some_and(|x| x.is_card() && seen.contains(&x))
+        };
+        now && state.may_offer(t)
+    })
 }
 
 /// A tour: a short, ordered list of steps about one flow.
@@ -192,11 +241,8 @@ pub struct Tour {
     /// The catalogue revision it appeared or was last rewritten in (§8.3).
     pub rev: u32,
     pub sandbox: SandboxKind,
-    #[allow(
-        dead_code,
-        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
-    )]
-    /// The contextual offer's trigger, if it has one (§3.6).
+    /// The contextual offer's trigger, if it has one (§3.6). Naming it is all a tour does to
+    /// be offered: the rules are [`ToursState::may_offer`] and [`offer_now`].
     pub offer_on: Option<Trigger>,
     pub steps: &'static [Step],
 }
@@ -1008,6 +1054,15 @@ pub struct TourRecord {
     pub at: u64,
     /// Contextual offers dismissed with Not now or × (§3.6). Two means no more offers.
     pub offers_ignored: u8,
+    /// Contextual offers shown, answered or not (§3.6). The welcome tour, left unfinished, is
+    /// offered once more only (§3.8): once this is 1, it isn't offered again. Not written
+    /// while 0, so a record that never had an offer reads back as it was written.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub offers_shown: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1083,17 +1138,21 @@ impl ToursState {
             .unwrap_or_default()
     }
 
-    /// Writes `tour`'s progress, keeping its count of ignored offers. Replaces a record this
-    /// build couldn't read, which only the person's own start, leave, skip or finish does.
+    /// Writes `tour`'s progress, keeping its counts of offers. Replaces a record this build
+    /// couldn't read, which only the person's own start, leave, skip or finish does.
     pub fn set_progress(&mut self, tour: &Tour, progress: Progress, now: u64) {
-        let offers_ignored = match self.records.get(tour.key()) {
-            Some(Slot::Known(r)) => r.offers_ignored,
-            Some(Slot::Raw(v)) => v
-                .get("offers_ignored")
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|n| u8::try_from(n).ok())
-                .unwrap_or(0),
-            None => 0,
+        let (offers_ignored, offers_shown) = match self.records.get(tour.key()) {
+            Some(Slot::Known(r)) => (r.offers_ignored, r.offers_shown),
+            Some(Slot::Raw(v)) => {
+                let count = |field: &str| {
+                    v.get(field)
+                        .and_then(serde_json::Value::as_u64)
+                        .and_then(|n| u8::try_from(n).ok())
+                        .unwrap_or(0)
+                };
+                (count("offers_ignored"), count("offers_shown"))
+            }
+            None => (0, 0),
         };
         self.records.insert(
             tour.key().to_string(),
@@ -1102,6 +1161,7 @@ impl ToursState {
                 rev: tour.rev,
                 at: now,
                 offers_ignored,
+                offers_shown,
             }),
         );
     }
@@ -1201,17 +1261,86 @@ impl ToursState {
         })
     }
 
-    /// Is the welcome tour, left unfinished, to be offered once more (§3.8)? At the start of a
-    /// run of the app, as an offer card (T6 draws it): only on a new install (§8.3: a rewritten
-    /// welcome is never pushed to existing users), with offers on, while it is in progress, and
-    /// only until an offer of it was turned down (Not now or ×). It never starts by itself
-    /// (Q1). The offer card that shows it comes with T6 (#158).
+    /// Is the welcome tour, left unfinished, to be offered once more (§3.8)? As an offer card at
+    /// the start of a run of the app ([`OfferRun::welcome_left`]): only on a new install (§8.3:
+    /// a rewritten welcome is never pushed to existing users), with offers on, while it is in
+    /// progress, and **once**: an offer of it that was shown, answered or not, ends it, as a
+    /// Not now or × does. It never starts by itself (Q1), and the hub always has it.
     pub fn offer_welcome_again(&self) -> bool {
         self.offers
             && self.start_rev == Some(0)
             && self.record(TourId::Welcome).is_some_and(|r| {
-                matches!(r.progress, Progress::InProgress { .. }) && r.offers_ignored == 0
+                matches!(r.progress, Progress::InProgress { .. })
+                    && r.offers_ignored == 0
+                    && r.offers_shown == 0
             })
+    }
+
+    /// May `tour`'s contextual offer be shown (§3.6, Q7, Q12, §8.3), this run's limit aside
+    /// ([`offer_now`])? Offers are on, and:
+    /// * the welcome tour: as [`ToursState::offer_welcome_again`] says;
+    /// * any other: it has a trigger; it is newer than this install's start (people who used
+    ///   ClipCraft before a tour existed are never offered it, Q12); it was never started (a
+    ///   Done or Skipped tour is never offered again, even rewritten: the hub shows it as
+    ///   Updated); it was turned down fewer than [`OFFER_IGNORES`] times (Q7); and its record
+    ///   isn't one a later build wrote, which this one can't read. The pop-up's offer also
+    ///   needs the welcome tour not done (§3.6).
+    pub fn may_offer(&self, tour: &Tour) -> bool {
+        if !self.offers {
+            return false;
+        }
+        if tour.id == TourId::Welcome {
+            return self.offer_welcome_again();
+        }
+        let Some(trigger) = tour.offer_on else {
+            return false;
+        };
+        let fresh = match self.records.get(tour.key()) {
+            None => true,
+            Some(Slot::Raw(_)) => false,
+            Some(Slot::Known(r)) => {
+                r.progress == Progress::NotStarted && r.offers_ignored < OFFER_IGNORES
+            }
+        };
+        fresh
+            && tour.rev > self.start_rev()
+            && (trigger != Trigger::FirstPopup || self.progress(TourId::Welcome) != Progress::Done)
+    }
+
+    /// `tour`'s offer card was shown (§3.6). True when that changed something, so the caller
+    /// saves (on the real store).
+    pub fn offer_shown(&mut self, tour: &Tour, now: u64) -> bool {
+        self.count_offer(tour, now, |r| {
+            r.offers_shown = r.offers_shown.saturating_add(1);
+        })
+    }
+
+    /// `tour`'s offer was turned down with Not now or × (§3.6): after [`OFFER_IGNORES`] of
+    /// those it is never offered again. True when that changed something.
+    pub fn offer_ignored(&mut self, tour: &Tour, now: u64) -> bool {
+        self.count_offer(tour, now, |r| {
+            r.offers_ignored = r.offers_ignored.saturating_add(1);
+        })
+    }
+
+    /// Counts an offer in `tour`'s record (a new one, not started, if it has none). A record
+    /// this build can't read is left as written: its tour isn't offered here anyway.
+    fn count_offer(&mut self, tour: &Tour, now: u64, count: impl FnOnce(&mut TourRecord)) -> bool {
+        let slot = self
+            .records
+            .entry(tour.key().to_string())
+            .or_insert_with(|| {
+                Slot::Known(TourRecord {
+                    rev: tour.rev,
+                    ..TourRecord::default()
+                })
+            });
+        let Slot::Known(r) = slot else {
+            return false;
+        };
+        count(r);
+        r.at = now;
+        true
     }
 
     /// The tours part after Restore factory settings (§8.1, Q8): kept for the lighter levels,
@@ -1709,6 +1838,249 @@ mod tests {
             !s.is_updated(&rewritten),
             "only Done or Skipped shows Updated"
         );
+    }
+
+    /// The same example for the offers (§8.3): Sync is offered to everyone the first time
+    /// its screen opens, the 0.7 tours only to those who installed with tours (Q12), and a
+    /// rewritten tour that was finished never again.
+    #[test]
+    fn new_tours_are_offered_and_old_ones_are_not_replayed() {
+        let old = Tour {
+            id: TourId::Pins,
+            rev: 1,
+            offer_on: Some(Trigger::TabOpened(Tab::History)),
+            ..TOUR
+        };
+        let sync = Tour {
+            id: TourId::Secrets,
+            rev: 2,
+            offer_on: Some(Trigger::TabOpened(Tab::Secrets)),
+            ..TOUR
+        };
+        let state = |start_rev| ToursState {
+            start_rev: Some(start_rev),
+            ..ToursState::default()
+        };
+        for (who, s, old_offered) in [
+            ("installed at 0.7", state(0), true),
+            ("upgraded into tours at 0.7", state(1), false),
+            ("a new 0.8 install", state(0), true),
+            (
+                "not set yet: counts as existing",
+                ToursState::default(),
+                false,
+            ),
+        ] {
+            assert_eq!(s.may_offer(&old), old_offered, "{who}: old tour");
+            assert!(s.may_offer(&sync), "{who}: Sync");
+        }
+        let mut s = state(0);
+        for p in [Progress::Done, Progress::Skipped] {
+            s.set_progress(&old, p, 1);
+            assert!(
+                !s.may_offer(&Tour { rev: 2, ..old }),
+                "rewritten: never replayed"
+            );
+        }
+    }
+
+    /// §9.2 `offers_follow_the_rules` (§3.6, Q7, Q12): an offer is off when offers are off,
+    /// once the tour started, after two Not nows, a second time in one run, while the app
+    /// isn't quiet (a dialog open), and for a tour at or below `start_rev`. The welcome tour,
+    /// left unfinished, is offered once more, once.
+    #[test]
+    fn offers_follow_the_rules() {
+        static SECRETS: Tour = Tour {
+            id: TourId::Secrets,
+            offer_on: Some(Trigger::TabOpened(Tab::Secrets)),
+            ..TOUR
+        };
+        static SNIPPETS: Tour = Tour {
+            id: TourId::Snippets,
+            offer_on: Some(Trigger::TabOpened(Tab::Snippets)),
+            ..TOUR
+        };
+        static POPUP: Tour = Tour {
+            id: TourId::Popup,
+            offer_on: Some(Trigger::FirstPopup),
+            ..TOUR
+        };
+        static TRAY: Tour = Tour {
+            id: TourId::Tray,
+            offer_on: Some(Trigger::FirstClose),
+            ..TOUR
+        };
+        static START_FRESH: Tour = Tour {
+            id: TourId::StartFresh,
+            offer_on: Some(Trigger::Unreadable),
+            ..TOUR
+        };
+        static WELCOME: Tour = Tour {
+            id: TourId::Welcome,
+            ..TOUR
+        };
+        let tours: [&'static Tour; 6] =
+            [&WELCOME, &POPUP, &SECRETS, &SNIPPETS, &TRAY, &START_FRESH];
+        let secrets = [Trigger::TabOpened(Tab::Secrets)];
+        let fresh = || ToursState {
+            start_rev: Some(0),
+            ..ToursState::default()
+        };
+        let run = OfferRun::default();
+        let offer = |s: &ToursState, run: OfferRun, seen: &[Trigger], quiet: bool| {
+            offer_now(s, run, &tours, seen, quiet).map(|t| t.id)
+        };
+
+        // A new install, the Secrets screen opened: Secrets is offered.
+        let mut s = fresh();
+        assert_eq!(offer(&s, run, &secrets, true), Some(TourId::Secrets));
+        // Only what was seen: nothing on History, and never a trigger that isn't a card.
+        assert_eq!(
+            offer(&s, run, &[Trigger::TabOpened(Tab::History)], true),
+            None
+        );
+        assert_eq!(
+            offer(&s, run, &[Trigger::FirstClose, Trigger::Unreadable], true),
+            None
+        );
+        // Not while the app isn't quiet (a dialog, a menu, a running tour).
+        assert_eq!(offer(&s, run, &secrets, false), None);
+        // At most one per run: a second trigger waits for the next run.
+        let shown = OfferRun { shown: true, ..run };
+        assert_eq!(
+            offer(&s, shown, &[Trigger::TabOpened(Tab::Snippets)], true),
+            None
+        );
+        assert_eq!(
+            offer(&s, run, &[Trigger::TabOpened(Tab::Snippets)], true),
+            Some(TourId::Snippets),
+            "next run"
+        );
+        // Several at once: the first in rank order.
+        assert_eq!(
+            offer(
+                &s,
+                run,
+                &[Trigger::TabOpened(Tab::Snippets), secrets[0]],
+                true
+            ),
+            Some(TourId::Secrets)
+        );
+        // Offers off: none.
+        s.offers = false;
+        assert_eq!(offer(&s, run, &secrets, true), None);
+        s.offers = true;
+        // Two Not nows (or ×) and that tour is never offered again; another still is.
+        assert!(s.offer_ignored(&SECRETS, 5));
+        assert!(s.may_offer(&SECRETS), "one Not now");
+        assert!(
+            s.offer_shown(&SECRETS, 6),
+            "shown counts only for the welcome tour"
+        );
+        assert!(s.may_offer(&SECRETS));
+        assert!(s.offer_ignored(&SECRETS, 7));
+        assert!(!s.may_offer(&SECRETS), "two Not nows");
+        assert_eq!(offer(&s, run, &secrets, true), None);
+        assert!(s.may_offer(&SNIPPETS));
+        let r = s.record(TourId::Secrets).unwrap();
+        assert_eq!(
+            (r.offers_ignored, r.offers_shown, r.progress.clone()),
+            (2, 1, Progress::NotStarted)
+        );
+        // Started (from the offer, the hub or anywhere): no more offers, whatever it came to.
+        for p in [
+            Progress::InProgress { step: "pin".into() },
+            Progress::Done,
+            Progress::Skipped,
+        ] {
+            let mut s = fresh();
+            s.set_progress(&SNIPPETS, p.clone(), 1);
+            assert!(!s.may_offer(&SNIPPETS), "{p:?}");
+        }
+        // Starting keeps the counts.
+        let mut s = fresh();
+        s.offer_ignored(&SNIPPETS, 1);
+        s.started(&SNIPPETS, 2);
+        assert_eq!(s.record(TourId::Snippets).unwrap().offers_ignored, 1);
+        // Q12: an install from before tours (start_rev = CATALOGUE_REV) gets no offer for a
+        // tour at or below it; nor does one whose start isn't set yet.
+        for s in [
+            ToursState {
+                start_rev: Some(1),
+                ..ToursState::default()
+            },
+            ToursState::default(),
+        ] {
+            assert_eq!(offer(&s, run, &secrets, true), None);
+        }
+        // A record a later build wrote, which this one can't read, isn't guessed at, nor
+        // written over by an offer.
+        let mut s = fresh();
+        let raw = serde_json::json!({ "progress": { "state": "from-the-future" } });
+        s.records.insert("secrets".into(), Slot::Raw(raw.clone()));
+        assert!(!s.may_offer(&SECRETS));
+        assert!(!s.offer_ignored(&SECRETS, 1) && !s.offer_shown(&SECRETS, 1));
+        assert_eq!(s.records["secrets"], Slot::Raw(raw));
+        // The pop-up's offer: only while the welcome tour isn't done.
+        let mut s = fresh();
+        assert_eq!(
+            offer(&s, run, &[Trigger::FirstPopup], true),
+            Some(TourId::Popup)
+        );
+        s.set_progress(&WELCOME, Progress::Done, 1);
+        assert_eq!(offer(&s, run, &[Trigger::FirstPopup], true), None);
+        // The first close and an unreadable history aren't cards, but may be offered.
+        let s = fresh();
+        assert!(s.may_offer(&TRAY) && s.may_offer(&START_FRESH));
+        assert!(!s.may_offer(&TOUR), "no trigger, no offer");
+
+        // The welcome tour: offered once more, at the start of the run after it was left
+        // unfinished, whatever screen is open; once shown, answered or not, never again.
+        let mut s = fresh();
+        let left = OfferRun {
+            welcome_left: true,
+            ..run
+        };
+        assert_eq!(
+            offer(&s, left, &[], true),
+            None,
+            "not started: nothing to finish"
+        );
+        s.started(&WELCOME, 1);
+        assert!(s.offer_welcome_again());
+        assert_eq!(
+            offer(&s, run, &[], true),
+            None,
+            "not in the run it was left in"
+        );
+        assert_eq!(offer(&s, left, &[], true), Some(TourId::Welcome));
+        assert_eq!(
+            offer(&s, left, &secrets, true),
+            Some(TourId::Welcome),
+            "before the screen's own offer"
+        );
+        assert!(s.offer_shown(&WELCOME, 2));
+        assert!(!s.offer_welcome_again(), "shown once: never a third time");
+        assert_eq!(offer(&s, left, &[], true), None);
+        assert_eq!(
+            offer(&s, left, &secrets, true),
+            Some(TourId::Secrets),
+            "the welcome done with, the screen's offer comes"
+        );
+        // Resumed from that offer and left again: still not offered again.
+        s.set_progress(&WELCOME, Progress::InProgress { step: "pin".into() }, 3);
+        assert!(!s.offer_welcome_again());
+        // Only on a new install, and with offers on.
+        let mut existing = ToursState {
+            start_rev: Some(1),
+            ..ToursState::default()
+        };
+        existing.started(&WELCOME, 1);
+        assert!(!existing.offer_welcome_again());
+        let mut off = fresh();
+        off.started(&WELCOME, 1);
+        off.offers = false;
+        assert!(!off.offer_welcome_again());
     }
 
     #[test]

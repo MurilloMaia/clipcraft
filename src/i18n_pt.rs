@@ -2134,4 +2134,29 @@ pub const PT: &[(&str, &str)] = &[
     ("Reset", "Zerar"),
     ("Other help", "Mais ajuda"),
     ("Release notes", "Notas da versão"),
+    // Tours: contextual offers (docs/specs/tours.md §3.6, §7.2)
+    ("New here?", "Primeira vez aqui?"),
+    (
+        "Take a 1-minute tour of {}.",
+        "Faça um tour de 1 minuto por {}.",
+    ),
+    ("Start tour", "Começar o tour"),
+    ("Not now", "Agora não"),
+    ("Don't offer tours", "Não oferecer tours"),
+    (
+        "Tours are off. Find them in Settings → Help.",
+        "Tours desligados. Eles estão em Configurações → Ajuda.",
+    ),
+    ("Tour offer: {}", "Oferta de tour: {}"),
+    (
+        "Finish the welcome tour?",
+        "Terminar o tour de boas-vindas?",
+    ),
+    (
+        "You left it at step {} of {}. The rest takes about a minute.",
+        "Você parou no passo {} de {}. O resto leva cerca de um minuto.",
+    ),
+    ("Resume tour", "Retomar o tour"),
+    ("Show me how it works", "Mostre como funciona"),
+    ("What happened?", "O que aconteceu?"),
 ];

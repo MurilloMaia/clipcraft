@@ -413,6 +413,7 @@ impl ShelfApp {
     ///
     /// CLIPCRAFT_TOURS=<key>=done,<key>=skipped,<key>=<n>,<key>=new,<key>=updated seeds the
     /// hub's states first (`help_ui::seed`), and CLIPCRAFT_OPEN_TOUR=hub opens Settings → Help.
+    /// CLIPCRAFT_OPEN_TOUR=offer:<tour> shows that tour's offer card on its screen (§3.6).
     fn tour_hooks(&mut self, ctx: &egui::Context) {
         if let Some(spec) = crate::hooks::var("CLIPCRAFT_TOURS") {
             let mut s = self.real_store().lock_or_recover();
@@ -426,6 +427,16 @@ impl ShelfApp {
         };
         if value.trim() == "hub" {
             self.open_help();
+            return;
+        }
+        if let Some(key) = value.trim().strip_prefix("offer:") {
+            match crate::tour_catalogue::tours()
+                .into_iter()
+                .find(|t| t.key() == key.trim())
+            {
+                Some(tour) => self.offer_hook(tour),
+                None => eprintln!("CLIPCRAFT_OPEN_TOUR: no tour \"{}\" to offer", key.trim()),
+            }
             return;
         }
         let (key, step) = match value.split_once(':') {

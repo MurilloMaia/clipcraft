@@ -590,12 +590,19 @@ impl ShelfApp {
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
         let mut quit = false;
+        // The tour of closing and the tray, while it may be offered (docs/specs/tours.md §3.6).
+        let tour = self.first_close_offer();
+        let mut show_me = false;
         let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(tok::DIALOG_W_CONFIRM - 40.0);
             ui.spacing_mut().item_spacing.y = 12.0;
             th::dialog_title(ui, t("ClipCraft is still running"));
             body(ui, &text);
             small(ui, t("It keeps saving what you copy. To change this, see Settings → General → Window."));
+            if tour.is_some() {
+                // The third, quiet button.
+                show_me = w::text_button(ui, "Show me how it works", None).clicked();
+            }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -611,8 +618,15 @@ impl ShelfApp {
                 });
             });
         });
-        if resp.should_close() {
+        if resp.should_close() && !show_me {
             hide = true;
+        }
+        if let Some(tour) = tour.filter(|_| show_me) {
+            // The window stays: the tour starts by showing how closing it works.
+            self.dialogs.close_hint = false;
+            crate::views::forget_focus(ctx, modal_id);
+            self.start_tour(ctx, tour, None);
+            return;
         }
         if quit {
             self.dialogs.close_hint = false;

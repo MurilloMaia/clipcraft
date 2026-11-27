@@ -316,6 +316,7 @@ impl ShelfApp {
             tours: Default::default(),
             practice: None,
         };
+        app.start_offers();
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
         if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
@@ -963,6 +964,7 @@ impl eframe::App for ShelfApp {
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         self.tour_logic(&ctx);
+        self.offer_logic(&ctx);
         if self.popup.open.is_some() {
             self.shell.content_left = 0.0;
             self.shell.toast_column = None;
@@ -988,6 +990,7 @@ impl eframe::App for ShelfApp {
         self.sidebar(ui, mode);
         self.practice_banner(ui);
         let content = ui.available_rect_before_wrap();
+        self.shell.content = Some(content);
         self.shell.toast_column = None;
         match self.tab {
             Tab::History => self.history_tab(ui, &ctx),
@@ -1007,6 +1010,7 @@ impl eframe::App for ShelfApp {
         self.reset_ui(&ctx);
         self.close_hint_ui(&ctx);
         self.tour_overlay(&ctx);
+        self.offer_card(&ctx);
     }
 
     fn on_exit(&mut self) {

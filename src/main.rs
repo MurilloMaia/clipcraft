@@ -50,6 +50,7 @@ mod sync;
 mod theme;
 mod toast;
 mod tour_catalogue;
+mod tour_offer;
 mod tour_ui;
 mod tours;
 mod tray;

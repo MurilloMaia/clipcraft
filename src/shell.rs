@@ -32,6 +32,9 @@ pub(crate) struct ShellState {
     /// The list column of the screen drawn this frame (History's), where toasts are centred;
     /// None: the whole content area (spec §4.13).
     pub(crate) toast_column: Option<Rect>,
+    /// The content area of the full window this frame: right of the sidebar, under the
+    /// banners, above the status bar (the tour offer card sits in its corner).
+    pub(crate) content: Option<Rect>,
     /// The selection moved with the keyboard: the screen's list scrolls it into view this
     /// frame.
     pub(crate) scroll_to_sel: bool,

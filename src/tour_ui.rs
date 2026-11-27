@@ -412,9 +412,8 @@ pub fn catalogue(key: &str) -> Option<&'static Tour> {
     if key == tests::PRACTICE.key() {
         return Some(&tests::PRACTICE);
     }
-    crate::tour_catalogue::TOURS
-        .iter()
-        .copied()
+    crate::tour_catalogue::tours()
+        .into_iter()
         .chain([&DEMO])
         .find(|t| t.key() == key)
 }
@@ -633,12 +632,23 @@ pub(crate) struct ToursUi {
     placement: Option<Placement>,
     /// `theme::tour_dim` for the palette it was worked out for (§5.4: once per palette).
     dim: Option<(th::Pal, Color32)>,
+    /// The contextual offers (§3.6, `tour_offer.rs`). They last the whole run of the app, so a
+    /// tour ending keeps them (`clear_run`).
+    pub(crate) offers: crate::tour_offer::Offers,
 }
 
 impl ToursUi {
     /// Is a tour showing?
     pub(crate) fn active(&self) -> bool {
         self.run.is_some()
+    }
+
+    /// A run is over: back to the defaults, except the offers, which belong to the run of
+    /// the app (at most one offer per run, Q7).
+    fn clear_run(&mut self) {
+        let offers = std::mem::take(&mut self.offers);
+        *self = ToursUi::default();
+        self.offers = offers;
     }
 
     /// The app's action functions report what happened, whichever way it was done (§3.5).
@@ -875,7 +885,7 @@ impl ShelfApp {
         // As of the last frame too: egui drops the focus on a bare Esc before this frame's code.
         let had_focus = self.tours.card_focus || self.card_has_focus(ctx);
         let back = self.tours.back_focus.take();
-        self.tours = ToursUi::default();
+        self.tours.clear_run();
         // The run's own buttons recorded the outcome; practice mode only has to end.
         if self.practising() {
             self.leave_practice();
@@ -915,7 +925,7 @@ impl ShelfApp {
             return;
         };
         let Some(tour) = tour_of(run) else {
-            self.tours = ToursUi::default();
+            self.tours.clear_run();
             set_active(ctx, false);
             return;
         };
