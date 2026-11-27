@@ -15,8 +15,9 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// The scheme of the content hashes saved in `Clip.hash` (#127), written to `history.db`'s
-/// `meta` table (`hash_scheme`) and to `history.json`. Scheme 1 (0.6.0 and earlier, no marker)
+/// The scheme of the content hashes saved in `Clip.hash` (#127). In `history.db` it is schema
+/// version 2 (migration `rehash_rows` in `db.rs`); an old `history.json` has a `hash_scheme`
+/// field. Scheme 1 (0.6.0 and earlier, no marker)
 /// was `std`'s `DefaultHasher`, whose algorithm may change between Rust releases. Scheme 2 is
 /// SipHash-1-3 with zero keys from the `siphasher` crate, over the byte layout spelled out in
 /// [`content_hasher`]'s callers: a fixed algorithm, and the one `DefaultHasher` has used so far,
@@ -705,6 +706,9 @@ pub struct Store {
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
     pub unreadable: Vec<(&'static str, String)>,
+    /// history.db was saved by a newer ClipCraft (the reason, in the system's words): this
+    /// session keeps history in memory and never writes it (said in the start-up toast).
+    pub newer_history: Option<String>,
 }
 
 impl Store {
@@ -736,12 +740,13 @@ impl Store {
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
             unreadable: Vec::new(),
+            newer_history: None,
         }
     }
 
     /// `file` is there but couldn't be read (`e` is not NotFound): keep the defaults for this
     /// session and never write it.
-    fn note_unreadable(&mut self, file: &'static str, e: &std::io::Error) {
+    fn note_unreadable(&mut self, file: &'static str, e: &dyn std::fmt::Display) {
         eprintln!("{file} couldn't be read ({e}); it won't be saved over this session");
         self.unreadable.push((file, e.to_string()));
     }
@@ -787,66 +792,7 @@ impl Store {
                 }
                 Err(e) => s.note_unreadable("settings.json", &e),
             }
-            // History lives in SQLite (history.db). An older history.json is moved over once
-            // and then kept aside as history.json.migrated.
-            let old_json = dir.join("history.json");
-            match crate::db::HistoryDb::open(&dir.join("history.db")) {
-                Ok(mut db) => {
-                    if db.is_empty() && old_json.exists() {
-                        if let Ok(v) = std::fs::read(&old_json)
-                            .map_err(|_| ())
-                            .and_then(|b| serde_json::from_slice::<HistoryFile>(&b).map_err(|_| ()))
-                        {
-                            s.clips = v.clips;
-                            s.next_id = v.next_id.max(1);
-                            if v.hash_scheme < HASH_SCHEME {
-                                rehash_clips(&mut s.clips);
-                            }
-                            if db.sync(&s.clips, s.next_id).is_ok()
-                                && db.set_hash_scheme(HASH_SCHEME).is_ok()
-                            {
-                                let _ =
-                                    std::fs::rename(&old_json, dir.join("history.json.migrated"));
-                            }
-                        }
-                    } else if let Ok((clips, next_id)) = db.load() {
-                        s.clips = clips;
-                        s.next_id = next_id.max(1);
-                        if db.hash_scheme() < HASH_SCHEME {
-                            // Written by 0.6.0 or earlier: make the hashes again in the fixed
-                            // scheme, rewrite the rows that changed, then mark the database.
-                            rehash_clips(&mut s.clips);
-                            match db.sync(&s.clips, s.next_id) {
-                                Ok(_) => {
-                                    if let Err(e) = db.set_hash_scheme(HASH_SCHEME) {
-                                        eprintln!("could not mark the history's hashes: {e}");
-                                    }
-                                }
-                                Err(e) => eprintln!("could not update the history's hashes: {e}"),
-                            }
-                        }
-                    }
-                    s.db = Some(db);
-                }
-                Err(e) => {
-                    // Couldn't open the database: keep using the plain file.
-                    eprintln!("history database unavailable ({e}); using history.json");
-                    match read_or_set_aside(dir, "history.json", |b| {
-                        serde_json::from_slice::<HistoryFile>(b).ok()
-                    }) {
-                        Ok(Some(v)) => {
-                            s.clips = v.clips;
-                            s.next_id = v.next_id.max(1);
-                            if v.hash_scheme < HASH_SCHEME {
-                                rehash_clips(&mut s.clips);
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(e) => s.note_unreadable("history.json", &e),
-                    }
-                }
-            }
+            s.load_history(dir);
             // Starter snippets come in the computer's language.
             crate::i18n::set_language(s.settings.language);
             match read_or_set_aside(dir, "snippets.json", |b| serde_json::from_slice(b).ok()) {
@@ -876,6 +822,68 @@ impl Store {
             }
         }
         s
+    }
+
+    /// The history, from `dir/history.db` (SQLite). An older `history.json` is moved into an
+    /// empty database once and then kept as `history.json.migrated`.
+    ///
+    /// A `history.db` that is there but can't be opened (no permission, not a database, locked)
+    /// or can't be read to the end (an I/O error, a corrupt page, a bad row) is listed in
+    /// `unreadable` and left exactly as it is: `db` stays None, so this session keeps its
+    /// history in memory only and writes nothing, neither to the database nor a `history.json`
+    /// in its place. A database that isn't there is made new, as on a first start. One saved
+    /// by a newer ClipCraft (a schema version this build doesn't know) is treated the same way,
+    /// with its own sentence in the toast (`newer_history`).
+    fn load_history(&mut self, dir: &std::path::Path) {
+        let path = dir.join("history.db");
+        let old_json = dir.join("history.json");
+        // Was it there? If even that can't be told, it may be: treat it as there.
+        let existed = path.try_exists().unwrap_or(true);
+        let mut db = match crate::db::HistoryDb::open(&path) {
+            Ok(db) => db,
+            Err(e @ crate::db::OpenError::Newer { .. }) => {
+                // Saved by a newer ClipCraft: never migrated down nor written by this one.
+                eprintln!("{e}; history is kept in memory only");
+                self.newer_history = Some(e.to_string());
+                return;
+            }
+            Err(e) if existed => return self.note_unreadable("history.db", &e),
+            Err(e) => {
+                // Not there and can't be made (a read-only folder): nothing on disk to lose.
+                eprintln!("history.db couldn't be made ({e}); history is kept in memory only");
+                return;
+            }
+        };
+        let empty = match db.is_empty() {
+            Ok(empty) => empty,
+            Err(e) => return self.note_unreadable("history.db", &e),
+        };
+        if empty && old_json.exists() {
+            if let Some(v) = std::fs::read(&old_json)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<HistoryFile>(&b).ok())
+            {
+                self.clips = v.clips;
+                self.next_id = v.next_id.max(1);
+                if v.hash_scheme < HASH_SCHEME {
+                    rehash_clips(&mut self.clips);
+                }
+                if db.sync(&self.clips, self.next_id).is_ok() {
+                    let _ = std::fs::rename(&old_json, dir.join("history.json.migrated"));
+                }
+            }
+        } else {
+            // The schema (and the rows' hashes) were brought up to date by `open`.
+            match db.load() {
+                Ok((clips, next_id)) => {
+                    self.clips = clips;
+                    self.next_id = next_id.max(1);
+                }
+                // Part read: what is in the file isn't all known, so nothing is written to it.
+                Err(e) => return self.note_unreadable("history.db", &e),
+            }
+        }
+        self.db = Some(db);
     }
 
     /// "Export history…": saved text items as `[copied, text, pinned]`, with `copied` as
@@ -908,31 +916,16 @@ impl Store {
         self.dirty = false;
         let Some(dir) = &self.data_dir else { return };
         let _ = std::fs::create_dir_all(dir);
-        // Sensitive items live in memory only and are never written to disk.
-        let synced = match &mut self.db {
-            Some(db) => match db.sync(&self.clips, self.next_id) {
-                Ok(_) => true,
-                Err(e) => {
-                    eprintln!("could not save history: {e}");
-                    false
-                }
-            },
-            None => false,
-        };
-        // A file that couldn't be read at start is never written (see `unreadable`).
-        if !synced && self.may_write("history.json") {
-            let file = HistoryFile {
-                next_id: self.next_id,
-                clips: self
-                    .clips
-                    .iter()
-                    .filter(|c| c.sensitive.is_none())
-                    .cloned()
-                    .collect(),
-                hash_scheme: HASH_SCHEME,
-            };
-            write_json(&dir.join("history.json"), &file);
+        // Sensitive items live in memory only and are never written to disk. Without a
+        // database (history.db unreadable, or couldn't be made) the history stays in memory:
+        // no history.json is written in its place, as that would be taken into an empty
+        // database later as if it were an old history.
+        if let Some(db) = &mut self.db
+            && let Err(e) = db.sync(&self.clips, self.next_id)
+        {
+            eprintln!("could not save history: {e}");
         }
+        // A file that couldn't be read at start is never written (see `unreadable`).
         if self.may_write("snippets.json") {
             write_json(&dir.join("snippets.json"), &self.folders);
         }
@@ -2513,7 +2506,7 @@ mod tests {
         assert_eq!(saved[1]["fp"], serde_json::json!(893591495573735227u64));
         assert!(saved[1].get("fp_mac").is_none());
         let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
-        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         drop(db);
         drop(s);
 
@@ -2552,7 +2545,7 @@ mod tests {
         s.add_secret("PIN", "1234").unwrap();
         s.save();
         let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
-        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.join("secrets.json")).unwrap()).unwrap();
         assert!(
@@ -2680,7 +2673,8 @@ mod tests {
                 );
             }
             assert!(
-                crate::app::unreadable_note(&s.unreadable).is_some_and(|(m, _)| m.contains(file))
+                crate::app::unreadable_note(&s.unreadable, None)
+                    .is_some_and(|(m, _)| m.contains(file))
             );
             if file == "secrets.json" {
                 assert!(
@@ -2720,6 +2714,314 @@ mod tests {
             assert!(s.unreadable.is_empty());
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// A data folder with a history.db of `n` saved text items ("saved 0" … at the bottom),
+    /// written the way the app writes it; the connection is closed again.
+    fn history_db_with(name: &str, n: usize, text_len: usize) -> std::path::PathBuf {
+        let dir = test_dir(name);
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.settings.max_history = 10_000;
+        for i in 0..n {
+            s.add_text(format!("saved {i} {}", "x".repeat(text_len)));
+        }
+        s.touch();
+        s.save();
+        assert!(s.unreadable.is_empty());
+        drop(s);
+        dir
+    }
+
+    /// Load `dir` (whose history.db holds `content` and can't be fully read), make changes and
+    /// save twice: the session says history.db couldn't be read, keeps history in memory, and
+    /// leaves the file byte for byte, with nothing written in its place (#135).
+    fn assert_history_db_left_alone(dir: &std::path::Path, content: &[u8], what: &str) {
+        let before: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        let mut s = Store::load_from(Some(dir.to_path_buf()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(
+            s.unreadable.iter().any(|(f, _)| *f == "history.db"),
+            "{what}: {:?}",
+            s.unreadable
+        );
+        assert!(s.db.is_none(), "{what}: no database to write to");
+        assert!(
+            crate::app::unreadable_note(&s.unreadable, None)
+                .is_some_and(|(m, _)| m.contains("history.db")),
+            "{what}: the toast names history.db"
+        );
+        // History works in memory for the session.
+        s.add_text("a new copy".into());
+        s.add_text("another".into());
+        assert_eq!(s.clips[0].text(), Some("another"), "{what}");
+        let ids: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
+        assert_eq!(ids.len(), s.clips.len(), "{what}: ids are unique");
+        s.touch();
+        s.save();
+        s.save();
+        drop(s);
+
+        let mode = |m| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(
+                    dir.join("history.db"),
+                    std::fs::Permissions::from_mode(m),
+                );
+            }
+            let _ = m;
+        };
+        mode(0o644);
+        assert_eq!(
+            std::fs::read(dir.join("history.db")).unwrap(),
+            content,
+            "{what}: history.db untouched"
+        );
+        let after: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(!after.contains("history.json"), "{what}: {after:?}");
+        let new: Vec<&String> = after
+            .difference(&before)
+            .filter(|n| n.starts_with("history"))
+            .collect();
+        assert!(new.is_empty(), "{what}: nothing new next to it: {new:?}");
+    }
+
+    /// #135, case 1: a history.db that is there but can't be opened (mode 000).
+    #[cfg(unix)]
+    #[test]
+    fn a_history_db_without_permission_is_left_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = history_db_with("history-db-mode-000", 5, 0);
+        let path = dir.join("history.db");
+        let content = std::fs::read(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&path).is_ok() {
+            // Running as root (as in a container): mode 000 doesn't stop reading.
+            eprintln!("skipped: mode 000 is readable by this user (root?)");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        assert_history_db_left_alone(&dir, &content, "mode 000");
+        // Readable again: the next start has every saved item, and none of that session's.
+        let s = Store::load_from(Some(dir.clone()));
+        assert!(s.unreadable.is_empty());
+        assert!(s.db.is_some());
+        let texts: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
+        assert_eq!(texts.len(), 5);
+        assert!(texts.iter().all(|t| t.starts_with("saved ")), "{texts:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #135, case 1: a history.db of random bytes (not a database) is neither replaced nor
+    /// set aside.
+    #[test]
+    fn a_corrupt_history_db_is_left_alone() {
+        let dir = test_dir("history-db-corrupt");
+        // Fixed "random" bytes (an LCG), so a failure can be run again.
+        let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+        let content: Vec<u8> = (0..16_384)
+            .map(|_| {
+                x = x
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (x >> 33) as u8
+            })
+            .collect();
+        assert!(!content.starts_with(b"SQLite format 3\0"));
+        std::fs::write(dir.join("history.db"), &content).unwrap();
+        assert_history_db_left_alone(&dir, &content, "random bytes");
+        // Still unreadable on the next start, and still said.
+        let s = Store::load_from(Some(dir.clone()));
+        assert!(s.unreadable.iter().any(|(f, _)| *f == "history.db"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #135, case 2: a history.db that opens, but a row can't be read part way down the list
+    /// (here: a picture of the wrong type in `data`, which only a foreign writer could put
+    /// there). Nothing is written to it, so no new item can take a stored row's id.
+    #[test]
+    fn a_history_db_that_fails_mid_read_is_never_written() {
+        let dir = history_db_with("history-db-bad-row", 6, 0);
+        {
+            let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            let mid: i64 = conn
+                .query_row(
+                    "SELECT rank FROM clips ORDER BY rank DESC LIMIT 1 OFFSET 3",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            // Shift the bottom rows down to make room in the middle of the list.
+            conn.execute("UPDATE clips SET rank = rank - 10 WHERE rank < ?1", [mid])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO clips (id, rank, data) VALUES (900, ?1, x'00ff00ff')",
+                [mid - 5],
+            )
+            .unwrap();
+        }
+        let content = std::fs::read(dir.join("history.db")).unwrap();
+        assert_history_db_left_alone(&dir, &content, "a bad row");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #135, case 2: a history.db that opens, but whose pages past the first are damaged (as a
+    /// disk error would leave them): the rows can't all be read, so nothing is written.
+    #[test]
+    fn a_history_db_with_damaged_pages_is_never_written() {
+        let dir = history_db_with("history-db-damaged", 200, 600);
+        let path = dir.join("history.db");
+        let mut content = std::fs::read(&path).unwrap();
+        let page = u16::from_be_bytes([content[16], content[17]]) as usize;
+        let page = if page == 1 { 65_536 } else { page };
+        assert!(content.len() > page * 8, "several pages: {}", content.len());
+        // Keep the header and the schema (page 1); scribble over every other page.
+        for (i, b) in content[page..].iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(31) ^ 0xa5;
+        }
+        std::fs::write(&path, &content).unwrap();
+        assert_history_db_left_alone(&dir, &content, "damaged pages");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #135, case 2: a row whose JSON isn't an item is a read failure too (not skipped), so the
+    /// database is left byte for byte.
+    #[test]
+    fn a_history_db_with_a_row_that_isnt_an_item_is_never_written() {
+        let dir = history_db_with("history-db-bad-json", 3, 0);
+        {
+            let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            conn.execute(
+                "INSERT INTO clips (id, rank, data) VALUES (500, 0, '{\"not\": \"an item\"}')",
+                [],
+            )
+            .unwrap();
+        }
+        let content = std::fs::read(dir.join("history.db")).unwrap();
+        assert_history_db_left_alone(&dir, &content, "a row that isn't an item");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #135, case 2: a row keyed by another id than its item's (saving would duplicate it into
+    /// a second row and delete this one) is a read failure: left byte for byte.
+    #[test]
+    fn a_history_db_with_a_mismatched_row_key_is_never_written() {
+        let dir = history_db_with("history-db-bad-key", 3, 0);
+        {
+            let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            conn.execute(
+                "UPDATE clips SET id = id + 400 WHERE rank = (SELECT MIN(rank) FROM clips)",
+                [],
+            )
+            .unwrap();
+        }
+        let content = std::fs::read(dir.join("history.db")).unwrap();
+        assert_history_db_left_alone(&dir, &content, "a mismatched row key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The next id is above every stored id even when `meta.next_id` is missing or too low, so
+    /// a new item never takes a stored row's id and overwrites it (#135).
+    #[test]
+    fn new_ids_stay_above_every_stored_row() {
+        let dir = history_db_with("history-db-next-id", 3, 0);
+        let stored: Vec<(i64, String)> = {
+            let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            conn.execute("UPDATE meta SET value = '1' WHERE key = 'next_id'", [])
+                .unwrap();
+            let mut q = conn.prepare("SELECT id, data FROM clips").unwrap();
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let max = stored.iter().map(|(id, _)| *id).max().unwrap() as u64;
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        assert!(s.next_id > max, "next id {} vs {max}", s.next_id);
+        for i in 0..5 {
+            s.add_text(format!("new {i}"));
+        }
+        s.touch();
+        s.save();
+        drop(s);
+        let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+        for (id, data) in &stored {
+            let now: String = conn
+                .query_row("SELECT data FROM clips WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap();
+            assert_eq!(&now, data, "row {id} kept as it was");
+        }
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM clips", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 3 + 5);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A history.db saved by a newer ClipCraft (a higher schema version) is neither migrated
+    /// down nor written: history is kept in memory, the toast says why, in both languages.
+    #[test]
+    fn a_history_db_from_a_newer_clipcraft_is_never_written() {
+        let dir = history_db_with("history-db-newer", 4, 0);
+        let path = dir.join("history.db");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", crate::db::SCHEMA_VERSION + 1)
+            .unwrap();
+        let content = std::fs::read(&path).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.db.is_none());
+        assert!(s.clips.is_empty());
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        let why = s.newer_history.clone().expect("noted");
+        let (msg, detail) = crate::app::unreadable_note(&s.unreadable, Some(&why)).unwrap();
+        assert!(msg.contains("newer ClipCraft"), "{msg}");
+        assert!(detail.contains("schema version"), "{detail}");
+        crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        let (pt, _) = crate::app::unreadable_note(&s.unreadable, Some(&why)).unwrap();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert!(pt.contains("ClipCraft mais novo"), "{pt}");
+        s.add_text("a new copy".into());
+        s.touch();
+        s.save();
+        s.save();
+        drop(s);
+        assert_eq!(std::fs::read(&path).unwrap(), content, "untouched");
+        assert!(!dir.join("history.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A history.db that isn't there is made new, as on a first start, with no notice (#135).
+    #[test]
+    fn a_missing_history_db_is_made_new() {
+        let dir = test_dir("history-db-missing");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        assert!(s.db.is_some());
+        assert!(dir.join("history.db").exists());
+        s.add_text("first".into());
+        s.touch();
+        s.save();
+        assert!(!dir.join("history.json").exists());
+        let s = Store::load_from(Some(dir.clone()));
+        assert_eq!(s.clips[0].text(), Some("first"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A data folder as ClipCraft 0.4.3 wrote it (files frozen here by hand), loaded the way the
