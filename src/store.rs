@@ -800,7 +800,7 @@ pub struct Store {
     image_change: u64,
     /// The last save number given out by [`Store::begin_save`], and the newest one whose
     /// result [`Store::finish_save`] took.
-    save_seq: u64,
+    pub(crate) save_seq: u64,
     pub(crate) finished_seq: u64,
     /// The background save thread, once started (`save::Saver::spawn`). Without it,
     /// [`Store::save_in_background`] saves in place.
@@ -1037,6 +1037,8 @@ impl Store {
         // writes meanwhile.
         let disk = self.disk.clone();
         let mut disk = disk.lock_or_recover();
+        // No snapshot taken before now may write into the new database afterwards.
+        disk.skip_up_to(self.save_seq);
         disk.db = None;
         self.history_open = false;
         let name = Self::history_aside_name(secs);
@@ -1220,11 +1222,14 @@ impl Store {
     }
 
     /// Step 3 of a save: take what [`crate::save::SaveJob::run`] did. A superseded job wrote
-    /// nothing, and the newer one reports instead.
+    /// nothing, and the newer one reports instead. A result older than one already taken
+    /// still says which pictures and key are on disk, but not whether saving works: the newer
+    /// result said that (so an old failure can't show the toast after a newer save worked).
     pub fn finish_save(&mut self, out: crate::save::SaveOutcome) -> Result<(), SaveError> {
         if out.superseded {
             return Ok(());
         }
+        let stale = out.seq < self.finished_seq;
         self.finished_seq = self.finished_seq.max(out.seq);
         for (id, change) in out.images_done {
             // Unless the picture was asked for again since (put back, or deleted).
@@ -1240,6 +1245,9 @@ impl Store {
             // Written now: fingerprints made with it may be saved from here on.
             // Otherwise the file holds another key now, and it stays this session's.
             self.fp_key_session_only = !written;
+        }
+        if stale {
+            return Ok(());
         }
         self.saved(out.failed)
     }
@@ -1534,12 +1542,13 @@ impl Store {
         Ok(v)
     }
 
-    /// Count secret `id` as used.
+    /// Count secret `id` as used (nothing, if it is no longer saved).
     fn secret_used(&mut self, id: u64) {
-        if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
-            m.uses += 1;
-            m.last_used = now_secs();
-        }
+        let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) else {
+            return;
+        };
+        m.uses += 1;
+        m.last_used = now_secs();
         if self.settings.sort_by == SortBy::LastUsed {
             self.add_secret_ref(id);
         }
@@ -2191,6 +2200,10 @@ pub fn use_secret_in(store: &std::sync::Mutex<Store>, id: u64) -> Result<String,
     let vault = store.lock_or_recover().vault.clone();
     let v = vault.get(id)?;
     let mut s = store.lock_or_recover();
+    // Deleted while the vault was asked (the store was unlocked): not used, then.
+    if !s.secrets.iter().any(|x| x.id == id) {
+        return Err(SecretError::Unknown);
+    }
     s.secret_was_read(id, &v);
     s.secret_used(id);
     Ok(v)
@@ -2222,7 +2235,14 @@ pub fn change_secret_value_in(
         s.vault.clone()
     };
     vault.set(id, value)?;
-    store.lock_or_recover().secret_value_changed(id, value);
+    let mut s = store.lock_or_recover();
+    // Deleted while the vault was written (the store was unlocked): leave no value behind.
+    if !s.secrets.iter().any(|x| x.id == id) {
+        drop(s);
+        let _ = vault.delete(id);
+        return Err(SecretError::Unknown);
+    }
+    s.secret_value_changed(id, value);
     Ok(())
 }
 

@@ -212,13 +212,19 @@ A save has three steps (`save.rs`):
 `Store::save_in_background` (the UI tick and the watcher) takes the snapshot and hands it
 to the `store-save` thread, which keeps only the newest one waiting. `save::save_now` runs all
 three steps on the calling thread: `before_quit` uses it, so the final save is on disk
-before the app exits, after any save the thread is writing. `Store::save` does the same with
-the store already borrowed (tests).
+before the app exits, after any save the thread is writing. If its snapshot is skipped
+because a newer one had the disk first, it takes a fresh one and writes again, since that
+newer write may have failed: it returns Ok only when its own write worked. `Store::save`
+does the same steps once, with the store already borrowed (tests).
 
 **Order.** Save numbers only grow, and the disk remembers the newest one it wrote. A job that
 isn't newer is skipped (`superseded`): a newer snapshot has everything an older one had, so a
 newer state is never overwritten by an older one, whichever thread runs it. A factory reset
-skips every save taken before it (`Store::drop_pending_saves`).
+skips every save taken before it (`Store::drop_pending_saves`), and so does "Set the old
+history aside…", so no older snapshot lands in the new `history.db`. A result older than one
+already recorded still says which pictures and key are on disk, but not whether saving works,
+so an old failure can't show the error toast after a newer save worked. The save thread
+survives a panic while writing and while recording a result.
 
 ## Persistence and the data files
 
