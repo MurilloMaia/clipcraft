@@ -29,7 +29,8 @@ pub(crate) struct Offers {
     /// unfinished before it started.
     pub(crate) run: OfferRun,
     /// The card showing: its tour, and the screen it belongs to. Leaving that screen closes
-    /// it with nothing recorded (the person didn't answer).
+    /// it with no answer recorded; the card was counted when shown, and an unanswered card
+    /// counts as a Not now (Q7).
     pub(crate) showing: Option<(TourId, Screen)>,
     /// The pop-up was opened in this run (the pop-up's offer waits for the full window).
     pub(crate) popup_seen: bool,
@@ -96,18 +97,31 @@ impl ShelfApp {
         }
     }
 
-    /// May a card show now (§3.6)? No tour running, no dialog, menu or pop-over open, the
-    /// pop-up not showing, nothing being recorded, and the window has the focus (a check
-    /// picture, which never has it, counts as focused).
+    /// May a card show now (§3.6)? No tour running; no dialog open, named here or any egui
+    /// modal at all; no menu or pop-over; the pop-up not showing; nothing being recorded; no
+    /// error toast showing; and the window has the focus (a check picture, which never has
+    /// it, counts as focused).
     fn offer_quiet(&self, ctx: &egui::Context) -> bool {
         let focused =
             self.screenshot.is_some() || ctx.input(|i| i.viewport().focused) != Some(false);
+        // An error toast says something went wrong: the card waits until it has gone, so it
+        // never covers it (in a narrow window they would meet).
+        let now = ctx.input(|i| i.time);
+        let error_toast = self
+            .toasts
+            .current
+            .as_ref()
+            .is_some_and(|t| t.kind == crate::toast::ToastKind::Error && t.until > now);
         self.tours.run.is_none()
             && !self.dialog_open()
             && self.dialogs.confirm_set_aside.is_none()
+            && !crate::settings_ui::lowering_open(ctx)
+            // Any egui modal at all, so a dialog this list misses still keeps the card away.
+            && ctx.memory(egui::Memory::top_modal_layer).is_none()
             && self.popup.open.is_none()
             && self.recorder.key.is_none()
             && !egui::Popup::is_any_open(ctx)
+            && !error_toast
             && focused
     }
 
@@ -150,7 +164,7 @@ impl ShelfApp {
         if let Some((_, at)) = self.tours.offers.showing {
             let offers_on = self.real_store().lock_or_recover().settings.tours.offers;
             // A tour started (the hub, a shortcut), the screen was left, or offers were
-            // turned off in the hub: the card goes, with nothing recorded.
+            // turned off in the hub: the card goes unanswered (counted when it was shown, Q7).
             if self.tours.run.is_some() || at != screen || !offers_on {
                 self.close_offer(ctx);
             } else {
@@ -630,6 +644,11 @@ mod tests {
     const SIZE: Vec2 = vec2(1100.0, 680.0);
     type Node = (Role, String, Rect);
 
+    thread_local! {
+        /// The window size this test's frames run at.
+        static WINDOW: std::cell::Cell<Vec2> = const { std::cell::Cell::new(SIZE) };
+    }
+
     /// One frame of the whole app; its AccessKit nodes (role, name, bounds), and the focused
     /// node's name.
     fn frame(
@@ -639,7 +658,7 @@ mod tests {
     ) -> (Vec<Node>, Option<String>) {
         let mut f = eframe::Frame::_new_kittest();
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW.get())),
             events,
             ..Default::default()
         };
@@ -803,10 +822,11 @@ mod tests {
         assert!(!app.tours.offers.run.shown);
     }
 
-    /// Leaving the screen closes the card with nothing recorded (the person didn't answer),
-    /// and the run's one offer is used.
+    /// Leaving the screen closes the card unanswered, and the run's one offer is used. An
+    /// unanswered card counts as a Not now (Q7, decided in review): shown twice without being
+    /// started, whatever the person pressed, the tour is never offered a third time.
     #[test]
-    fn leaving_the_screen_closes_the_card_unanswered() {
+    fn leaving_the_screen_closes_the_card_and_two_unanswered_cards_end_the_offers() {
         let (ctx, mut app) = new_install();
         add_test_tour(&SECRETS);
         app.tab = Tab::Secrets;
@@ -818,6 +838,74 @@ mod tests {
         let r = record(&app, TourId::Secrets);
         assert_eq!((r.offers_ignored, r.offers_shown), (0, 1));
         assert_eq!(r.progress, Progress::NotStarted);
+        // Run 2: offered again, and left again without an answer.
+        let (ctx, mut app) = next_run(&app);
+        app.tab = Tab::Secrets;
+        assert!(has(&frames(&ctx, &mut app, 3), OFFER), "the second run");
+        app.tab = Tab::History;
+        assert!(!has(&frames(&ctx, &mut app, 2), OFFER));
+        assert_eq!(record(&app, TourId::Secrets).offers_shown, 2);
+        // Run 3: no third offer. The hub still has it.
+        let (ctx, mut app) = next_run(&app);
+        app.tab = Tab::Secrets;
+        assert!(!has(&frames(&ctx, &mut app, 3), OFFER), "no third offer");
+        assert!(!app.tours.offers.run.shown);
+    }
+
+    /// The card never sits over a dialog: not over "Lower the history limit?" (whose buttons
+    /// it covered at 760 × 480), nor any egui modal this module doesn't name; and it waits
+    /// while an error toast shows, so it doesn't cover that either in a narrow window.
+    #[test]
+    fn the_card_waits_for_the_lowering_dialog_any_modal_and_an_error_toast() {
+        static GENERAL: Tour = Tour {
+            id: TourId::Order,
+            offer_on: Some(Trigger::SectionOpened(Section::General)),
+            ..SECRETS
+        };
+        WINDOW.set(vec2(760.0, 480.0));
+        let (ctx, mut app) = new_install();
+        add_test_tour(&GENERAL);
+        app.tab = Tab::Settings;
+        app.settings.section = Section::General;
+        crate::settings_ui::ask_lowering(&ctx, crate::settings_ui::Lowering::Limit(1));
+        let nodes = frames(&ctx, &mut app, 3);
+        assert!(
+            has(&nodes, "Lower the history limit?"),
+            "the dialog is open"
+        );
+        assert!(!has(&nodes, "Tour offer: General"));
+        assert!(!app.tours.offers.run.shown, "it waits, unused");
+        crate::settings_ui::close_lowering(&ctx);
+        assert!(has(&frames(&ctx, &mut app, 3), "Tour offer: General"));
+
+        // Any egui modal at all (here: one this module doesn't know of) hides the card.
+        let modal = |ctx: &egui::Context| {
+            egui::Modal::new(egui::Id::unique("some-dialog")).show(ctx, |ui| ui.label("A dialog"));
+        };
+        for _ in 0..3 {
+            let mut f = eframe::Frame::_new_kittest();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW.get())),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                modal(ui.ctx());
+                eframe::App::ui(&mut app, ui, &mut f);
+            });
+            out.textures_delta.clear();
+        }
+        assert!(ctx.memory(egui::Memory::top_modal_layer).is_some());
+        assert!(!app.offer_quiet(&ctx), "a modal is open");
+
+        // An error toast: the card waits until it has gone.
+        let (ctx, mut app) = new_install();
+        add_test_tour(&SECRETS);
+        app.toasts.error(&ctx, "Couldn't save.", None);
+        app.tab = Tab::Secrets;
+        assert!(!has(&frames(&ctx, &mut app, 3), OFFER));
+        assert!(!app.tours.offers.run.shown);
+        app.toasts.current = None;
+        assert!(has(&frames(&ctx, &mut app, 3), OFFER));
     }
 
     /// No card while the app isn't quiet: a dialog open (it waits, unused, until it closes),

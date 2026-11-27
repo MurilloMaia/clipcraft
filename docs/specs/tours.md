@@ -774,7 +774,7 @@ status bar, 12 pt in), 320 wide, with no spotlight:
   switch, §3.7) and closes the card, with an info toast: "Tours are off. Find them in Settings →
   Help."
 - The card never takes keyboard focus on its own. F6 reaches it (§6.1). Leaving the screen
-  closes it with nothing recorded, since the person didn't answer.
+  closes it. A card closed without an answer counts as a Not now (Q7, decided in T6's review).
 - An offer is never shown for a tour whose `rev` is at or below `start_rev` (§8.3). This is
   how "old ones are not replayed" works for people who already used ClipCraft before tours
   existed.
@@ -784,10 +784,13 @@ As built (T6, `tour_offer.rs`; the rules are pure in `tours.rs`, `may_offer` and
 - A tour is offered by naming its trigger in `offer_on`, nothing else. "The first time it is
   seen" is read as "while it hasn't been answered": a trigger holds while its screen or state
   shows (Snippets open, a temporary item in History), and a card that couldn't show then (a
-  dialog open, this run's offer used) comes the next time the trigger holds. Only Not now, ×
-  or a start ends it, as the rules above say.
+  dialog open, this run's offer used) comes the next time the trigger holds. A card that was
+  shown counts against Q7's two whether or not it was answered (see Q7, §11).
 - An offer that is waiting for a quiet moment doesn't use up the run's one offer; a card that
   was drawn does, even if the screen is then left.
+- The card also waits while any egui modal is open (whatever dialog it is, including "Lower
+  the history limit?" / "Remove old items?") and while an error toast shows, so it never
+  covers either.
 - Several triggers at once: the first tour in the §2.1 rank. The welcome tour's "once more"
   comes before any screen's offer.
 - `FirstClose` and a new `Unreadable` trigger aren't cards: they put "Show me how it works"
@@ -2279,7 +2282,11 @@ spec follows it.
 6. **Q6. A "Tours…" item in the tray menu?** **Decided (owner, 2026-11-27): no.** The menu is
    already long, and the window has two ways in.
 7. **Q7. Offer frequency.** **Decided (owner, 2026-11-27): at most one contextual offer per run
-   of the app, and none for a tour after two Not nows.**
+   of the app, and none for a tour after two Not nows.** As built (T6 review, owner's
+   decision): a card that was shown and closed without an answer (its screen left, the app
+   quit) counts the same as a Not now, so a tour shown twice without being started is never
+   offered again, whether or not the person pressed anything (`TourRecord::offers_shown`).
+   Start tour and Don't offer tours work as before.
 8. **Q8. Does Restore factory settings reset tour progress?** **Decided (owner, 2026-11-27):
    "Settings" keeps it; "Everything" resets it and treats the install as new
    (`start_rev = 0`).**

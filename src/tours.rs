@@ -30,8 +30,9 @@ use std::collections::BTreeMap;
 /// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
 pub const CATALOGUE_REV: u32 = 1;
 
-/// After this many Not nows (or ×), a tour is never offered again (§3.6, Q7). It stays in the
-/// hub.
+/// After this many offers turned down, a tour is never offered again (§3.6, Q7). Not now, ×,
+/// and a card closed without an answer (its screen left, the app quit) all count. It stays in
+/// the hub.
 pub const OFFER_IGNORES: u8 = 2;
 
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
@@ -1282,7 +1283,8 @@ impl ToursState {
     /// * any other: it has a trigger; it is newer than this install's start (people who used
     ///   ClipCraft before a tour existed are never offered it, Q12); it was never started (a
     ///   Done or Skipped tour is never offered again, even rewritten: the hub shows it as
-    ///   Updated); it was turned down fewer than [`OFFER_IGNORES`] times (Q7); and its record
+    ///   Updated); it was shown fewer than [`OFFER_IGNORES`] times (Q7: a card closed without
+    ///   an answer, the screen left or the app quit, counts as a Not now); and its record
     ///   isn't one a later build wrote, which this one can't read. The pop-up's offer also
     ///   needs the welcome tour not done (§3.6).
     pub fn may_offer(&self, tour: &Tour) -> bool {
@@ -1299,7 +1301,10 @@ impl ToursState {
             None => true,
             Some(Slot::Raw(_)) => false,
             Some(Slot::Known(r)) => {
-                r.progress == Progress::NotStarted && r.offers_ignored < OFFER_IGNORES
+                // A card shown and closed without an answer counts as a Not now: shown
+                // counts every card that wasn't started (a Not now is also one shown).
+                r.progress == Progress::NotStarted
+                    && r.offers_ignored.max(r.offers_shown) < OFFER_IGNORES
             }
         };
         fresh
@@ -1973,11 +1978,11 @@ mod tests {
         // Two Not nows (or ×) and that tour is never offered again; another still is.
         assert!(s.offer_ignored(&SECRETS, 5));
         assert!(s.may_offer(&SECRETS), "one Not now");
+        assert!(s.offer_shown(&SECRETS, 6));
         assert!(
-            s.offer_shown(&SECRETS, 6),
-            "shown counts only for the welcome tour"
+            s.may_offer(&SECRETS),
+            "that Not now was on this card: still one"
         );
-        assert!(s.may_offer(&SECRETS));
         assert!(s.offer_ignored(&SECRETS, 7));
         assert!(!s.may_offer(&SECRETS), "two Not nows");
         assert_eq!(offer(&s, run, &secrets, true), None);
@@ -1987,6 +1992,19 @@ mod tests {
             (r.offers_ignored, r.offers_shown, r.progress.clone()),
             (2, 1, Progress::NotStarted)
         );
+        // A card closed without an answer (the screen left, the app quit) counts as a Not
+        // now: shown twice and never started, it is never offered again.
+        let mut s = fresh();
+        assert!(s.offer_shown(&SNIPPETS, 1));
+        assert!(s.may_offer(&SNIPPETS), "shown once, unanswered");
+        assert!(s.offer_shown(&SNIPPETS, 2));
+        assert!(!s.may_offer(&SNIPPETS), "shown twice, unanswered");
+        // One unanswered, then one Not now: two as well.
+        let mut s = fresh();
+        s.offer_shown(&SNIPPETS, 1);
+        s.offer_shown(&SNIPPETS, 2);
+        s.offer_ignored(&SNIPPETS, 2);
+        assert!(!s.may_offer(&SNIPPETS));
         // Started (from the offer, the hub or anywhere): no more offers, whatever it came to.
         for p in [
             Progress::InProgress { step: "pin".into() },
