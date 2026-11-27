@@ -10,51 +10,66 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-27
+
+This release is about keeping your data safe. Nothing needs to be set up again.
+
+The first time 0.6.1 starts, it upgrades your history database in place: `history.db` now
+records a schema version, and the upgrade adds it. Nothing is lost. Your history, snippets,
+secrets and settings stay as they were. If the upgrade can't finish, the file is left exactly
+as it was.
+
+### Security
+- **Secret fingerprints now use a keyed hash.** The fingerprints in `secrets.json` that
+  recognize a copy of a saved secret are now HMAC-SHA256 with your existing
+  `fingerprint.key`, and a new key comes from the system's secure random source. Fingerprints
+  saved by 0.6.0 still work: each secret gets its new one the next time you use it or copy
+  it. (#127)
+- **`fingerprint.key` is private from the moment it is made.** Before, it was written first
+  and made private afterwards. (#132)
+- **Test settings no longer reach a normal session.** A `CLIPCRAFT_*` variable left in your
+  environment could open another screen, switch to Portuguese, or (`CLIPCRAFT_TEST_RECORD`)
+  quit on the next key press. These variables now work only in `--screenshot` runs.
+  `CLIPCRAFT_DATA_DIR` still works as before. (#129)
+
 ### Fixed
 - **Saved hashes no longer depend on the Rust version that built ClipCraft.** The hashes in
-  `history.db` that find a copy already in your history are now SipHash-1-3 with fixed keys,
-  which gives the same values 0.6.0 saved, so nothing is copied twice after the upgrade. The
-  fingerprints in `secrets.json` that recognize a copy of a saved secret are now HMAC-SHA256
-  with your existing `fingerprint.key`; a new key comes from the system's secure random
-  source. Fingerprints saved by 0.6.0 still work: each secret gets its new one the next time
-  you use it or copy it, and the history's hashes are updated the first time it opens. Both
-  files now record which scheme they use. (#127)
+  `history.db` that find a copy already in your history now use a fixed algorithm. It gives
+  the same values 0.6.0 saved, so nothing is copied twice after the upgrade. (#127)
 - **A data file ClipCraft can't read is no longer replaced.** If `snippets.json`,
-  `secrets.json` or `settings.json` is there but can't be opened (no permission, a disk
-  error), ClipCraft now uses the defaults for that session, says once that the file couldn't
-  be read, and leaves the file as it is. Before, the next save wrote the defaults over it.
-  The same goes for `fingerprint.key`: an unreadable one is no longer replaced, and the saved
-  fingerprints of your secrets are kept, so copies of them are recognized again once the file
-  can be read.
+  `secrets.json` or `settings.json` can't be opened (no permission, a disk error), ClipCraft
+  uses the defaults for that session, says once that the file couldn't be read, and leaves
+  the file as it is. Before, the next save wrote the defaults over it. An unreadable
+  `fingerprint.key` is no longer replaced either, so copies of your secrets are recognized
+  again once it can be read. (#132, #134)
+- **A damaged data file is kept aside.** If one of those files opens but can't be understood,
+  ClipCraft renames it to `<name>.unreadable-<number>` and starts that file fresh. Before, it
+  was overwritten, which could lose every snippet or the names of every secret. (#132)
 - **A history ClipCraft can't read is no longer shown as empty or written over.** If
-  `history.db` is there but can't be opened (no permission, a damaged file, locked by another
-  program) or can't be read to the end, ClipCraft now says once that it couldn't read it, keeps
-  that session's history in memory only, and leaves the file exactly as it is. Before, the
-  history looked empty with no notice, a stray `history.json` was written next to it, and a
-  part-read database could have new items written over rows it still held. A missing
-  `history.db` is still made new. (#135)
-- **The history database now records its schema version.** `history.db` changes are
-  numbered steps run once each, in order, and a step that fails leaves the file as it was.
-  Your current history upgrades in place. A history saved by a newer ClipCraft is no longer
-  opened by an older one: it is left as it is, and a notice says so. (#135)
+  `history.db` can't be opened (no permission, a damaged file, locked by another program) or
+  can't be read to the end, ClipCraft says so once, keeps that session's history in memory
+  only, and leaves the file exactly as it is. Before, the history looked empty with no notice,
+  a stray `history.json` was written next to it, and new items could be written over rows
+  that hadn't been read. A missing `history.db` is still made new. (#135)
+- **A history that fails to open is never changed.** ClipCraft first looks at `history.db`
+  without writing to it, and keeps an upgrade only if every item then loads. A log left next
+  to it by a crash (`history.db-wal`) is no longer folded into a file that then can't be
+  read. New items also no longer reuse the number of a picture left in `images/`. (#137)
+
+### Changed
+- **The history database has schema versions.** Changes to `history.db` are numbered steps,
+  run once each and in order, and a step that fails leaves the file as it was. A history
+  saved by a newer ClipCraft is not opened by an older one: it is left as it is, and a notice
+  says so. (#135)
 - **A way out of a history ClipCraft can't use.** When `history.db` can't be read or was
-  saved by a newer ClipCraft, History now shows a banner with **Start fresh…** (also in
-  Settings → Advanced: "Set the old history aside and start fresh…"). After you confirm, it
-  renames `history.db` and its `-wal` and `-shm` files to `history.db.unreadable-<number>`,
-  deletes nothing, and starts a new history with what you copied that session. The start-up
-  notice now points to it instead of saying a restart helps, which it doesn't for a damaged
-  file. The README has a new "If your history can't be read" section with the steps by hand.
-  (#137)
-- **A history that fails to open is never changed.** ClipCraft now looks at `history.db`
-  read-only first, no longer lets SQLite fold a log left by a crash (`history.db-wal`) into a
-  file it then couldn't read, and keeps an upgrade of an older history only if every item then
-  loads: before, a 0.6.x file with one bad row was upgraded and then reported unreadable. New items also no longer take the id of a picture left
-  in `images/` by a history that couldn't be read. (#137)
-- **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
-  environment could change a normal session: open another screen, switch to Portuguese, or
-  (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without
-  `--screenshot`, and a test checks every variable the code reads. `CLIPCRAFT_DATA_DIR` still
-  works as before. (#129)
+  saved by a newer ClipCraft, History shows a banner with **Start fresh…** (also in Settings
+  → Advanced: "Set the old history aside and start fresh…"). After you confirm, it renames
+  `history.db` and its `-wal` and `-shm` files to `history.db.unreadable-<number>`, deletes
+  nothing, and starts a new history with what you copied that session. The README has a new
+  "If your history can't be read" section with the steps by hand. (#137)
+- **New documentation.** The README is rewritten, with install steps for each system, and
+  there are new contributing, security and architecture guides. (#124, #133)
+- **Building from source needs Rust 1.95 or later.** (#132)
 
 ## [0.6.0] - 2026-11-26
 
