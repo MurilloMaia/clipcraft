@@ -39,8 +39,9 @@ module of `i18n`).
 
 | Module | What it does |
 | --- | --- |
-| `main.rs` | Reads `--screenshot <file.png>` and `--hidden`, builds the window and starts `ShelfApp`. |
-| `app.rs` | `ShelfApp`, the `eframe::App`: UI state for every screen, the frame loop (`logic` and `ui`), global shortcuts, tray and window commands, periodic saving, and the `CLIPCRAFT_*` screenshot hooks read in `ShelfApp::new`. |
+| `main.rs` | Reads `--screenshot <file.png>` and `--hidden`, opens the screenshot-hook gate for `--screenshot` runs, builds the window and starts `ShelfApp`. |
+| `hooks.rs` | The `CLIPCRAFT_*` screenshot hooks: `hooks::var` / `hooks::is_set` return nothing unless the run is a `--screenshot` run, and a test scans `src/` so no hook bypasses them (#129). |
+| `app.rs` | `ShelfApp`, the `eframe::App`: UI state for every screen, the frame loop (`logic` and `ui`), global shortcuts, tray and window commands, periodic saving, and most of the `CLIPCRAFT_*` screenshot hooks (read through `hooks.rs`) in `ShelfApp::new`. |
 | `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip. |
 | `views.rs` | The undo toast, the Clear dialog, the demo data used by `--screenshot` and tests, small drawing helpers. |
 
@@ -163,9 +164,24 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   each row as last written, so a new copy writes one row instead of the whole history. An older
   `history.json` is moved into the database once and kept as `history.json.migrated`. If the
   database can't be opened, the store falls back to `history.json`.
+- **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
+  is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
+  keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the
+  algorithm 0.6.0's `DefaultHasher` used, so the values 0.6.0 saved stay the same; but
+  `DefaultHasher` may change in a later Rust release, and this crate won't. The database
+  records its scheme in the `meta` table (`hash_scheme`, missing in 0.6.0); `history.json`
+  has a `hash_scheme` field. When the scheme is older, loading makes the hash of every text
+  and secret item again and rewrites the rows that changed. A picture keeps its saved hash,
+  since its pixels aren't loaded. The table layout itself didn't change. Tests pin the hash
+  values, and load a data folder written in the 0.6.0 format.
 - **`snippets.json`, `settings.json`, `secrets.json`.** Pretty JSON, written to a `.tmp` file
   and then renamed over the old one. A file that is present but can't be parsed is kept aside
-  as `<name>.unreadable-<time>`, so it isn't replaced by defaults on the next save.
+  as `<name>.unreadable-<time>`, so it isn't replaced by defaults on the next save. A file that
+  is present but can't be read at all (no permission, an I/O error: anything but NotFound) is
+  listed in `Store::unreadable`. That session uses the defaults in its place and `Store::save`
+  never writes it. An error toast says so once, on the first frame drawn
+  (`app::unreadable_note`). While `secrets.json` is unreadable, no secret can be added,
+  because a new id could be one the vault already uses.
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
   read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
   versions.
@@ -182,6 +198,16 @@ A named secret is split in two:
   `secrets.json`. The fingerprint is a hash keyed with the random `fingerprint.key`, created
   with owner-only permissions, so the history can recognise a copy of a secret and show 🔒 and
   its name. Opening the app never touches the Keychain.
+- **The fingerprint (#127)** is HMAC-SHA256 (the `hmac` and `sha2` crates) keyed with the 128
+  bits of `fingerprint.key`, cut to 128 bits and stored as `fp_mac: "v2:<hex>"`. The `v2:`
+  prefix records the scheme. A new key comes from the system's random source (`getrandom`),
+  and only when there is no usable key. An existing key is kept, in the same file format, so
+  0.6.0 can still read it. 0.6.0 stored a `DefaultHasher` fingerprint in `fp`. That can't be
+  made again without the value, which lives only in the vault. So `fp` stays, and still
+  matches through `secrets::legacy_fingerprint` (the same bytes, hashed with `siphasher`),
+  until the value is at hand. That happens when the secret is used or revealed
+  (`Store::read_secret`) or when a plain copy matches it. Then `fp_mac` is stored and `fp` is
+  dropped.
 
 `Vault::Memory` keeps values in memory instead. `--screenshot` runs and tests use it, so they
 never read or write the real Keychain. Copying a secret (`ShelfApp::use_secret`) never adds it
@@ -247,7 +273,13 @@ not tests.)
   data into a PNG and exits. It never takes focus, never touches real data and never starts
   the watcher, shortcuts or update check. The `CLIPCRAFT_*` variables that choose the screen
   are listed in [docs/testing.md](docs/testing.md). Use it to compare a UI change before and
-  after.
+  after. Every hook is read through `hooks::var` / `hooks::is_set` (`hooks.rs`), which return
+  nothing unless `main` opened the gate for a `--screenshot` run. Outside such a run the hooks
+  do nothing (#129). The test
+  `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans
+  `src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
+  (`hooks::OPTIONS`, only `CLIPCRAFT_DATA_DIR`). It also fails on any variable not listed in
+  docs/testing.md.
 - **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs rustfmt, clippy with
   `-D warnings`, build and tests on macOS, Windows and Linux, `cargo deny`, and an MSRV
   check. A real-X11 test runs under Xvfb. The packaging workflow starts each installer once
@@ -264,6 +296,6 @@ not tests.)
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`); shared chrome is in `shell.rs`. |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
-| Add a screenshot hook | `ShelfApp::new` in `app.rs` (read it only when `--screenshot` is set; a few older hooks are still read in every session, see #129), and document it in [docs/testing.md](docs/testing.md). |
+| Add a screenshot hook | `ShelfApp::new` in `app.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
 | Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |
