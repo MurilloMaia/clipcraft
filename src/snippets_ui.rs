@@ -401,11 +401,12 @@ impl ShelfApp {
 
         // The snippets in view: one folder, or all of them; filtered by the search.
         let q = self.snip_search.trim().to_string();
+        let query = self.search_cache.get(&q, self.search_mode);
         let shown: Vec<(&Folder, &Snippet)> = folders
             .iter()
             .filter(|f| self.snip_all || Some(f.id) == self.sel_folder)
             .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
-            .filter(|(_, sn)| snippet_matches(sn, &q, self.search_mode))
+            .filter(|(_, sn)| snippet_matches(sn, &query))
             .collect();
         let ids: Vec<u64> = shown.iter().map(|(_, sn)| sn.id).collect();
         if self.sel_snippet.is_none_or(|id| !ids.contains(&id)) {
@@ -1628,11 +1629,12 @@ struct EditorOut {
 }
 
 /// Does a snippet match the search? Its title, its text, its description, or its language.
-pub(crate) fn snippet_matches(sn: &Snippet, q: &str, mode: crate::store::SearchMode) -> bool {
+pub(crate) fn snippet_matches(sn: &Snippet, query: &crate::search::Query) -> bool {
+    let q = query.raw();
     q.is_empty()
-        || crate::search::matches(&sn.title, q, mode)
-        || crate::search::matches(&sn.content, q, mode)
-        || (!sn.description.is_empty() && crate::search::matches(&sn.description, q, mode))
+        || query.matches(&sn.title)
+        || query.matches(&sn.content)
+        || (!sn.description.is_empty() && query.matches(&sn.description))
         || sn.lang.is_some_and(|l| {
             let ql = q.to_lowercase();
             l.name().to_lowercase() == ql || l.tag() == ql || ql == "code"
@@ -2233,8 +2235,7 @@ mod tests {
             .unwrap();
         assert!(super::snippet_matches(
             with_text,
-            word,
-            crate::store::SearchMode::Mixed
+            &crate::search::Query::new(word, crate::store::SearchMode::Mixed)
         ));
     }
 

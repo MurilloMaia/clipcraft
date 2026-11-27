@@ -661,6 +661,8 @@ pub struct ShelfApp {
     pub(crate) saved_geom: Option<egui::Rect>,
     /// Search mode from Settings, copied here each frame (so searching never waits on a lock).
     pub(crate) search_mode: store::SearchMode,
+    /// The searches compiled for the search texts in use, by (mode, text) (#131).
+    pub(crate) search_cache: crate::search::QueryCache,
     /// Frames to wait before showing the pop-up (lets the resize land first).
     pub(crate) popup_show_in: u8,
     /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
@@ -877,6 +879,7 @@ impl ShelfApp {
             popup: None,
             saved_geom: None,
             search_mode: store::SearchMode::Mixed,
+            search_cache: crate::search::QueryCache::default(),
             popup_show_in: 0,
             applied_look: None,
             welcome: None,
@@ -2184,7 +2187,8 @@ impl ShelfApp {
         if query.is_empty() {
             return true;
         }
-        let m = |hay: &str| crate::search::matches(hay, query, self.search_mode);
+        let q = self.search_cache.get(query, self.search_mode);
+        let m = |hay: &str| q.matches(hay);
         let ql = query.to_lowercase();
         match (&c.data, c.sensitive) {
             // Private items can only be found by their kind, never by their content.
