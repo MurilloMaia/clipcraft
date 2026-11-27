@@ -2,6 +2,7 @@
 //! recent history, the snippet folders and the app's commands.
 
 use crate::store::{self, ClipData, Store, TrayIconStyle};
+use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 use tray_icon::menu::Icon;
@@ -76,13 +77,13 @@ pub fn install_handlers(pending: Arc<Mutex<Vec<String>>>, ctx: egui::Context) {
     let p = pending.clone();
     let c = ctx.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
-        p.lock().unwrap().push(e.id.0.clone());
+        p.lock_or_recover().push(e.id.0.clone());
         c.request_repaint();
     })));
     // Double-click on the tray icon (Windows / Linux) opens the window.
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         if let TrayIconEvent::DoubleClick { .. } = e {
-            pending.lock().unwrap().push(SHOW.to_string());
+            pending.lock_or_recover().push(SHOW.to_string());
             ctx.request_repaint();
         }
     }));

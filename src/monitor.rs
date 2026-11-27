@@ -2,6 +2,7 @@
 //! removes expiring sensitive items even while the window is hidden.
 
 use crate::store::{Store, hash_image, hash_text, now_secs};
+use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,7 +27,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     std::thread::sleep(Duration::from_millis(500));
                 }
                 let (paused, save_images, last_seen) = {
-                    let mut s = store.lock().unwrap();
+                    let mut s = store.lock_or_recover();
                     let mut changed = s.expire(now_secs());
                     let mut hashes = std::mem::take(&mut s.expired_hashes);
                     // Secrets copied to the clipboard are wiped after the temporary time.
@@ -68,7 +69,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 let front =
                     crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
                 if let Some(a) = &front {
-                    store.lock().unwrap().note_recent_app(a);
+                    store.lock_or_recover().note_recent_app(a);
                 }
                 let before = prev_front.clone();
                 if front.is_some() {
@@ -118,7 +119,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 {
                     let h = hash_text(&text);
                     if h != last_seen {
-                        let mut s = store.lock().unwrap();
+                        let mut s = store.lock_or_recover();
                         s.last_seen = h;
                         let (skip, confidential) = decide(&mut s);
                         let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
@@ -139,7 +140,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 if save_images && let Ok(img) = cb.get_image() {
                     let h = hash_image(img.width, img.height, &img.bytes);
                     if h != last_seen {
-                        let mut s = store.lock().unwrap();
+                        let mut s = store.lock_or_recover();
                         s.last_seen = h;
                         let (skip, _) = decide(&mut s);
                         if !paused

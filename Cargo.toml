@@ -26,6 +26,9 @@ undocumented_unsafe_blocks = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+# No `unwrap` outside tests (#126): a lock goes through `sync::LockExt::lock_or_recover`, and
+# anything else that "can't fail" says why with `expect`. clippy.toml allows it in tests.
+unwrap_used = "warn"
 # A curated part of clippy::pedantic: the lints that catch real mistakes or needless work,
 # not the ones about taste (casts, long functions, literal separators). See
 # docs/reviews/code-review-2026-11.md for the counts of the full set.

@@ -38,6 +38,7 @@ mod shell;
 mod shortcuts;
 mod snippets_ui;
 mod store;
+mod sync;
 mod theme;
 mod toast;
 mod tray;

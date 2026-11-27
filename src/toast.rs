@@ -8,6 +8,7 @@
 
 use crate::app::ShelfApp;
 use crate::icons::Icon;
+use crate::sync::LockExt;
 use crate::theme as th;
 use crate::widgets;
 use eframe::egui::{self, Align2, Pos2, Rect, pos2};
@@ -144,7 +145,7 @@ impl ShelfApp {
     /// Changes couldn't be saved (`Store::save_error`): said once, in an error toast with the
     /// system's words, until a save works again. The store keeps trying meanwhile.
     pub(crate) fn note_save_error(&mut self, ctx: &egui::Context) {
-        let error = self.store.lock().unwrap().save_error.clone();
+        let error = self.store.lock_or_recover().save_error.clone();
         match error {
             Some(detail) if !self.save_error_shown => {
                 self.save_error_shown = true;

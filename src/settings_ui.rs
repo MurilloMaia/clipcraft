@@ -14,6 +14,7 @@ use crate::store::{
     self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice,
     TrayIconStyle,
 };
+use crate::sync::LockExt;
 use crate::theme::{self as th, ColorTheme, Step, Weight, tok};
 use crate::views::paste_permission_row;
 use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};
@@ -1510,7 +1511,7 @@ impl ShelfApp {
 
     /// Apply the change, or ask first when it would remove items.
     fn lower_or_ask(&mut self, ctx: &egui::Context, st: &mut store::Settings, change: Lowering) {
-        if change.removes(&self.store.lock().unwrap()) == 0 {
+        if change.removes(&self.store.lock_or_recover()) == 0 {
             change.apply(st);
         } else {
             ctx.data_mut(|d| d.insert_temp(lowering_id(), change));
@@ -1520,7 +1521,7 @@ impl ShelfApp {
     /// Check pictures only (`CLIPCRAFT_OPEN_DIALOG=lower|old-items`): open "Lower the history
     /// limit?" or "Remove old items?" for a value that would remove some of the sample items.
     pub(crate) fn open_lowering_demo(&mut self, ctx: &egui::Context, age: bool) {
-        let s = self.store.lock().unwrap();
+        let s = self.store.lock_or_recover();
         let change = if age {
             (1..=365)
                 .rev()
@@ -1544,7 +1545,7 @@ impl ShelfApp {
             return;
         };
         // Counted again each frame: the history may have changed since the value was typed.
-        let n = change.removes(&self.store.lock().unwrap());
+        let n = change.removes(&self.store.lock_or_recover());
         if n == 0 {
             change.apply(st);
             ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
@@ -1659,7 +1660,7 @@ impl ShelfApp {
                                 ui.set_max_width(COL_W.min(ui.available_width()));
                                 ui.spacing_mut().item_spacing.y = 8.0;
                                 let (mut st, before) = {
-                                    let s = self.store.lock().unwrap();
+                                    let s = self.store.lock_or_recover();
                                     let st = s.settings.clone();
                                     let before = serde_json::to_string(&st).unwrap_or_default();
                                     (st, before)
@@ -1684,12 +1685,12 @@ impl ShelfApp {
                                 crate::shell::pad_for_strip(ui);
                                 if serde_json::to_string(&st).unwrap_or_default() != before {
                                     let hotkeys_changed = HotAction::ALL.iter().any(|a| {
-                                        let mut old = self.store.lock().unwrap().settings.clone();
+                                        let mut old = self.store.lock_or_recover().settings.clone();
                                         let mut new = st.clone();
                                         a.setting(&mut old) != a.setting(&mut new)
                                     });
                                     {
-                                        let mut s = self.store.lock().unwrap();
+                                        let mut s = self.store.lock_or_recover();
                                         s.settings = st;
                                         s.trim();
                                         s.touch();
@@ -1946,7 +1947,7 @@ impl ShelfApp {
                 },
             );
             // What ClipCraft saw on the last copy, to check the list works for an app.
-            let last = self.store.lock().unwrap().last_copy.clone();
+            let last = self.store.lock_or_recover().last_copy.clone();
             if last.app.is_some() || !last.reason.is_empty() {
                 let app = last
                     .app
@@ -1996,7 +1997,7 @@ impl ShelfApp {
                     }
                 });
             ui.horizontal(|ui| {
-                let recent: Vec<AppRef> = self.store.lock().unwrap().recent_apps.clone();
+                let recent: Vec<AppRef> = self.store.lock_or_recover().recent_apps.clone();
                 // "+" opens a picker to choose the app itself (like Finder's Open dialog).
                 if w::icon_button(ui, Icon::Plus, "Choose apps to exclude").clicked() {
                     self.open_app_picker();
@@ -2390,7 +2391,7 @@ impl ShelfApp {
         );
 
         let (place, count) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (s.vault.place(), s.secrets.len())
         };
         group(ui, "Secrets");
@@ -2431,7 +2432,7 @@ impl ShelfApp {
         );
 
         group(ui, "Your data");
-        let dir = self.store.lock().unwrap().data_dir.clone();
+        let dir = self.store.lock_or_recover().data_dir.clone();
         let where_ = dir
             .map(|d| d.display().to_string())
             .unwrap_or_else(|| "memory only (sample data)".into());
@@ -2455,7 +2456,7 @@ impl ShelfApp {
                     .set_file_name("history.json")
                     .save_file()
             {
-                let done = export_history(&self.store.lock().unwrap(), &path);
+                let done = export_history(&self.store.lock_or_recover(), &path);
                 self.history_exported(ui.ctx(), done);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {
@@ -2495,7 +2496,7 @@ impl ShelfApp {
         }
         note(ui, "Choose how much to reset; you can save a backup first.");
         // Only while history.db couldn't be read or is from a newer ClipCraft (#137).
-        if self.store.lock().unwrap().history_can_be_set_aside() {
+        if self.store.lock_or_recover().history_can_be_set_aside() {
             group(ui, "History file");
             note(
                 ui,

@@ -4,6 +4,7 @@
 use crate::app::ShelfApp;
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
+use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
 
 impl ShelfApp {
@@ -85,7 +86,7 @@ impl ShelfApp {
             forget_focus(ctx, modal_id);
             return;
         }
-        let wipes_clipboard = self.store.lock().unwrap().settings.clear_system_clipboard;
+        let wipes_clipboard = self.store.lock_or_recover().settings.clear_system_clipboard;
         let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             match clear_dialog_body(ui, wipes_clipboard, modal_id) {
                 Some(ClearChoice::Cancel) => self.confirm_clear = false,
@@ -109,7 +110,7 @@ impl ShelfApp {
 impl ShelfApp {
     /// Open "Set the old history aside and start fresh?" (only when it is offered).
     pub(crate) fn ask_set_history_aside(&mut self) {
-        if self.store.lock().unwrap().history_can_be_set_aside() {
+        if self.store.lock_or_recover().history_can_be_set_aside() {
             self.confirm_set_aside = Some(now_secs());
         }
     }
@@ -125,7 +126,7 @@ impl ShelfApp {
             return;
         };
         let newer = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             if !s.history_can_be_set_aside() {
                 drop(s);
                 self.confirm_set_aside = None;
@@ -141,7 +142,7 @@ impl ShelfApp {
         match choice {
             Some(true) => {
                 self.confirm_set_aside = None;
-                let done = self.store.lock().unwrap().set_history_aside(secs);
+                let done = self.store.lock_or_recover().set_history_aside(secs);
                 match done {
                     Ok(name) => self.toast(
                         ctx,

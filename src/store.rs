@@ -1,6 +1,7 @@
 //! Data model: clipboard history, snippet folders and settings, plus saving to disk
 //! and the sensitive-content detector (card numbers, passwords, secret keys).
 
+use crate::sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::Hasher;
@@ -2183,9 +2184,7 @@ pub fn local_zone() -> jiff::tz::TimeZone {
     // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
     // TZ isn't parsed again for every date on screen.
     static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
-    let mut fallback = FALLBACK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut fallback = FALLBACK.lock_or_recover();
     if let Some((at, tz)) = &*fallback
         && at.elapsed() < Duration::from_secs(300)
     {

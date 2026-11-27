@@ -8,6 +8,7 @@ use crate::snippets_ui::{
     Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box,
 };
 use crate::store;
+use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
 use eframe::egui::{
@@ -145,7 +146,7 @@ impl ShelfApp {
     fn change_value_ui(&mut self, ctx: &egui::Context, mut d: SecretDraft, id: u64) {
         let mut keep_open = true;
         let mut write = false;
-        let place = self.store.lock().unwrap().vault.place();
+        let place = self.store.lock_or_recover().vault.place();
         let modal_id = egui::Id::unique("secret-change-dialog");
         let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
@@ -203,7 +204,10 @@ impl ShelfApp {
         }
         if write {
             crate::views::forget_focus(ctx, modal_id);
-            let res = self.store.lock().unwrap().change_secret_value(id, &d.value);
+            let res = self
+                .store
+                .lock_or_recover()
+                .change_secret_value(id, &d.value);
             match res {
                 Ok(()) => {
                     self.revealed_secret = None;
@@ -235,7 +239,7 @@ impl ShelfApp {
         }
         let mut keep_open = true;
         let mut saved: Option<u64> = None;
-        let place = self.store.lock().unwrap().vault.place();
+        let place = self.store.lock_or_recover().vault.place();
         let resp = th::dialog(ctx, egui::Id::unique("secret-dialog")).show(ctx, |ui| {
             ui.set_width(dialog_inner(tok::DIALOG_W_FORM));
             ui.spacing_mut().item_spacing.y = 12.0;
@@ -286,7 +290,7 @@ impl ShelfApp {
             }
             let can = !d.value.is_empty() && !d.name.trim().is_empty();
             if can && (b.confirm.hint("", "⏎").clicked() || enter_in_field) {
-                let res = self.store.lock().unwrap().add_secret(&d.name, &d.value);
+                let res = self.store.lock_or_recover().add_secret(&d.name, &d.value);
                 match res {
                     Ok(id) => saved = Some(id),
                     Err(e) => {
@@ -304,7 +308,7 @@ impl ShelfApp {
         if let Some(id) = saved {
             {
                 // The value now lives in the vault; the history keeps only the name, with a padlock.
-                let mut st = self.store.lock().unwrap();
+                let mut st = self.store.lock_or_recover();
                 // add_secret already replaced matching plain copies; if the value was edited,
                 // the item it came from still becomes the secret's entry.
                 if let Some(cid) = d.from_clip
@@ -376,7 +380,7 @@ impl ShelfApp {
 
     /// Delete a secret for good (after it was confirmed).
     fn delete_secret_now(&mut self, ctx: &egui::Context, id: u64) {
-        let res = self.store.lock().unwrap().delete_secret(id);
+        let res = self.store.lock_or_recover().delete_secret(id);
         match res {
             Ok(()) => self.toast(ctx, t("Secret deleted")),
             Err(e) => self.toast_error(
@@ -392,7 +396,7 @@ impl ShelfApp {
     pub(crate) fn secrets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let keys = self.list_keys(ctx);
         let (secrets, pinned, place, ttl, wipe, auto_paste) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             let pinned: std::collections::HashSet<u64> = s
                 .clips
                 .iter()
@@ -461,7 +465,7 @@ impl ShelfApp {
                 self.toggle_secret_shown(ctx, id);
             }
             if keys.pin {
-                let mut s = self.store.lock().unwrap();
+                let mut s = self.store.lock_or_recover();
                 let pinned = s.secret_pinned(id);
                 s.set_secret_pinned(id, !pinned);
             }
@@ -717,8 +721,7 @@ impl ShelfApp {
                 .clicked()
             {
                 self.store
-                    .lock()
-                    .unwrap()
+                    .lock_or_recover()
                     .set_secret_pinned(meta.id, !pinned);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -756,7 +759,7 @@ impl ShelfApp {
                 let r = ui.add(th::field(egui::TextEdit::singleline(&mut name)).desired_width(f32::INFINITY));
                 name_field(&r, t("Name"));
                 if r.changed() {
-                    let mut s = self.store.lock().unwrap();
+                    let mut s = self.store.lock_or_recover();
                     if let Some(m) = s.secrets.iter_mut().find(|x| x.id == meta.id) {
                         m.name = name;
                     }
@@ -854,7 +857,7 @@ impl ShelfApp {
         let t = crate::i18n::t;
         let pal = crate::theme::pal(ctx);
         let (name, place, meta) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (
                 s.secret_name(sid).unwrap_or("Secret").to_string(),
                 s.vault.place(),
@@ -873,7 +876,7 @@ impl ShelfApp {
             .as_ref()
             .filter(|(id, _)| *id == sid)
             .map(|(_, v)| v.clone());
-        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
+        let auto_paste = self.store.lock_or_recover().settings.auto_paste;
         let mut open = false;
         let press =
             crate::detail::action_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
@@ -999,6 +1002,7 @@ impl ShelfApp {
 mod tests {
     use crate::app::{ShelfApp, Tab};
     use crate::snippets_ui::screen_tests::*;
+    use crate::sync::LockExt;
     use eframe::egui;
 
     fn draw(app: &mut ShelfApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1008,7 +1012,7 @@ mod tests {
 
     /// Every sample secret value, from the in-memory vault.
     fn values(app: &ShelfApp) -> Vec<String> {
-        let s = app.store.lock().unwrap();
+        let s = app.store.lock_or_recover();
         s.secrets
             .iter()
             .map(|m| s.vault.get(m.id).unwrap())
@@ -1022,7 +1026,7 @@ mod tests {
         let mut app = app(&ctx, Tab::Secrets);
         let id = app
             .sel_secret
-            .or_else(|| app.store.lock().unwrap().secrets.first().map(|m| m.id))
+            .or_else(|| app.store.lock_or_recover().secrets.first().map(|m| m.id))
             .unwrap();
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
         assert!(has(&nodes, crate::i18n::t("Secret value, hidden")));
@@ -1073,10 +1077,10 @@ mod tests {
     fn change_value_asks_then_writes_the_vault() {
         let ctx = crate::theme::a11y_check::context();
         let mut app = app(&ctx, Tab::Secrets);
-        let id = app.store.lock().unwrap().secrets[0].id;
+        let id = app.store.lock_or_recover().secrets[0].id;
         app.sel_secret = Some(id);
         let (name, old) = {
-            let s = app.store.lock().unwrap();
+            let s = app.store.lock_or_recover();
             (s.secrets[0].name.clone(), s.vault.get(id).unwrap())
         };
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
@@ -1106,7 +1110,7 @@ mod tests {
             "it asks before overwriting"
         );
         assert_eq!(
-            app.store.lock().unwrap().vault.get(id).unwrap(),
+            app.store.lock_or_recover().vault.get(id).unwrap(),
             old,
             "nothing written yet"
         );
@@ -1144,7 +1148,7 @@ mod tests {
             draw,
         );
         assert!(app.secret_dialog.is_none(), "the dialog closes");
-        let s = app.store.lock().unwrap();
+        let s = app.store.lock_or_recover();
         assert_eq!(s.vault.get(id).unwrap(), "new-pass-2");
         assert_eq!(s.secrets.iter().find(|m| m.id == id).unwrap().name, name);
     }
@@ -1154,7 +1158,7 @@ mod tests {
     fn delete_secret_asks_in_place_first() {
         let ctx = crate::theme::a11y_check::context();
         let mut app = app(&ctx, Tab::Secrets);
-        let id = app.store.lock().unwrap().secrets[0].id;
+        let id = app.store.lock_or_recover().secrets[0].id;
         app.sel_secret = Some(id);
         let label = crate::i18n::t("Delete secret");
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
@@ -1162,7 +1166,7 @@ mod tests {
         let nodes = frame(&ctx, &mut app, 1.2, vec![], draw);
         assert_eq!(app.confirm_delete_secret, Some(id), "the first click asks");
         assert!(
-            app.store.lock().unwrap().vault.get(id).is_ok(),
+            app.store.lock_or_recover().vault.get(id).is_ok(),
             "and deletes nothing"
         );
         assert!(has(
@@ -1172,7 +1176,7 @@ mod tests {
         let buttons = all_named(&nodes, label);
         assert_eq!(buttons.len(), 2);
         frame(&ctx, &mut app, 1.3, vec![click(buttons[1].0)], draw);
-        let s = app.store.lock().unwrap();
+        let s = app.store.lock_or_recover();
         assert!(!s.secrets.iter().any(|m| m.id == id));
         assert!(s.vault.get(id).is_err(), "gone from the vault too");
     }
@@ -1185,8 +1189,7 @@ mod tests {
         let mut app = app(&ctx, Tab::Secrets);
         let names: Vec<String> = app
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .secrets
             .iter()
             .map(|m| m.name.clone())

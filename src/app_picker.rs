@@ -3,6 +3,7 @@
 
 use crate::app::ShelfApp;
 use crate::store::AppRef;
+use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, alpha, anim, lerp, tok};
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{
@@ -213,7 +214,7 @@ impl ShelfApp {
         let f2 = found.clone();
         std::thread::spawn(move || {
             let apps = scan();
-            *f2.lock().unwrap() = Some(apps);
+            *f2.lock_or_recover() = Some(apps);
         });
         self.app_picker = Some(AppPicker {
             found,
@@ -314,10 +315,10 @@ impl ShelfApp {
             return;
         };
         let (recent, excluded) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (s.recent_apps.clone(), s.settings.excluded_apps.clone())
         };
-        let found = pk.found.lock().unwrap().clone();
+        let found = pk.found.lock_or_recover().clone();
         let is_excluded = |a: &AppRef| excluded.iter().any(|e| e.matches(a));
         let mut keep = true;
         let mut add: Vec<AppRef> = Vec::new();
@@ -472,7 +473,7 @@ impl ShelfApp {
             keep = false;
         }
         if !add.is_empty() {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             for a in add {
                 if !s.settings.excluded_apps.iter().any(|e| e.matches(&a)) {
                     s.settings.excluded_apps.push(a);
@@ -481,7 +482,7 @@ impl ShelfApp {
             s.touch();
         }
         if keep {
-            if pk.found.lock().unwrap().is_none() {
+            if pk.found.lock_or_recover().is_none() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
             self.app_picker = Some(pk);

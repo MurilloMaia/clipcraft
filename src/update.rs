@@ -13,6 +13,7 @@
 //! Downloading and installing is #75.
 
 use crate::store::{Store, now_secs};
+use crate::sync::LockExt;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -288,7 +289,7 @@ pub fn due(enabled: bool, last: u64, now: u64) -> bool {
 
 /// Mark a check as started. False when one is already running.
 fn begin(shared: &Shared, manual: bool) -> bool {
-    let mut s = shared.lock().unwrap();
+    let mut s = shared.lock_or_recover();
     if s.checking {
         // A click while an automatic check runs makes its result count as asked for.
         s.manual |= manual;
@@ -303,7 +304,7 @@ fn begin(shared: &Shared, manual: bool) -> bool {
 /// settings (so the quiet indicator is still there after a restart).
 pub fn finish(shared: &Shared, store: &Mutex<Store>, outcome: Outcome, now: u64) {
     {
-        let mut st = store.lock().unwrap();
+        let mut st = store.lock_or_recover();
         match &outcome {
             Outcome::Available(r) => st.settings.update_known = Some(r.clone()),
             Outcome::UpToDate | Outcome::NoInfo => st.settings.update_known = None,
@@ -312,7 +313,7 @@ pub fn finish(shared: &Shared, store: &Mutex<Store>, outcome: Outcome, now: u64)
         }
         st.touch();
     }
-    let mut s = shared.lock().unwrap();
+    let mut s = shared.lock_or_recover();
     s.checking = false;
     s.last = Some(outcome);
     s.finished_at = now;
@@ -325,7 +326,7 @@ fn run(shared: &Shared, store: &Mutex<Store>, ctx: &egui::Context, manual: bool)
     }
     {
         // The time of the attempt, so an offline start doesn't retry every few minutes.
-        let mut st = store.lock().unwrap();
+        let mut st = store.lock_or_recover();
         st.settings.update_last_check = now_secs();
         st.touch();
     }
@@ -350,7 +351,7 @@ pub fn spawn_scheduler(shared: Shared, store: Arc<Mutex<Store>>, ctx: egui::Cont
             std::thread::sleep(STARTUP_DELAY);
             loop {
                 let (enabled, last) = {
-                    let s = store.lock().unwrap();
+                    let s = store.lock_or_recover();
                     (s.settings.check_updates, s.settings.update_last_check)
                 };
                 if due(enabled, last, now_secs()) {
@@ -618,22 +619,22 @@ mod tests {
         };
         assert!(begin(&shared, false));
         assert!(!begin(&shared, true), "one at a time");
-        assert!(shared.lock().unwrap().manual, "the click still counts");
+        assert!(shared.lock_or_recover().manual, "the click still counts");
         finish(&shared, &store, Outcome::Available(r.clone()), 5);
         assert_eq!(
-            store.lock().unwrap().settings.update_known.as_ref(),
+            store.lock_or_recover().settings.update_known.as_ref(),
             Some(&r)
         );
-        let s = shared.lock().unwrap().clone();
+        let s = shared.lock_or_recover().clone();
         assert!(!s.checking && s.finished_at == 5);
         finish(&shared, &store, Outcome::Failed(Failure::Offline), 6);
         assert_eq!(
-            store.lock().unwrap().settings.update_known.as_ref(),
+            store.lock_or_recover().settings.update_known.as_ref(),
             Some(&r),
             "kept"
         );
         finish(&shared, &store, Outcome::NoInfo, 7);
-        assert_eq!(store.lock().unwrap().settings.update_known, None);
+        assert_eq!(store.lock_or_recover().settings.update_known, None);
     }
 
     /// A one-request HTTP server on 127.0.0.1. Returns its URL and, once a request came, the
