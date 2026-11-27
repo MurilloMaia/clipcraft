@@ -19,6 +19,24 @@ use eframe::egui::{
     Ui, UiBuilder, pos2, vec2,
 };
 
+/// The shell around the screens: the sidebar's form, the shortcut strip, and where the screen
+/// drawn this frame put its list.
+#[derive(Default)]
+pub(crate) struct ShellState {
+    /// The status bar's keyboard button keeps the shortcut strip open.
+    pub(crate) strip_on: bool,
+    /// Where the content starts: the sidebar's width (0 in the pop-up). Toasts centre on the rest.
+    pub(crate) content_left: f32,
+    /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
+    pub(crate) rail: bool,
+    /// The list column of the screen drawn this frame (History's), where toasts are centred;
+    /// None: the whole content area (spec §4.13).
+    pub(crate) toast_column: Option<Rect>,
+    /// The selection moved with the keyboard: the screen's list scrolls it into view this
+    /// frame.
+    pub(crate) scroll_to_sel: bool,
+}
+
 // ------------------------------------------------------------------ breakpoints (§5.3)
 
 /// The sidebar in full (224) or as its rail (52).
@@ -1221,7 +1239,7 @@ impl ShelfApp {
                     Stroke::new(1.0 / ppp, pal.border_subtle),
                 );
             });
-        self.content_left = w;
+        self.shell.content_left = w;
         if let Some(target) = out.activated {
             self.choose(target);
         }
@@ -1294,14 +1312,14 @@ impl ShelfApp {
         if !rect.is_positive() {
             return;
         }
-        let on = self.strip_on;
+        let on = self.shell.strip_on;
         let clicked = ui
             .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                 status_button(ui, rect, on).clicked()
             })
             .inner;
         if clicked {
-            self.strip_on = !self.strip_on;
+            self.shell.strip_on = !self.shell.strip_on;
         }
     }
 
@@ -1328,7 +1346,7 @@ impl ShelfApp {
                     Some(_) => true,
                 }
         };
-        if !held && !self.strip_on {
+        if !held && !self.shell.strip_on {
             let _ = set_strip_reserve(ctx, 0.0);
             th::set_hint_block(ctx, None);
             return;
@@ -1351,7 +1369,7 @@ impl ShelfApp {
         th::set_hint_block(ctx, Some(strip));
         // The strip just appeared (or changed height): the selected row moves above it.
         if set_strip_reserve(ctx, strip.height()) {
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
         }
     }
 

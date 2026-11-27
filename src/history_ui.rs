@@ -472,7 +472,7 @@ impl ShelfApp {
             return;
         }
         if up || down {
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
             if ctx.memory(|m| m.has_focus(history_search_id())) {
                 crate::keys::keep_focus(ctx); // typing goes on in the search box
             }
@@ -587,7 +587,7 @@ impl ShelfApp {
             )
             .show(ui, |ui| {
                 // Toasts sit at the bottom centre of this column (spec §4.13).
-                self.toast_column = Some(ui.max_rect());
+                self.shell.toast_column = Some(ui.max_rect());
                 // Search (and in the narrow layout the filter button beside it: the sidebar's
                 // filters are in the rail's way). The row is split by hand, the field first, so
                 // Tab reaches it before the button, and the field can never widen the column.
@@ -598,7 +598,7 @@ impl ShelfApp {
                     self.history_empty(ui, true, "", &settings.hotkey_history);
                     return;
                 }
-                let filter_w = if self.rail {
+                let filter_w = if self.shell.rail {
                     self.filter_button_width(ui)
                 } else {
                     0.0
@@ -653,7 +653,7 @@ impl ShelfApp {
                     .iter()
                     .map(|r| list_row_height(*r, false, density))
                     .collect();
-                let reveal = if std::mem::take(&mut self.scroll_to_sel) {
+                let reveal = if std::mem::take(&mut self.shell.scroll_to_sel) {
                     self.history.selected.and_then(|sel| {
                         rows.iter()
                             .position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel))

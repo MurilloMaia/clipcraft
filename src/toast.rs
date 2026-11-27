@@ -218,9 +218,9 @@ impl ShelfApp {
     /// Where toasts go this frame: History's list column, else the content right of the sidebar.
     pub(crate) fn toast_rect(&self, ctx: &egui::Context) -> Rect {
         let window = ctx.content_rect();
-        self.toast_column.unwrap_or_else(|| {
+        self.shell.toast_column.unwrap_or_else(|| {
             Rect::from_min_max(
-                pos2(window.left() + self.content_left, window.top()),
+                pos2(window.left() + self.shell.content_left, window.top()),
                 window.max,
             )
         })

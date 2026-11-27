@@ -477,7 +477,7 @@ impl ShelfApp {
                 self.snippets.sel_folder = Some(id);
             }
             self.snippets.sel_snippet = None;
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
             self.snippets.reveal_folder = true;
         }
         if keys.up || keys.down {
@@ -486,7 +486,7 @@ impl ShelfApp {
                 self.snippets.sel_snippet,
                 if keys.up { -1 } else { 1 },
             );
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
         }
         let mut use_now: Option<(u64, How)> = None;
         if let Some(n) = keys.quick
@@ -622,7 +622,7 @@ impl ShelfApp {
                     .horizontal(|ui| {
                         ui.set_height(tok::CONTROL_H);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        if self.rail {
+                        if self.shell.rail {
                             let room = (ui.available_width() - tok::CONTROL_H - 8.0).max(80.0);
                             ui.allocate_ui_with_layout(
                                 vec2(room, tok::CONTROL_H),
@@ -769,7 +769,7 @@ impl ShelfApp {
                                             None
                                         },
                                     );
-                                    if on && self.scroll_to_sel {
+                                    if on && self.shell.scroll_to_sel {
                                         crate::shell::reveal_above_strip(ui, resp.rect);
                                     }
                                     crate::keys::note_row_focus(ctx, &resp);
@@ -793,7 +793,7 @@ impl ShelfApp {
             });
 
         // ---------------------------------------------------------------- apply
-        self.scroll_to_sel = false;
+        self.shell.scroll_to_sel = false;
         if new_folder {
             self.new_folder();
         }

@@ -154,8 +154,6 @@ pub struct ShelfApp {
     pub(crate) last_save: f64,
     pub(crate) asked_permission: bool,
     pub(crate) paste_blocked: bool,
-    /// The selection moved with the keyboard: scroll it into view this frame.
-    pub(crate) scroll_to_sel: bool,
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<TextureHandle>>,
     pub(crate) icon_budget: usize,
@@ -169,15 +167,6 @@ pub struct ShelfApp {
     pub(crate) gallery: bool,
     /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
     pub(crate) demo_toast: Option<String>,
-    /// The status bar's keyboard button keeps the shortcut strip open.
-    pub(crate) strip_on: bool,
-    /// Where the content starts: the sidebar's width (0 in the pop-up). Toasts centre on the rest.
-    pub(crate) content_left: f32,
-    /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
-    pub(crate) rail: bool,
-    /// The list column of the screen drawn this frame (History's), where toasts are centred;
-    /// None: the whole content area (spec §4.13).
-    pub(crate) toast_column: Option<egui::Rect>,
     /// The History screen's state.
     pub(crate) history: crate::history_ui::HistoryState,
     /// The Snippets screen's state.
@@ -198,6 +187,8 @@ pub struct ShelfApp {
     pub(crate) dialogs: crate::views::Dialogs,
     /// The window and the tray: what was last sent to the system, and the tray icon.
     pub(crate) window: crate::window::WindowState,
+    /// The shell around the screens: the sidebar's form, the shortcut strip, and where the screen drawn this frame put its list.
+    pub(crate) shell: crate::shell::ShellState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -281,7 +272,6 @@ impl ShelfApp {
             last_save: 0.0,
             asked_permission: false,
             paste_blocked: false,
-            scroll_to_sel: false,
             app_icons: HashMap::new(),
             icon_budget: 0,
             search_mode: store::SearchMode::Mixed,
@@ -292,10 +282,6 @@ impl ShelfApp {
             demo_toast: screenshot
                 .as_ref()
                 .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
-            strip_on: false,
-            content_left: 0.0,
-            rail: false,
-            toast_column: None,
             history: Default::default(),
             snippets: Default::default(),
             secrets: Default::default(),
@@ -306,6 +292,7 @@ impl ShelfApp {
             toasts: Default::default(),
             dialogs: Default::default(),
             window: Default::default(),
+            shell: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -467,7 +454,7 @@ impl ShelfApp {
                 let ok = self.store.lock_or_recover().restore_clip(d);
                 if ok {
                     self.history.selected = Some(id);
-                    self.scroll_to_sel = true;
+                    self.shell.scroll_to_sel = true;
                 }
                 ok
             }
@@ -479,7 +466,7 @@ impl ShelfApp {
                     if !self.snippets.all {
                         self.snippets.sel_folder = Some(folder);
                     }
-                    self.scroll_to_sel = true;
+                    self.shell.scroll_to_sel = true;
                     if hotkey {
                         self.apply_hotkeys();
                     }
@@ -974,8 +961,8 @@ impl eframe::App for ShelfApp {
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         if self.popup.open.is_some() {
-            self.content_left = 0.0;
-            self.toast_column = None;
+            self.shell.content_left = 0.0;
+            self.shell.toast_column = None;
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
@@ -992,11 +979,11 @@ impl eframe::App for ShelfApp {
         // left, the screen in what is left, then the status bar's button (last in Tab order)
         // and the shortcut strip over the content.
         let mode = self.sidebar_mode(&ctx);
-        self.rail = mode == crate::shell::SidebarMode::Rail;
+        self.shell.rail = mode == crate::shell::SidebarMode::Rail;
         let keyboard_button = self.status_bar(ui);
         self.sidebar(ui, mode);
         let content = ui.available_rect_before_wrap();
-        self.toast_column = None;
+        self.shell.toast_column = None;
         match self.tab {
             Tab::History => self.history_tab(ui, &ctx),
             Tab::Snippets => self.snippets_tab(ui, &ctx),
@@ -1383,7 +1370,7 @@ pub(crate) mod tests {
                             shown.iter().filter(|n| band.contains_rect(n.3)).collect();
                         // The sidebar's items scroll above its pinned Saving row and are clipped
                         // there (`shell_parts_never_overlap` checks what shows of them).
-                        let sidebar_w = app.content_left;
+                        let sidebar_w = app.shell.content_left;
                         let saving_row = |n: &&&(Role, String, String, egui::Rect)| {
                             n.0 == Role::Switch && n.3.right() <= sidebar_w + 0.5
                         };

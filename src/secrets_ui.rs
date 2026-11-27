@@ -461,7 +461,7 @@ impl ShelfApp {
             self.secrets.selected =
                 crate::keys::step(&ids, self.secrets.selected, if keys.up { -1 } else { 1 });
             self.secrets.revealed = None;
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
         }
         if let Some(n) = keys.quick
             && let Some(id) = ids.get(n)
@@ -655,7 +655,7 @@ impl ShelfApp {
                                                     &th::sc("⌘", &(n + 1).to_string()),
                                                 );
                                             }
-                                            if on && self.scroll_to_sel {
+                                            if on && self.shell.scroll_to_sel {
                                                 crate::shell::reveal_above_strip(ui, r.rect);
                                             }
                                             crate::keys::note_row_focus(ctx, &r);
@@ -684,7 +684,7 @@ impl ShelfApp {
                     });
                 });
             });
-        self.scroll_to_sel = false;
+        self.shell.scroll_to_sel = false;
     }
 
     /// The selected secret (`03-01` … `03-03`): name, Paste · Copy only · Pin · Delete (asks in

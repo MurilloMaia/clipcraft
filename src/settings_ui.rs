@@ -1658,7 +1658,7 @@ impl ShelfApp {
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
                 // narrow layout; the "NEW" badge moved from the list to the Privacy page title.
-                if self.rail {
+                if self.shell.rail {
                     self.section_button(ui);
                     ui.add_space(8.0);
                 }
