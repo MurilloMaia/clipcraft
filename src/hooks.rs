@@ -9,7 +9,7 @@
 //! The only variables read in every run are the real options in [`OPTIONS`]. The test below
 //! scans the source, so a new `CLIPCRAFT_*` read can't bypass the gate.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Real options, documented in docs/testing.md and read directly in every run (the list the
 /// test below checks against).
@@ -22,9 +22,43 @@ pub const OPTIONS: &[&str] = &[
 /// Open only in a `--screenshot` run (set once by `main`).
 static SCREENSHOT: AtomicBool = AtomicBool::new(false);
 
-/// Called once by `main`: open the gate for a `--screenshot` run.
+/// The clock of a `--screenshot` run, in Unix seconds (0: the real clock).
+static NOW: AtomicU64 = AtomicU64::new(0);
+
+/// The time a `--screenshot` run shows by default: 24 Nov 2026 20:37 UTC. With the clock
+/// pinned, the sample data's "32 s ago", the temporary item's countdown and "Today 20:37" come
+/// out the same in every run, so two pictures of the same screen can be compared byte for byte
+/// (#131).
+pub const PINNED_NOW: u64 = 1_795_552_620;
+
+/// Called once by `main`: open the gate for a `--screenshot` run, and pin its clock
+/// (`CLIPCRAFT_NOW`).
 pub fn enable(screenshot: bool) {
     SCREENSHOT.store(screenshot, Ordering::Relaxed);
+    let pin = if screenshot {
+        pinned_clock(var("CLIPCRAFT_NOW").as_deref())
+    } else {
+        0
+    };
+    NOW.store(pin, Ordering::Relaxed);
+}
+
+/// The clock a `--screenshot` run uses for `CLIPCRAFT_NOW=value`: unset gives [`PINNED_NOW`],
+/// Unix seconds give that time, `real` (or anything else) the real clock (0).
+fn pinned_clock(value: Option<&str>) -> u64 {
+    match value.map(str::trim) {
+        None | Some("") => PINNED_NOW,
+        Some(v) => v.parse().unwrap_or(0),
+    }
+}
+
+/// The pinned time of a `--screenshot` run (`store::now_secs` answers it); None in every other
+/// run, and in tests.
+pub fn now() -> Option<u64> {
+    match NOW.load(Ordering::Relaxed) {
+        0 => None,
+        t => Some(t),
+    }
 }
 
 /// The value of hook `name` (None outside `--screenshot` runs, unset, or not UTF-8).
@@ -189,5 +223,28 @@ mod tests {
         assert!(std::env::var_os("PATH").is_some());
         assert_eq!(super::var("PATH"), None);
         assert!(!super::is_set("PATH"));
+    }
+
+    /// The clock is pinned only in a `--screenshot` run: never in tests (none opens the gate),
+    /// so `now_secs` is the real clock there, as in a normal session.
+    #[test]
+    fn the_clock_is_real_without_screenshot() {
+        assert_eq!(super::now(), None);
+        let real = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        assert!(crate::store::now_secs().abs_diff(real) <= 5);
+    }
+
+    /// `CLIPCRAFT_NOW`: unset pins the default time, Unix seconds pin that time, `real` keeps
+    /// the real clock.
+    #[test]
+    fn clipcraft_now_values() {
+        assert_eq!(super::pinned_clock(None), super::PINNED_NOW);
+        assert_eq!(super::pinned_clock(Some("")), super::PINNED_NOW);
+        assert_eq!(super::pinned_clock(Some(" 1700000000 ")), 1_700_000_000);
+        assert_eq!(super::pinned_clock(Some("real")), 0);
+        assert_eq!(super::pinned_clock(Some("0")), 0);
     }
 }

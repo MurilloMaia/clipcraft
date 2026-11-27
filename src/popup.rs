@@ -274,7 +274,7 @@ enum Entry {
 /// "…" when the text is longer (#33: titles used to be cut off mid-letter).
 fn highlighted(
     text: &str,
-    query: &str,
+    query: &crate::search::Query,
     st: &store::Settings,
     font: egui::FontId,
     base: Color32,
@@ -287,10 +287,10 @@ fn highlighted(
         color: base,
         ..Default::default()
     };
-    let ranges = if st.highlight == Highlight::Off || query.trim().is_empty() {
+    let ranges = if st.highlight == Highlight::Off {
         Vec::new()
     } else {
-        crate::search::find(text, query, st.search_mode).unwrap_or_default()
+        query.find(text).unwrap_or_default()
     };
     let mut at = 0;
     for r in ranges {
@@ -516,6 +516,7 @@ impl ShelfApp {
             return Vec::new();
         };
         let q = pp.search.trim().to_string();
+        let query = self.search_cache.get(&q, self.search_mode);
         let s = self.store.lock().unwrap();
         match pp.tab {
             PopupTab::History => {
@@ -561,11 +562,10 @@ impl ShelfApp {
                         description,
                         ..
                     } => {
-                        crate::search::matches(title, &q, self.search_mode)
-                            || crate::search::matches(folder, &q, self.search_mode)
-                            || crate::search::matches(content, &q, self.search_mode)
-                            || (!description.is_empty()
-                                && crate::search::matches(description, &q, self.search_mode))
+                        query.matches(title)
+                            || query.matches(folder)
+                            || query.matches(content)
+                            || (!description.is_empty() && query.matches(description))
                     }
                     Entry::Clip(_) => true,
                 })
@@ -1377,10 +1377,12 @@ impl ShelfApp {
         // After a thumbnail wider than the tile.
         let left = left.max(tile_rect.right() + 8.0);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
-        let q = if hidden { "" } else { query };
+        let q = self
+            .search_cache
+            .get(if hidden { "" } else { query }, st.search_mode);
         let job = highlighted(
             &title,
-            q,
+            &q,
             st,
             body.clone(),
             pal.text_primary,

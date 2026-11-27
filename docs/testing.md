@@ -85,6 +85,12 @@ also be listed on this page.
 - `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
   focus ring.
+- `CLIPCRAFT_NOW=<unix seconds>|real` sets the clock of the run. Without it, a `--screenshot`
+  run is pinned to 24 Nov 2026 20:37 UTC (`hooks::PINNED_NOW`), so the sample data's relative
+  times ("32 s ago"), the temporary item's countdown and "Today 20:37" are the same in every
+  run, and two pictures of the same screen can be compared byte for byte (`cmp a.png b.png`).
+  `real` uses the real clock. The time zone is still the computer's: set `TZ` to compare
+  pictures made on another machine. A normal session always uses the real clock (#131).
 
 ## Dialogs, pop-overs, the pop-up and the welcome
 
