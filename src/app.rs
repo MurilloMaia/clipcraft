@@ -629,6 +629,9 @@ pub struct ShelfApp {
     /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
     pub(crate) confirm_clear: bool,
+    /// "Set the old history aside and start fresh?" is open: the time (seconds) its new name
+    /// was made from.
+    pub(crate) confirm_set_aside: Option<u64>,
     pub(crate) tray: Option<crate::tray::Tray>,
     pub(crate) tray_error: Option<String>,
     pub(crate) pending_tray: Arc<Mutex<Vec<String>>>,
@@ -706,8 +709,9 @@ pub struct ShelfApp {
     /// None: the whole content area (spec §4.13).
     pub(crate) toast_column: Option<egui::Rect>,
     /// Data files that couldn't be read at start (and so are never saved over this session):
-    /// said once, in an error toast on the first frame drawn.
-    pub(crate) unreadable_note: Option<(String, String)>,
+    /// said once, in an error toast on the first frame drawn (worded then, in the language
+    /// the window shows).
+    pub(crate) unreadable_note: bool,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -722,14 +726,30 @@ pub(crate) fn unreadable_note(
     if let Some(why) = newer_history {
         msg.push(
             crate::i18n::t(
-                "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it.",
+                "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it, or use “Start fresh…” in History.",
             )
             .to_string(),
         );
         detail = Some(why.to_string());
     }
-    if let Some((_, first)) = unreadable.first() {
-        let files: Vec<&str> = unreadable.iter().map(|(f, _)| *f).collect();
+    // history.db stays unreadable after a restart too (a damaged file): the way out is
+    // "Start fresh…", which sets it aside. The other files are only ever unreadable for
+    // permissions or the disk, which a restart can find fixed.
+    if let Some((_, why)) = unreadable.iter().find(|(f, _)| *f == "history.db") {
+        msg.push(
+            crate::i18n::t(
+                "Couldn't read history.db. It is left as it is, and new copies aren't saved. To keep them, use “Start fresh…” in History.",
+            )
+            .to_string(),
+        );
+        detail.get_or_insert_with(|| why.clone());
+    }
+    let others: Vec<&(&'static str, String)> = unreadable
+        .iter()
+        .filter(|(f, _)| *f != "history.db")
+        .collect();
+    if let Some((_, first)) = others.first() {
+        let files: Vec<&str> = others.iter().map(|(f, _)| *f).collect();
         msg.push(crate::i18n::tf(
             "Couldn't read {}. It is left as it is, and changes to it aren't saved until ClipCraft restarts.",
             &[&files.join(", ")],
@@ -771,6 +791,21 @@ impl ShelfApp {
                 crate::hooks::var("CLIPCRAFT_SCALE").and_then(|v| v.parse::<f32>().ok())
             {
                 s.settings.ui_scale = v;
+            }
+            // History as if history.db couldn't be read, or was saved by a newer ClipCraft: the
+            // banner, the toast, Settings → Advanced and "Set the old history aside…" (#137).
+            match crate::hooks::var("CLIPCRAFT_HISTORY").as_deref() {
+                Some("unreadable") => s
+                    .unreadable
+                    .push(("history.db", "file is not a database".into())),
+                Some("newer") => {
+                    s.newer_history = Some(format!(
+                        "history.db has schema version {}; this build knows up to {}",
+                        crate::db::MIGRATIONS.len() + 1,
+                        crate::db::MIGRATIONS.len()
+                    ));
+                }
+                _ => {}
             }
             // Saving paused, as the sidebar's Saving row (or ⌥⌘P) would leave it.
             if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
@@ -818,6 +853,7 @@ impl ShelfApp {
             focus_search: true,
             applied_theme: None,
             confirm_clear: false,
+            confirm_set_aside: None,
             tray: None,
             tray_error: None,
             pending_tray: Arc::new(Mutex::new(Vec::new())),
@@ -867,10 +903,7 @@ impl ShelfApp {
             rail: false,
             reveal_folder: false,
             toast_column: None,
-            unreadable_note: {
-                let s = store.lock().unwrap();
-                unreadable_note(&s.unreadable, s.newer_history.as_deref())
-            },
+            unreadable_note: true,
         };
         // Lets a check picture open on a given screen.
         app.tab = match crate::hooks::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -1016,6 +1049,8 @@ impl ShelfApp {
                     app.open_lowering_demo(&ctx, d == "old-items");
                 }
                 Some("still-running") => app.close_hint = true,
+                // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
+                Some("set-aside") => app.ask_set_history_aside(),
                 Some("reset-everything") => {
                     app.reset_dialog = Some(crate::onboarding::ResetDialog {
                         level: crate::onboarding::ResetLevel::Everything,
@@ -1994,8 +2029,14 @@ impl eframe::App for ShelfApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Once, when the window is first drawn (not while it starts hidden in the tray).
-        if let Some((msg, detail)) = self.unreadable_note.take() {
-            self.toast_error(&ctx, msg, Some(detail));
+        if std::mem::take(&mut self.unreadable_note) {
+            let note = {
+                let s = self.store.lock().unwrap();
+                unreadable_note(&s.unreadable, s.newer_history.as_deref())
+            };
+            if let Some((msg, detail)) = note {
+                self.toast_error(&ctx, msg, Some(detail));
+            }
         }
         // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
         // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
@@ -2108,6 +2149,7 @@ impl eframe::App for ShelfApp {
         self.draw_toast(&ctx);
         self.draw_undo(&ctx);
         self.clear_dialog(&ctx);
+        self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
@@ -2679,14 +2721,40 @@ impl ShelfApp {
         r.changed() || cleared
     }
 
-    /// At most one banner under the search field (spec §4.14), the most pressing first: pasting
-    /// blocked by macOS (with "Fix…", which opens the steps and both buttons in place), saving
-    /// paused (Resume), global shortcuts unavailable, the tray icon couldn't be created.
+    /// At most one banner under the search field (spec §4.14), the most pressing first: the
+    /// history can't be saved (history.db unreadable or from a newer ClipCraft, with "Start
+    /// fresh…"), pasting blocked by macOS (with "Fix…", which opens the steps and both buttons
+    /// in place), saving paused (Resume), global shortcuts unavailable, the tray icon couldn't
+    /// be created.
     fn history_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, paused: bool) {
         use crate::icons::Icon;
         use crate::widgets::{BannerKind, banner};
         let t = crate::i18n::t;
-        let shown = if self.paste_blocked && !platform::can_paste() {
+        let stuck = {
+            let s = self.store.lock().unwrap();
+            s.history_can_be_set_aside()
+                .then_some(s.newer_history.is_some())
+        };
+        let shown = if let Some(newer) = stuck {
+            let text = if newer {
+                t("From a newer ClipCraft.")
+            } else {
+                t("Couldn't read the history.")
+            };
+            if banner(
+                ui,
+                BannerKind::Danger,
+                Icon::Warning,
+                text,
+                Some("Start fresh…"),
+                None,
+            )
+            .action
+            {
+                self.ask_set_history_aside();
+            }
+            true
+        } else if self.paste_blocked && !platform::can_paste() {
             let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
             // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
             if self.screenshot.is_some()

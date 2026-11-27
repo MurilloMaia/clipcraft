@@ -1159,8 +1159,54 @@ pub const PT: &[(&str, &str)] = &[
         "Não deu para ler {}. O arquivo fica como está, e as mudanças nele não são salvas até o ClipCraft reiniciar.",
     ),
     (
-        "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it.",
-        "Este histórico foi salvo por um ClipCraft mais novo. Ele fica como está, e o histórico desta sessão não é salvo. Atualize o ClipCraft para usá-lo.",
+        "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it, or use “Start fresh…” in History.",
+        "Este histórico foi salvo por um ClipCraft mais novo. Ele fica como está, e o histórico desta sessão não é salvo. Atualize o ClipCraft para usá-lo, ou use “Recomeçar…” no Histórico.",
+    ),
+    // #137: a way out of a history.db that can't be used
+    (
+        "Couldn't read history.db. It is left as it is, and new copies aren't saved. To keep them, use “Start fresh…” in History.",
+        "Não deu para ler history.db. O arquivo fica como está, e as novas cópias não são salvas. Para guardá-las, use “Recomeçar…” no Histórico.",
+    ),
+    ("Couldn't read the history.", "Histórico ilegível."),
+    ("From a newer ClipCraft.", "Histórico de versão nova."),
+    ("Start fresh…", "Recomeçar…"),
+    (
+        "Set the old history aside and start fresh?",
+        "Guardar o histórico antigo à parte e recomeçar?",
+    ),
+    (
+        "Set the old history aside and start fresh…",
+        "Guardar o histórico antigo à parte e recomeçar…",
+    ),
+    ("Set aside and start fresh", "Guardar à parte e recomeçar"),
+    (
+        "The history in your data folder was saved by a newer ClipCraft, so this one can't use it and new copies aren't saved.",
+        "O histórico da sua pasta de dados foi salvo por um ClipCraft mais novo, então este não consegue usá-lo e as novas cópias não são salvas.",
+    ),
+    (
+        "The history in your data folder (history.db) couldn't be read, so new copies aren't saved.",
+        "Não deu para ler o histórico da sua pasta de dados (history.db), então as novas cópias não são salvas.",
+    ),
+    (
+        "The old file is kept: it is renamed to {} in the same folder. Nothing is deleted. A new history starts with what you copied since ClipCraft opened.",
+        "O arquivo antigo é mantido: ele passa a se chamar {} na mesma pasta. Nada é apagado. Um novo histórico começa com o que você copiou desde que o ClipCraft abriu.",
+    ),
+    (
+        "To go back to the old history later, see “If your history can't be read” in the README.",
+        "Para voltar ao histórico antigo depois, veja “If your history can't be read” no README.",
+    ),
+    (
+        "Started a new history. The old one is kept as {}.",
+        "Um novo histórico começou. O antigo foi mantido como {}.",
+    ),
+    (
+        "Couldn't set the old history aside and start fresh.",
+        "Não deu para guardar o histórico antigo à parte e recomeçar.",
+    ),
+    ("History file", "Arquivo do histórico"),
+    (
+        "The saved history can't be used, so new copies aren't saved. Set it aside to start a new one: the old file is kept and renamed, and nothing is deleted.",
+        "O histórico salvo não pode ser usado, então as novas cópias não são salvas. Guarde-o à parte para começar um novo: o arquivo antigo é mantido com outro nome, e nada é apagado.",
     ),
     // 0.2: welcome in three steps
     ("Copy as you always do", "Copie como sempre"),

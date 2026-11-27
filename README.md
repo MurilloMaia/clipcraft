@@ -212,6 +212,30 @@ Privacy & secrets shows the folder and can export or clear the history; Settings
 `CLIPCRAFT_DATA_DIR=<folder>` makes ClipCraft use another folder. It is meant for testing and
 development.
 
+### If your history can't be read
+
+If `history.db` is damaged, locked, unreadable, or was saved by a newer ClipCraft, ClipCraft
+says so when it starts and leaves the file exactly as it is. History then works for that
+session only, and new copies aren't saved. A banner in History offers **Start fresh…** (also
+in Settings → Advanced → "Set the old history aside and start fresh…"). After you confirm, it
+renames `history.db`, `history.db-wal` and `history.db-shm` to
+`history.db.unreadable-<number>` (with the same endings), deletes nothing, and starts a new
+history with what you copied in that session.
+
+To do the same by hand, quit ClipCraft first (from the menu-bar or tray menu), then, in the
+data folder above:
+
+1. Rename `history.db` to, for example, `history.db.unreadable-1`, and rename
+   `history.db-wal` and `history.db-shm`, if they are there, to `history.db.unreadable-1-wal`
+   and `history.db.unreadable-1-shm`. Keep the three together: a log left beside a new
+   `history.db` would be read into it.
+2. Start ClipCraft. It makes a new, empty `history.db`.
+
+To go back to an old history, quit ClipCraft and rename the files back the same way (set
+aside the current `history.db` first if you want to keep it). A history from a newer
+ClipCraft opens again in that version. The `sqlite3` tool's `.recover` command can often save
+rows from a damaged file.
+
 ## Build from source
 
 You need a recent stable [Rust](https://rustup.rs) (the 2024 edition; egui 0.37 needs Rust

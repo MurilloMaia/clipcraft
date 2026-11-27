@@ -814,6 +814,7 @@ impl Store {
         for x in &s.secrets {
             s.next_id = s.next_id.max(x.id + 1);
         }
+        s.next_id_past_images();
         s.init_fingerprints();
         for f in &s.folders {
             s.next_id = s.next_id.max(f.id + 1);
@@ -884,6 +885,96 @@ impl Store {
             }
         }
         self.db = Some(db);
+    }
+
+    /// Can "Set the old history aside and start fresh…" be offered? Only when history.db is
+    /// there but couldn't be read, or was saved by a newer ClipCraft: never for a history that
+    /// works.
+    pub fn history_can_be_set_aside(&self) -> bool {
+        !self.may_write("history.db") || self.newer_history.is_some()
+    }
+
+    /// The name history.db gets when set aside at `secs` ([`Store::set_history_aside`]).
+    pub fn history_aside_name(secs: u64) -> String {
+        format!("history.db.unreadable-{secs}")
+    }
+
+    /// "Set the old history aside and start fresh…": close any connection, rename history.db
+    /// and its `-wal` and `-shm` files together to [`Store::history_aside_name`] (with the same
+    /// endings), then make a new history.db holding this session's items. Nothing is deleted.
+    /// Returns the new name. Refused (and nothing touched) when it isn't offered, or when a
+    /// file of that name is there already; if one of the renames fails, those done are undone.
+    pub fn set_history_aside(&mut self, secs: u64) -> Result<String, String> {
+        if !self.history_can_be_set_aside() {
+            return Err("history.db can be read: nothing to set aside".into());
+        }
+        let Some(dir) = self.data_dir.clone() else {
+            return Err("no data folder".into());
+        };
+        // No connection may hold the files while they move (there is none when the history
+        // couldn't be read, but make sure).
+        self.db = None;
+        let name = Self::history_aside_name(secs);
+        let path = dir.join("history.db");
+        let aside = dir.join(&name);
+        let moves: Vec<(PathBuf, PathBuf)> = ["", "-wal", "-shm"]
+            .iter()
+            .map(|end| {
+                (
+                    crate::db::sidecar(&path, end),
+                    crate::db::sidecar(&aside, end),
+                )
+            })
+            .collect();
+        for (_, to) in &moves {
+            if to.try_exists().unwrap_or(true) {
+                return Err(format!("{} is there already", to.display()));
+            }
+        }
+        let mut done: Vec<&(PathBuf, PathBuf)> = Vec::new();
+        for (i, m) in moves.iter().enumerate() {
+            match std::fs::rename(&m.0, &m.1) {
+                Ok(()) => done.push(m),
+                // No log beside it: fine (the database itself must be there).
+                Err(e) if i > 0 && e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    // Put back what moved, so the database and its log stay together.
+                    for (from, to) in done.iter().rev() {
+                        let _ = std::fs::rename(to, from);
+                    }
+                    return Err(format!("{}: {e}", m.0.display()));
+                }
+            }
+        }
+        eprintln!("history.db set aside as {}", aside.display());
+        self.unreadable.retain(|(f, _)| *f != "history.db");
+        self.newer_history = None;
+        // A new database, with this session's items in it.
+        let mut db = crate::db::HistoryDb::open(&path).map_err(|e| e.to_string())?;
+        db.sync(&self.clips, self.next_id)
+            .map_err(|e| e.to_string())?;
+        self.db = Some(db);
+        self.touch();
+        Ok(name)
+    }
+
+    /// Keep new ids above every picture in `images/`, which is named by its item's id: a
+    /// picture of a history that couldn't be read (or was set aside) is never written over.
+    fn next_id_past_images(&mut self) {
+        let Some(dir) = &self.data_dir else { return };
+        let Ok(entries) = std::fs::read_dir(dir.join("images")) else {
+            return;
+        };
+        for e in entries.flatten() {
+            if let Some(id) = e
+                .file_name()
+                .to_str()
+                .and_then(|n| n.strip_suffix(".png"))
+                .and_then(|n| n.parse::<u64>().ok())
+            {
+                self.next_id = self.next_id.max(id.saturating_add(1));
+            }
+        }
     }
 
     /// "Export history…": saved text items as `[copied, text, pinned]`, with `copied` as
@@ -3004,6 +3095,257 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), content, "untouched");
         assert!(!dir.join("history.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #137: a history.db whose `-wal` holds a row from before (a crash) that can't be read:
+    /// the session never folds the log into the file, so both are left byte for byte.
+    #[test]
+    fn a_history_db_with_a_leftover_wal_is_left_alone() {
+        let dir = history_db_with("history-db-leftover-wal", 4, 0);
+        let path = dir.join("history.db");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.set_db_config(
+                rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+                true,
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE clips SET id = id + 400 WHERE rank = (SELECT MIN(rank) FROM clips)",
+                [],
+            )
+            .unwrap();
+        }
+        let wal = dir.join("history.db-wal");
+        let content = std::fs::read(&path).unwrap();
+        let log = std::fs::read(&wal).unwrap();
+        assert!(!log.is_empty(), "the change is only in the log");
+        assert_history_db_left_alone(&dir, &content, "a bad row in a leftover log");
+        assert_eq!(
+            std::fs::read(&wal).unwrap(),
+            log,
+            "history.db-wal untouched"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A 0.6.0 history.db (step 2 pending) with a row step 2 accepts but loading doesn't (keyed
+    /// 5, it says it is item 9), with and without a log left from before: the session doesn't
+    /// keep the migration, so history.db, its log and its version stay as they were.
+    #[test]
+    fn a_0_6_0_history_db_that_wont_load_is_not_migrated() {
+        for leftover_wal in [false, true] {
+            let what = format!("0.6.0, row keyed 5 holding item 9, leftover log: {leftover_wal}");
+            let dir = test_dir(&format!("history-db-0.6.0-wont-load-{leftover_wal}"));
+            write_0_6_0_history(
+                &dir,
+                &[(
+                    7,
+                    r#"{"id":7,"data":{"Text":"top"},"hash":1,"created":100}"#,
+                )],
+            );
+            {
+                let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+                if leftover_wal {
+                    conn.set_db_config(
+                        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+                        true,
+                    )
+                    .unwrap();
+                }
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data) VALUES (5, 1, ?1)",
+                    [r#"{"id":9,"data":{"Text":"misfiled"},"hash":2,"created":90}"#],
+                )
+                .unwrap();
+            }
+            let wal = dir.join("history.db-wal");
+            let read_wal = || std::fs::read(&wal).unwrap_or_default();
+            let log = read_wal();
+            assert_eq!(!log.is_empty(), leftover_wal, "{what}");
+            let content = std::fs::read(dir.join("history.db")).unwrap();
+            assert_history_db_left_alone(&dir, &content, &what);
+            assert_eq!(read_wal(), log, "{what}: history.db-wal untouched");
+            let version: u32 = rusqlite::Connection::open(dir.join("history.db"))
+                .unwrap()
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 0, "{what}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The names in `dir`, sorted.
+    fn names_in(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// #137: "Set the old history aside and start fresh…" on a history.db that can't be read
+    /// renames it with its `-wal` and `-shm` (the database and log byte for byte), deletes nothing, and makes a new
+    /// history.db holding this session's items; the next start reads it with no notice.
+    #[test]
+    fn an_unreadable_history_db_is_set_aside_and_a_fresh_one_made() {
+        let dir = test_dir("history-db-set-aside");
+        let files: [(&str, &[u8]); 3] = [
+            ("history.db", b"not a database, but maybe recoverable"),
+            ("history.db-wal", b"an old log"),
+            ("history.db-shm", b"an old index"),
+        ];
+        for (f, b) in files {
+            std::fs::write(dir.join(f), b).unwrap();
+        }
+        // A picture of the old history: no new item may take its id.
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        std::fs::write(dir.join("images").join("500.png"), b"old picture").unwrap();
+
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.history_can_be_set_aside());
+        assert!(
+            s.next_id > 500,
+            "next id {} is past images/500.png",
+            s.next_id
+        );
+        s.add_text("copied this session".into());
+        s.add_text("and this".into());
+        s.touch();
+        s.save();
+
+        let name = s.set_history_aside(1_234).unwrap();
+        assert_eq!(name, "history.db.unreadable-1234");
+        assert_eq!(name, Store::history_aside_name(1_234));
+        for (f, b) in files {
+            let moved = dir.join(f.replace("history.db", &name));
+            let now = std::fs::read(&moved).unwrap();
+            if f.ends_with("-shm") {
+                // SQLite's shared-memory index: rebuilt from the log by every open (it holds
+                // no data), so only that it moved along is checked.
+                assert!(!now.is_empty(), "{f} kept as {moved:?}");
+            } else {
+                assert_eq!(now, b, "{f} kept as {moved:?}");
+            }
+        }
+        assert_eq!(
+            std::fs::read(dir.join("images").join("500.png")).unwrap(),
+            b"old picture"
+        );
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        assert!(s.db.is_some());
+        assert!(
+            !s.history_can_be_set_aside(),
+            "offered only while it can't be used"
+        );
+        assert!(crate::app::unreadable_note(&s.unreadable, None).is_none());
+        // New copies are saved from now on.
+        s.add_text("after starting fresh".into());
+        s.touch();
+        s.save();
+        drop(s);
+
+        let s = Store::load_from(Some(dir.clone()));
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        let texts: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
+        assert_eq!(
+            texts,
+            ["after starting fresh", "and this", "copied this session"]
+        );
+        drop(s);
+        // Nothing was deleted: the three old files, the new database, and the picture.
+        let names = names_in(&dir);
+        for f in [
+            "history.db",
+            "history.db.unreadable-1234",
+            "history.db.unreadable-1234-wal",
+            "history.db.unreadable-1234-shm",
+            "images",
+        ] {
+            assert!(names.iter().any(|n| n == f), "{f} in {names:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #137: a history.db from a newer ClipCraft can be set aside too: it keeps its version
+    /// under the new name (for that ClipCraft to use again), and a new one is made.
+    #[test]
+    fn a_newer_history_db_can_be_set_aside() {
+        let dir = history_db_with("history-db-set-aside-newer", 3, 0);
+        let path = dir.join("history.db");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", crate::db::SCHEMA_VERSION + 1)
+            .unwrap();
+        let content = std::fs::read(&path).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.newer_history.is_some());
+        assert!(s.history_can_be_set_aside());
+        s.add_text("this session".into());
+        let name = s.set_history_aside(99).unwrap();
+        assert!(s.newer_history.is_none());
+        assert_eq!(std::fs::read(dir.join(&name)).unwrap(), content);
+        drop(s);
+        let s = Store::load_from(Some(dir.clone()));
+        assert!(s.newer_history.is_none());
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(s.clips[0].text(), Some("this session"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #137: never offered, and refused, for a history that works; refused without touching
+    /// anything when the new name is taken.
+    #[test]
+    fn setting_history_aside_is_refused_when_not_needed_or_the_name_is_taken() {
+        let dir = history_db_with("history-db-set-aside-refused", 3, 0);
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(!s.history_can_be_set_aside());
+        let before = names_in(&dir);
+        assert!(s.set_history_aside(5).is_err());
+        assert!(s.db.is_some(), "the working database stays open");
+        assert_eq!(names_in(&dir), before);
+        drop(s);
+
+        let dir = test_dir("history-db-set-aside-taken");
+        std::fs::write(dir.join("history.db"), b"broken").unwrap();
+        std::fs::write(dir.join("history.db-wal"), b"log").unwrap();
+        std::fs::write(dir.join("history.db.unreadable-7-wal"), b"someone else's").unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        let before = names_in(&dir);
+        assert!(s.set_history_aside(7).is_err());
+        assert_eq!(names_in(&dir), before, "nothing moved");
+        assert_eq!(std::fs::read(dir.join("history.db")).unwrap(), b"broken");
+        assert!(s.history_can_be_set_aside(), "still offered");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #137: the start-up toast for an unreadable history.db points to "Start fresh…" instead
+    /// of a restart (which doesn't help a damaged file), in both languages; other files keep
+    /// their sentence.
+    #[test]
+    fn the_unreadable_history_toast_points_to_start_fresh() {
+        let unreadable = vec![
+            ("history.db", "file is not a database".to_string()),
+            ("settings.json", "Permission denied".to_string()),
+        ];
+        let (msg, detail) = crate::app::unreadable_note(&unreadable, None).unwrap();
+        assert!(msg.contains("“Start fresh…” in History"), "{msg}");
+        assert!(msg.contains("Couldn't read settings.json."), "{msg}");
+        assert!(!msg.contains("history.db, settings.json"), "{msg}");
+        assert_eq!(detail, "file is not a database");
+        let (newer, _) = crate::app::unreadable_note(&[], Some("v9")).unwrap();
+        assert!(newer.contains("“Start fresh…”"), "{newer}");
+        crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        let (pt, _) = crate::app::unreadable_note(&unreadable[..1], None).unwrap();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert!(pt.contains("“Recomeçar…” no Histórico"), "{pt}");
+        assert!(!pt.contains("reiniciar"), "{pt}");
     }
 
     /// A history.db that isn't there is made new, as on a first start, with no notice (#135).

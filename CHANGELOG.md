@@ -37,6 +37,19 @@ the installers and attaches them to a draft release on GitHub for review.
   numbered steps run once each, in order, and a step that fails leaves the file as it was.
   Your current history upgrades in place. A history saved by a newer ClipCraft is no longer
   opened by an older one: it is left as it is, and a notice says so. (#135)
+- **A way out of a history ClipCraft can't use.** When `history.db` can't be read or was
+  saved by a newer ClipCraft, History now shows a banner with **Start fresh…** (also in
+  Settings → Advanced: "Set the old history aside and start fresh…"). After you confirm, it
+  renames `history.db` and its `-wal` and `-shm` files to `history.db.unreadable-<number>`,
+  deletes nothing, and starts a new history with what you copied that session. The start-up
+  notice now points to it instead of saying a restart helps, which it doesn't for a damaged
+  file. The README has a new "If your history can't be read" section with the steps by hand.
+  (#137)
+- **A history that fails to open is never changed.** ClipCraft now looks at `history.db`
+  read-only first, no longer lets SQLite fold a log left by a crash (`history.db-wal`) into a
+  file it then couldn't read, and keeps an upgrade of an older history only if every item then
+  loads: before, a 0.6.x file with one bad row was upgraded and then reported unreadable. New items also no longer take the id of a picture left
+  in `images/` by a history that couldn't be read. (#137)
 - **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
   environment could change a normal session: open another screen, switch to Portuguese, or
   (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without

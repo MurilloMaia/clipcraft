@@ -170,24 +170,52 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   session keeps its history in memory, nothing is written to the file, and no `history.json`
   is written in its place (`Store::save` never writes one). The file isn't renamed either, so
   it is used again as soon as it reads, with nothing lost (#135). A `history.db` that isn't
-  there is made new. The next id is always above every stored id, so a new item can't take a
-  stored row's id.
+  there is made new. The next id is always above every stored id, and above every picture in
+  `images/` (named by id), so a new item can't take a stored row's id or write over a picture
+  of a history that couldn't be read.
+- **Never changing a file that fails to open.** `HistoryDb::open` first looks at a file that is
+  there with a read-only connection (`SQLITE_OPEN_READ_ONLY`): one that can't be read, or that
+  a newer ClipCraft saved, is refused before any connection could write. If a non-empty `-wal`
+  was left beside it (a crash), the read-write connection is set to
+  `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` until the history has been read to the end (`load`) or is
+  written (`sync`): by default SQLite folds the log into the file as the last connection
+  closes, which would change a file that then fails to load. Tests check both files byte for
+  byte, and one fails if the read-only look is removed (a read-write connection deletes an
+  empty `-wal` as it closes) (#137). SQLite's `-shm` index holds no data and is rebuilt by any open.
+- **The way out: "Start fresh…" (#137).** While `history.db` is unreadable or newer
+  (`Store::history_can_be_set_aside`, and never otherwise), History shows a Danger banner
+  with "Start fresh…" and Settings → Advanced a "History file" group. Both open a confirm
+  (Cancel is the default) that names the new file. `Store::set_history_aside` drops any
+  connection, renames `history.db` with its `-wal` and `-shm` to
+  `history.db.unreadable-<secs>` (with the same endings; refused if any of those names is
+  taken, and the renames done are undone if one fails, so a log never stays beside a new
+  database), makes a new database and writes the session's items into it. Nothing is deleted.
+  The README's "If your history can't be read" gives the same steps by hand.
 - **Schema versions (`db::MIGRATIONS`).** The schema version is SQLite's `PRAGMA user_version`
   (in the file header, so it can be read before any table exists, and set inside the same
   transaction as a schema change). `MIGRATIONS` is an ordered list of `(version, fn)`:
   1 creates the tables (`clips` with `rank`, its index, `meta`), 2 rehashes the rows (#127).
-  `HistoryDb::open` runs each step above the file's version once, in order, each in its own
-  transaction that also sets `user_version`, so a failed step rolls back and leaves the file
-  as it was (the open then fails, and the file is treated as unreadable). The WAL journal mode
-  is set only after that, as it can't change inside a transaction. A 0.6.x file has
+  `HistoryDb::open` runs each step above the file's version once, in order, all in one
+  transaction that also sets `user_version`. That transaction commits only once every row
+  then reads as `load` reads it (`read_rows`: decodes as `Clip`, key equals the item's id). So
+  a failed step, or rows that wouldn't load after the steps, roll everything back and leave
+  the file as it was (the open then fails, and the file is treated as unreadable). A test
+  opens a 0.6.0 file with a row step 2 accepts but `load` rejects, with and without a leftover
+  `-wal`, and checks both files and `user_version` stay the same (#137). The WAL journal mode
+  is set only after that, as it can't change inside a transaction (a test opens a file in
+  SQLite's rollback-journal mode with a failing step and checks it is left byte for byte, and
+  another that the versions are exactly 1..=N). A step reads rows as they were when it
+  shipped, never through today's types: step 2 decodes them as `frozen_v2::Row` (the fields
+  0.6.0 required), rewrites only `hash` and keeps every other field as written, so a later
+  change to `Clip` can't break upgrading a 0.6.0 database (a test pins 0.6.0 rows). A 0.6.x file has
   `user_version` 0: it counts as version 2 if `meta.hash_scheme` is 2 (written after #134),
   else 1, and gets only the missing steps. A file with a version above the last migration was
   saved by a newer ClipCraft: `OpenError::Newer`, never migrated down nor written; the session
   keeps history in memory and the start-up toast says so (`Store::newer_history`). **To add a
   migration:** write `fn(&Transaction) -> rusqlite::Result<()>`, append it to `MIGRATIONS`
-  with the next number (never edit or renumber a step that shipped), and add its database to
-  the tests in `db.rs` (built with raw SQL at the version before). There are no down
-  migrations.
+  with the next number (never edit or renumber a step that shipped), read rows through a type
+  frozen inside the step (not `Clip`), and add its database to the tests in `db.rs` (built
+  with raw SQL at the version before). There are no down migrations.
 - **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
   is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
   keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the
@@ -204,7 +232,9 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   is present but can't be read at all (no permission, an I/O error: anything but NotFound) is
   listed in `Store::unreadable`. That session uses the defaults in its place and `Store::save`
   never writes it. An error toast says so once, on the first frame drawn
-  (`app::unreadable_note`). While `secrets.json` is unreadable, no secret can be added,
+  (`app::unreadable_note`, worded then, in the window's language). For these files it says
+  changes aren't saved until ClipCraft restarts (only permissions or the disk make them
+  unreadable); for `history.db`, which a restart doesn't fix, it points to "Start fresh…". While `secrets.json` is unreadable, no secret can be added,
   because a new id could be one the vault already uses.
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
   read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier

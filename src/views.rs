@@ -106,6 +106,132 @@ impl ShelfApp {
     }
 }
 
+impl ShelfApp {
+    /// Open "Set the old history aside and start fresh?" (only when it is offered).
+    pub(crate) fn ask_set_history_aside(&mut self) {
+        if self.store.lock().unwrap().history_can_be_set_aside() {
+            self.confirm_set_aside = Some(now_secs());
+        }
+    }
+
+    /// "Set the old history aside and start fresh?": what happens to the old file (kept, with
+    /// its new name; nothing deleted), then Cancel (the default, with the focus) and the
+    /// confirm. It is offered only while history.db couldn't be read or is from a newer
+    /// ClipCraft.
+    pub(crate) fn set_aside_dialog(&mut self, ctx: &egui::Context) {
+        let modal_id = egui::Id::unique("confirm-set-aside");
+        let Some(secs) = self.confirm_set_aside else {
+            forget_focus(ctx, modal_id);
+            return;
+        };
+        let newer = {
+            let s = self.store.lock().unwrap();
+            if !s.history_can_be_set_aside() {
+                drop(s);
+                self.confirm_set_aside = None;
+                return;
+            }
+            s.newer_history.is_some()
+        };
+        let name = Store::history_aside_name(secs);
+        let mut choice = None;
+        let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
+            choice = set_aside_dialog_body(ui, newer, &name, modal_id);
+        });
+        match choice {
+            Some(true) => {
+                self.confirm_set_aside = None;
+                let done = self.store.lock().unwrap().set_history_aside(secs);
+                match done {
+                    Ok(name) => self.toast(
+                        ctx,
+                        crate::i18n::tf(
+                            "Started a new history. The old one is kept as {}.",
+                            &[&name],
+                        ),
+                    ),
+                    Err(e) => self.toast_error(
+                        ctx,
+                        crate::i18n::t("Couldn't set the old history aside and start fresh."),
+                        Some(e),
+                    ),
+                }
+            }
+            Some(false) => self.confirm_set_aside = None,
+            None if resp.should_close() => self.confirm_set_aside = None,
+            None => {}
+        }
+    }
+}
+
+/// The texts of "Set the old history aside and start fresh?"'s buttons: (cancel, confirm).
+pub const SET_ASIDE_BUTTONS: (&str, &str) = ("Cancel", "Set aside and start fresh");
+
+/// The inside of "Set the old history aside and start fresh?": title, why, what happens to the
+/// old file (`name`), and the buttons. Some(true): confirmed; Some(false): cancelled.
+pub fn set_aside_dialog_body(
+    ui: &mut egui::Ui,
+    newer: bool,
+    name: &str,
+    modal_id: egui::Id,
+) -> Option<bool> {
+    use crate::i18n::{t, tf};
+    use crate::theme::{Step, Weight};
+    let pal = crate::theme::pal(ui.ctx());
+    let (cancel, confirm) = SET_ASIDE_BUTTONS;
+    let buttons = crate::widgets::dialog_buttons_width(ui, cancel, confirm, None) + 40.0;
+    ui.set_width(buttons.max(crate::theme::tok::DIALOG_W_FORM) - 40.0);
+    ui.spacing_mut().item_spacing.y = 12.0;
+    crate::theme::dialog_title(ui, t("Set the old history aside and start fresh?"));
+    let body = |ui: &mut egui::Ui, text: &str| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(text)
+                    .font(crate::theme::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                    .color(pal.text_secondary),
+            )
+            .wrap(),
+        );
+    };
+    body(
+        ui,
+        if newer {
+            t(
+                "The history in your data folder was saved by a newer ClipCraft, so this one can't use it and new copies aren't saved.",
+            )
+        } else {
+            t(
+                "The history in your data folder (history.db) couldn't be read, so new copies aren't saved.",
+            )
+        },
+    );
+    body(
+        ui,
+        &tf(
+            "The old file is kept: it is renamed to {} in the same folder. Nothing is deleted. A new history starts with what you copied since ClipCraft opened.",
+            &[&name],
+        ),
+    );
+    crate::widgets::status(
+        ui,
+        crate::widgets::StatusKind::Info,
+        t(
+            "To go back to the old history later, see “If your history can't be read” in the README.",
+        ),
+    );
+    let b =
+        crate::widgets::dialog_buttons(ui, cancel, confirm, crate::widgets::Kind::Primary, None);
+    let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
+    focus_once(ui, modal_id, &cancel);
+    if cancel.clicked() {
+        Some(false)
+    } else if b.confirm.clicked() {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 /// What was chosen in "Clear history?".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClearChoice {

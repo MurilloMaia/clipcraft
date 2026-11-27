@@ -2476,6 +2476,24 @@ impl ShelfApp {
             });
         }
         note(ui, "Choose how much to reset; you can save a backup first.");
+        // Only while history.db couldn't be read or is from a newer ClipCraft (#137).
+        if self.store.lock().unwrap().history_can_be_set_aside() {
+            group(ui, "History file");
+            note(
+                ui,
+                "The saved history can't be used, so new copies aren't saved. Set it aside to start a new one: the old file is kept and renamed, and nothing is deleted.",
+            );
+            if w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(Icon::History),
+                "Set the old history aside and start fresh…",
+            )
+            .clicked()
+            {
+                self.ask_set_history_aside();
+            }
+        }
         group(ui, "Clearing the history");
         checkbox(
             ui,
