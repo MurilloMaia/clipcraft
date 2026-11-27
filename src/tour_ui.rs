@@ -408,6 +408,10 @@ fn caret_along(center: f32, edge: egui::Rangef) -> f32 {
 /// T4 and T7–T9; today only the overlay's [`DEMO`], which the check-picture hook and the tests
 /// open.
 pub fn catalogue(key: &str) -> Option<&'static Tour> {
+    #[cfg(test)]
+    if key == tests::PRACTICE.key() {
+        return Some(&tests::PRACTICE);
+    }
     [&DEMO].into_iter().find(|t| t.key() == key)
 }
 
@@ -617,6 +621,8 @@ pub(crate) struct ToursUi {
     can_paste_at: f64,
     /// Where the card went this frame.
     placement: Option<Placement>,
+    /// `theme::tour_dim` for the palette it was worked out for (§5.4: once per palette).
+    dim: Option<(th::Pal, Color32)>,
 }
 
 impl ToursUi {
@@ -697,11 +703,13 @@ impl ShelfApp {
         };
         self.tours.run = Some(run);
         self.tours.events.clear();
-        // Progress is help state, saved in the person's settings. (Once practice mode swaps the
-        // store, T3 writes it through `real_store()`, §4.3.)
+        if tour.sandbox == SandboxKind::Practice {
+            self.enter_practice(ctx, Some(tour));
+        }
+        // Progress is help state, saved in the person's own settings: the real store's.
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
-            let mut s = self.store.lock_or_recover();
+            let mut s = self.real_store().lock_or_recover();
             s.settings.tours.started(tour, now);
             s.touch();
         }
@@ -753,7 +761,7 @@ impl ShelfApp {
         let effect = run.apply(tour, input);
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
-            let mut s = self.store.lock_or_recover();
+            let mut s = self.real_store().lock_or_recover();
             if s.settings.tours.record_effect(tour, input, effect, now) {
                 s.touch();
             }
@@ -773,6 +781,16 @@ impl ShelfApp {
                 if let Some(step) = tour.steps.get(i) {
                     (step.setup)(self, ctx);
                 }
+                let target = self.tours.run.as_ref().and_then(Run::target);
+                if let Some(p) = &mut self.practice {
+                    p.progress = tours::Progress::InProgress {
+                        step: tour
+                            .steps
+                            .get(i)
+                            .map_or_else(String::new, |s| s.key.to_string()),
+                    };
+                    p.target = target;
+                }
                 self.tours.focus_primary = from_card && self.popup.open.is_none();
             }
             Effect::RunShowMe(i) => {
@@ -787,9 +805,14 @@ impl ShelfApp {
 
     /// The run is over: drop it, and give the focus back if the card had it.
     fn end_tour(&mut self, ctx: &egui::Context) {
-        let had_focus = self.card_has_focus(ctx);
+        // As of the last frame too: egui drops the focus on a bare Esc before this frame's code.
+        let had_focus = self.tours.card_focus || self.card_has_focus(ctx);
         let back = self.tours.back_focus.take();
         self.tours = ToursUi::default();
+        // The run's own buttons recorded the outcome; practice mode only has to end.
+        if self.practising() {
+            self.leave_practice();
+        }
         set_active(ctx, false);
         ctx.data_mut(|d| {
             d.remove::<Vec<Anchor>>(reveal_key());
@@ -829,7 +852,16 @@ impl ShelfApp {
             set_active(ctx, false);
             return;
         };
+        // Practice mode was left from outside the tour (its banner, the tray, a shortcut, quitting):
+        // it recorded where the tour was, so the run just ends.
+        if tour.sandbox == SandboxKind::Practice && !self.practising() {
+            self.end_tour(ctx);
+            return;
+        }
         self.tour_keys(ctx);
+        if let Some(p) = &mut self.practice {
+            self.tours.events.append(&mut p.events);
+        }
         for e in std::mem::take(&mut self.tours.events) {
             self.tour_input(ctx, Input::Event(e), false);
         }
@@ -862,6 +894,14 @@ impl ShelfApp {
     /// The card's keys (§6.1): F6 (and ⌥⌘T on a Mac) moves the focus into the card and back,
     /// Tab wraps inside it, and Esc from it leaves the tour.
     fn tour_keys(&mut self, ctx: &egui::Context) {
+        // egui drops the focus on a bare Esc before any app code runs this frame (`Focus::
+        // begin_pass`), so Esc goes by where the focus was at the end of the last frame.
+        if self.tours.card_focus
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.leave_tour(ctx);
+            return;
+        }
         let mac = th::os() == th::Os::Mac;
         let (f6, alt_cmd_t) = ctx.input_mut(|i| {
             (
@@ -899,19 +939,14 @@ impl ShelfApp {
         }
         self.tours.card_focus = true;
         let ids = self.tours.card_ids.clone();
-        let (tab, back_tab, esc) = ctx.input_mut(|i| {
+        let (tab, back_tab) = ctx.input_mut(|i| {
             let last = focused == ids.last().copied();
             let first = focused == ids.first().copied();
             (
                 last && i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
                 first && i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
-                i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
             )
         });
-        if esc {
-            self.leave_tour(ctx);
-            return;
-        }
         let to = if tab {
             ids.first()
         } else if back_tab {
@@ -995,7 +1030,14 @@ impl ShelfApp {
         }
 
         // The dim, with its hole and the ring for an anchor in the panels.
-        let dim = th::tour_dim(&pal);
+        let dim = match self.tours.dim {
+            Some((p, d)) if p == pal => d,
+            _ => {
+                let d = th::tour_dim(&pal);
+                self.tours.dim = Some((pal, d));
+                d
+            }
+        };
         let dim_layer = LayerId::new(Order::Middle, Id::unique("tour-dim"));
         let painter = ctx.layer_painter(dim_layer);
         let radius = f32::from(th::control_radius()) + 4.0;
@@ -1017,6 +1059,8 @@ impl ShelfApp {
             p.rect_stroke(r, corner, stroke, egui::StrokeKind::Outside);
         }
         if hidden_by_dialog || waiting_for_anchor {
+            // No card this frame: the focus can't be in it.
+            self.tours.card_focus = false;
             return;
         }
 
@@ -1090,6 +1134,9 @@ impl ShelfApp {
                 menu_open: self.tours.menu_open,
                 opacity: k,
                 focus_hint: self.card_has_focus(ctx),
+                // Docked at the bottom, the card keeps to the bottom edge whatever its height:
+                // compact, it is shorter than the full height it was placed with.
+                pin_bottom: placement.docked && placement.rect.bottom() >= bounds.bottom() - 0.5,
             },
         );
         if let (Some(caret), Some(side), Some(_)) = (placement.caret, placement.side, out.rect) {
@@ -1122,8 +1169,13 @@ impl ShelfApp {
         if std::mem::take(&mut self.tours.focus_primary)
             && let Some(p) = self.tours.primary
         {
+            if !self.card_has_focus(ctx) {
+                self.tours.back_focus = ctx.memory(egui::Memory::focused);
+            }
             ctx.memory_mut(|m| m.request_focus(p));
         }
+        // Where the focus is as the frame ends: next frame's Esc goes by it (`tour_keys`).
+        self.tours.card_focus = self.card_has_focus(ctx);
         if out.restart {
             self.start_tour(ctx, tour, None);
         } else if let Some(input) = out.input {
@@ -1288,6 +1340,7 @@ struct CardView<'a> {
     menu_open: bool,
     opacity: f32,
     focus_hint: bool,
+    pin_bottom: bool,
 }
 
 /// The coach-mark card (§5.4): header (progress, dots, ···, ×), title, body, the "Try it" line or
@@ -1306,7 +1359,16 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
     let last = v.step + 1 == n;
     let area = egui::Area::new(card_id())
         .order(Order::Tooltip)
-        .fixed_pos(v.rect.min)
+        .pivot(if v.pin_bottom {
+            egui::Align2::LEFT_BOTTOM
+        } else {
+            egui::Align2::LEFT_TOP
+        })
+        .fixed_pos(if v.pin_bottom {
+            v.rect.left_bottom()
+        } else {
+            v.rect.min
+        })
         .constrain(false)
         .interactable(true)
         .role(egui::accesskit::Role::Dialog)
@@ -1427,15 +1489,9 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         );
                     }
                 }
-                if v.show_more {
-                    let label = if v.compact { "More" } else { "Less" };
-                    let r = w::text_button(ui, label, None);
-                    out.ids.push(r.id);
-                    if r.clicked() {
-                        out.more = true;
-                    }
-                }
-                // The buttons: Skip this step or Back on the left, the primary on the right.
+                // The buttons: Skip this step or Back on the left, then More / Less when the card
+                // is compact (in the same row, so a compact card stays short), the primary on
+                // the right.
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -1451,6 +1507,14 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         out.ids.push(r.id);
                         if r.clicked() {
                             out.input = Some(input);
+                        }
+                    }
+                    if v.show_more {
+                        let label = if v.compact { "More" } else { "Less" };
+                        let r = w::text_button(ui, label, None);
+                        out.ids.push(r.id);
+                        if r.clicked() {
+                            out.more = true;
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1926,15 +1990,24 @@ mod tests {
             ("more-menu", Anchor::DetailSaveToSecrets),
             ("clear-dialog", Anchor::ClearDialogKeepPinned),
         ] {
-            let (ctx, _app) = demo_at(step);
-            let h = last_hit(&ctx, anchor).unwrap_or_else(|| panic!("{step}: {anchor:?} drawn"));
-            assert!(h.layer.order > Order::Middle, "{step}: {:?}", h.layer.order);
-            let container = ctx.memory(|m| m.area_rect(h.layer.id)).unwrap();
-            let card = ctx.memory(|m| m.area_rect(card_id())).unwrap();
-            assert!(
-                !card.intersects(container),
-                "{step}: {card:?} over {container:?}"
-            );
+            // At 760 × 480 the card docks, compact, and keeps to the bottom edge.
+            for size in [WIDE, vec2(760.0, 480.0)] {
+                let ctx = crate::theme::a11y_check::context();
+                let mut app = test_app(&ctx);
+                app.open_tour_at(&ctx, &DEMO, demo_step(step), None);
+                for _ in 0..5 {
+                    frame(&ctx, &mut app, size, Vec::new());
+                }
+                let h = last_hit(&ctx, anchor)
+                    .unwrap_or_else(|| panic!("{step} {size:?}: {anchor:?} drawn"));
+                assert!(h.layer.order > Order::Middle, "{step}: {:?}", h.layer.order);
+                let container = ctx.memory(|m| m.area_rect(h.layer.id)).unwrap();
+                let card = ctx.memory(|m| m.area_rect(card_id())).unwrap();
+                assert!(
+                    !card.intersects(container),
+                    "{step} {size:?}: {card:?} over {container:?}"
+                );
+            }
         }
         // An anchor in the panels is below the dim: the hole keeps it clear.
         let (ctx, _app) = demo_at("pin");
@@ -1971,7 +2044,8 @@ mod tests {
     }
 
     /// §6.1: Esc with the focus in the app and the search empty leaves the tour (instead of
-    /// hiding the window); with the focus in the card, it leaves too.
+    /// hiding the window); with the focus in the card it leaves too, on any screen, and gives
+    /// the focus back.
     #[test]
     fn esc_leaves_the_tour_instead_of_hiding() {
         let (ctx, mut app) = demo_at("list");
@@ -1986,19 +2060,70 @@ mod tests {
             key(egui::Key::Escape, egui::Modifiers::NONE),
         );
         assert!(app.tours.run.is_none(), "Esc left the tour");
-        // From the card.
+        // Esc from the card leaves the tour, whatever the screen behind would do with it
+        // (egui drops the focus on Esc before app code runs, so the card goes by the last
+        // frame's focus): History with text in its search, Settings, the pop-up.
+        let esc = || key(egui::Key::Escape, egui::Modifiers::NONE);
         let (ctx, mut app) = demo_at("list");
         assert!(
             app.card_has_focus(&ctx),
             "a tour starts with the card's primary focused"
         );
-        frame(
-            &ctx,
-            &mut app,
-            WIDE,
-            key(egui::Key::Escape, egui::Modifiers::NONE),
+        app.history.search = "or".into();
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        assert!(app.card_has_focus(&ctx));
+        frame(&ctx, &mut app, WIDE, esc());
+        assert!(app.tours.run.is_none(), "Esc from the card left the tour");
+        assert_eq!(app.history.search, "or", "and left the search alone");
+        let (ctx, mut app) = demo_at("list");
+        app.tab = Tab::Settings;
+        for _ in 0..4 {
+            frame(&ctx, &mut app, WIDE, Vec::new());
+        }
+        if !app.card_has_focus(&ctx) {
+            frame(&ctx, &mut app, WIDE, f6());
+            frame(&ctx, &mut app, WIDE, Vec::new());
+        }
+        assert!(
+            app.card_has_focus(&ctx),
+            "the card, on Settings, has the focus"
         );
+        frame(&ctx, &mut app, WIDE, esc());
+        assert!(app.tours.run.is_none(), "Esc from the card on Settings");
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.open_tour_at(&ctx, &DEMO, demo_step("popup"), None);
+        let size = size_for(&app, WIDE);
+        for _ in 0..4 {
+            frame(&ctx, &mut app, size, Vec::new());
+        }
+        assert!(
+            !app.card_has_focus(&ctx),
+            "the card never takes focus in the pop-up"
+        );
+        frame(&ctx, &mut app, size, f6());
+        frame(&ctx, &mut app, size, Vec::new());
+        assert!(app.card_has_focus(&ctx), "F6 moved into the card");
+        frame(&ctx, &mut app, size, esc());
+        assert!(app.tours.run.is_none(), "Esc from the card in the pop-up");
+        assert!(app.popup.open.is_some(), "and the pop-up stays open");
+        // The focus goes back to where it was before F6.
+        let (ctx, mut app) = demo_at("pin");
+        frame(&ctx, &mut app, WIDE, f6());
+        let search = crate::history_ui::history_search_id();
+        ctx.memory_mut(|m| m.request_focus(search));
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        frame(&ctx, &mut app, WIDE, f6());
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        assert!(app.card_has_focus(&ctx));
+        frame(&ctx, &mut app, WIDE, esc());
+        frame(&ctx, &mut app, WIDE, Vec::new());
         assert!(app.tours.run.is_none());
+        assert!(
+            ctx.memory(|m| m.has_focus(search)),
+            "back to the search field"
+        );
         // Esc that clears a search keeps its job.
         let (ctx, mut app) = demo_at("list");
         frame(&ctx, &mut app, WIDE, f6());
@@ -2134,6 +2259,92 @@ mod tests {
         assert_eq!(app.store.lock_or_recover().settings.tours, before);
     }
 
+    static PRACTICE_STEPS: [tours::Step; 2] = [
+        tours::Step {
+            key: "first",
+            anchor: &[Anchor::HistoryList],
+            setup: |app, _| {
+                app.demo_select(|c| c.text().is_some() && c.sensitive.is_none());
+            },
+            ..tours::Step::BLANK
+        },
+        tours::Step {
+            key: "second",
+            ..tours::Step::BLANK
+        },
+    ];
+
+    /// A practice tour for the overlay's tests (the catalogue's come with T4 and T7–T9).
+    pub(super) static PRACTICE: Tour = Tour {
+        id: TourId::Pins,
+        title: || "Pin what you reuse",
+        rev: 1,
+        sandbox: SandboxKind::Practice,
+        offer_on: None,
+        steps: &PRACTICE_STEPS,
+    };
+
+    /// A practice tour runs in practice mode (T3): progress goes to the real store, the
+    /// sandbox follows the step and its target, and every way out ends practice mode, the
+    /// overlay's own buttons and practice mode's (its banner, the tray, quitting) alike.
+    #[test]
+    fn practice_tours_run_in_practice_mode() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        let real = std::sync::Arc::clone(&app.store);
+        app.start_tour(&ctx, &PRACTICE, None);
+        assert!(app.practising(), "practice mode is on");
+        assert!(
+            !std::sync::Arc::ptr_eq(&app.store, &real),
+            "the practice store is swapped in"
+        );
+        let progress = |_: &ShelfApp| real.lock_or_recover().settings.tours.progress(PRACTICE.id);
+        assert_eq!(
+            progress(&app),
+            tours::Progress::InProgress {
+                step: "first".into()
+            },
+            "recorded in the real store"
+        );
+        let sandbox = app.practice.as_ref().unwrap();
+        assert!(
+            sandbox.target.is_some(),
+            "the step's target never expires under it"
+        );
+        assert_eq!(sandbox.target, app.tours.run.as_ref().unwrap().target());
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        app.tour_input(&ctx, Input::Next, true);
+        assert_eq!(
+            app.practice.as_ref().unwrap().progress,
+            tours::Progress::InProgress {
+                step: "second".into()
+            }
+        );
+        app.tour_input(&ctx, Input::Next, true);
+        assert!(
+            app.tours.run.is_none() && !app.practising(),
+            "Done ends practice mode"
+        );
+        assert!(std::sync::Arc::ptr_eq(&app.store, &real));
+        assert_eq!(progress(&app), tours::Progress::Done);
+        // Left from outside (the practice banner's Leave tour): the run ends with it.
+        app.start_tour(&ctx, &PRACTICE, None);
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        app.leave_practice_keeping_place();
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        assert!(app.tours.run.is_none(), "the run ended with practice mode");
+        assert_eq!(
+            progress(&app),
+            tours::Progress::InProgress {
+                step: "first".into()
+            }
+        );
+        // × on the card: left, resumable, and out of practice mode.
+        app.start_tour(&ctx, &PRACTICE, None);
+        app.leave_tour(&ctx);
+        assert!(!app.practising() && std::sync::Arc::ptr_eq(&app.store, &real));
+    }
+
     #[test]
     fn the_hook_names_a_step_by_number_or_key() {
         use crate::screenshot::tour_step_index;
@@ -2143,7 +2354,7 @@ mod tests {
         assert_eq!(tour_step_index(&DEMO, "0"), None);
         assert_eq!(tour_step_index(&DEMO, "99"), None);
         assert_eq!(tour_step_index(&DEMO, "nope"), None);
-        assert!(catalogue("demo").is_some() && catalogue("pins").is_none());
+        assert!(catalogue("demo").is_some() && catalogue("delete").is_none());
     }
 
     #[test]
