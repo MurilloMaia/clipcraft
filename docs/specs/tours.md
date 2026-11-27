@@ -1,6 +1,8 @@
 # Tours: in-app help spec
 
-Status: proposal, not built. Written against `main` at 0.6.2 (after #144 split `app.rs`).
+Status: decided, not built. Written against `main` at 0.6.2 (after #144 split `app.rs`). The
+owner settled every open question on 2026-11-27 (§11), and the rollout is tracked as issues
+#153–#163 in the "0.7 In-app tours" milestone (§10).
 
 This spec covers in-app help for ClipCraft. Every user flow gets a short interactive tour the
 person can skip. A tour points at the real widget, waits for the person to really do the
@@ -38,7 +40,7 @@ Words used here:
 8. [State and persistence](#8-state-and-persistence)
 9. [Testing](#9-testing)
 10. [Rollout: proposed issues](#10-rollout-proposed-issues)
-11. [Open questions](#11-open-questions)
+11. [Decisions](#11-decisions)
 
 ---
 
@@ -1820,7 +1822,7 @@ store, so progress survives leaving practice mode.
 - "Everything" resets it, and then sets `start_rev = Some(0)` so tours are offered as on a new
   install.
 
-This is an open question (§11, Q8).
+The owner decided this on 2026-11-27 (§11, Q8).
 
 ### 8.2 Setting `start_rev` once
 
@@ -2047,13 +2049,27 @@ The UI will change. These tests make a broken tour fail CI instead of failing a 
 
 ## 10. Rollout: proposed issues
 
-These are proposals; none has been created. Each fits the repo's conventions: English titles,
-the `onboarding`, `ux`, `a11y`, `i18n`, `tests` labels, and an `effort:` label. They could go
-in a new milestone, "0.7 Tours". Each issue's PR follows the agent brief: the build, test and
-Windows check, before-and-after pictures, no new warnings.
+These items are now GitHub issues in the milestone "0.7 In-app tours", all labelled `backlog`:
+
+- T1 → #153
+- T2 → #154
+- T3 → #155
+- T4 → #156
+- T5 → #157
+- T6 → #158
+- T7 → #159
+- T8 → #160
+- T9 → #161
+- T10 → #162
+- T11 → #163
+
+Each fits the repo's conventions: English titles, the `onboarding`, `ux`, `a11y`, `i18n`,
+`tests` labels, and an `effort:` label. Each issue's PR follows the agent brief: the build,
+test and Windows check, before-and-after pictures, no new warnings. The scope and acceptance
+below are what each issue copies.
 
 **T1. Tours engine: catalogue types, state machine and settings schema** (`effort:M`,
-`onboarding`, `tests`)
+`onboarding`, `tests`) → #153
 
 - Scope:
   - `src/tours.rs` with `TourId`, `Tour`, `Step`, `Wait`, `Run::apply`, `ToursState`,
@@ -2066,7 +2082,7 @@ Windows check, before-and-after pictures, no new warnings.
     intact;
   - ARCHITECTURE's module map lists `tours.rs`.
 
-**T2. Anchor registry, coach-mark overlay and placement** (`effort:L`, `ux`, `a11y`, `visual`)
+**T2. Anchor registry, coach-mark overlay and placement** (`effort:L`, `ux`, `a11y`, `visual`) → #154
 
 - Scope:
   - `src/tour_ui.rs` with `Anchor`, `TourAnchor` on `Response`, the per-frame registry, `place`,
@@ -2088,7 +2104,7 @@ Windows check, before-and-after pictures, no new warnings.
   - no cost when no tour runs (`register` returns early).
 
 **T3. Practice mode: the memory-only store and its guards** (`effort:L`, `data-loss`,
-`privacy`, `tests`)
+`privacy`, `tests`) → #155
 
 - Scope:
   - `enter_practice`, `leave_practice`, `real_store()`, and the real-store call sites (§4.2);
@@ -2101,7 +2117,7 @@ Windows check, before-and-after pictures, no new warnings.
   - a manual check on macOS with a throwaway `CLIPCRAFT_DATA_DIR`, written up in the PR: the
     tray menu lists real items during a tour, and folder shortcuts still work.
 
-**T4. Welcome tour, and the welcome sheet's "Show me around"** (`effort:M`, `onboarding`)
+**T4. Welcome tour, and the welcome sheet's "Show me around"** (`effort:M`, `onboarding`) → #156
 
 - Scope:
   - the `welcome` tour (§7.3) with its emitters (`CopySeen`, `HotkeyPressed`, `PopupOpened`,
@@ -2115,7 +2131,7 @@ Windows check, before-and-after pictures, no new warnings.
   - check pictures of each step in English and Portuguese;
   - a manual run on macOS with a fresh `CLIPCRAFT_DATA_DIR`, written up in the PR.
 
-**T5. Help hub, status-bar Help button and F1 / ⌘?** (`effort:M`, `ux`, `keyboard`)
+**T5. Help hub, status-bar Help button and F1 / ⌘?** (`effort:M`, `ux`, `keyboard`) → #157
 
 - Scope:
   - `Section::Help` (§3.7) with the tour list, states, the offers switch, Reset tour progress
@@ -2131,7 +2147,7 @@ Windows check, before-and-after pictures, no new warnings.
   - `⌥⌘↑ ↓` walks 11 sections;
   - the narrow layout has no overlap (`narrow_screens_have_no_overlap` covers Help).
 
-**T6. Contextual offers and the New / Updated logic** (`effort:M`, `onboarding`)
+**T6. Contextual offers and the New / Updated logic** (`effort:M`, `onboarding`) → #158
 
 - Scope:
   - the offer card and its triggers (§3.6), including "Show me how it works" in "ClipCraft is
@@ -2142,7 +2158,7 @@ Windows check, before-and-after pictures, no new warnings.
   - `offers_follow_the_rules` and `new_and_announced_follow_the_revisions` pass;
   - pictures of an offer on Snippets, Secrets and Appearance.
 
-**T7. Tours batch A: popup, history, search, pins, temporary** (`effort:M`)
+**T7. Tours batch A: popup, history, search, pins, temporary** (`effort:M`) → #159
 
 - Scope: the five tours with full copy (§7.3), their anchors and emitters.
 - Acceptance:
@@ -2151,7 +2167,7 @@ Windows check, before-and-after pictures, no new warnings.
   - Portuguese entries are present;
   - pictures of each step.
 
-**T8. Tours batch B: secrets, snippets, delete, detail, pictures** (`effort:L`)
+**T8. Tours batch B: secrets, snippets, delete, detail, pictures** (`effort:L`) → #160
 
 - Scope: as T7, plus the held Undo toast (§6.5) and the per-OS vault copy.
 - Acceptance: as T7, plus the byte-for-byte safety test covers Save to Secrets, new folder and
@@ -2159,7 +2175,7 @@ Windows check, before-and-after pictures, no new warnings.
 
 **T9. Tours batch C: privacy, appearance, shortcuts, popup-options, tray, types, order, menu,
 import-export,
-updates, health, reset, start-fresh** (`effort:M`)
+updates, health, reset, start-fresh** (`effort:M`) → #161
 
 - Scope:
   - the Real tours, the settings snapshot and put-back card (§4.5);
@@ -2170,7 +2186,7 @@ updates, health, reset, start-fresh** (`effort:M`)
   - `start-fresh` renders with `CLIPCRAFT_HISTORY=unreadable` and is absent otherwise;
   - §9.4 passes for all tours, and `every_flow_has_a_tour` passes.
 
-**T10. Docs: README, ARCHITECTURE, testing.md, CHANGELOG** (`effort:S`, `documentation`)
+**T10. Docs: README, ARCHITECTURE, testing.md, CHANGELOG** (`effort:S`, `documentation`) → #162
 
 - Scope:
   - README "Usage" gets a "Help and tours" paragraph;
@@ -2182,7 +2198,7 @@ updates, health, reset, start-fresh** (`effort:M`)
 - Acceptance: the `hooks.rs` docs test passes, and the links resolve.
 
 **T11. Audit: every step in six themes, both languages, three sizes** (`effort:M`, `visual`,
-`a11y`)
+`a11y`) → #163
 
 - Scope:
   - render every step with the hooks in all six themes, two accents, English and Portuguese, at
@@ -2196,38 +2212,43 @@ users only once T5 exists, since the welcome tour's last step points at the Help
 
 ---
 
-## 11. Open questions
+## 11. Decisions
 
-Each has the default this spec uses (**default**) until the owner decides.
+These began as open questions. The owner went through all twelve on 2026-11-27 and chose the
+default this spec proposed for each one, so every answer below is final and the rest of the
+spec follows it.
 
-1. **Q1. Should the welcome tour start by itself?** **Default: no. The sheet's last page gets a
-   primary "Show me around" button. "Start using ClipCraft" and Skip start no tour.**
+1. **Q1. Should the welcome tour start by itself?** **Decided (owner, 2026-11-27): no. The
+   sheet's last page gets a primary "Show me around" button. "Start using ClipCraft" and Skip
+   start no tour.**
 2. **Q2. Practice mode simulates paste instead of writing the clipboard.** Real pasting would be
    more convincing, but it replaces what the person has on their clipboard, and the watcher
-   would then save the sample to the real history. **Default: simulate, with the "nothing was
-   pasted" toast.**
+   would then save the sample to the real history. **Decided (owner, 2026-11-27): simulate,
+   with the "nothing was pasted" toast.**
 3. **Q3. Mirror real copies into practice mode?** It makes the welcome tour's copy step work,
-   and shows the person's own text next to samples. **Default: yes, unbadged, discarded on
-   leave (the real history keeps them as usual).**
-4. **Q4. Where does the hub live?** **Default: a new Settings section, "Help" (before About),
-   plus a status-bar Help button.** The alternative is a fifth sidebar tab.
-5. **Q5. Keys.** **Default: F1 everywhere and ⌘? on macOS for help; F6 (plus ⌥⌘T on macOS) to
-   move into the card.** Any other preference, such as no ⌥⌘T?
-6. **Q6. A "Tours…" item in the tray menu?** **Default: no.** The menu is already long, and the
-   window has two ways in.
-7. **Q7. Offer frequency.** **Default: at most one contextual offer per run of the app, and
-   none for a tour after two Not nows.**
-8. **Q8. Does Restore factory settings reset tour progress?** **Default: "Settings" keeps it;
-   "Everything" resets it and treats the install as new (`start_rev = 0`).**
-9. **Q9. The dim.** **Default: a light, non-blocking dim, computed per theme so dimmed text
-   still meets AA, and none in High contrast.** The alternative is no dim at all (ring and card
-   only).
-10. **Q10. Settings tours may change real settings.** **Default: yes, with the put-back card at
-    the end (§4.5).** The alternative is to make them Look only.
-11. **Q11. No analytics, so no data on which tours help.** **Default: accept that, in keeping
-    with the privacy promise.** The hub's local Done and Skipped states are the only record,
-    and they never leave the machine.
+   and shows the person's own text next to samples. **Decided (owner, 2026-11-27): yes,
+   unbadged, discarded on leave (the real history keeps them as usual).**
+4. **Q4. Where does the hub live?** **Decided (owner, 2026-11-27): a new Settings section,
+   "Help" (before About), plus a status-bar Help button.** The rejected alternative was a fifth
+   sidebar tab.
+5. **Q5. Keys.** **Decided (owner, 2026-11-27): F1 everywhere and ⌘? on macOS for help; F6
+   (plus ⌥⌘T on macOS) to move into the card.** ⌥⌘T stays.
+6. **Q6. A "Tours…" item in the tray menu?** **Decided (owner, 2026-11-27): no.** The menu is
+   already long, and the window has two ways in.
+7. **Q7. Offer frequency.** **Decided (owner, 2026-11-27): at most one contextual offer per run
+   of the app, and none for a tour after two Not nows.**
+8. **Q8. Does Restore factory settings reset tour progress?** **Decided (owner, 2026-11-27):
+   "Settings" keeps it; "Everything" resets it and treats the install as new
+   (`start_rev = 0`).**
+9. **Q9. The dim.** **Decided (owner, 2026-11-27): a light, non-blocking dim, computed per
+   theme so dimmed text still meets AA, and none in High contrast.** The rejected alternative
+   was no dim at all (ring and card only).
+10. **Q10. Settings tours may change real settings.** **Decided (owner, 2026-11-27): yes, with
+    the put-back card at the end (§4.5).** The rejected alternative was to make them Look only.
+11. **Q11. No analytics, so no data on which tours help.** **Decided (owner, 2026-11-27):
+    accept that, in keeping with the privacy promise.** The hub's local Done and Skipped states
+    are the only record, and they never leave the machine.
 12. **Q12. Existing installs and the welcome tour.** People who used ClipCraft before tours
     existed (the owner's own install) get no offers for existing tours (`start_rev =
-    CATALOGUE_REV`). **Default: yes, as specified. They find everything in the hub, with the
-    Help dot shown once.**
+    CATALOGUE_REV`). **Decided (owner, 2026-11-27): yes, as specified. They find everything in
+    the hub, with the Help dot shown once.**
