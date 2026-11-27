@@ -872,7 +872,7 @@ writes nothing (`Store::empty(None)`: `begin_save` returns None), and a memory-o
      outside world or delete samples by age: `clear_system_clipboard = false`,
      `clear_clipboard_on_expire = false`, `clear_on_quit = false`, `max_age_days = 0`;
    - `paused`, `ignore_next` read through from the real store (below).
-2. **Keep the ids apart.** `tour_store()` renumbers every id in the practice store (clips,
+2. **Keep the ids apart.** `tour_store()` renumbers every id in the practice store, rekeying the memory vault and every `Data::Secret` reference with it (clips,
    folders, snippets, secrets, and its `next_id`) once, before the swap. The new ids start at
    `PRACTICE_BASE = 1 << 40` plus the real store's largest id of any kind. Real ids grow by one
    per copy, so they can't reach the practice range during a tour. Mirrored real items get
@@ -950,7 +950,7 @@ store itself, at most once a second (`Sandbox::last_expire`):
 | Clear history (the list part), delete, undo, pin, make temporary, keep, show as code, format, rename a picture, new snippet or folder, edit, save to Secrets, change value, delete a secret | **Real, on the practice store.** This is the point of practice mode: Undo, the Clear dialog and the in-place confirms all work as they will later. Undo can't cross a switch (`reset_item_state`, §4.2) | No guard needed: they act on `self.store` |
 | Import…, Export…, Export history…, Save a backup first…, Open the data folder, Bring over from Clipy | **Disabled**, with the tooltip "Not available while you practise" | A shared `widgets::practice_guard(ui, resp)` that disables and adds the tooltip |
 | Restore factory settings…, Start fresh…, Start when I log in | **Disabled**, same tooltip | Same |
-| Settings | **Read-only.** Every section but Help draws inside `ui.add_enabled_ui(false, …)`, under a banner: "You're practising, so settings can't be changed. Leave the tour to change them." Leave tour is the banner's action. This covers every setting with effects outside the store: `show_tray` and `hide_dock_in_tray` (the tray icon and the Dock), shortcut recording (`hotkeys.apply`), "Start when I log in" (`platform::set_launch_at_login`), and About's buttons (Copy support details, Open the data folder, Check for updates). In Help the tour buttons stay enabled, and starting another tour leaves this one first. Practice tours have no settings steps | `settings_tab`, first line |
+| Settings | **Read-only.** Every section but Help draws inside `ui.add_enabled_ui(false, …)`, under a banner: "You're practising, so settings can't be changed. Leave the tour to change them." Leave tour is the banner's action. This covers every setting with effects outside the store: `show_tray` and `hide_dock_in_tray` (the tray icon and the Dock), shortcut recording (`hotkeys.apply`), "Start when I log in" (`platform::set_launch_at_login`), and About's buttons (Copy support details, Open the data folder, Check for updates). In Help the tour buttons stay enabled, and starting another tour leaves this one first. Help reads and writes `tours` through `real_store()` in practice mode (the states, the offers switch, Reset tour progress), never the practice clone. "Show the welcome again" is disabled with the practice tooltip, since the sheet records shortcuts and can bring Clipy settings over. Practice tours have no settings steps | `settings_tab`, first line |
 | Global shortcuts the step waits for (`HotkeyPressed(History)`) | Handled in practice mode. The pop-up opens on the practice store | `handle_global_hotkeys` |
 | Any other global shortcut, and the tray | Leaves the tour first (`Leave`, so it can be resumed), then acts on the real store | `handle_global_hotkeys`, `handle_tray` |
 
@@ -976,7 +976,7 @@ struct CopyMark {
 }
 ```
 
-- **A copy was seen** when `last_seen` or `copy_at` changed. The watcher sets both for every new
+- **A copy was seen** when `last_seen` or `copy_at` changed, except a change of `last_seen` to 0: the watcher sets 0 after wiping an expired secret from the clipboard (`monitor.rs`), which isn't a copy. The watcher sets both for every new
   clipboard content it reads, saved or not: `decide` records `last_copy` before the paused and
   skip checks (`monitor.rs`). ClipCraft's own clipboard writes also set `last_seen`, but none
   happen in practice mode (§4.3). `CopySeen` is emitted with `saved` and a reason.
@@ -1054,7 +1054,7 @@ self.tour_overlay(&ctx);   // tour_ui.rs: dim + ring + card, or the offer card
 | Part | Layer | Sense |
 |---|---|---|
 | Dim (the area outside the spotlight) | `LayerId::new(Order::Middle, Id::unique("tour-dim"))`, painted only | none: clicks go through to the app |
-| Ring | One order above the anchor's own layer. For an anchor in the panels (`Order::Background`): `Order::Middle`, painted after the dim. For an anchor inside a menu, pop-over or dialog (`Order::Foreground`): `Order::Tooltip` | none |
+| Ring | One order above the anchor's own layer. For an anchor in the panels (`Order::Background`): `Order::Middle`, painted on the dim's own `tour-dim` layer, after the dim (two separate painter layers outside the area order are drawn in hash-map order, so a separate ring layer could land under the dim). For an anchor inside a menu, pop-over or dialog (`Order::Foreground`): `Order::Tooltip` | none |
 | Card | `egui::Area::new(Id::unique("tour-card")).order(Order::Tooltip)` | its buttons only |
 | Offer card | `egui::Area::new(Id::unique("tour-offer")).order(Order::Foreground)` | its buttons only |
 
