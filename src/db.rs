@@ -6,7 +6,8 @@
 //! top rewrites just that item. Temporary and hidden items are never written.
 
 use crate::store::Clip;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, OpenFlags, Transaction, params};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -14,6 +15,11 @@ use std::path::Path;
 
 pub struct HistoryDb {
     conn: Connection,
+    /// Closing must not checkpoint a write-ahead log that was already there when it was opened
+    /// (left by a crash) until the history has been read to the end: if it can't be, the file
+    /// is left byte for byte. Set by `open` when there was such a log; cleared by the first
+    /// full `load` or `sync`.
+    guard_wal: bool,
     /// id → fingerprint of the row as last written (to write only what changed). In memory
     /// only, never saved, so `DefaultHasher` is fine here.
     saved: HashMap<u64, u64>,
@@ -58,7 +64,12 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
 }
 
 /// 2 (#127): every text and secret item's saved hash in the fixed scheme
-/// ([`crate::store::HASH_SCHEME`]). A row that isn't an item fails the step (and so the open).
+/// ([`crate::store::HASH_SCHEME`]). A row that isn't an item as 0.6.0 wrote it fails the step
+/// (and so the open).
+///
+/// Rows are read as [`frozen_v2::Row`], the fields this step needs as ClipCraft 0.6.0 wrote
+/// them, frozen here, not as today's [`Clip`]: a later change to `Clip` can't break upgrading
+/// a 0.6.0 database. Only `hash` is rewritten; every other field is kept as it was.
 fn rehash_rows(tx: &Transaction) -> rusqlite::Result<()> {
     let rows: Vec<(i64, String)> = {
         let mut q = tx.prepare("SELECT id, data FROM clips")?;
@@ -67,17 +78,78 @@ fn rehash_rows(tx: &Transaction) -> rusqlite::Result<()> {
     };
     let mut up = tx.prepare("UPDATE clips SET data = ?2 WHERE id = ?1")?;
     for (id, data) in rows {
-        let mut c = [serde_json::from_str::<Clip>(&data).map_err(|e| bad_row(e.into()))?];
-        if crate::store::rehash_clips(&mut c) > 0 {
-            let json = serde_json::to_string(&c[0]).map_err(|e| bad_row(e.into()))?;
+        if let Some(json) = frozen_v2::rehash(&data).map_err(bad_row)? {
             up.execute(params![id, json])?;
         }
     }
     Ok(())
 }
 
+/// What step 2 reads of a row, frozen as ClipCraft 0.6.0 wrote it. Never change this to follow
+/// [`Clip`]: it describes rows on disk before step 2, which no later build writes.
+mod frozen_v2 {
+    use serde::Deserialize;
+
+    /// The fields 0.6.0 required in every row (the others had defaults, and are kept as they
+    /// are without being read).
+    #[derive(Deserialize)]
+    pub struct Row {
+        #[serde(rename = "id")]
+        pub _id: u64,
+        pub data: Data,
+        pub hash: u64,
+        #[serde(rename = "created")]
+        pub _created: u64,
+    }
+
+    /// 0.6.0's `ClipData`, as serde wrote it.
+    #[derive(Deserialize)]
+    pub enum Data {
+        Text(String),
+        Image {
+            #[serde(rename = "width")]
+            _width: usize,
+            #[serde(rename = "height")]
+            _height: usize,
+        },
+        Secret {
+            secret_id: u64,
+        },
+    }
+
+    pub type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    /// The row's JSON with its hash in the fixed scheme, or None if it has it already (or
+    /// isn't hashed by its content here: a picture). Err: not an item as 0.6.0 wrote it.
+    pub fn rehash(json: &str) -> Result<Option<String>, Error> {
+        let mut value: serde_json::Value = serde_json::from_str(json)?;
+        let row = Row::deserialize(&value)?;
+        // The scheme-2 hashes (`HASH_SCHEME`): they never change without a new scheme, and so
+        // a new step.
+        let h = match &row.data {
+            Data::Text(t) => crate::store::hash_text(t),
+            Data::Secret { secret_id } => crate::store::secret_hash(*secret_id),
+            Data::Image { .. } => return Ok(None),
+        };
+        if row.hash == h {
+            return Ok(None);
+        }
+        // An object, or `Row` couldn't have been read from it. Every other field (and the
+        // order of the fields) stays.
+        value["hash"] = h.into();
+        Ok(Some(serde_json::to_string(&value)?))
+    }
+}
+
 fn bad_row(e: Box<dyn std::error::Error + Send + Sync>) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, e)
+}
+
+/// `path` with `suffix` added to its name: SQLite's `-wal` and `-shm` files beside it.
+pub fn sidecar(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
 }
 
 /// Why [`HistoryDb::open`] failed.
@@ -168,18 +240,49 @@ impl HistoryDb {
     }
 
     fn open_with(path: &Path, migrations: &[Migration]) -> Result<Self, OpenError> {
+        // A file that is there is first looked at read-only: one that can't be read, or that a
+        // newer ClipCraft saved, is refused without a connection that could write to it.
+        if path.try_exists().unwrap_or(true) {
+            let ro = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            let known = migrations.last().map_or(0, |m| m.0);
+            let found = current_version(&ro)?;
+            ro.close().map_err(|(_, e)| e)?;
+            if found > known {
+                return Err(OpenError::Newer { found, known });
+            }
+        }
+        // A log left from before (a crash): closing must not fold it into the file before
+        // everything has been read (see `guard_wal`).
+        let guard_wal = std::fs::metadata(sidecar(path, "-wal")).is_ok_and(|m| m.len() > 0);
         let mut conn = Connection::open(path)?;
+        if guard_wal {
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        }
         migrate(&mut conn, migrations)?;
         // Only after the schema is known to be good, so a refused or failed open changes
         // nothing. The journal mode is kept in the file, outside any transaction.
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         Ok(Self {
             conn,
+            guard_wal,
             saved: HashMap::new(),
             ranks: HashMap::new(),
             next_rank: 1,
             saved_next_id: 0,
         })
+    }
+
+    /// The history was read to the end (or is being written): closing may checkpoint again.
+    fn trust(&mut self) -> rusqlite::Result<()> {
+        if self.guard_wal {
+            self.conn
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
+            self.guard_wal = false;
+        }
+        Ok(())
     }
 
     /// Whether the table has no rows. An error is an error, never "empty": an empty database
@@ -220,6 +323,7 @@ impl HistoryDb {
             self.next_rank = self.next_rank.max(rank + 1);
             clips.push(c);
         }
+        drop(stmt);
         let next_id: u64 = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| {
@@ -232,6 +336,7 @@ impl HistoryDb {
         // Above every stored id, whatever `meta.next_id` says: every row was loaded, and each
         // row's key is its item's id (checked above).
         let next_id = clips.iter().map(|c| c.id + 1).fold(next_id, u64::max);
+        self.trust()?;
         Ok((clips, next_id))
     }
 
@@ -244,6 +349,7 @@ impl HistoryDb {
 
     /// Write what changed since the last call. Returns how many rows were written or removed.
     pub fn sync(&mut self, clips: &[Clip], next_id: u64) -> rusqlite::Result<usize> {
+        self.trust()?;
         // Only items that may go to disk.
         let keep: Vec<&Clip> = clips.iter().filter(|c| c.sensitive.is_none()).collect();
         // Ranks must fall from top to bottom; walk up from the bottom and give a new (higher)
@@ -487,11 +593,22 @@ mod tests {
     /// `user_version` and an optional `meta.hash_scheme` as given, and three rows with old
     /// (wrong) hashes: two texts and a picture.
     fn older_db(name: &str, user_version: u32, hash_scheme: Option<&str>) -> std::path::PathBuf {
+        older_db_in(name, user_version, hash_scheme, "wal")
+    }
+
+    /// [`older_db`] in the given journal mode (`wal`, or `delete` for SQLite's rollback journal).
+    fn older_db_in(
+        name: &str,
+        user_version: u32,
+        hash_scheme: Option<&str>,
+        journal_mode: &str,
+    ) -> std::path::PathBuf {
         let path = fresh_db(name);
         let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(&format!("PRAGMA journal_mode = {journal_mode};"))
+            .unwrap();
         conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+            "CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
              CREATE INDEX clips_rank ON clips(rank);
              CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              INSERT INTO meta (key, value) VALUES ('next_id', '40');",
@@ -654,6 +771,193 @@ mod tests {
         assert!(HistoryDb::open(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(user_version(&path), 0);
+    }
+
+    fn journal_mode(path: &Path) -> String {
+        Connection::open(path)
+            .unwrap()
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap()
+    }
+
+    /// The versions in `MIGRATIONS` are 1, 2, … N: each exactly one more than the one before,
+    /// so none is skipped, repeated or out of order.
+    #[test]
+    fn migration_versions_count_up_from_one() {
+        let versions: Vec<u32> = MIGRATIONS.iter().map(|m| m.0).collect();
+        let want: Vec<u32> = (1..=MIGRATIONS.len() as u32).collect();
+        assert_eq!(versions, want);
+        assert_eq!(SCHEMA_VERSION, MIGRATIONS.len() as u32);
+    }
+
+    /// WAL is turned on after the migrations, and only when they all worked: a database in
+    /// SQLite's rollback-journal mode stays in it, byte for byte, when a step fails, and is in
+    /// WAL once a later open succeeds. (Turned on before the migrations, the failed open would
+    /// already have changed the file's header.)
+    #[test]
+    fn wal_is_turned_on_after_the_migrations() {
+        let path = older_db_in("schema-wal-after", SCHEMA_VERSION, None, "delete");
+        assert_eq!(journal_mode(&path), "delete");
+        let before = std::fs::read(&path).unwrap();
+        let mut steps = MIGRATIONS.to_vec();
+        steps.push((SCHEMA_VERSION + 1, fails));
+        assert!(HistoryDb::open_with(&path, &steps).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a failed open wrote");
+        assert_eq!(journal_mode(&path), "delete", "still the rollback journal");
+
+        // From version 0 (0.6.0) in the rollback journal, every step runs, then WAL.
+        let path = older_db_in("schema-wal-0.6.0", 0, None, "delete");
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.load().unwrap().0.len(), 3);
+        drop(db);
+        assert_eq!(user_version(&path), SCHEMA_VERSION);
+        assert_eq!(journal_mode(&path), "wal");
+    }
+
+    /// Step 2 reads rows as 0.6.0 wrote them (`frozen_v2`), not as today's `Clip`: rows pinned
+    /// here exactly as 0.6.0 wrote them, every field set, keep upgrading and loading. Only the
+    /// hash changes; every other field is kept as written.
+    #[test]
+    fn rows_written_by_0_6_0_keep_upgrading() {
+        use crate::store::{hash_text, secret_hash};
+        // As 0.6.0's serde wrote them (from `ebf42ac`, the 0.6.0 release).
+        let pinned = [
+            (
+                9,
+                r#"{"id":9,"data":{"Text":"fn main() {}"},"hash":17,"created":1795000000,"last_used":1795000100,"uses":3,"pinned":true,"sensitive":null,"expires_at":null,"name":null,"first_copied":1794000000,"copies":2,"source":{"name":"Terminal","id":"com.apple.Terminal","path":"/System/Applications/Utilities/Terminal.app"},"lang":"Rust"}"#,
+            ),
+            (
+                8,
+                r#"{"id":8,"data":{"Secret":{"secret_id":40}},"hash":18,"created":1795000000,"last_used":0,"uses":0,"pinned":false,"sensitive":null,"expires_at":null,"name":null,"first_copied":0,"copies":1,"source":null,"lang":null}"#,
+            ),
+            (
+                7,
+                r#"{"id":7,"data":{"Image":{"width":3,"height":2}},"hash":19,"created":1795000000,"last_used":0,"uses":0,"pinned":false,"sensitive":null,"expires_at":null,"name":"Logo","first_copied":0,"copies":1,"source":null,"lang":null}"#,
+            ),
+            // The fewest fields 0.6.0 read.
+            (
+                6,
+                r#"{"id":6,"data":{"Text":"short"},"hash":20,"created":1795000000}"#,
+            ),
+        ];
+        let path = fresh_db("schema-pinned-0.6.0");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('next_id', '41');",
+            )
+            .unwrap();
+            for (id, json) in pinned {
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data) VALUES (?1, ?1, ?2)",
+                    params![id, json],
+                )
+                .unwrap();
+            }
+        }
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, next_id) = db.load().unwrap();
+        assert_eq!(next_id, 41);
+        let hashes: Vec<(u64, u64)> = clips.iter().map(|c| (c.id, c.hash)).collect();
+        assert_eq!(
+            hashes,
+            [
+                (9, hash_text("fn main() {}")),
+                (8, secret_hash(40)),
+                (7, 19),
+                (6, hash_text("short")),
+            ]
+        );
+        let code = &clips[0];
+        assert!(code.pinned);
+        assert_eq!((code.uses, code.copies), (3, 2));
+        assert_eq!(code.lang, Some(crate::code::Lang::Rust));
+        assert_eq!(code.source.as_ref().unwrap().id, "com.apple.Terminal");
+        assert_eq!(clips[2].name.as_deref(), Some("Logo"));
+        drop(db);
+        // On disk: each row as written, but for the hash (fields in their order).
+        for ((id, json), (rid, _, now, _)) in pinned.iter().rev().zip(rows(&path)) {
+            assert_eq!(*id, rid);
+            let mut want: serde_json::Value = serde_json::from_str(json).unwrap();
+            let got: serde_json::Value = serde_json::from_str(&now).unwrap();
+            want["hash"] = got["hash"].clone();
+            assert_eq!(serde_json::to_string(&want).unwrap(), now, "row {id}");
+        }
+    }
+
+    /// A database whose `-wal` holds changes from before (a crash) and that fails to open: the
+    /// connection is closed without folding the log into history.db, so both files are left
+    /// byte for byte. (By default, SQLite checkpoints the log into the file as it closes.)
+    #[test]
+    fn a_failed_open_leaves_a_leftover_wal_alone() {
+        let path = older_db("schema-leftover-wal", 1, None);
+        {
+            // Closing this one without a checkpoint leaves the row only in the log.
+            let conn = Connection::open(&path).unwrap();
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            conn.execute(
+                "INSERT INTO clips (id, rank, data) VALUES (9, 5, 'not json')",
+                [],
+            )
+            .unwrap();
+        }
+        let wal = sidecar(&path, "-wal");
+        let (db_before, wal_before) = (std::fs::read(&path).unwrap(), std::fs::read(&wal).unwrap());
+        assert!(!wal_before.is_empty(), "the row is in the log");
+        assert!(HistoryDb::open(&path).is_err(), "step 2 can't read the row");
+        assert_eq!(std::fs::read(&path).unwrap(), db_before, "history.db");
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_before, "history.db-wal");
+        assert_eq!(user_version(&path), 1);
+
+        // A newer database with a log: refused by the read-only look alone.
+        let path = older_db("schema-leftover-wal-newer", SCHEMA_VERSION, None);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+        let wal = sidecar(&path, "-wal");
+        let (db_before, wal_before) = (std::fs::read(&path).unwrap(), std::fs::read(&wal).unwrap());
+        assert!(matches!(
+            HistoryDb::open(&path),
+            Err(OpenError::Newer { .. })
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), db_before, "history.db");
+        assert_eq!(std::fs::read(&wal).unwrap(), wal_before, "history.db-wal");
+    }
+
+    /// A good database with a log from before opens with what is in the log, and closing it
+    /// afterwards folds the log in as usual.
+    #[test]
+    fn a_leftover_wal_is_read_and_then_checkpointed() {
+        let path = older_db("schema-leftover-wal-good", SCHEMA_VERSION, None);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                .unwrap();
+            conn.execute(
+                "INSERT INTO clips (id, rank, data) VALUES (9, 50, ?1)",
+                [r#"{"id":9,"data":{"Text":"only in the log"},"hash":0,"created":1}"#],
+            )
+            .unwrap();
+        }
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, _) = db.load().unwrap();
+        assert_eq!(clips[0].text(), Some("only in the log"));
+        drop(db);
+        assert!(
+            std::fs::metadata(sidecar(&path, "-wal")).map_or(true, |m| m.len() == 0),
+            "checkpointed on close"
+        );
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.load().unwrap().0.len(), 4);
     }
 
     /// A database from a newer ClipCraft is refused before anything is written.
