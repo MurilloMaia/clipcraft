@@ -21,6 +21,13 @@ the installers and attaches them to a draft release on GitHub for review.
   Reading, saving and deleting a secret in the system vault (which may ask for your password)
   and reading or clearing the clipboard no longer block the rest of the app either. Quitting
   still waits for the last changes to be written. File formats are unchanged.
+- **For contributors: each screen keeps its own state (#125).** `app.rs` no longer holds the
+  state of every screen: History, Snippets, Secrets, Settings, the pop-up, toasts, dialogs,
+  global shortcuts, the window and check pictures each have a state struct next to the code
+  that draws them, and the History screen, global shortcuts, the window and tray, and the
+  `--screenshot` hooks moved out of `app.rs` into their own files. Nothing changes for you:
+  every screen draws the same, pixel for pixel. ARCHITECTURE.md ("State and screens") has the
+  layout.
 
 ### Fixed
 - **One unexpected error no longer takes ClipCraft down (#126).** A problem while one part of

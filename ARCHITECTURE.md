@@ -38,7 +38,8 @@ async runtime: one UI thread, a few plain background threads, and one shared `St
 ## Module map
 
 All modules sit directly under `src/` (see `main.rs` for the list; `i18n_check.rs` is a test
-module of `i18n`).
+module of `i18n`). There are no subfolders on purpose: the source scans in `hooks.rs` and
+`i18n_check.rs` read `src/*.rs`, so a module in a subfolder would escape them.
 
 **Start-up and the frame loop**
 
@@ -46,9 +47,12 @@ module of `i18n`).
 | --- | --- |
 | `main.rs` | Reads `--screenshot <file.png>` and `--hidden`, opens the screenshot-hook gate for `--screenshot` runs, builds the window and starts `ShelfApp`. |
 | `hooks.rs` | The `CLIPCRAFT_*` screenshot hooks: `hooks::var` / `hooks::is_set` return nothing unless the run is a `--screenshot` run, and a test scans `src/` so no hook bypasses them (#129). |
-| `app.rs` | `ShelfApp`, the `eframe::App`: UI state for every screen, the frame loop (`logic` and `ui`), global shortcuts, tray and window commands, periodic saving, and most of the `CLIPCRAFT_*` screenshot hooks (read through `hooks.rs`) in `ShelfApp::new`. |
-| `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip. |
-| `views.rs` | The undo toast, the Clear dialog, the demo data used by `--screenshot` and tests, small drawing helpers. |
+| `app.rs` | `ShelfApp`, the `eframe::App`: the store and one state struct per screen (see "State and screens"), `ShelfApp::new`, the frame loop (`logic` and `ui`), and the glue several screens share: using an item (`pick`), deleting with "Undo", clearing the history, the keys that work on every screen, saving on quit. |
+| `screenshot.rs` | `--screenshot` runs: the sample store, the `CLIPCRAFT_*` hooks that pick the screen, state, selection and dialog (read through `hooks.rs`), the demo toasts, and taking the picture (`CheckRun`). |
+| `window.rs` | The window and the tray (`WindowState`): the smallest window size, hiding the window, "keep running" when it is closed, the title bar following the theme, the tray icon and its menu. |
+| `hotkeys.rs` | Global shortcuts (`HotkeysState`): registering them from Settings, dropping them while a box records one, and acting on a press. |
+| `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip (`ShellState`). |
+| `views.rs` | The undo toast, the Clear and set-aside dialogs (`Dialogs`), the picture cache (`Media`), the demo data used by `--screenshot` and tests, small drawing helpers. |
 
 **Data**
 
@@ -61,20 +65,21 @@ module of `i18n`).
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
 | `importer.rs` | Clipy import (settings and exported snippets) and backups. |
-| `search.rs` | Search modes (exact, fuzzy, pattern, mixed) and match ranges for highlighting. |
+| `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
 
 **Screens**
 
 | Module | What it does |
 | --- | --- |
+| `history_ui.rs` | The History screen (`HistoryState`): filters, the list (laid out only where it is in view), rows, search box, banners, empty states, its keys, and what its rows and detail panel do to an item. |
 | `detail.rs` | The detail panel shared by History and the pop-up. |
-| `popup.rs` | The quick pop-up: the same window turned into a small borderless list. |
-| `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs. |
-| `settings_ui.rs`, `about_ui.rs` | The ten Settings sections; About includes the update check UI. |
+| `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
+| `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs (`SnippetsState`, `SecretsState`). |
+| `settings_ui.rs`, `about_ui.rs` | The ten Settings sections (`SettingsState`); About includes the update check UI. |
 | `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
 | `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
-| `toast.rs` | Success, info and error messages at the bottom of the window. |
+| `toast.rs` | Success, info and error messages at the bottom of the window, and the "Undo" after a deletion (`ToastState`). |
 
 **Look and feel**
 
@@ -83,7 +88,7 @@ module of `i18n`).
 | `theme.rs` | The Slate design tokens, six colour themes and six accents (`Pal`, `palette_for`), egui style (`apply_style`), motion, contrast helpers and the headless accessibility test helpers (`a11y_check`). |
 | `widgets.rs` | One function per Slate component (buttons, chips, rows, inputs, switches, segmented controls...), plus the components gallery. |
 | `icons.rs`, `app_icon.rs`, `fonts.rs` | Painter-drawn line icons, the app icon at any size, and the bundled Inter font (monospace stays egui's own). |
-| `keys.rs`, `shortcuts.rs` | The list of keyboard shortcuts (strip and Settings page) and the one place that records a new shortcut. |
+| `keys.rs`, `shortcuts.rs` | The list of keyboard shortcuts (strip and Settings page) and the list keys (`ListKeys`, `step`); the one place that records a new shortcut (`RecorderState`). |
 
 **Languages**
 
@@ -122,7 +127,7 @@ module of `i18n`).
    and then, with the store unlocked, clears the system clipboard if it still holds an expired
    secret. This runs on the watcher thread so it works while the window is hidden.
 5. **Draw.** `ShelfApp` locks the store when it draws a screen and reads it directly. Each screen
-   is an `impl ShelfApp` block in its own module.
+   draws from its own module, with its state in its own struct (see "State and screens").
 6. **Save.** The UI thread asks for a save every 2 seconds when the store is dirty, and the
    watcher on each pass, because a hidden window doesn't draw frames. Neither writes: see
    "Saving" below. `before_quit` saves on exit, and returns once it is written. A save syncs
@@ -144,7 +149,8 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
 
 Global shortcut and tray events arrive on callbacks that only push an id into a small
-`Arc<Mutex<Vec<_>>>` (`pending_hotkeys`, `pending_tray`) and request a repaint. The UI thread
+`Arc<Mutex<Vec<_>>>` (`HotkeysState::pending`, `WindowState::pending_tray`) and request a
+repaint. The UI thread
 handles them in its next frame.
 
 The `Store` is shared as `Arc<Mutex<Store>>` (`std::sync::Mutex`). Locks are short and
@@ -183,16 +189,9 @@ earlier one while holding a later one:
 
 The save thread holds the disk lock while writing and takes the store lock only after
 letting it go. `update::finish` takes the store lock and the update-state lock one after
-the other, never nested. The other locks (`pending_hotkeys`, `pending_tray`, the update state, the app picker, the
+the other, never nested. The other locks (the pending shortcut and tray ids, the update state, the app picker, the
 shortcut recorder, the X11 connection, the time-zone cache) are leaves like those in 3: one
 may be taken while the store is locked, but nothing else is locked while one is held.
-
-One known problem is tracked openly: **`ShelfApp` is a god object
-([#125](https://github.com/MurilloMaia/clipcraft/issues/125)).** One struct holds the state
-of every screen, and `app.rs` is the largest file. The plan is to move state into per-screen
-structs, one group per pull request. The background is in
-[docs/reviews/code-review-2026-11.md](docs/reviews/code-review-2026-11.md) (finding H1; H2 and
-H3 are the locking work above).
 
 ### Saving
 
@@ -225,6 +224,54 @@ history aside…", so no older snapshot lands in the new `history.db`. A result 
 already recorded still says which pictures and key are on disk, but not whether saving works,
 so an old failure can't show the error toast after a newer save worked. The save thread
 survives a panic while writing and while recording a result.
+
+## State and screens
+
+`ShelfApp` (`app.rs`) owns the store and one plain struct per screen or concern: 20 fields,
+where it had 78 before #125. Each struct is defined in the module that draws it, has `Default`
+for its starting values (but `CheckRun`, which `ShelfApp::new` fills from the hooks), and keeps
+only what that screen remembers between frames; the data itself stays in the `Store`.
+
+| Field | Struct (module) | Holds |
+| --- | --- | --- |
+| `store`, `tab`, `screenshot`, `last_save`, `updates` | (`app.rs`) | The shared store, the screen shown, the check-picture path (every screen asks whether this is a `--screenshot` run), the save tick, the update check. |
+| `history` | `HistoryState` (`history_ui.rs`) | Search text, filter, selection, the ids in view, hidden items shown for now, the copy flash. |
+| `snippets` | `SnippetsState` (`snippets_ui.rs`) | Folder and snippet chosen, "all folders", search text, the delete confirmations. |
+| `secrets` | `SecretsState` (`secrets_ui.rs`) | Selection, names by id, search text, the value shown and since when, the open dialog. |
+| `settings` | `SettingsState` (`settings_ui.rs`) | The section shown, texts being typed, the app picker, About's disk size. |
+| `popup` | `PopupState` (`popup.rs`) | The pop-up while open, the window's place before it, the folder to open on. |
+| `toasts` | `ToastState` (`toast.rs`) | The message showing, the "Undo" offered, the start-up and save-error notes said once. |
+| `dialogs` | `Dialogs` (`views.rs`) | Clear history, set aside, welcome, factory reset, "still running". |
+| `shell` | `ShellState` (`shell.rs`) | The sidebar's width and form, the shortcut strip, where toasts centre, "scroll the selection into view". |
+| `media` | `Media` (`views.rs`) | Pictures and app icons handed to egui. |
+| `queries` | `Queries` (`search.rs`) | The search mode and the compiled searches. |
+| `clipboard` | `ClipboardState` (`app.rs`) | The system clipboard and the paste permission. |
+| `hotkeys` | `HotkeysState` (`hotkeys.rs`) | The system's shortcut manager, what is registered, presses not handled yet. |
+| `recorder` | `RecorderState` (`shortcuts.rs`) | Which shortcut box is recording, what it caught. |
+| `window` | `WindowState` (`window.rs`) | The tray icon, quitting, the minimum size and theme last sent. |
+| `shot` | `CheckRun` (`screenshot.rs`) | A `--screenshot` run's frame count and the hooks it keeps applying. |
+
+The pattern is plain egui with Rust's field borrows, no framework:
+
+- **A method that needs one state is on that state.** `HistoryState::search_box(ui, width)`,
+  `ToastState::error(ctx, msg, detail)`, `HotkeysState::apply(store)`,
+  `Media::texture(ctx, store, id)`, `RecorderState::record_field(...)`. It is called as
+  `self.toasts.error(...)`; it can't touch another screen's state, and it can be tested with
+  that struct alone. What it needs besides its state (the store, `egui::Context`) is passed in:
+  since struct fields are separate places, `self.media.texture(ctx, &self.store, id)` borrows
+  `media` mutably and `store` shared at once.
+- **A screen's draw function is `impl ShelfApp` in the screen's module** (`history_tab`,
+  `snippets_tab`, `secrets_tab`, `settings_tab`, `popup_ui`, ...). Drawing a screen reads the
+  store and its own state, and also shows toasts, uses the clipboard and calls `pick`, which
+  uses an item the same way on every screen. Handing those over as one context struct would
+  repeat `ShelfApp` under another name, so these functions keep `&mut ShelfApp` and name the
+  state they touch on each line (`self.history.selected`, `self.toasts`), which is what a
+  reviewer greps for.
+- **`app.rs` keeps the glue:** starting up, the frame loop, and what several screens do the
+  same way (using an item, deleting with "Undo", clearing the history, masking shown values,
+  the keys that work on every screen, saving on quit).
+- **New state goes into its screen's struct** (with its starting value in `Default`), not onto
+  `ShelfApp`.
 
 ## Persistence and the data files
 
@@ -465,8 +512,8 @@ not tests.)
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
-| Work on a screen | Its module (`snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`); shared chrome is in `shell.rs`. |
+| Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
-| Add a screenshot hook | `ShelfApp::new` in `app.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |
+| Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
 | Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |

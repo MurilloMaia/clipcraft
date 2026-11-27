@@ -33,7 +33,7 @@ Paths are `file::function` under `src/`. "⌘" reads Ctrl on Windows and Linux.
 Fixed in phase 9:
 
 - **2.14**: ⌘-click on a History row now copies only. Before, only the pop-up did this. See
-  `app::click_how` and its test `command_click_copies_only`.
+  `history_ui::click_how` and its test `command_click_copies_only`.
 - **5.7**: Settings → Shortcuts has the "Using an item" table of `04-07` again. Issue #29 had
   replaced it with the key list.
 - **14.5**: "Hold ⌥ / ⇧ while choosing" is in the shortcut list again, as the "While choosing"
@@ -63,37 +63,37 @@ the history loads before the first frame, and the list has no error path. See ro
 | 1.4 | "Last copy: from {app} — saved / not saved", else the key hint | `shell::status_left` | Status bar left | Test `status_line_shows_the_last_copy_then_the_hint` | OK |
 | 1.5 | Update dot on Settings, then on About only | `shell::nav_entries`; `about_ui::update_dot_at` | Sidebar | Test `every_update_state_has_its_status_line`. Render `CLIPCRAFT_UPDATE=available` | OK |
 | 1.6 | "NEW" badge at the Privacy title | `settings_ui::settings_tab` | Settings → Privacy & secrets | Code. Render `settings:privacy` | OK |
-| 1.7 | Minimum size 760 × 480; narrow layout; filters as one pop-up button | `app::MIN_SIZE`, `min_inner_size`; `shell::filter_button` | Narrow window | Tests `min_window_*`, `narrow_screens_have_no_overlap`. Render at 760 × 480, en / pt | OK |
-| 1.8 | Closing keeps it running; one-time "still running" with "Got it" | `app::first_close`; `onboarding::close_hint_ui` | Close the window | Tests `closing_the_window_explains_once`, `close_message_says_where_clipcraft_is`. Render `OPEN_DIALOG=still-running` | OK |
+| 1.7 | Minimum size 760 × 480; narrow layout; filters as one pop-up button | `window::MIN_SIZE`, `min_inner_size`; `shell::filter_button` | Narrow window | Tests `min_window_*`, `narrow_screens_have_no_overlap`. Render at 760 × 480, en / pt | OK |
+| 1.8 | Closing keeps it running; one-time "still running" with "Got it" | `window::first_close`; `onboarding::close_hint_ui` | Close the window | Tests `closing_the_window_explains_once`, `close_message_says_where_clipcraft_is`. Render `OPEN_DIALOG=still-running` | OK |
 | 1.9 | Dock icon hidden while hidden (macOS) | `settings_ui::general` (`hide_dock_in_tray`); `platform::hide` | Settings → General, Window | Code. Render `settings:general` | OK |
-| 1.10 | "Global shortcuts unavailable" / "tray icon couldn't be created" | `app::history_banner` | History banner | Code. Render `CLIPCRAFT_BANNER=shortcuts` and `=tray` | OK |
+| 1.10 | "Global shortcuts unavailable" / "tray icon couldn't be created" | `history_ui::history_banner` | History banner | Code. Render `CLIPCRAFT_BANNER=shortcuts` and `=tray` | OK |
 
 ## 2. History
 
 | # | Feature | Where | How to reach | How verified | Status |
 |---|---|---|---|---|---|
-| 2.1 | Search field, ⌘F, clear ✕, Esc clears then hides; hint in the status bar | `app::history_search`, `history_keys`; `shell::status_left` | History | Tests `delete_keys_edit_the_search_text_*`, `arrows_and_enter_reach_the_list_from_its_search_box`. Render `CLIPCRAFT_SEARCH=zzz` | OK |
+| 2.1 | Search field, ⌘F, clear ✕, Esc clears then hides; hint in the status bar | `history_ui::HistoryState::search_box`, `history_keys`; `shell::status_left` | History | Tests `delete_keys_edit_the_search_text_*`, `arrows_and_enter_reach_the_list_from_its_search_box`. Render `CLIPCRAFT_SEARCH=zzz` | OK |
 | 2.2 | Search modes; highlight matches (colour / underline / off) | `search.rs`; `settings_ui::general`, `popup_settings`; `popup::popup_row` | Settings → General → Search; Settings → Pop-up | Tests `modes`, `fuzzy_ranges_join_neighbors` | changed-by-design: highlighting is drawn in the pop-up only, as in 0.4. The setting sits under Settings → Pop-up. History rows never highlighted. |
-| 2.3 | Filters with counts, shown only with items; narrow "All ▾" | `app::chip_shown`; `shell::nav_entries`, `filter_button` | Sidebar under History | Tests `sidebar_filter_visibility_and_groups`, `empty_filter_chips_are_hidden`. Render `CLIPCRAFT_FILTER=pinned` | OK |
-| 2.4 | "Pinned" and "Recent" headers; counts in the sidebar | `app::history_rows`; `widgets::section_header` | History list | Tests `headers_are_named`, `list_row_heights_match_the_drawn_rows` | OK. A list with one section shows no header (spec §4.4). |
-| 2.5 | Row: index, tile (thumbnail / swatch / link), title, badge, pin, time; app icon in the pop-up | `app::row`; `widgets::list_row_named`; `popup::popup_row` | History rows | Tests `row_slots_line_up`, `row_keycaps_sit_in_the_index_slot`, `row_buttons_take_their_click` | OK |
+| 2.3 | Filters with counts, shown only with items; narrow "All ▾" | `history_ui::chip_shown`; `shell::nav_entries`, `filter_button` | Sidebar under History | Tests `sidebar_filter_visibility_and_groups`, `empty_filter_chips_are_hidden`. Render `CLIPCRAFT_FILTER=pinned` | OK |
+| 2.4 | "Pinned" and "Recent" headers; counts in the sidebar | `history_ui::history_rows`; `widgets::section_header` | History list | Tests `headers_are_named`, `list_row_heights_match_the_drawn_rows` | OK. A list with one section shows no header (spec §4.4). |
+| 2.5 | Row: index, tile (thumbnail / swatch / link), title, badge, pin, time; app icon in the pop-up | `history_ui::row`; `widgets::list_row_named`; `popup::popup_row` | History rows | Tests `row_slots_line_up`, `row_keycaps_sit_in_the_index_slot`, `row_buttons_take_their_click` | OK |
 | 2.6 | Item kinds: text, code (21 languages), picture, colour, hidden, temporary, secret | `detail::history_detail`, `text_tile`; `code::Lang::ALL` | Select each kind | Tests `detects_common_languages`, `a_single_url_text_gets_the_link_tile`. Render `SELECT=text/image/color/temp/secret/link`, `SELECT_CODE=1` | OK |
 | 2.7 | Detail panel: Copied, Last used, Times used, Size, From, dimensions | `detail::history_detail`, `meta_text` | Right panel | Code. Render `SELECT=text`, `SELECT=image` | OK |
 | 2.8 | Paste, Copy only, Pin / Unpin, Delete | `detail::action_row`, `history_actions` | Detail action row | Tests `main_button_is_what_enter_does`, `detail_actions_fit_in_both_languages` | OK |
 | 2.9 | More: Save to Secrets…, Make temporary / Keep, Add to snippets ▸, Show as code ▸ | `detail::history_actions`, `lang_menu` | "···" in the action row | Tests `detail_actions_fit_in_both_languages`, `history_items_become_snippets` | OK |
-| 2.10 | Code: language menu, Format, Formatted / Already tidy / Couldn't format | `detail::history_detail`; `app::format_clip` | A code item; ⌘E, ⇧⌘F | Tests `formats_json_sql_and_braces`, `text_becomes_code_and_is_formatted`. Render `SELECT_CODE=1` | OK |
+| 2.10 | Code: language menu, Format, Formatted / Already tidy / Couldn't format | `detail::history_detail`; `history_ui::format_clip` | A code item; ⌘E, ⇧⌘F | Tests `formats_json_sql_and_braces`, `text_becomes_code_and_is_formatted`. Render `SELECT_CODE=1` | OK |
 | 2.11 | Picture: preview, rename, size | `detail::history_detail` | A picture item | Test `pin_secret_and_name_picture`. Render `SELECT=image` | OK |
 | 2.12 | Hidden item: masked, Show / Hide ⌘I, re-masked after 10 s, "Removes itself in {}" bar, red in the last 10 s | `detail::text_content`, `countdown`; `views::reveal_ring` | A temporary / hidden item | Tests `shown_values_are_masked_after_ten_seconds`, `the_countdown_turns_danger_in_its_last_ten_seconds`. Render `SELECT=temp` | OK |
-| 2.13 | Secret in history: name, Show, Open in Secrets ⌘O, Remove from history, Stored in | `secrets_ui::secret_preview`; `app::history_keys` | A secret item | Tests `secrets_show_in_history_by_reference`, `history_rows_are_named_and_never_read_a_value`. Render `SELECT=secret` | OK |
-| 2.14 | Use: Enter, double-click, ⌘1–9; ⌘⏎ / ⌘-click copy only; hold ⌥ / ⇧ | `app::history_keys`, `history_tab`, `click_how`, `modified_use` | History list | Tests `command_click_copies_only` (new), `enter_follows_the_paste_setting`, `delete_gestures_are_off_for_new_settings_only` | OK (fixed in P9: ⌘-click only selected the row in the window) |
+| 2.13 | Secret in history: name, Show, Open in Secrets ⌘O, Remove from history, Stored in | `secrets_ui::secret_preview`; `history_ui::history_keys` | A secret item | Tests `secrets_show_in_history_by_reference`, `history_rows_are_named_and_never_read_a_value`. Render `SELECT=secret` | OK |
+| 2.14 | Use: Enter, double-click, ⌘1–9; ⌘⏎ / ⌘-click copy only; hold ⌥ / ⇧ | `history_ui::history_keys`, `history_tab`, `click_how`, `modified_use` | History list | Tests `command_click_copies_only` (new), `enter_follows_the_paste_setting`, `delete_gestures_are_off_for_new_settings_only` | OK (fixed in P9: ⌘-click only selected the row in the window) |
 | 2.15 | Delete with Undo toast ⌘Z, "Restored", "Couldn't bring it back." | `app::delete_clip`, `undo_delete`; `views::draw_undo`; `undo.rs` | ⌘⌫ or the bin, then Undo | Tests in `undo.rs`, `toasts_sit_in_the_list_column`. Render `CLIPCRAFT_TOAST=undo` | OK |
-| 2.16 | Clear history… ⌥⌘⌫, keep pinned or clear everything | `app::request_clear`, `clear_keys`; `views::clear_dialog` | ⌥⌘⌫ | Tests `clear_dialog_tab_order_is_safe`, `dialog_buttons_fit`, `clear_history_keys_avoid_the_x11_session_killer`. Render `OPEN_DIALOG=clear` | changed-by-design: Ctrl+Shift+Delete off the Mac. Ctrl+Alt+Backspace ends an X11 session (`app::clear_keys`). |
-| 2.17 | Empty: "Nothing copied yet" + shortcut; detail panel hidden | `app::history_empty`, `history_tab` | Empty history | Render `CLIPCRAFT_EMPTY=1` | OK |
-| 2.18 | No matches: "Nothing matches “{}”", "… in {}", "Nothing in {}", "Show all" | `app::history_empty` | Search or filter with no result | Render `SEARCH=zzz`, `FILTER=pinned` | OK |
-| 2.19 | Paused banner with "Resume" | `app::history_banner` | Pause saving | Render `CLIPCRAFT_PAUSED=1` | OK |
-| 2.20 | Paste blocked: one-line banner, "Fix…" opens the steps and both buttons | `app::history_banner`; `views::paste_permission_row` | History banner | Test `accessibility_settings_link_points_at_the_privacy_pane`. Render `PASTE_BLOCKED=1`, `=open` | OK |
+| 2.16 | Clear history… ⌥⌘⌫, keep pinned or clear everything | `app::request_clear`, `clear_keys`; `views::clear_dialog` | ⌥⌘⌫ | Tests `clear_dialog_tab_order_is_safe`, `dialog_buttons_fit`, `clear_history_keys_avoid_the_x11_session_killer`. Render `OPEN_DIALOG=clear` | changed-by-design: Ctrl+Shift+Delete off the Mac. Ctrl+Alt+Backspace ends an X11 session (`keys::clear_keys`). |
+| 2.17 | Empty: "Nothing copied yet" + shortcut; detail panel hidden | `history_ui::HistoryState::empty_state`, `history_tab` | Empty history | Render `CLIPCRAFT_EMPTY=1` | OK |
+| 2.18 | No matches: "Nothing matches “{}”", "… in {}", "Nothing in {}", "Show all" | `history_ui::HistoryState::empty_state` | Search or filter with no result | Render `SEARCH=zzz`, `FILTER=pinned` | OK |
+| 2.19 | Paused banner with "Resume" | `history_ui::history_banner` | Pause saving | Render `CLIPCRAFT_PAUSED=1` | OK |
+| 2.20 | Paste blocked: one-line banner, "Fix…" opens the steps and both buttons | `history_ui::history_banner`; `views::paste_permission_row` | History banner | Test `accessibility_settings_link_points_at_the_privacy_pane`. Render `PASTE_BLOCKED=1`, `=open` | OK |
 | 2.21 | Shortcut badges and the strip while ⌘ is held | `theme::paint_hint`; `shell::shortcut_strip`; `keys::lines` | Hold ⌘, or the status-bar keyboard button | Tests `badges_never_overlap_and_stay_in_the_window`, `strip_overlay_never_changes_the_lists_rect`. Render `SHOW_HINTS=1` | OK |
-| 2.22 | Focus ring and Tab order (sidebar → search → rows, pin, bin → actions) | `app::history_tab`; `theme` focus ring | Tab | Tests `history_tab_order_is_reading_order`, `tab_walks_the_components_with_an_outside_ring`. Render `CLIPCRAFT_TAB=6` | OK |
+| 2.22 | Focus ring and Tab order (sidebar → search → rows, pin, bin → actions) | `history_ui::history_tab`; `theme` focus ring | Tab | Tests `history_tab_order_is_reading_order`, `tab_walks_the_components_with_an_outside_ring`. Render `CLIPCRAFT_TAB=6` | OK |
 | 2.23 | Sort by last used / time copied / most used | `store::ordered`; `settings_ui::general` | Settings → General | Test `duplicates_sorting_and_confidential` | OK |
 | 2.24 | (new) Loading and error states (`01-17`, `01-18`) | none | none | Spec §10 Q8 | changed-by-design: not built. History loads before the first frame and the list has no error path (Q8). |
 
@@ -108,7 +108,7 @@ the history loads before the first frame, and the list has no error path. See ro
 | 3.5 | Import… (.json / Clipy .xml), Export… | `snippets_ui::folder_popover`, `import_snippets`, `export_snippets`; `importer::merge_folders` | Folder pop-over; "No folders yet" screen | Tests `export_then_import_never_duplicates` (new), `import_messages_say_what_was_skipped` (new), `reads_clipy_snippet_export` | OK (P9: an import from a folder's pop-over goes into that folder, and an import never makes duplicates or reuses a shortcut) |
 | 3.6 | Empty states | `snippets_ui::snippets_tab` | No folders, or an empty folder | Render `EMPTY=1 START_TAB=snippets` | changed-by-design: one message per window. "Pick a snippet…" went away because the editor hides when nothing is selected (spec §4.15). |
 | 3.7 | Sample folders (Replies, Stamps) | `store::starter_folders` | Any render | Render | OK |
-| 3.8 | "{}: {} is already used by another shortcut" | `app::apply_hotkeys`; shown in `folder_popover`, `snippet_editor` | Record a taken shortcut | Code. Render `OPEN_POPOVER=folder-recording` | OK |
+| 3.8 | "{}: {} is already used by another shortcut" | `hotkeys::HotkeysState::apply`; shown in `folder_popover`, `snippet_editor` | Record a taken shortcut | Code. Render `OPEN_POPOVER=folder-recording` | OK |
 
 ## 4. Secrets
 
@@ -142,7 +142,7 @@ the history loads before the first frame, and the list has no error path. See ro
 
 | # | Feature | Where | How to reach | How verified | Status |
 |---|---|---|---|---|---|
-| 6.1 | Opens from any app ⇧⌘V; four positions | `popup::open_popup`; `app::handle_global_hotkeys` | Global shortcut | Tests `side_panel_grows_right_unless_the_screen_ends`, `the_preview_moves_the_popup_only_within_its_own_screen`. Render `OPEN_POPUP=1` | OK |
+| 6.1 | Opens from any app ⇧⌘V; four positions | `popup::open_popup`; `hotkeys::handle_global_hotkeys` | Global shortcut | Tests `side_panel_grows_right_unless_the_screen_ends`, `the_preview_moves_the_popup_only_within_its_own_screen`. Render `OPEN_POPUP=1` | OK |
 | 6.2 | One header: search, History / Snippets, Preview ⌃Space, Window | `popup::popup_header`, `take_popup_keys` | Pop-up | Tests `popup_keys_route_to_the_list`, `the_window_keys_work_in_the_popup` | OK |
 | 6.3 | Search field ("Type to search" variants), can be off | `popup::search_hint`; `settings_ui::popup_settings` | Pop-up; Settings → Pop-up | Test `the_search_placeholder_names_the_scope` | changed-by-design: the placeholder names its scope ("Search history", "Search {folder}"), spec §6.7. |
 | 6.4 | Rows: app icon on the tile, pin, title, badge, ⌘1–9, picture height, swatch, secrets by name | `popup::popup_row`, `popup_row_height` | Pop-up list | Tests `picture_rows_follow_the_picture_size_setting`, `popup_rows_are_named_and_secrets_never_spoken` | OK |
@@ -152,7 +152,7 @@ the history loads before the first frame, and the list has no error path. See ro
 | 6.8 | Footer: Open ClipCraft, Settings…, Clear history… at the right; can be off | `popup::popup_footer` | Pop-up | Test `popup_rows_are_named_and_secrets_never_spoken` | OK |
 | 6.9 | Empty and no match | `popup::popup_empty` | Pop-up | Render `OPEN_POPUP=1 EMPTY=1`, `SEARCH=zzz` | OK |
 | 6.10 | Strip and badges while ⌘ is held | `popup::strip_lines`, `paint_hint_in` | Hold ⌘ | Tests `the_strip_lists_six_keys`, `row_keycaps_while_command_is_held`. Render `SHOW_HINTS=1` | OK |
-| 6.11 | A folder's shortcut opens the pop-up on that folder | `app::handle_global_hotkeys` → `popup::open_popup_folder` | Folder shortcut | Test `snippet_search_and_the_folder_popup` | OK |
+| 6.11 | A folder's shortcut opens the pop-up on that folder | `hotkeys::handle_global_hotkeys` → `popup::open_popup_folder` | Folder shortcut | Test `snippet_search_and_the_folder_popup` | OK |
 
 ## 7. Welcome, import and reset
 
@@ -208,14 +208,14 @@ the history loads before the first frame, and the list has no error path. See ro
 
 | # | Scope | Where | How verified | Status |
 |---|---|---|---|---|
-| 11.1 | Global: history, snippets, secrets, clear, settings; per folder and per snippet | `store::Settings`; `app::apply_hotkeys`, `handle_global_hotkeys` | Tests `records_any_mix_of_modifiers`, `every_key_name_is_a_valid_shortcut` | OK |
+| 11.1 | Global: history, snippets, secrets, clear, settings; per folder and per snippet | `store::Settings`; `hotkeys::HotkeysState::apply`, `handle_global_hotkeys` | Tests `records_any_mix_of_modifiers`, `every_key_name_is_a_valid_shortcut` | OK |
 | 11.2 | Window: ⌥⌘← →, ⌥⌘1–4, ⌘,, ⌥⌘P, ⌥⌘⌫, ⌘Q | `app::global_keys` | Tests `navigation_reaches_every_section`, `clear_history_keys_avoid_the_x11_session_killer` | changed-by-design: Clear history is Ctrl+Shift+Delete off the Mac (see 2.16). |
-| 11.3 | History: all 16 keys | `app::history_keys` | Tests `edit_keys_go_to_the_list_only_when_nothing_is_being_typed`, `arrow_steps_stay_in_the_list` | OK |
+| 11.3 | History: all 16 keys | `history_ui::history_keys` | Tests `edit_keys_go_to_the_list_only_when_nothing_is_being_typed`, `arrow_steps_stay_in_the_list` | OK |
 | 11.4 | Snippets: all listed keys | `keys::take_list_keys`; `snippets_ui` | Tests `arrows_and_enter_reach_the_list_from_its_search_box`, `without_a_text_field_every_key_goes_to_the_list` | OK |
 | 11.5 | Secrets: all listed keys | `keys::take_list_keys`; `secrets_ui` | Same tests as 11.4 | OK |
 | 11.6 | Settings ⌥⌘↑ ↓ | `app::global_keys` | Test `navigation_reaches_every_section` | OK |
 | 11.7 | Pop-up: all listed keys | `popup::take_popup_keys` | Tests `popup_keys_route_to_the_list`, `window_and_popup_share_the_item_keys` | changed-by-design: ⌥⌘⌫ is Ctrl+Shift+Delete off the Mac (see 2.16). |
-| 11.8 | While choosing: hold ⌥ deletes, ⇧ pastes then deletes | `app::modified_use`; `settings_ui::advanced` | Test `delete_gestures_are_off_for_new_settings_only` | OK (in the window, as in 0.4, and now named so on the Shortcuts page) |
+| 11.8 | While choosing: hold ⌥ deletes, ⇧ pastes then deletes | `history_ui::modified_use`; `settings_ui::advanced` | Test `delete_gestures_are_off_for_new_settings_only` | OK (in the window, as in 0.4, and now named so on the Shortcuts page) |
 
 ## 12. Accessibility
 
@@ -238,7 +238,7 @@ the history loads before the first frame, and the list has no error path. See ro
 | 13.3 | Secrets in the system vault; fingerprints keep them out of history | `secrets.rs`; `store` | Tests `fingerprint_key_is_kept_locally_and_reused`, `copies_of_a_secret_show_as_its_name` | OK |
 | 13.4 | Short-lived, confidential, other-device copies | `platform`; `monitor` | Test `duplicates_sorting_and_confidential` | OK |
 | 13.5 | Duplicates: save again or replace | `store` | Test `duplicates_sorting_and_confidential` | OK |
-| 13.6 | SQLite, data folder, `CLIPCRAFT_DATA_DIR`, `--screenshot` hooks | `db.rs`; `main.rs`; `app::new` | Tests `opens_a_database_from_an_earlier_version`; every render of the sweep | OK |
+| 13.6 | SQLite, data folder, `CLIPCRAFT_DATA_DIR`, `--screenshot` hooks | `db.rs`; `main.rs`; `app::new`, `screenshot::check_store` | Tests `opens_a_database_from_an_earlier_version`; every render of the sweep | OK |
 | 13.7 | Daily update check, no personal data | `update.rs` | Tests `at_most_once_a_day_and_never_when_off`, `user_agent_is_name_version_and_system_only` | OK |
 | 13.8 | Start at login, start hidden, Dock icon, tray styles | `platform`; `settings_ui` | Code | OK |
 | 13.9 | Clipy import, .json import / export, history export, backup before reset | `importer.rs`; `snippets_ui`; `settings_ui`; `onboarding` | Tests `reads_clipy_snippet_export`, `export_then_import_never_duplicates`, `import_message_counts_in_both_languages` | OK (picture snippets: #120) |
