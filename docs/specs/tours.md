@@ -779,6 +779,24 @@ status bar, 12 pt in), 320 wide, with no spotlight:
   how "old ones are not replayed" works for people who already used ClipCraft before tours
   existed.
 
+As built (T6, `tour_offer.rs`; the rules are pure in `tours.rs`, `may_offer` and `offer_now`):
+
+- A tour is offered by naming its trigger in `offer_on`, nothing else. "The first time it is
+  seen" is read as "while it hasn't been answered": a trigger holds while its screen or state
+  shows (Snippets open, a temporary item in History), and a card that couldn't show then (a
+  dialog open, this run's offer used) comes the next time the trigger holds. Only Not now, ×
+  or a start ends it, as the rules above say.
+- An offer that is waiting for a quiet moment doesn't use up the run's one offer; a card that
+  was drawn does, even if the screen is then left.
+- Several triggers at once: the first tour in the §2.1 rank. The welcome tour's "once more"
+  comes before any screen's offer.
+- `FirstClose` and a new `Unreadable` trigger aren't cards: they put "Show me how it works"
+  in "ClipCraft is still running" (while that tour may be offered) and "What happened?" on the
+  Start fresh banner (always, offers on or off, except while practising).
+- The card shows a New badge beside "New here?" while its tour is still to be announced
+  (`rev > announced_rev`, §8.3), so opening the hub clears it there too. Esc from the card is
+  ×.
+
 ### 3.7 The hub (Settings → Help)
 
 A new Settings section, `Section::Help`, sits just before About. Its sidebar item has a
@@ -846,6 +864,13 @@ A tour left halfway isn't resumed on its own at the next start. The hub shows it
 the Help button shows the dot (§5.7) until it is resumed, finished or skipped. The welcome
 tour is the one exception: left unfinished, it is offered once more (as an offer card) at the
 next run.
+
+"Once more" means one card, ever (as built in T6): it is decided as a run starts, so it never
+comes in the run the tour was left in, and the card counts once it is shown, answered or not
+(`TourRecord::offers_shown`). Leaving the screen, quitting, or resuming it and leaving again
+never brings it back. The card reads "Finish the welcome tour?", "You left it at step {} of
+{}. The rest takes about a minute.", with Resume tour, which resumes at the saved step in
+practice mode.
 
 ---
 
@@ -1764,6 +1789,9 @@ pub struct TourRecord {
     pub at: u64,
     /// Contextual offers dismissed with Not now or × (§3.6). Two means no more offers.
     pub offers_ignored: u8,
+    /// Contextual offers shown, answered or not (T6). The welcome tour is offered once more
+    /// only while this is 0 (§3.8). Not written while 0.
+    pub offers_shown: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]

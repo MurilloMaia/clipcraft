@@ -132,6 +132,10 @@ also be listed on this page.
   `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase (`waiting` by
   default; `done` draws the success line as if the step's action had come, `shown` is after
   Show me). `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
+  `CLIPCRAFT_OPEN_TOUR=offer:<tour>` shows that tour's offer card (§3.6) on the screen its
+  trigger names, as on a new install with offers on and the tour not started. For `welcome`
+  it is the "Finish the welcome tour?" card of a welcome tour left unfinished in an earlier
+  run (at step 2, or the step `CLIPCRAFT_TOURS=welcome=<n>` sets).
 - `CLIPCRAFT_TOURS=<key>=<state>,…` seeds the tours' progress for the hub and the status bar's
   Help dot (docs/specs/tours.md §9.1): `done`, `skipped`, a step number (in progress at that
   step), `new` (a new install: every tour not started shows New) or `updated` (done before the
