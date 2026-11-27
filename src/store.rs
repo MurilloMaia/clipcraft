@@ -80,7 +80,12 @@ fn join_failures(f: &[SaveFailure]) -> String {
 /// written to twice a second.
 pub const SAVE_RETRY_SECS: u64 = 5;
 
+/// The time now, in Unix seconds. A `--screenshot` run answers its pinned clock instead
+/// (`CLIPCRAFT_NOW`, see `hooks::now`), so check pictures don't change with the clock (#131).
 pub fn now_secs() -> u64 {
+    if let Some(t) = crate::hooks::now() {
+        return t;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
