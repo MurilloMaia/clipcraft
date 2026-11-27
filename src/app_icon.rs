@@ -18,9 +18,10 @@ const WINDOW_PNG: &[u8] = include_bytes!("../assets/icons/png/48.png");
 #[cfg(not(target_os = "macos"))]
 const TRAY_PNG: &[u8] = include_bytes!("../assets/icons/png/32.png");
 
-/// The master at 128 px, for the About icon at 2x (and at 1x on macOS, where the hand-tuned 48 px
-/// icon isn't embedded).
-const PNG_128: &[u8] = include_bytes!("../assets/icons/png/128.png");
+/// Windows, Linux: the master at 256 px, for the About icon above 1x (it covers up to about
+/// 4.58x). macOS draws About from its window icon, which is this same PNG, so adds nothing.
+#[cfg(not(target_os = "macos"))]
+const PNG_256: &[u8] = include_bytes!("../assets/icons/png/256.png");
 
 /// How much of its square the blue body fills, across: the master's 824 of 1024 px (the rest is
 /// the macOS margin and shadow), the hand-tuned 48 px icon's 45 of 48. The About icon's body
@@ -35,38 +36,32 @@ struct Art {
     body: f32,
 }
 
-/// What the About icon can be drawn from, smallest first: the PNG already embedded for the
-/// window icon, plus the 128 px one.
+/// What the About icon can be drawn from, smallest first. macOS: the 256 px window icon alone.
+/// Windows, Linux: the hand-tuned 48 px window icon (exact at 1x), then the 256 px master. Either
+/// way the biggest covers the icon up to about 4.58 pixels per point.
 #[cfg(target_os = "macos")]
-const ART: [Art; 2] = [
-    Art {
-        png: PNG_128,
-        px: 128,
-        body: MASTER_BODY,
-    },
-    Art {
-        png: WINDOW_PNG,
-        px: 256,
-        body: MASTER_BODY,
-    },
-];
+const ART: &[Art] = &[Art {
+    png: WINDOW_PNG,
+    px: 256,
+    body: MASTER_BODY,
+}];
 #[cfg(not(target_os = "macos"))]
-const ART: [Art; 2] = [
+const ART: &[Art] = &[
     Art {
         png: WINDOW_PNG,
         px: 48,
         body: SMALL_BODY,
     },
     Art {
-        png: PNG_128,
-        px: 128,
+        png: PNG_256,
+        px: 256,
         body: MASTER_BODY,
     },
 ];
 
 /// The art for an icon `size` points square at `ppp` pixels per point: the smallest PNG with at
-/// least as many pixels as it takes on screen (so it is only ever made smaller), else the
-/// biggest. Returns its index in `ART` and the side of the square to draw that PNG in, in points
+/// least as many pixels as it takes on screen (so up to about 4.58x for a 48-point icon it is
+/// only ever made smaller), else the biggest. Returns its index in `ART` and the side of the square to draw that PNG in, in points
 /// (bigger than `size` for the master, whose margin and shadow then fall outside `size`).
 fn pick(size: f32, ppp: f32) -> (usize, f32) {
     let side = |a: &Art| size * SMALL_BODY / a.body;
@@ -167,7 +162,7 @@ mod tests {
 
     #[test]
     fn about_art_is_what_it_claims() {
-        for a in &ART {
+        for a in ART {
             let icon = decode(a.png);
             assert_eq!(icon.size, a.px);
             let share = body_share(&icon);
@@ -183,7 +178,9 @@ mod tests {
 
     #[test]
     fn about_icon_is_never_drawn_bigger_than_its_png() {
-        for ppp in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0] {
+        // Every Windows display setting (100 to 300 %, 350 % and 400 % on 4K and 8K laptops),
+        // and Retina's 2x.
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5, 4.0, 4.5] {
             let (i, side) = pick(48.0, ppp);
             assert!(
                 ART[i].px as f32 + 0.5 >= side * ppp,
@@ -204,12 +201,14 @@ mod tests {
     fn about_icon_picks_the_closest_png() {
         let px = |ppp| ART[pick(48.0, ppp).0].px;
         if cfg!(target_os = "macos") {
-            assert_eq!(px(1.0), 128);
-            assert_eq!(px(2.0), 128);
-            assert_eq!(px(3.0), 256);
+            assert_eq!(ART.len(), 1, "only the window icon, nothing added");
+            assert_eq!(px(1.0), 256);
+            assert_eq!(px(2.0), 256);
         } else {
             assert_eq!(px(1.0), 48, "the hand-tuned icon, at 1:1");
-            assert_eq!(px(2.0), 128);
+            assert_eq!(px(1.25), 256);
+            assert_eq!(px(2.0), 256);
+            assert_eq!(px(3.0), 256);
         }
     }
 
