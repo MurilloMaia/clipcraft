@@ -139,6 +139,24 @@ The interface is written in English and translated to Portuguese (Brazil).
 - Follow the word choices at the top of `src/i18n_pt.rs` (for example, "Secrets" and
   "Snippets" stay in English, and excluding apps is "Ignorar apps").
 
+## Changing the database schema
+
+`history.db` carries its schema version in `PRAGMA user_version`, and `src/db.rs` lists the
+steps in `MIGRATIONS`. To change the schema:
+
+- Append a new `(version, fn)` with the next number. Never edit, reorder or renumber a step
+  that has been released: databases out there are already past it.
+- The step gets a `&Transaction`; `HistoryDb::open` sets `user_version` in that same
+  transaction, so a failing step leaves the file unchanged. Don't commit or change the
+  journal mode inside a step.
+- There are no down migrations. An older build refuses a newer database and doesn't write it.
+- Add a test in `db.rs` that builds a database at the previous version with raw SQL, opens it,
+  and checks the data survived.
+- If the change affects what Export or the backup writes, Import must still read the older
+  files: add a test that imports one.
+
+See "Persistence and the data files" in ARCHITECTURE.md.
+
 ## Design system
 
 ClipCraft's interface is the "Slate" design: a sidebar on the left (History and its filters,

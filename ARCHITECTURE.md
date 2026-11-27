@@ -172,14 +172,30 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   it is used again as soon as it reads, with nothing lost (#135). A `history.db` that isn't
   there is made new. The next id is always above every stored id, so a new item can't take a
   stored row's id.
+- **Schema versions (`db::MIGRATIONS`).** The schema version is SQLite's `PRAGMA user_version`
+  (in the file header, so it can be read before any table exists, and set inside the same
+  transaction as a schema change). `MIGRATIONS` is an ordered list of `(version, fn)`:
+  1 creates the tables (`clips` with `rank`, its index, `meta`), 2 rehashes the rows (#127).
+  `HistoryDb::open` runs each step above the file's version once, in order, each in its own
+  transaction that also sets `user_version`, so a failed step rolls back and leaves the file
+  as it was (the open then fails, and the file is treated as unreadable). The WAL journal mode
+  is set only after that, as it can't change inside a transaction. A 0.6.x file has
+  `user_version` 0: it counts as version 2 if `meta.hash_scheme` is 2 (written after #134),
+  else 1, and gets only the missing steps. A file with a version above the last migration was
+  saved by a newer ClipCraft: `OpenError::Newer`, never migrated down nor written; the session
+  keeps history in memory and the start-up toast says so (`Store::newer_history`). **To add a
+  migration:** write `fn(&Transaction) -> rusqlite::Result<()>`, append it to `MIGRATIONS`
+  with the next number (never edit or renumber a step that shipped), and add its database to
+  the tests in `db.rs` (built with raw SQL at the version before). There are no down
+  migrations.
 - **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
   is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
   keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the
   algorithm 0.6.0's `DefaultHasher` used, so the values 0.6.0 saved stay the same; but
-  `DefaultHasher` may change in a later Rust release, and this crate won't. The database
-  records its scheme in the `meta` table (`hash_scheme`, missing in 0.6.0); `history.json`
-  has a `hash_scheme` field. When the scheme is older, loading makes the hash of every text
-  and secret item again and rewrites the rows that changed. A picture keeps its saved hash,
+  `DefaultHasher` may change in a later Rust release, and this crate won't. In the database
+  this is schema version 2 (migration `rehash_rows`); `history.json` has a `hash_scheme`
+  field. Either way, an older scheme gets the hash of every text and secret item made again,
+  and the rows that changed rewritten. A picture keeps its saved hash,
   since its pixels aren't loaded. The table layout itself didn't change. Tests pin the hash
   values, and load a data folder written in the 0.6.0 format.
 - **`snippets.json`, `settings.json`, `secrets.json`.** Pretty JSON, written to a `.tmp` file

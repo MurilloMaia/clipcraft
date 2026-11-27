@@ -33,6 +33,10 @@ the installers and attaches them to a draft release on GitHub for review.
   history looked empty with no notice, a stray `history.json` was written next to it, and a
   part-read database could have new items written over rows it still held. A missing
   `history.db` is still made new. (#135)
+- **The history database now records its schema version.** `history.db` changes are
+  numbered steps run once each, in order, and a step that fails leaves the file as it was.
+  Your current history upgrades in place. A history saved by a newer ClipCraft is no longer
+  opened by an older one: it is left as it is, and a notice says so. (#135)
 - **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
   environment could change a normal session: open another screen, switch to Portuguese, or
   (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without
