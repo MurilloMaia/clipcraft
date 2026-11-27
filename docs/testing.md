@@ -77,6 +77,10 @@ also be listed on this page.
   the banner opened by "Fix…").
 - `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
   couldn't be created" banner.
+- `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by
+  a newer ClipCraft: the History banner with "Start fresh…", the start-up toast, and the
+  "History file" group in Settings → Advanced. Nothing is renamed: the sample data has no
+  data folder.
 - `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
 - `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
@@ -84,11 +88,12 @@ also be listed on this page.
 
 ## Dialogs, pop-overs, the pop-up and the welcome
 
-- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value`
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside`
   opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
-  saved value?" question).
+  saved value?" question, "Set the old history aside and start fresh?", which needs
+  `CLIPCRAFT_HISTORY` too).
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
