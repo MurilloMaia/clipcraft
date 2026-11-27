@@ -11,7 +11,9 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
 ```
 
 - `--screenshot <file.png>` renders the window with sample data, saves the PNG and exits.
-  Without it, the app starts normally and stays open.
+  Without it, the app starts normally and stays open. If no picture has come 2 s (or 60
+  frames) after asking, the run asks again; with none after 30 s it exits with status 2 and
+  `screenshot timed out: …` on stderr instead of hanging (#150).
 - `CLIPCRAFT_DATA_DIR=<folder>` points the app at another data folder. Always set it to a
   fresh temporary folder for test runs, so your own history, snippets and settings are never
   read or changed. The tests do this already. Unlike the variables below, this one also works

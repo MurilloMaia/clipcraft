@@ -486,6 +486,13 @@ impl ShelfApp {
                     }
                 }
                 ShotStep::Request => {
+                    // Silent when the first request is served, as before.
+                    if self.shot.wait.requests > 1 {
+                        eprintln!(
+                            "screenshot: no picture yet at frame {}, asking again (request {})",
+                            self.shot.frames, self.shot.wait.requests
+                        );
+                    }
                     let finish = Arc::clone(&self.shot.finish);
                     ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
                         // Only the first picture is saved (a request sent again can bring a
