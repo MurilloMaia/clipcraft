@@ -1489,7 +1489,25 @@ fn lowering_id() -> egui::Id {
     egui::Id::unique("settings-lowering-confirm")
 }
 
+/// "Export history…": write the saved text items (`Store::history_export`) to `path`.
+pub(crate) fn export_history(store: &store::Store, path: &std::path::Path) -> std::io::Result<()> {
+    let bytes = store.history_export()?;
+    std::fs::write(path, bytes)
+}
+
 impl ShelfApp {
+    /// After "Export history…": an error toast if it couldn't be written (as for the backup
+    /// and the snippets export).
+    pub(crate) fn history_exported(&mut self, ctx: &egui::Context, done: std::io::Result<()>) {
+        if let Err(e) = done {
+            self.toast_error(
+                ctx,
+                t("Couldn't export the history. Try another folder."),
+                Some(e.to_string()),
+            );
+        }
+    }
+
     /// Apply the change, or ask first when it would remove items.
     fn lower_or_ask(&mut self, ctx: &egui::Context, st: &mut store::Settings, change: Lowering) {
         if change.removes(&self.store.lock().unwrap()) == 0 {
@@ -1726,7 +1744,7 @@ impl ShelfApp {
                     st.launch_at_login = login;
                     self.login_error = None;
                 }
-                Err(e) => self.login_error = Some(tf("Couldn't change it: {}", &[&e])),
+                Err(e) => self.login_error = Some(tf("Couldn't change it: {}", &[&e.to_string()])),
             }
         }
         if let Some(e) = &self.login_error {
@@ -2436,9 +2454,9 @@ impl ShelfApp {
                 && let Some(path) = rfd::FileDialog::new()
                     .set_file_name("history.json")
                     .save_file()
-                && let Ok(b) = self.store.lock().unwrap().history_export()
             {
-                let _ = std::fs::write(path, b);
+                let done = export_history(&self.store.lock().unwrap(), &path);
+                self.history_exported(ui.ctx(), done);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {
                 self.confirm_clear = true;

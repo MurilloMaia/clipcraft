@@ -153,7 +153,7 @@ impl ShelfApp {
                     Err(e) => self.toast_error(
                         ctx,
                         crate::i18n::t("Couldn't set the old history aside and start fresh."),
-                        Some(e),
+                        Some(e.to_string()),
                     ),
                 }
             }

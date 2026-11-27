@@ -76,6 +76,9 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # today, but fixed (already in the tree through phf).
 siphasher = "1.0.4"
 sys-locale = "0.3.2"
+# Typed errors for the store, vault, importer and formatter (#128); already in the tree
+# through several dependencies.
+thiserror = "2.0.21"
 tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
 winit = { version = "0.30.13", default-features = false }
 

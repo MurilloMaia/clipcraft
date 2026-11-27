@@ -905,15 +905,24 @@ fn format_braces(code: &str, lang: Lang, indent: usize) -> String {
     out.join("\n")
 }
 
-fn format_json(code: &str, indent: usize) -> Result<String, String> {
+/// Why the formatter couldn't tidy a text (the parser's own words; the text is kept).
+#[derive(Debug, thiserror::Error)]
+pub enum FormatError {
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Utf8(#[from] std::string::FromUtf8Error),
+}
+
+fn format_json(code: &str, indent: usize) -> Result<String, FormatError> {
     use serde::Serialize;
-    let value: serde_json::Value = serde_json::from_str(code).map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(code)?;
     let pad = " ".repeat(indent);
     let fmt = serde_json::ser::PrettyFormatter::with_indent(pad.as_bytes());
     let mut buf = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
-    value.serialize(&mut ser).map_err(|e| e.to_string())?;
-    String::from_utf8(buf).map_err(|e| e.to_string())
+    value.serialize(&mut ser)?;
+    Ok(String::from_utf8(buf)?)
 }
 
 fn format_sql(code: &str, indent: usize) -> String {
@@ -1019,7 +1028,7 @@ fn format_sql(code: &str, indent: usize) -> String {
 }
 
 /// The standard formatter. `indent` is the number of spaces per level.
-pub fn format(code: &str, lang: Lang, indent: usize) -> Result<String, String> {
+pub fn format(code: &str, lang: Lang, indent: usize) -> Result<String, FormatError> {
     let indent = indent.clamp(1, 8);
     Ok(match lang {
         Lang::Json => format_json(code, indent)?,

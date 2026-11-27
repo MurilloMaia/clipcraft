@@ -1154,6 +1154,19 @@ pub const PT: &[(&str, &str)] = &[
         "Couldn't save the backup. Try another folder.",
         "Não deu para salvar o backup. Tente outra pasta.",
     ),
+    // #128: writes that fail are said, not dropped
+    (
+        "Couldn't export the history. Try another folder.",
+        "Não deu para exportar o histórico. Tente outra pasta.",
+    ),
+    (
+        "Couldn't save your changes. ClipCraft will keep trying.",
+        "Não deu para salvar suas mudanças. O ClipCraft vai continuar tentando.",
+    ),
+    (
+        "Couldn't turn off “Start ClipCraft when I log in”.",
+        "Não deu para desligar “Abrir o ClipCraft ao fazer login”.",
+    ),
     (
         "Couldn't read {}. It is left as it is, and changes to it aren't saved until ClipCraft restarts.",
         "Não deu para ler {}. O arquivo fica como está, e as mudanças nele não são salvas até o ClipCraft reiniciar.",

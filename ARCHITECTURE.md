@@ -119,7 +119,7 @@ module of `i18n`).
 6. **Save.** The UI thread saves every 2 seconds when the store is dirty. The watcher also
    saves a dirty store on each pass, because a hidden window doesn't draw frames.
    `before_quit` saves on exit. `Store::save` syncs history rows
-   to `history.db` and writes the JSON files (see below).
+   to `history.db` and writes the JSON files (see below). See "Errors" for a save that fails.
 
 Pasting goes the other way. The UI writes the chosen item to the clipboard and sets
 `Store::last_seen` to its hash (`ShelfApp::set_clipboard_text`), so the watcher doesn't
@@ -241,6 +241,43 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   versions.
 - **Never written:** temporary (sensitive) items, and secret values.
 
+## Errors
+
+Fallible functions return a typed error, one `thiserror` enum per area, never a `String`:
+`store::SecretError` (with `secrets::VaultError` inside for the OS store),
+`store::SetAsideError`, `store::SaveError` (a list of `store::SaveFailure`),
+`db::OpenError`, `importer::ImportError`, `code::FormatError`,
+`platform::LaunchAtLoginError` and `tray::TrayError`. Plain I/O and JSON writes return
+`std::io::Result`. No `anyhow`. Each error's `Display` is the system's or the parser's own
+words. The UI never shows it alone: the toast's first line is a plain, translated sentence
+chosen where the call is made, and `e.to_string()` goes on the second line (`toast_error`'s
+`detail`). The UI decides by variant, never by matching text.
+
+**A write that fails is never dropped (#128).**
+
+- **`Store::save`.** Every file it writes is written in full. A failure in one doesn't stop
+  the others: `history.db`, the three JSON files, pictures still to be written, and a
+  fingerprint key still to be written. `write_json` writes to `<name>.tmp`, calls
+  `sync_all`, then renames over the file, so a power cut leaves the old file or the new one.
+  `HistoryDb::sync` updates what it knows to be on disk only after the commit, so a failed
+  sync is written again in full by the next one.
+- **On failure** the store stays `dirty`, `Store::save_error` keeps the system's words, and
+  `Store::save_due` waits `SAVE_RETRY_SECS` before the next try (the UI tick and the watcher
+  both use it). `ShelfApp::note_save_error` shows one error toast per run of failures
+  ("Couldn't save your changes. ClipCraft will keep trying."). A save that works clears it.
+- **Pictures** go through `Store::put_image`, whether copied, made into a snippet, restored by
+  Undo or imported. A picture whose file can't be written stays in memory and in
+  `unsaved_images`, and the next save writes it.
+- **The fingerprint key.** If a new key can't be written (`secrets::KeyOrigin::Unsaved`), it
+  works like `SessionOnly`: no fingerprint made with it is saved. The next save tries again
+  (`secrets::save_fingerprint_key`), but never over a key file that holds a key by then or
+  can't be read.
+- **Exports.** "Export history…", the snippets export and the backup show an error toast when
+  the file can't be written. "Restore factory settings" says when the vault won't delete a
+  secret, or "start at login" can't be turned off.
+- The don't-write rules still hold: a file in `Store::unreadable` is never written, whether
+  on the first try or a retry.
+
 ## The secrets boundary
 
 A named secret is split in two:
@@ -259,7 +296,8 @@ A named secret is split in two:
   same file format, so 0.6.0 can still read it. A key file that is there but can't be read is
   never replaced: that session uses a key of its own (`secrets::KeyOrigin::SessionOnly`),
   keeps the saved fingerprints, saves none made with that key, and lists `fingerprint.key` in
-  `Store::unreadable` for the start-up toast. 0.6.0 stored a `DefaultHasher` fingerprint in `fp`. That can't be
+  `Store::unreadable` for the start-up toast. A new key that can't be written is handled the
+  same way until a later save writes it (`KeyOrigin::Unsaved`, see "Errors"). 0.6.0 stored a `DefaultHasher` fingerprint in `fp`. That can't be
   made again without the value, which lives only in the vault. So `fp` stays, and still
   matches through `secrets::legacy_fingerprint` (the same bytes, hashed with `siphasher`),
   until the value is at hand. That happens when the secret is used or revealed

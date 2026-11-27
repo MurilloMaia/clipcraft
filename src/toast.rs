@@ -141,6 +141,24 @@ pub fn settings_open_failed() -> &'static str {
 }
 
 impl ShelfApp {
+    /// Changes couldn't be saved (`Store::save_error`): said once, in an error toast with the
+    /// system's words, until a save works again. The store keeps trying meanwhile.
+    pub(crate) fn note_save_error(&mut self, ctx: &egui::Context) {
+        let error = self.store.lock().unwrap().save_error.clone();
+        match error {
+            Some(detail) if !self.save_error_shown => {
+                self.save_error_shown = true;
+                self.toast_error(
+                    ctx,
+                    crate::i18n::t("Couldn't save your changes. ClipCraft will keep trying."),
+                    Some(detail),
+                );
+            }
+            Some(_) => {}
+            None => self.save_error_shown = false,
+        }
+    }
+
     /// A success message ("Copied").
     pub(crate) fn toast(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
         self.toast_kind(ctx, ToastKind::Success, msg, None);

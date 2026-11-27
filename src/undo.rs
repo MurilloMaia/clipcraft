@@ -205,17 +205,10 @@ impl Store {
         true
     }
 
-    /// Keep a picture in memory and write it back to disk.
+    /// Keep a picture in memory and write it back to disk (by the next save, if it can't be
+    /// written now).
     fn put_picture(&mut self, id: u64, p: Picture) {
-        if let Some(path) = self.image_path(id)
-            && let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone())
-        {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = buf.save(path);
-        }
-        self.images.insert(id, p);
+        self.put_image(id, p);
     }
 }
 

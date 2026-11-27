@@ -712,6 +712,8 @@ pub struct ShelfApp {
     /// said once, in an error toast on the first frame drawn (worded then, in the language
     /// the window shows).
     pub(crate) unreadable_note: bool,
+    /// The store's `save_error` has been shown in a toast (once per run of failed saves).
+    pub(crate) save_error_shown: bool,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -904,6 +906,7 @@ impl ShelfApp {
             reveal_folder: false,
             toast_column: None,
             unreadable_note: true,
+            save_error_shown: false,
         };
         // Lets a check picture open on a given screen.
         app.tab = match crate::hooks::var("CLIPCRAFT_START_TAB").as_deref() {
@@ -1243,7 +1246,10 @@ impl ShelfApp {
         if s.settings.clear_on_quit {
             s.clear(true);
         }
-        s.save();
+        // Nothing can be shown any more; `save` has logged what failed.
+        if let Err(e) = s.save() {
+            eprintln!("quitting with unsaved changes: {e}");
+        }
     }
 
     /// The clipboard couldn't be read or written (another app may be holding it).
@@ -1427,7 +1433,7 @@ impl ShelfApp {
             Err(e) => self.toast_error(
                 ctx,
                 crate::i18n::t("Couldn't read this secret from the system vault."),
-                Some(e),
+                Some(e.to_string()),
             ),
         }
     }
@@ -1543,7 +1549,7 @@ impl ShelfApp {
             Err(e) => self.toast_error(
                 ctx,
                 crate::i18n::t("Couldn't read this secret from the system vault."),
-                Some(e),
+                Some(e.to_string()),
             ),
         }
     }
@@ -1756,7 +1762,7 @@ impl ShelfApp {
                     eprintln!("tray icon error: {e}");
                     self.tray_error = Some(crate::i18n::tf(
                         "The tray icon couldn't be created: {}",
-                        &[&e],
+                        &[&e.to_string()],
                     ));
                 }
             }
@@ -1975,9 +1981,13 @@ impl eframe::App for ShelfApp {
         if self.screenshot.is_none() && now - self.last_save > 2.0 {
             self.last_save = now;
             let mut s = self.store.lock().unwrap();
-            if s.dirty {
-                s.save();
+            if s.save_due(now_secs()) {
+                // A failure is kept in `save_error` and shown below.
+                let _ = s.save();
             }
+        }
+        if self.screenshot.is_none() {
+            self.note_save_error(ctx);
         }
 
         self.expire_reveals(ctx);
@@ -3262,7 +3272,7 @@ impl ShelfApp {
             (_, Err(e)) => self.toast_error(
                 ctx,
                 crate::i18n::t("Couldn't format it: the code may have a mistake."),
-                Some(e.clone()),
+                Some(e.to_string()),
             ),
         }
     }
@@ -3819,6 +3829,74 @@ mod tests {
             Some(std::env::temp_dir().join("clipcraft-test-never-written.png")),
             false,
         )
+    }
+
+    /// #128: a failed save is said once, in an error toast with the system's words, and again
+    /// only after a save worked in between.
+    #[test]
+    fn a_failed_save_is_said_once() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.note_save_error(&ctx);
+        assert!(app.toast.is_none(), "nothing failed");
+        app.store.lock().unwrap().save_error = Some("settings.json: Permission denied".into());
+        app.note_save_error(&ctx);
+        let toast = app.toast.take().unwrap();
+        assert_eq!(toast.kind, crate::toast::ToastKind::Error);
+        assert_eq!(
+            toast.msg,
+            crate::i18n::t("Couldn't save your changes. ClipCraft will keep trying.")
+        );
+        assert_eq!(
+            toast.detail.as_deref(),
+            Some("settings.json: Permission denied")
+        );
+        app.note_save_error(&ctx);
+        assert!(app.toast.is_none(), "not again while it keeps failing");
+        app.store.lock().unwrap().save_error = None;
+        app.note_save_error(&ctx);
+        app.store.lock().unwrap().save_error = Some("snippets.json: No space left".into());
+        app.note_save_error(&ctx);
+        assert!(
+            app.toast.take().is_some(),
+            "a new failure after a save worked"
+        );
+    }
+
+    /// #128: "Export history…" into a folder that can't be written says so (it used to look
+    /// like it worked); into one that can, it writes the export.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_history_export_is_said() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("export-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("history.json");
+        if crate::store::tests::make_read_only(&dir) {
+            let done = crate::settings_ui::export_history(&app.store.lock().unwrap(), &path);
+            assert!(done.is_err());
+            app.history_exported(&ctx, done);
+            let toast = app.toast.take().unwrap();
+            assert_eq!(toast.kind, crate::toast::ToastKind::Error);
+            assert_eq!(
+                toast.msg,
+                crate::i18n::t("Couldn't export the history. Try another folder.")
+            );
+            assert!(toast.detail.is_some(), "with the system's words");
+            assert!(!path.exists());
+            crate::store::tests::make_writable(&dir);
+        }
+        let done = crate::settings_ui::export_history(&app.store.lock().unwrap(), &path);
+        assert!(done.is_ok());
+        app.history_exported(&ctx, done);
+        assert!(app.toast.is_none());
+        let back: Vec<(String, String, bool)> =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(!back.is_empty(), "the sample history's text items");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An AccessKit node as the checks compare it: its role and name.

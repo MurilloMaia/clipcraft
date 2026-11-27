@@ -10,6 +10,15 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Fixed
+- **Failed writes are no longer silent (#128).** When changes can't be saved (a full disk, a
+  read-only folder), ClipCraft now says so once, keeps them, and tries again a few seconds
+  later. This covers the history, snippets, settings, the names of your secrets, pictures and
+  the fingerprint key. "Export history…" shows an error when the file can't be written. Data
+  files are now synced to disk before they replace the old ones, so a power cut can't leave an
+  empty file. Errors inside the app are now typed instead of plain text. Messages and file
+  formats are unchanged.
+
 ## [0.6.1] - 2026-11-27
 
 This release is about keeping your data safe. Nothing needs to be set up again.

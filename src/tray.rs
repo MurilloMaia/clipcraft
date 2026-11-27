@@ -88,16 +88,25 @@ pub fn install_handlers(pending: Arc<Mutex<Vec<String>>>, ctx: egui::Context) {
     }));
 }
 
+/// Why the menu-bar or tray icon couldn't be made (the system's words).
+#[derive(Debug, thiserror::Error)]
+pub enum TrayError {
+    #[error(transparent)]
+    Icon(#[from] tray_icon::BadIcon),
+    #[error(transparent)]
+    System(#[from] tray_icon::Error),
+}
+
 impl Tray {
-    pub fn new(style: TrayIconStyle) -> Result<Self, String> {
+    pub fn new(style: TrayIconStyle) -> Result<Self, TrayError> {
         let builder = TrayIconBuilder::new()
             .with_tooltip("ClipCraft — clipboard history")
             .with_menu(Box::new(Menu::new()));
         #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(template_icon(style).map_err(|e| e.to_string())?);
+        let builder = builder.with_icon_templated(template_icon(style)?);
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(color_icon(style).map_err(|e| e.to_string())?);
-        let icon = builder.build().map_err(|e| e.to_string())?;
+        let builder = builder.with_icon(color_icon(style)?);
+        let icon = builder.build()?;
         Ok(Self {
             icon,
             built_for: None,
