@@ -264,6 +264,6 @@ not tests.)
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`); shared chrome is in `shell.rs`. |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
-| Add a screenshot hook | `ShelfApp::new` in `app.rs` (only read when `--screenshot` is set), and document it in [docs/testing.md](docs/testing.md). |
+| Add a screenshot hook | `ShelfApp::new` in `app.rs` (read it only when `--screenshot` is set; a few older hooks are still read in every session, see #129), and document it in [docs/testing.md](docs/testing.md). |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
 | Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |

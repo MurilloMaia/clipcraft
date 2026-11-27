@@ -72,7 +72,7 @@
       "schedule": ["* 0-5 1 * *"]
     },
     {
-      "description": "Runner images (macos-14, ubuntu-22.04): change them by hand (see draft PR #58), or approve on the Dependency Dashboard.",
+      "description": "Runner images (macos-15, ubuntu-22.04): change them by hand (see issue #82), or approve on the Dependency Dashboard.",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["github-runner"],
       "groupName": "GitHub runner images",
