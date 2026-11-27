@@ -1666,24 +1666,29 @@ mod tests {
     /// time: (name, body). Every `fn` form opens one, nested ones too: a nested function is
     /// split out of the one around it, whose body goes on after it ends. Braces are counted
     /// outside string literals; a function ends where its body's braces close, or at its `;` if
-    /// it has no body. Code outside any function is "(top)".
+    /// it has no body (not a `;` inside `[]` or `()` in its header, as in `-> [u8; 2]`). Code
+    /// outside any function is "(top)".
     fn split_fns(code: &str) -> Vec<(String, String)> {
         struct Open {
             name: String,
             /// The brace depth outside its body.
             depth: usize,
+            /// The `[]`/`()` depth outside its header.
+            nest: usize,
             started: bool,
             body: String,
         }
         let top = |name: &str| Open {
             name: name.to_string(),
             depth: 0,
+            nest: 0,
             started: true,
             body: String::new(),
         };
         let mut out = Vec::new();
         let mut stack = vec![top("(top)")];
         let mut depth = 0usize;
+        let mut nest = 0usize;
         let mut lit = Lit::Code;
         for line in code.lines() {
             if lit == Lit::Code
@@ -1692,6 +1697,7 @@ mod tests {
                 stack.push(Open {
                     name,
                     depth,
+                    nest,
                     started: false,
                     body: String::new(),
                 });
@@ -1742,9 +1748,13 @@ mod tests {
                                 out.push((o.name, o.body));
                             }
                         }
+                        b'(' | b'[' => nest += 1,
+                        b')' | b']' => nest = nest.saturating_sub(1),
                         b';' => {
                             if stack.len() > 1
-                                && stack.last().is_some_and(|o| !o.started && depth == o.depth)
+                                && stack.last().is_some_and(|o| {
+                                    !o.started && depth == o.depth && nest == o.nest
+                                })
                                 && let Some(o) = stack.pop()
                             {
                                 out.push((o.name, o.body));
@@ -2071,14 +2081,18 @@ mod tests {
             }
         }
         for (file, name, count, why) in allowed {
-            let n = body_of(file, name).map_or(0, |b| outside_calls(&b).len());
+            let calls = body_of(file, name).map_or_else(Vec::new, |b| outside_calls(&b));
+            let n = calls.len();
             if n == 0 {
                 bad.push(format!(
-                    "{file}: {name} ({why}) makes no such call any more"
+                    "{file}: {name} ({why}) makes no such call any more: remove it from ALLOWED"
                 ));
             } else if n != *count {
+                let list: Vec<&str> = calls.iter().map(|(_, c)| c.as_str()).collect();
                 bad.push(format!(
-                    "{file}: {name} ({why}) makes {n} such calls, not {count}"
+                    "{file}: {name} ({why}) makes {n} such calls, not {count} ({}): check the \
+                     reason still holds for each one and update the count, or guard the new one",
+                    list.join(", ")
                 ));
             }
         }
@@ -2193,6 +2207,43 @@ impl ShelfApp {
         assert!(
             scan(&fns, FIXTURE_GUARDED, &[]).is_empty(),
             "the clean fixture passes"
+        );
+    }
+
+    /// A `;` inside `[]` or `()` in a header doesn't end the function: the call in its body is
+    /// still its own, and a bodiless one still ends at its `;`.
+    #[test]
+    fn the_scan_reads_array_types_in_a_header() {
+        let code = "trait T {\n    fn g(x: [u8; 2]);\n}\nfn f() -> [u8; 2] {\n    \
+                    crate::platform::open_url(\"x\");\n    [0; 2]\n}\nfn h(p: (u8, [u8; 1])) {}\n";
+        let fns = fixture_fns(code);
+        let bad = scan(&fns, &[], &[]);
+        assert_eq!(bad, ["fixture.rs: f calls open_url("], "{fns:?}");
+        let body = |name: &str| fns.iter().find(|(_, n, _)| n == name).unwrap().2.clone();
+        assert!(body("g").contains("fn g(x: [u8; 2]);"));
+        assert!(!body("g").contains("fn f"));
+        assert!(body("f").contains("[0; 2]"));
+        assert!(body("h").contains("fn h"));
+    }
+
+    /// A count that doesn't match says what to do, for `GUARDED` and `ALLOWED` alike.
+    #[test]
+    fn the_scan_says_what_to_do_on_a_count_mismatch() {
+        let fns = fixture_with("");
+        let guarded = scan(&fns, &[("fixture.rs", "settings_tab", 2)], &[]);
+        let allowed = scan(&fns, &[], &[("fixture.rs", "settings_tab", 2, "a reason")]);
+        for (bad, next) in [(guarded, "update the count"), (allowed, "update the count")] {
+            assert!(
+                bad.iter()
+                    .any(|b| b.contains("makes 1 such calls, not 2") && b.contains(next)),
+                "{bad:?}"
+            );
+        }
+        let gone = scan(&fns, &[], &[("fixture.rs", "helper", 1, "a reason")]);
+        assert!(
+            gone.iter()
+                .any(|b| b.contains("helper (a reason) makes no such call any more: remove it")),
+            "{gone:?}"
         );
     }
 
