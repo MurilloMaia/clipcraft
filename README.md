@@ -70,15 +70,15 @@ account and no server.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/popup.png" alt="The quick pop-up, with a temporary card number selected and masked"></td>
-    <td width="50%"><img src="docs/images/snippets.png" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with a field to record its own shortcut"></td>
+    <td width="50%"><img src="docs/images/popup.png" width="720" alt="The quick pop-up, with a temporary card number selected and masked"></td>
+    <td width="50%"><img src="docs/images/snippets.png" width="1100" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with a field to record its own shortcut"></td>
   </tr>
   <tr>
     <td align="center"><sub>The quick pop-up opens at the mouse pointer, in any app.</sub></td>
     <td align="center"><sub>Snippets in folders, each with its own shortcut.</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/appearance.png" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and six accent colours"></td>
+    <td colspan="2"><img src="docs/images/appearance.png" width="1100" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and six accent colours"></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>Settings → Appearance: seven theme cards and six accent colours.</sub></td>
