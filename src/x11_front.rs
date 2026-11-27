@@ -45,7 +45,9 @@ fn connect() -> Option<X> {
 }
 
 fn with_x<T>(f: impl FnOnce(&X) -> Result<T, Box<dyn std::error::Error>>) -> Option<T> {
-    let mut guard = CONN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = CONN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if guard.is_none() {
         *guard = connect();
     }

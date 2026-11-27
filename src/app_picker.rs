@@ -128,19 +128,18 @@ fn scan() -> Vec<AppRef> {
             };
             for e in rd.flatten() {
                 let p = e.path();
-                if p.extension().is_some_and(|x| x == "desktop") {
-                    if let Some((name, exec)) = std::fs::read_to_string(&p)
+                if p.extension().is_some_and(|x| x == "desktop")
+                    && let Some((name, exec)) = std::fs::read_to_string(&p)
                         .ok()
                         .as_deref()
                         .and_then(crate::platform::desktop_entry)
-                    {
-                        let id = exec.as_deref().and_then(program).unwrap_or_default();
-                        out.push(AppRef {
-                            name,
-                            id,
-                            path: String::new(),
-                        });
-                    }
+                {
+                    let id = exec.as_deref().and_then(program).unwrap_or_default();
+                    out.push(AppRef {
+                        name,
+                        id,
+                        path: String::new(),
+                    });
                 }
             }
         }

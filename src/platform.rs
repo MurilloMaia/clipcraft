@@ -31,23 +31,26 @@ pub fn open_folder(path: &std::path::Path) -> bool {
 
 /// An existing directory that the file manager shows rather than runs.
 fn is_plain_folder(path: &std::path::Path) -> bool {
-    if !path.is_dir() {
-        return false;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let Some(full) = path.to_str() else {
-            return false;
-        };
-        let package = objc2::rc::autoreleasepool(|_| {
-            objc2_app_kit::NSWorkspace::sharedWorkspace()
-                .isFilePackageAtPath(&objc2_foundation::NSString::from_str(full))
-        });
-        if package {
-            return false;
-        }
-    }
-    true
+    path.is_dir() && !is_package(path)
+}
+
+/// macOS: is this folder a package (an .app, a .bundle, ...) that Finder shows as one file?
+/// A path that isn't UTF-8 counts as one, so it is never opened as a folder.
+#[cfg(target_os = "macos")]
+fn is_package(path: &std::path::Path) -> bool {
+    let Some(full) = path.to_str() else {
+        return true;
+    };
+    objc2::rc::autoreleasepool(|_| {
+        objc2_app_kit::NSWorkspace::sharedWorkspace()
+            .isFilePackageAtPath(&objc2_foundation::NSString::from_str(full))
+    })
+}
+
+/// Elsewhere there are no packages: every folder is a plain folder.
+#[cfg(not(target_os = "macos"))]
+fn is_package(_path: &std::path::Path) -> bool {
+    false
 }
 
 /// On macOS links and settings pages are opened in-process with NSWorkspace, never by
@@ -498,7 +501,7 @@ fn output_within(
         match child.try_wait() {
             Ok(Some(_)) => return child.wait_with_output().ok(),
             Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(5))
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
             _ => {
                 let _ = child.kill();
