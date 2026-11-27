@@ -178,22 +178,14 @@ pub struct ShelfApp {
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<TextureHandle>>,
     pub(crate) icon_budget: usize,
-    /// The quick pop-up, while the window is showing as one.
-    pub(crate) popup: Option<crate::popup::Popup>,
-    /// Where the full window was before it turned into the pop-up.
-    pub(crate) saved_geom: Option<egui::Rect>,
     /// Search mode from Settings, copied here each frame (so searching never waits on a lock).
     pub(crate) search_mode: store::SearchMode,
     /// The searches compiled for the search texts in use, by (mode, text) (#131).
     pub(crate) search_cache: crate::search::QueryCache,
-    /// Frames to wait before showing the pop-up (lets the resize land first).
-    pub(crate) popup_show_in: u8,
     /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
-    /// The folder the pop-up should open on (set just before opening it).
-    pub(crate) popup_folder: Option<u64>,
     /// The last deleted history item or snippet, while "Undo" is offered.
     pub(crate) undo: Option<crate::undo::Undo>,
     /// A shortcut just captured for the box that is recording.
@@ -237,6 +229,8 @@ pub struct ShelfApp {
     pub(crate) secrets: crate::secrets_ui::SecretsState,
     /// The Settings screen's state.
     pub(crate) settings: crate::settings_ui::SettingsState,
+    /// The quick pop-up's state.
+    pub(crate) popup: crate::popup::PopupState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -335,15 +329,11 @@ impl ShelfApp {
             scroll_to_sel: false,
             app_icons: HashMap::new(),
             icon_budget: 0,
-            popup: None,
-            saved_geom: None,
             search_mode: store::SearchMode::Mixed,
             search_cache: crate::search::QueryCache::default(),
-            popup_show_in: 0,
             applied_look: None,
             welcome: None,
             reset_dialog: None,
-            popup_folder: None,
             undo: None,
             recorded: None,
             hotkeys_suspended: false,
@@ -367,6 +357,7 @@ impl ShelfApp {
             snippets: Default::default(),
             secrets: Default::default(),
             settings: Default::default(),
+            popup: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -557,7 +548,7 @@ impl ShelfApp {
         if !self.undo_open(ctx) || self.recording.is_some() || self.dialog_open() {
             return;
         }
-        let (search_focused, search) = match (&self.popup, self.tab) {
+        let (search_focused, search) = match (&self.popup.open, self.tab) {
             (Some(pp), _) => (
                 ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())),
                 pp.search.as_str(),
@@ -736,7 +727,7 @@ impl ShelfApp {
         // From the pop-up (a row, a key or its detail panel): make sure it is out of the way
         // (pasting already stepped aside, so it lands in the app you were using), then put the
         // full window back behind the scenes.
-        if self.popup.is_some() {
+        if self.popup.open.is_some() {
             if !paste {
                 self.hide_window(ctx);
             }
@@ -913,9 +904,9 @@ impl eframe::App for ShelfApp {
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
 
-        if self.popup_show_in > 0 {
-            self.popup_show_in -= 1;
-            if self.popup_show_in == 0 {
+        if self.popup.show_in > 0 {
+            self.popup.show_in -= 1;
+            if self.popup.show_in == 0 {
                 platform::show(ctx);
             } else {
                 ctx.request_repaint();
@@ -925,7 +916,7 @@ impl eframe::App for ShelfApp {
         if self.screenshot.is_none() {
             let focused = ctx.input(|i| i.viewport().focused);
             let mut dismiss = false;
-            if let Some(pp) = &mut self.popup {
+            if let Some(pp) = &mut self.popup.open {
                 if focused == Some(true) {
                     pp.focus_seen = true;
                 } else if focused == Some(false) && pp.focus_seen {
@@ -1022,7 +1013,7 @@ impl eframe::App for ShelfApp {
         let scale = scale.clamp(0.8, 1.4);
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
-        } else if self.popup.is_none() {
+        } else if self.popup.open.is_none() {
             self.send_min_size(&ctx, scale);
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
@@ -1031,7 +1022,7 @@ impl eframe::App for ShelfApp {
         crate::theme::track_hold(&ctx);
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
-        if self.popup.is_some() {
+        if self.popup.open.is_some() {
             self.content_left = 0.0;
             self.toast_column = None;
             self.popup_ui(ui, &ctx);

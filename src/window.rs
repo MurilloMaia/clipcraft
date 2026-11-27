@@ -176,7 +176,7 @@ impl ShelfApp {
             && self.screenshot.is_none()
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            let first = self.popup.is_none() && {
+            let first = self.popup.open.is_none() && {
                 let mut s = self.store.lock_or_recover();
                 let first = first_close(&mut s.settings);
                 if first {
