@@ -2,9 +2,11 @@
 //! Mac, privacy and bringing settings / snippets over from Clipy), "ClipCraft is still running",
 //! and "Restore factory settings" with three levels and an optional backup first.
 
-use crate::app::{HotAction, RecKey, ShelfApp};
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
 use crate::i18n::{self, Language, t, tf};
 use crate::importer::{self, ClipyPrefs};
+use crate::shortcuts::RecKey;
 use crate::store::{self, SensitiveAction, Settings};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};

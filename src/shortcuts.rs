@@ -15,13 +15,22 @@
 //!   reaches this app; the keyboard button next to each box opens a pop-over that builds the
 //!   shortcut from tick boxes and a key instead.
 
-use crate::app::{RecKey, ShelfApp};
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
 use crate::i18n::t;
 use crate::platform;
 use crate::sync::LockExt;
 use eframe::egui::{self, Key, Modifiers, RichText};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Which shortcut box is waiting for keys.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum RecKey {
+    Action(HotAction),
+    Folder(u64),
+    Snippet(u64),
+}
 
 /// What a capture produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -514,7 +523,7 @@ impl ShelfApp {
             }
             // "Type the shortcut": tick the modifiers and choose the key (07-10).
             let button = w::icon_button(ui, Icon::Keyboard, "Type the shortcut");
-            let hook = matches!(key, RecKey::Action(crate::app::HotAction::History))
+            let hook = matches!(key, RecKey::Action(HotAction::History))
                 && ui
                     .ctx()
                     .data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id()))

@@ -7,7 +7,8 @@
 //! checkboxes, radios and switches of `crate::widgets`. Every control writes straight into the
 //! frame's copy of the settings (`settings_tab` saves it when it changed).
 
-use crate::app::{HotAction, ShelfApp};
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
 use crate::i18n::{t, tf};
 use crate::platform;
 use crate::store::{
@@ -2196,7 +2197,12 @@ impl ShelfApp {
 
     fn shortcut_field(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, action: HotAction) {
         let mut value = action.setting(st).clone();
-        if self.record_field(ui, crate::app::RecKey::Action(action), &mut value, 230.0) {
+        if self.record_field(
+            ui,
+            crate::shortcuts::RecKey::Action(action),
+            &mut value,
+            230.0,
+        ) {
             *action.setting(st) = value;
         }
     }

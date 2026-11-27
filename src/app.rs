@@ -11,16 +11,15 @@
 //! `--screenshot` runs.
 
 use crate::history_ui::{Filter, history_search_id};
+use crate::hotkeys::{HotAction, Hotkeys};
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
+use crate::shortcuts::RecKey;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui::{self, Key, Modifiers, TextureHandle, ViewportCommand};
-use global_hotkey::hotkey::HotKey;
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -76,46 +75,6 @@ pub fn parse_size(v: &str) -> Option<[f32; 2]> {
 /// Has a value shown at `shown_at` been on screen for long enough?
 pub fn reveal_over(shown_at: f64, now: f64) -> bool {
     now - shown_at >= REVEAL_SECS
-}
-
-/// What a global shortcut does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum HotAction {
-    History,
-    Snippets,
-    Secrets,
-    Clear,
-    Settings,
-}
-
-impl HotAction {
-    pub const ALL: [HotAction; 5] = [
-        HotAction::History,
-        HotAction::Snippets,
-        HotAction::Secrets,
-        HotAction::Clear,
-        HotAction::Settings,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            HotAction::History => crate::i18n::t("Open history"),
-            HotAction::Snippets => crate::i18n::t("Snippets"),
-            HotAction::Secrets => crate::i18n::t("Secrets"),
-            HotAction::Clear => crate::i18n::t("Clear history"),
-            HotAction::Settings => crate::i18n::t("Open settings"),
-        }
-    }
-
-    pub fn setting(self, st: &mut store::Settings) -> &mut String {
-        match self {
-            HotAction::History => &mut st.hotkey_history,
-            HotAction::Snippets => &mut st.hotkey_snippets,
-            HotAction::Secrets => &mut st.hotkey_secrets,
-            HotAction::Clear => &mut st.hotkey_clear,
-            HotAction::Settings => &mut st.hotkey_settings,
-        }
-    }
 }
 
 /// Something that can be used: a history item, a snippet or a secret.
@@ -223,29 +182,6 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
         ui.close();
     }
     how
-}
-
-/// What a registered global shortcut triggers.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HotTarget {
-    Action(HotAction),
-    /// Open the quick pop-up with this snippet folder.
-    Folder(u64),
-    /// Paste this snippet straight away.
-    Snippet(u64),
-}
-
-/// Which shortcut box is waiting for keys.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum RecKey {
-    Action(HotAction),
-    Folder(u64),
-    Snippet(u64),
-}
-
-pub struct Hotkeys {
-    manager: GlobalHotKeyManager,
-    registered: Vec<(HotKey, HotTarget)>,
 }
 
 pub struct ShelfApp {
@@ -747,29 +683,7 @@ impl ShelfApp {
             // Saves are written on their own thread, with the store unlocked (#126).
             crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
             crate::monitor::spawn(store, ctx.clone());
-            match GlobalHotKeyManager::new() {
-                Ok(manager) => {
-                    app.hotkeys = Some(Hotkeys {
-                        manager,
-                        registered: Vec::new(),
-                    });
-                    app.apply_hotkeys();
-                }
-                Err(e) => {
-                    app.hotkey_error = Some(crate::i18n::tf(
-                        "Global shortcuts are unavailable here: {}",
-                        &[&e],
-                    ));
-                }
-            }
-            let pending = app.pending_hotkeys.clone();
-            let ctx2 = ctx.clone();
-            GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
-                if e.state == HotKeyState::Pressed {
-                    pending.lock_or_recover().push(e.id);
-                    ctx2.request_repaint();
-                }
-            }));
+            app.install_hotkeys(&ctx);
             crate::shortcuts::install(&ctx);
             crate::tray::install_handlers(app.pending_tray.clone(), ctx.clone());
             if settings.show_tray {
@@ -780,88 +694,6 @@ impl ShelfApp {
             }
         }
         app
-    }
-
-    /// Register every shortcut from Settings (and drop the old ones).
-    pub(crate) fn apply_hotkeys(&mut self) {
-        let Some(hk) = &mut self.hotkeys else { return };
-        for (h, _) in hk.registered.drain(..) {
-            let _ = hk.manager.unregister(h);
-        }
-        // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
-        let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
-        {
-            let s = self.store.lock_or_recover();
-            let mut st = s.settings.clone();
-            for action in HotAction::ALL {
-                wanted.push((
-                    crate::i18n::t(action.label()).to_string(),
-                    action.setting(&mut st).trim().to_string(),
-                    HotTarget::Action(action),
-                ));
-            }
-            for f in &s.folders {
-                wanted.push((
-                    f.name.clone(),
-                    f.hotkey.trim().to_string(),
-                    HotTarget::Folder(f.id),
-                ));
-                for sn in &f.snippets {
-                    wanted.push((
-                        sn.title.clone(),
-                        sn.hotkey.trim().to_string(),
-                        HotTarget::Snippet(sn.id),
-                    ));
-                }
-            }
-        }
-        let mut errors = Vec::new();
-        let mut used: Vec<u32> = Vec::new();
-        for (label, text, target) in wanted {
-            if text.is_empty() {
-                continue;
-            }
-            match HotKey::from_str(&text) {
-                Ok(h) if used.contains(&h.id()) => {
-                    errors.push(crate::i18n::tf(
-                        "{}: {} is already used by another shortcut",
-                        &[&label, &platform::pretty_hotkey(&text)],
-                    ));
-                }
-                Ok(h) => match hk.manager.register(h) {
-                    Ok(()) => {
-                        used.push(h.id());
-                        hk.registered.push((h, target));
-                    }
-                    Err(e) => {
-                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
-                    }
-                },
-                Err(e) => errors.push(format!("{label}: {e}")),
-            }
-        }
-        self.hotkey_error = if errors.is_empty() {
-            None
-        } else {
-            Some(errors.join("\n"))
-        };
-    }
-
-    /// How many global shortcuts are registered right now.
-    pub(crate) fn hotkey_count(&self) -> usize {
-        self.hotkeys
-            .as_ref()
-            .map(|h| h.registered.len())
-            .unwrap_or(0)
-    }
-
-    /// Switch every global shortcut off (while a box records one).
-    pub(crate) fn suspend_hotkeys(&mut self) {
-        if let Some(hk) = &mut self.hotkeys {
-            for (h, _) in hk.registered.drain(..) {
-                let _ = hk.manager.unregister(h);
-            }
-        }
     }
 
     /// Clear the history now, or ask first when Settings says so.
@@ -1490,71 +1322,6 @@ impl ShelfApp {
                 Action::Secret(id) => self.pick(ctx, Pick::Secret(id), How::Use),
                 Action::Snippet(sid) => self.pick(ctx, Pick::Snippet(sid), How::Use),
             }
-        }
-    }
-
-    fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {
-        let ids: Vec<u32> = std::mem::take(&mut *self.pending_hotkeys.lock_or_recover());
-        if ids.is_empty() || self.recording.is_some() {
-            return;
-        }
-        for id in ids {
-            let target = self.hotkeys.as_ref().and_then(|h| {
-                h.registered
-                    .iter()
-                    .find(|(k, _)| k.id() == id)
-                    .map(|(_, a)| *a)
-            });
-            let action = match target {
-                Some(HotTarget::Action(a)) => Some(a),
-                Some(HotTarget::Folder(fid)) => {
-                    // A folder's own shortcut opens the same thing the general snippets shortcut
-                    // does ("Shortcut opens" in Settings), just on that folder.
-                    if self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup {
-                        self.open_popup_folder(ctx, fid);
-                    } else {
-                        self.tab = Tab::Snippets;
-                        self.snip_all = false;
-                        self.sel_folder = Some(fid);
-                        self.sel_snippet = None;
-                        self.show_full(ctx);
-                    }
-                    continue;
-                }
-                Some(HotTarget::Snippet(sid)) => {
-                    // A snippet's own shortcut uses it like picking it anywhere else.
-                    self.pick(ctx, Pick::Snippet(sid), How::Use);
-                    continue;
-                }
-                None => None,
-            };
-            let popup_mode =
-                self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
-            match action {
-                Some(HotAction::History) if popup_mode => {
-                    self.open_popup(ctx, crate::popup::PopupTab::History);
-                    continue;
-                }
-                Some(HotAction::Snippets) if popup_mode => {
-                    self.open_popup(ctx, crate::popup::PopupTab::Snippets);
-                    continue;
-                }
-                Some(HotAction::History) => {
-                    self.tab = Tab::History;
-                    self.search.clear();
-                    self.selected = None;
-                }
-                Some(HotAction::Snippets) => self.tab = Tab::Snippets,
-                Some(HotAction::Secrets) => self.tab = Tab::Secrets,
-                Some(HotAction::Settings) => self.tab = Tab::Settings,
-                Some(HotAction::Clear) => {
-                    self.request_clear(ctx);
-                    continue;
-                }
-                None => continue,
-            }
-            self.focus_search = true;
-            self.show_full(ctx);
         }
     }
 }

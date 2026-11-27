@@ -4,10 +4,12 @@
 //! and "All snippets" — can have its own global shortcut that opens the quick pop-up with just
 //! those snippets; a single snippet can have one too.
 
-use crate::app::{HotAction, How, Pick, RecKey, ShelfApp, Tab};
+use crate::app::{How, Pick, ShelfApp, Tab};
+use crate::hotkeys::HotAction;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::keys::ListKeys;
+use crate::shortcuts::RecKey;
 use crate::store::{Folder, Snippet};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
@@ -1819,7 +1821,8 @@ pub(crate) mod screen_tests {
 #[cfg(test)]
 mod tests {
     use super::screen_tests::*;
-    use crate::app::{RecKey, ShelfApp, Tab};
+    use crate::app::{ShelfApp, Tab};
+    use crate::shortcuts::RecKey;
     use crate::sync::LockExt;
     use eframe::egui;
 

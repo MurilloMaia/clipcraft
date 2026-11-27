@@ -22,6 +22,7 @@ mod detail;
 mod fonts;
 mod history_ui;
 mod hooks;
+mod hotkeys;
 mod i18n;
 mod i18n_pt;
 mod icons;
