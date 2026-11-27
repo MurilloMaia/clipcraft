@@ -593,6 +593,9 @@ pub fn sidebar_contents(
                                 NavTarget::Section(s) => {
                                     resp.tour_anchor(crate::tour_ui::Anchor::SidebarSection(s))
                                 }
+                                NavTarget::NewFolder => {
+                                    resp.tour_anchor(crate::tour_ui::Anchor::SnippetsNewFolder)
+                                }
                                 _ => resp,
                             };
                             if resp.clicked() {
@@ -1507,6 +1510,11 @@ impl ShelfApp {
             cur.count,
             ui.available_width(),
             &name,
+        );
+        // In the narrow layout New folder is in this pop-up.
+        let resp = crate::tour_ui::TourAnchor::tour_anchor(
+            resp,
+            crate::tour_ui::Anchor::SnippetsNewFolder,
         );
         if let Some(target) = popup_menu(&resp, &entries) {
             self.choose(target);

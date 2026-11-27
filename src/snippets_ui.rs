@@ -14,6 +14,7 @@ use crate::store::{Folder, Snippet};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
+use crate::tour_ui::{Anchor, TourAnchor};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense,
@@ -699,6 +700,7 @@ impl ShelfApp {
                     );
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet")
                         .hint("⌘", "N")
+                        .tour_anchor(Anchor::SnippetsNew)
                         .clicked()
                     {
                         new_snippet = true;
@@ -799,20 +801,7 @@ impl ShelfApp {
             self.new_folder();
         }
         if new_snippet {
-            let folder = if self.snippets.all {
-                None
-            } else {
-                self.snippets.sel_folder
-            };
-            let mut s = self.store.lock_or_recover();
-            let id = s.add_text_snippet(folder, t("New snippet"), "");
-            let fid = s.snippet(id).map(|(f, _)| f.id);
-            drop(s);
-            self.snippets.search.clear();
-            self.snippets.sel_snippet = Some(id);
-            if !self.snippets.all {
-                self.snippets.sel_folder = fid;
-            }
+            self.new_snippet();
         }
         if let Some(id) = delete_snippet {
             let next = crate::keys::step(&ids, Some(id), 1)
@@ -1323,7 +1312,9 @@ impl ShelfApp {
                 field_label(ui, t("Shortcut to paste this snippet"));
                 let mut hk = sn.hotkey.clone();
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).clamp(120.0, 260.0);
-                if self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
+                let recorded = ui.scope(|ui| self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w));
+                recorded.response.tour_anchor(Anchor::SnippetShortcut);
+                if recorded.inner {
                     self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
                     out.hotkeys_changed = true;
                 }
@@ -1466,7 +1457,7 @@ impl ShelfApp {
                         }
                         // Placeholders: each chip puts its placeholder where the cursor was (at
                         // the end if the text was never clicked), #48.
-                        ui.horizontal_wrapped(|ui| {
+                        let chips = ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
                             ui.allocate_exact_size(vec2(0.0, tok::CONTROL_H), Sense::hover());
                             ui.label(RichText::new(t("Insert")).font(th::font_at(ctx, Step::Label, Weight::Regular)).color(pal.text_secondary));
@@ -1480,6 +1471,7 @@ impl ShelfApp {
                                     let at = state.cursor.char_range().map(|r| r.primary.index.0).unwrap_or(usize::MAX);
                                     let end = insert_placeholder(&mut content, at, ph);
                                     self.edit_snippet(sn.id, |x| x.content = content.clone());
+                                    self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
                                     let c = egui::text::CCursor::new(end);
                                     state.cursor.set_char_range(Some(egui::text::CCursorRange::one(c)));
                                     state.store(ui.ctx(), edit_id);
@@ -1487,6 +1479,7 @@ impl ShelfApp {
                                 }
                             }
                         });
+                        chips.response.tour_anchor(Anchor::SnippetInsert);
                     }
                 }
                 if sn.uses > 0 {
@@ -1515,6 +1508,27 @@ impl ShelfApp {
         self.snippets.all = false;
         self.snippets.sel_folder = Some(id);
         self.snippets.sel_snippet = None;
+        self.tours.observe(crate::tours::TourEvent::FolderCreated);
+    }
+
+    /// Make a text snippet in the folder in view (the first one under All snippets) and select
+    /// it (⌘N, "New snippet").
+    pub(crate) fn new_snippet(&mut self) {
+        let folder = if self.snippets.all {
+            None
+        } else {
+            self.snippets.sel_folder
+        };
+        let mut s = self.store.lock_or_recover();
+        let id = s.add_text_snippet(folder, t("New snippet"), "");
+        let fid = s.snippet(id).map(|(f, _)| f.id);
+        drop(s);
+        self.snippets.search.clear();
+        self.snippets.sel_snippet = Some(id);
+        if !self.snippets.all {
+            self.snippets.sel_folder = fid;
+        }
+        self.tours.observe(crate::tours::TourEvent::SnippetCreated);
     }
 
     fn edit_snippet(&mut self, id: u64, f: impl FnOnce(&mut Snippet)) {

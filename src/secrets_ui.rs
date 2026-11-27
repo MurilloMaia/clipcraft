@@ -10,6 +10,7 @@ use crate::snippets_ui::{
 use crate::store;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
+use crate::tour_ui::{Anchor, TourAnchor};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2,
@@ -295,35 +296,59 @@ impl ShelfApp {
             keep_open = false;
         }
         if let Some(id) = saved {
-            {
-                // The value now lives in the vault; the history keeps only the name, with a padlock.
-                let mut st = self.store.lock_or_recover();
-                // add_secret already replaced matching plain copies; if the value was edited,
-                // the item it came from still becomes the secret's entry.
-                if let Some(cid) = d.from_clip
-                    && st.clips.iter().any(|c| c.id == cid && c.text().is_some())
-                {
-                    let others: Vec<u64> = st
-                        .clips
-                        .iter()
-                        .filter(|c| c.secret_id() == Some(id))
-                        .map(|c| c.id)
-                        .collect();
-                    for o in others {
-                        st.remove(o);
-                    }
-                    st.convert_to_secret_ref(cid, id);
-                }
-            }
-            self.secrets.selected = Some(id);
-            self.secrets.revealed = None;
-            self.toasts
-                .success(ctx, tf("Saved “{}” to Secrets", &[&d.name.trim()]));
+            self.secret_saved(ctx, id, d.from_clip, &d.name);
             keep_open = false;
         }
         if keep_open {
             self.secrets.dialog = Some(d);
         }
+    }
+
+    /// After a secret `id` was saved (by "Save to Secrets", "New secret", or a tour's Show
+    /// me): the item it came from becomes its name-only entry in the history, the secret is
+    /// selected, and a toast says so.
+    pub(crate) fn secret_saved(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        from_clip: Option<u64>,
+        name: &str,
+    ) {
+        {
+            // The value now lives in the vault; the history keeps only the name, with a padlock.
+            let mut st = self.store.lock_or_recover();
+            // add_secret already replaced matching plain copies; if the value was edited,
+            // the item it came from still becomes the secret's entry.
+            if let Some(cid) = from_clip
+                && st.clips.iter().any(|c| c.id == cid && c.text().is_some())
+            {
+                let others: Vec<u64> = st
+                    .clips
+                    .iter()
+                    .filter(|c| c.secret_id() == Some(id))
+                    .map(|c| c.id)
+                    .collect();
+                for o in others {
+                    st.remove(o);
+                }
+                st.convert_to_secret_ref(cid, id);
+            }
+        }
+        self.secrets.selected = Some(id);
+        self.secrets.revealed = None;
+        self.tours.observe(crate::tours::TourEvent::SecretSaved);
+        self.toasts
+            .success(ctx, tf("Saved “{}” to Secrets", &[&name.trim()]));
+    }
+
+    /// Save the history item `clip` to Secrets under the name "Save to Secrets" suggests,
+    /// without asking (the `secrets` tour's Show me, in practice mode: its memory-only vault).
+    /// Returns the secret's id.
+    pub(crate) fn save_clip_as_secret(&mut self, ctx: &egui::Context, clip: u64) -> Option<u64> {
+        let (name, value) = self.secret_draft(clip)?;
+        let id = crate::store::add_secret_in(&self.store, &name, &value).ok()?;
+        self.secret_saved(ctx, id, Some(clip), &name);
+        Some(id)
     }
 
     /// Check pictures only, once: `CLIPCRAFT_CHANGE_SECRET=1|confirm` and
@@ -373,7 +398,12 @@ impl ShelfApp {
     fn delete_secret_now(&mut self, ctx: &egui::Context, id: u64) {
         let res = crate::store::delete_secret_in(&self.store, id);
         match res {
-            Ok(()) => self.toasts.success(ctx, t("Secret deleted")),
+            Ok(()) => {
+                self.tours.observe(crate::tours::TourEvent::Deleted(
+                    crate::tours::ItemKind::Secret,
+                ));
+                self.toasts.success(ctx, t("Secret deleted"));
+            }
             Err(e) => self.toasts.error(
                 ctx,
                 t("Couldn't delete the secret from the system vault."),
@@ -780,7 +810,7 @@ impl ShelfApp {
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (icon, label) = if shown.is_some() { (Icon::EyeOff, "Hide") } else { (Icon::Eye, "Show") };
-                            if w::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").clicked() {
+                            if w::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").tour_anchor(Anchor::SecretShow).clicked() {
                                 self.toggle_secret_shown(ctx, meta.id);
                             }
                         });
@@ -819,7 +849,7 @@ impl ShelfApp {
                     ui.end_row();
                     label(ui, t("Stored in"));
                     // Wrapped, so a long vault name never widens the narrow panel.
-                    value(ui, t(place));
+                    ui.add(egui::Label::new(RichText::new(t(place)).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_primary)).wrap()).tour_anchor(Anchor::SecretStoredIn);
                     ui.end_row();
                 });
                 let note = if wipe {

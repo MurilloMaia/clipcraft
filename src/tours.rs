@@ -329,8 +329,17 @@ pub struct Ctx {
     pub cmd: &'static str,
     /// The person's "Open history" shortcut as keycaps ("⇧", "⌘", "V"); empty when none is set.
     pub hotkey: Vec<String>,
+    /// The person's Snippets shortcut as keycaps; empty when none is set.
+    pub snippets_hotkey: Vec<String>,
     /// Running on macOS.
     pub mac: bool,
+    /// Running on Windows (Linux is neither this nor `mac`).
+    pub windows: bool,
+    /// The system vault's name in this system's words, untranslated ("your macOS Keychain",
+    /// "Windows Credential Manager", …: the "Stored in" helper, `theme::os_word`).
+    pub vault: &'static str,
+    /// How the last Clear history the current step saw went: Some(keep pinned).
+    pub cleared: Option<bool>,
     /// Global shortcuts couldn't be set up in this session (`HotkeysState::error`).
     pub shortcuts_off: bool,
     /// The shortcut opens the full window, not the pop-up (Settings → General).

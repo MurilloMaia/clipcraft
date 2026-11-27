@@ -2331,4 +2331,224 @@ pub const PT: &[(&str, &str)] = &[
         "Choose the time, or turn spotting off, in Settings → Privacy & secrets.",
         "Escolha o tempo, ou desligue a detecção, em Configurações → Privacidade e secrets.",
     ),
+    // Tours batch B (T8): secrets, snippets, delete, detail, pictures
+    (
+        "Keep secrets in your system's vault",
+        "Guarde secrets no cofre do seu sistema",
+    ),
+    ("Save it under a name", "Guarde com um nome"),
+    (
+        "Save to Secrets moves an item into {}. Give it a name you'll recognise.",
+        "Salvar em Secrets move um item para o {}. Dê um nome que você reconheça.",
+    ),
+    (
+        "Try it: click Save to Secrets…, or press",
+        "Tente: clique em Salvar em Secrets… ou pressione",
+    ),
+    (
+        "Saved. History now shows only its name.",
+        "Salvo. O histórico agora mostra só o nome.",
+    ),
+    ("Your secrets", "Os seus secrets"),
+    (
+        "All your secrets are listed here, by name.",
+        "Todos os seus secrets ficam listados aqui, pelo nome.",
+    ),
+    (
+        "Try it: click Secrets, or press",
+        "Tente: clique em Secrets ou pressione",
+    ),
+    ("Here they are.", "Aqui estão."),
+    ("See it only when you ask", "Veja só quando pedir"),
+    (
+        "The value stays hidden until you press Show. It hides again by itself.",
+        "O valor fica escondido até você pressionar Mostrar. Ele se esconde de novo sozinho.",
+    ),
+    ("Shown for a moment.", "Mostrado por um instante."),
+    ("Paste it safely", "Cole com segurança"),
+    (
+        "A pasted secret never enters your history.",
+        "Um secret colado nunca entra no seu histórico.",
+    ),
+    ("One more thing", "Mais uma coisa"),
+    (
+        "The first time you save or use a real secret, macOS asks if ClipCraft may use your keychain. Choose Always Allow.",
+        "Na primeira vez que você salvar ou usar um secret de verdade, o macOS pergunta se o ClipCraft pode usar o seu Keychain. Escolha Sempre Permitir.",
+    ),
+    (
+        "Your secrets are kept in Windows Credential Manager. Nothing else is needed.",
+        "Os seus secrets ficam no Gerenciador de Credenciais do Windows. Não é preciso mais nada.",
+    ),
+    (
+        "The first time you save or use a real secret, your system may ask you to unlock your keyring.",
+        "Na primeira vez que você salvar ou usar um secret de verdade, o sistema pode pedir para desbloquear o seu chaveiro.",
+    ),
+    (
+        "Snippets for text you type again and again",
+        "Snippets para o texto que você digita sempre",
+    ),
+    ("Make a folder", "Crie uma pasta"),
+    (
+        "Folders keep snippets in order. Each folder can have its own shortcut.",
+        "Pastas mantêm os snippets organizados. Cada pasta pode ter o seu próprio atalho.",
+    ),
+    ("New folder made.", "Pasta nova criada."),
+    ("Add a snippet", "Adicione um snippet"),
+    (
+        "Give it a title and type the text you reuse.",
+        "Dê um título e digite o texto que você reutiliza.",
+    ),
+    (
+        "Try it: click New snippet, or press",
+        "Tente: clique em Novo snippet ou pressione",
+    ),
+    (
+        "Saved. Snippets save as you type.",
+        "Salvo. Os snippets se salvam enquanto você digita.",
+    ),
+    ("Fill in the date for you", "A data preenchida para você"),
+    (
+        "Insert {date}, {time} or {clipboard}. They're filled in each time you paste.",
+        "Insira {date}, {time} ou {clipboard}. Eles são preenchidos cada vez que você cola.",
+    ),
+    ("Try it: click {date}.", "Tente: clique em {date}."),
+    (
+        "It's filled in when you paste.",
+        "É preenchido quando você cola.",
+    ),
+    ("Paste it by shortcut", "Cole por atalho"),
+    (
+        "Record a shortcut here to paste this snippet from any app.",
+        "Defina um atalho aqui para colar este snippet de qualquer app.",
+    ),
+    ("Snippets from anywhere", "Snippets de qualquer lugar"),
+    (
+        "You haven't set a Snippets shortcut yet. Set one in Settings → Shortcuts.",
+        "Você ainda não definiu um atalho para Snippets. Defina um em Configurações → Atalhos.",
+    ),
+    (
+        "Your snippets, ready to paste.",
+        "Os seus snippets, prontos para colar.",
+    ),
+    (
+        "Your Snippets shortcut opens them from any app.",
+        "O seu atalho de Snippets abre os snippets de qualquer app.",
+    ),
+    (
+        "Your Snippets shortcut opens the pop-up on them, from any app.",
+        "O seu atalho de Snippets abre o pop-up neles, de qualquer app.",
+    ),
+    ("Delete, undo and clear", "Apagar, desfazer e limpar"),
+    ("Delete one", "Apague um item"),
+    (
+        "Something in your history that shouldn't be there? Delete it.",
+        "Tem algo no seu histórico que não devia estar lá? Apague.",
+    ),
+    (
+        "Try it: click the bin, or press",
+        "Tente: clique na lixeira ou pressione",
+    ),
+    (
+        "Deleted. It's gone from the list.",
+        "Apagado. Saiu da lista.",
+    ),
+    ("Changed your mind?", "Mudou de ideia?"),
+    (
+        "Undo brings it back. While this step shows, it waits for you.",
+        "Desfazer traz de volta. Enquanto este passo aparece, ele espera por você.",
+    ),
+    (
+        "Try it: click Undo, or press",
+        "Tente: clique em Desfazer ou pressione",
+    ),
+    (
+        "Restored. It's back where it was.",
+        "Restaurado. Voltou para onde estava.",
+    ),
+    (
+        "Clear history removes many items at once. You can keep pinned ones.",
+        "Limpar histórico remove muitos itens de uma vez. Você pode manter os fixados.",
+    ),
+    (
+        "Cleared. Your pinned items stayed.",
+        "Limpo. Os seus itens fixados ficaram.",
+    ),
+    (
+        "Cleared. Here only the sample items went.",
+        "Limpo. Aqui só saíram os itens de exemplo.",
+    ),
+    (
+        "This is Clear history. Choose what to clear, or Cancel.",
+        "Este é o Limpar histórico. Escolha o que limpar, ou Cancelar.",
+    ),
+    ("Clear on a schedule", "Limpe com hora marcada"),
+    (
+        "Settings → General can clear history when you quit, or every day or week.",
+        "Configurações → Geral pode limpar o histórico quando você sai, ou todo dia ou toda semana.",
+    ),
+    ("Everything about an item", "Tudo sobre um item"),
+    ("Everything about it", "Tudo sobre ele"),
+    (
+        "See when you copied it, how often you used it, and where it came from.",
+        "Veja quando você copiou, quantas vezes usou e de onde veio.",
+    ),
+    (
+        "More has Save to Secrets, Make temporary, Add to snippets and Show as code.",
+        "Em Mais estão Salvar em Secrets, Tornar temporário, Adicionar aos snippets e Mostrar como código.",
+    ),
+    (
+        "Try it: click ···, or move to it with Tab and press Space.",
+        "Tente: clique em ···, ou chegue nele com Tab e pressione Espaço.",
+    ),
+    (
+        "Everything else you can do with it. Esc closes the menu.",
+        "Tudo o mais que você pode fazer com ele. Esc fecha o menu.",
+    ),
+    ("Show code as code", "Mostre código como código"),
+    (
+        "Code gets colours and a Format button.",
+        "Código ganha cores e um botão Formatar.",
+    ),
+    (
+        "Try it: press {}, or choose More actions → Show as code.",
+        "Tente: pressione {}, ou escolha Mais ações → Mostrar como código.",
+    ),
+    (
+        "Coloured. The Language menu changes how it is read.",
+        "Colorido. O menu Linguagem muda como ele é lido.",
+    ),
+    ("Tidy it up", "Deixe arrumado"),
+    (
+        "Format lines it up neatly.",
+        "Formatar alinha tudo direitinho.",
+    ),
+    (
+        "Done. Format tidies it whenever the lines get messy.",
+        "Pronto. Formatar arruma sempre que as linhas ficarem bagunçadas.",
+    ),
+    ("Pictures too", "Imagens também"),
+    (
+        "Copied pictures show up with a preview.",
+        "Imagens copiadas aparecem com uma prévia.",
+    ),
+    ("Name it", "Dê um nome"),
+    (
+        "Give a picture a name to find it later.",
+        "Dê um nome à imagem para achá-la depois.",
+    ),
+    (
+        "Try it: click Name and type a name.",
+        "Tente: clique em Nome e digite um nome.",
+    ),
+    (
+        "Named. It shows under that name now.",
+        "Nomeada. Agora ela aparece com esse nome.",
+    ),
+    ("Sample picture", "Imagem de exemplo"),
+    ("Only pictures", "Só imagens"),
+    (
+        "Choose Images to see just pictures.",
+        "Escolha Imagens para ver só imagens.",
+    ),
+    ("These are your pictures.", "Estas são as suas imagens."),
 ];

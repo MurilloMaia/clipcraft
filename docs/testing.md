@@ -129,7 +129,14 @@ also be listed on this page.
   `snippets-tab`, `paste-or-copy`; steps 2–4 in the pop-up), `history` (`choose-item`,
   `use-it`, `quick-numbers`, `every-key`), `search` (`search`, `letters-in-order`, `one-kind`,
   `clear-it`), `pins` (`pick-reused`, `pin-it`, `all-pins`), `temporary` (`spotted`, `peek`,
-  `keep`, `you-decide`) and the overlay's `demo` (steps `list`,
+  `keep`, `you-decide`), `secrets` (`save-secret`, `your-secrets`, `show-secret`,
+  `paste-secret`, `stored-in`), `snippets` (`make-folder`, `add-snippet`, `insert-date`,
+  `paste-by-shortcut`, `snippets-anywhere`; step 5 has no shortcut to press without a Snippets
+  shortcut), `delete` (`delete-one`, `undo`, `clear-all`, `on-a-schedule`; step 2 deletes a
+  sample to have an Undo to show, and step 3 with `CLIPCRAFT_TOUR_PHASE=shown` opens "Clear
+  history?"), `detail` (`everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up`;
+  step 2 shown opens the More menu), `pictures` (`pictures-too`, `name-it`, `only-pictures`)
+  and the overlay's `demo` (steps `list`,
   `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows the card beside
   a row, a detail button, an item in the open More menu, a button inside "Clear history?", the
   status bar, the pop-up, and centred with no anchor.

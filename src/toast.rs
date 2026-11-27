@@ -25,6 +25,9 @@ pub(crate) struct ToastState {
     pub(crate) unreadable_note: bool,
     /// The store's `save_error` has been shown in a toast (once per run of failed saves).
     pub(crate) save_error_shown: bool,
+    /// A tour step asks for the Undo (docs/specs/tours.md §6.5): in practice mode "Deleted ·
+    /// Undo" stays up while it is on, instead of going after 5 s. Off on every practice swap.
+    pub(crate) hold: bool,
 }
 
 impl Default for ToastState {
@@ -34,6 +37,7 @@ impl Default for ToastState {
             undo: None,
             unreadable_note: true,
             save_error_shown: false,
+            hold: false,
         }
     }
 }
