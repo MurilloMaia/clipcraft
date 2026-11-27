@@ -373,7 +373,7 @@ impl ShelfApp {
                 .max_by_key(|c| c.uses)
                 .map(|c| {
                     (
-                        crate::views::clip_title(c, &s.settings, false, &self.secret_names),
+                        crate::views::clip_title(c, &s.settings, false, &self.secrets.names),
                         c.uses,
                     )
                 });

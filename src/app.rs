@@ -177,14 +177,6 @@ pub struct ShelfApp {
     pub(crate) pending_tray: Arc<Mutex<Vec<String>>>,
     pub(crate) quitting: bool,
     pub(crate) asked_permission: bool,
-    pub(crate) sel_secret: Option<u64>,
-    pub(crate) secret_names: HashMap<u64, String>,
-    pub(crate) secret_search: String,
-    pub(crate) revealed_secret: Option<(u64, String)>,
-    /// When `revealed_secret` was shown.
-    pub(crate) secret_shown_at: f64,
-    pub(crate) secret_dialog: Option<crate::secrets_ui::SecretDraft>,
-    pub(crate) confirm_delete_secret: Option<u64>,
     pub(crate) paste_blocked: bool,
     /// The selection moved with the keyboard: scroll it into view this frame.
     pub(crate) scroll_to_sel: bool,
@@ -250,6 +242,8 @@ pub struct ShelfApp {
     pub(crate) history: crate::history_ui::HistoryState,
     /// The Snippets screen's state.
     pub(crate) snippets: crate::snippets_ui::SnippetsState,
+    /// The Secrets screen's state.
+    pub(crate) secrets: crate::secrets_ui::SecretsState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -349,13 +343,6 @@ impl ShelfApp {
             pending_tray: Arc::new(Mutex::new(Vec::new())),
             quitting: false,
             asked_permission: false,
-            sel_secret: None,
-            secret_names: HashMap::new(),
-            secret_search: String::new(),
-            revealed_secret: None,
-            secret_shown_at: 0.0,
-            secret_dialog: None,
-            confirm_delete_secret: None,
             paste_blocked: false,
             scroll_to_sel: false,
             app_picker: None,
@@ -392,6 +379,7 @@ impl ShelfApp {
             save_error_shown: false,
             history: Default::default(),
             snippets: Default::default(),
+            secrets: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -606,15 +594,20 @@ impl ShelfApp {
 
     /// Show a saved secret's value (it is masked again after `REVEAL_SECS`), or hide it.
     pub(crate) fn toggle_secret_shown(&mut self, ctx: &egui::Context, id: u64) {
-        if self.revealed_secret.as_ref().is_some_and(|(x, _)| *x == id) {
-            self.revealed_secret = None;
+        if self
+            .secrets
+            .revealed
+            .as_ref()
+            .is_some_and(|(x, _)| *x == id)
+        {
+            self.secrets.revealed = None;
             return;
         }
         let v = crate::store::read_secret_in(&self.store, id);
         match v {
             Ok(v) => {
-                self.revealed_secret = Some((id, v));
-                self.secret_shown_at = ctx.input(|i| i.time);
+                self.secrets.revealed = Some((id, v));
+                self.secrets.shown_at = ctx.input(|i| i.time);
             }
             Err(e) => self.toast_error(
                 ctx,
@@ -626,13 +619,13 @@ impl ShelfApp {
 
     /// Mask every shown secret and hidden item again.
     pub(crate) fn mask_all(&mut self) {
-        self.revealed_secret = None;
+        self.secrets.revealed = None;
         self.history.reveal.clear();
     }
 
     /// Mask what was shown once its time is up, or when the window loses the focus to another app.
     fn expire_reveals(&mut self, ctx: &egui::Context) {
-        if self.revealed_secret.is_none() && self.history.reveal.is_empty() {
+        if self.secrets.revealed.is_none() && self.history.reveal.is_empty() {
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -640,13 +633,13 @@ impl ShelfApp {
             self.mask_all();
             return;
         }
-        if self.revealed_secret.is_some() && reveal_over(self.secret_shown_at, now) {
-            self.revealed_secret = None;
+        if self.secrets.revealed.is_some() && reveal_over(self.secrets.shown_at, now) {
+            self.secrets.revealed = None;
         }
         self.history
             .reveal
             .retain(|_, shown_at| !reveal_over(*shown_at, now));
-        if self.revealed_secret.is_some() || !self.history.reveal.is_empty() {
+        if self.secrets.revealed.is_some() || !self.history.reveal.is_empty() {
             // Keep the countdown ring moving, and wake up to mask in time.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -1105,7 +1098,7 @@ impl ShelfApp {
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
         if self.recording.is_some()
             || self.confirm_clear
-            || self.secret_dialog.is_some()
+            || self.secrets.dialog.is_some()
             || self.app_picker.is_some()
         {
             return ListKeys::default();
@@ -1117,7 +1110,7 @@ impl ShelfApp {
             ),
             Tab::Secrets => (
                 Some(crate::secrets_ui::secret_search_id()),
-                self.secret_search.as_str(),
+                self.secrets.search.as_str(),
             ),
             _ => (None, ""),
         };
@@ -1183,7 +1176,7 @@ impl ShelfApp {
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)
     pub(crate) fn dialog_open(&self) -> bool {
         self.confirm_clear
-            || self.secret_dialog.is_some()
+            || self.secrets.dialog.is_some()
             || self.app_picker.is_some()
             || self.welcome.is_some()
             || self.reset_dialog.is_some()

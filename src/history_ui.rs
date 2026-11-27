@@ -358,7 +358,7 @@ impl ShelfApp {
             }
             // Secrets are found by their name, never by their value.
             (ClipData::Secret { secret_id }, _) => {
-                self.secret_names.get(secret_id).is_some_and(|n| m(n))
+                self.secrets.names.get(secret_id).is_some_and(|n| m(n))
                     || "secret".contains(ql.as_str())
             }
         }
@@ -452,7 +452,7 @@ impl ShelfApp {
             }
             if k_open && let Some(sid) = secret {
                 self.tab = Tab::Secrets;
-                self.sel_secret = Some(sid);
+                self.secrets.selected = Some(sid);
             }
             if k_copy {
                 self.pick(ctx, Pick::Clip(id), How::CopyOnly);
@@ -545,7 +545,7 @@ impl ShelfApp {
         }
         let (clips, settings, paused) = {
             let s = self.store.lock_or_recover();
-            self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
             (
                 s.ordered().into_iter().cloned().collect::<Vec<Clip>>(),
                 s.settings.clone(),
@@ -1001,8 +1001,8 @@ impl ShelfApp {
         let buttons = over || keyboard;
 
         let revealed = self.history.reveal.contains_key(&c.id);
-        let title = crate::views::list_title(c, st, revealed, &self.secret_names);
-        let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
+        let title = crate::views::list_title(c, st, revealed, &self.secrets.names);
+        let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
             ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),

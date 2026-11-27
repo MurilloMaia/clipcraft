@@ -680,7 +680,7 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let st = {
             let s = self.store.lock_or_recover();
-            self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
             s.settings.clone()
         };
         let entries = self.popup_entries();
@@ -1228,8 +1228,8 @@ impl ShelfApp {
             match e {
                 Entry::Clip(c) => {
                     let revealed = self.history.reveal.contains_key(&c.id);
-                    let title = crate::views::list_title(c, st, revealed, &self.secret_names);
-                    let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
+                    let title = crate::views::list_title(c, st, revealed, &self.secrets.names);
+                    let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
                     let tile = match &c.data {
                         ClipData::Image { .. } => match self.texture_for(ctx, c.id) {
                             Some(tex) => TileFill::Picture(tex),
@@ -2190,7 +2190,7 @@ mod tests {
             app.popup.as_mut().unwrap().sel = at;
             frame(&ctx, &mut app, 1.1, vec![press(Key::S, Modifiers::COMMAND)]);
             assert!(app.popup.is_none(), "the dialog belongs to the full window");
-            assert!(app.secret_dialog.is_some(), "⌘S opens the Save dialog");
+            assert!(app.secrets.dialog.is_some(), "⌘S opens the Save dialog");
             assert_eq!(
                 app.store.lock_or_recover().secrets.len(),
                 secrets,
