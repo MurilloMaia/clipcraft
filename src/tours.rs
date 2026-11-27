@@ -30,12 +30,6 @@ use std::collections::BTreeMap;
 /// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
 pub const CATALOGUE_REV: u32 = 1;
 
-/// The Help hub and the status bar's Help button exist (T5, #157). Until they do, the welcome
-/// sheet doesn't offer the welcome tour ("Show me around"), since its last step points at that
-/// button (spec §10: T4 ships to people only with T5). The tour itself is built and tested, and
-/// `CLIPCRAFT_OPEN_TOUR=welcome` shows it. T5 turns this on.
-pub const HELP_HUB: bool = false;
-
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
 #[allow(
@@ -335,6 +329,8 @@ impl CopyNote {
 pub enum CardAction {
     /// Turn saving back on (the real store's Pause).
     ResumeSaving,
+    /// Finish the tour and open Settings → Help (W6's "See all tours").
+    OpenHub,
 }
 
 /// A step's words, already translated.
@@ -348,6 +344,8 @@ pub struct StepCopy {
     pub success: Option<String>,
     /// A button for this state of the step (its label, translated), drawn while it waits.
     pub action: Option<(String, CardAction)>,
+    /// A secondary button beside the primary once the step is done (W6's "See all tours").
+    pub finish: Option<(String, CardAction)>,
     /// What this state of the step points at, in place of the step's own anchors (W2 points at
     /// the saving switch while saving is paused).
     pub anchor: Option<&'static [Anchor]>,
@@ -374,6 +372,11 @@ impl StepCopy {
 
     pub fn action(mut self, label: &str, action: CardAction) -> Self {
         self.action = Some((label.to_string(), action));
+        self
+    }
+
+    pub fn finish(mut self, label: &str, action: CardAction) -> Self {
+        self.finish = Some((label.to_string(), action));
         self
     }
 
@@ -1150,9 +1153,44 @@ impl ToursState {
     }
 
     /// The hub was opened: everything up to `catalogue_rev` (the app passes [`CATALOGUE_REV`])
-    /// has been announced.
-    pub fn mark_announced(&mut self, catalogue_rev: u32) {
+    /// has been announced. True when that changed something (so the caller saves).
+    pub fn mark_announced(&mut self, catalogue_rev: u32) -> bool {
+        let before = self.announced_rev;
         self.announced_rev = self.announced_rev.max(catalogue_rev);
+        self.announced_rev != before
+    }
+
+    /// Is there something for the Help button's dot (§5.7): one of `tours` still to be
+    /// announced, or left halfway (other than `running`, the one being taken now)?
+    pub fn help_news(&self, tours: &[&Tour], running: Option<TourId>) -> bool {
+        tours.iter().any(|t| {
+            self.to_announce(t)
+                || (Some(t.id) != running
+                    && matches!(self.progress(t.id), Progress::InProgress { .. }))
+        })
+    }
+
+    /// The hub's "Reset tour progress…" (§3.7): every tour this build knows is not started
+    /// again, its ignored offers forgotten too. A record this build couldn't read (a later
+    /// build's) is kept as written, since what it says isn't known here. Offers, `start_rev`
+    /// and `announced_rev` stay, and so does the record of a tour this build doesn't have (a
+    /// later build's, or a removed one, §8.3). True when something was reset.
+    pub fn reset_progress(&mut self) -> bool {
+        let before = self.records.len();
+        self.records
+            .retain(|key, slot| !Self::resettable(key, slot));
+        self.records.len() != before
+    }
+
+    /// Is there any progress for "Reset tour progress…" to reset?
+    pub fn has_progress(&self) -> bool {
+        self.records.iter().any(|(k, s)| Self::resettable(k, s))
+    }
+
+    /// Does "Reset tour progress…" forget this record? Only a readable one of a tour this
+    /// build knows.
+    fn resettable(key: &str, slot: &Slot) -> bool {
+        matches!(slot, Slot::Known(_)) && TourId::from_key(key).is_some()
     }
 
     /// Was `tour` rewritten since it was finished or skipped (the hub's "Updated")? Such a tour

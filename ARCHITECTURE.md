@@ -69,7 +69,8 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for), the state machine (`Run::apply`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`). A `Step` names its anchors, words, setup and Show me; nothing here draws. Practice mode and the tours themselves come later in the rollout. |
 | `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`). |
-| `tour_catalogue.rs` | The tours themselves: each tour's steps, anchors, waits, setup and Show me, and its words per system and state (docs/specs/tours.md §7). So far the welcome tour, which the welcome sheet's "Show me around" starts once the Help hub exists (`tours::HELP_HUB`). |
+| `tour_catalogue.rs` | The tours themselves: each tour's steps, anchors, waits, setup and Show me, and its words per system and state (docs/specs/tours.md §7). So far the welcome tour, which the welcome sheet's "Show me around" starts. |
+| `help_ui.rs` | Settings → Help, the tours hub (docs/specs/tours.md §3.7): every tour by group with its state and Start / Resume / Replay, "Offer tours", "Reset tour progress…" and Other help; the status bar's Help dot; the `CLIPCRAFT_TOURS` hook. It reads and writes tour progress in the real store (`real_store()`), so it works in practice mode. |
 
 **Screens**
 

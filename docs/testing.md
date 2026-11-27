@@ -131,7 +131,11 @@ also be listed on this page.
   status bar, the pop-up, and centred with no anchor.
   `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase (`waiting` by
   default; `done` draws the success line as if the step's action had come, `shown` is after
-  Show me).
+  Show me). `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
+- `CLIPCRAFT_TOURS=<key>=<state>,…` seeds the tours' progress for the hub and the status bar's
+  Help dot (docs/specs/tours.md §9.1): `done`, `skipped`, a step number (in progress at that
+  step), `new` (a new install: every tour not started shows New) or `updated` (done before the
+  tour was rewritten). For example `CLIPCRAFT_TOURS=welcome=3 CLIPCRAFT_OPEN_TOUR=hub`.
 - `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
   Settings → About and the quiet indicators (the dot on Settings and beside About), with no
   network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,

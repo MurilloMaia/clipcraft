@@ -20,6 +20,7 @@ mod code;
 mod db;
 mod detail;
 mod fonts;
+mod help_ui;
 mod history_ui;
 mod hooks;
 mod hotkeys;

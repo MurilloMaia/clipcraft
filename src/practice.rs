@@ -1841,6 +1841,12 @@ mod tests {
             "Settings → About opens the release page: no data, no clipboard",
         ),
         (
+            "help_ui.rs",
+            "other_help",
+            1,
+            "Settings → Help's Release notes opens the Releases page: no data, no clipboard",
+        ),
+        (
             "platform.rs",
             "open_url",
             1,

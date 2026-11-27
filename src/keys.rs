@@ -56,6 +56,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌥⌘", "← →"), t("Previous / next tab")),
             (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
             (sc("⌘", ","), t("Settings")),
+            (help_keys_label(), t("Help and tours")),
             (sc("⌥⌘", "P"), t("Pause or resume saving")),
             (clear_keys_label(), t("Clear history…")),
             (sc("⌘", "Q"), t("Quit ClipCraft")),
@@ -429,6 +430,27 @@ pub fn clear_keys_label() -> String {
     } else {
         crate::theme::sc("⇧⌘", "Delete")
     }
+}
+
+/// The key that opens Settings → Help as shown on this computer (docs/specs/tours.md §6.1, Q5):
+/// "⌘?" on a Mac, "F1" elsewhere. F1 works on a Mac too.
+pub fn help_keys_label() -> String {
+    if cfg!(target_os = "macos") {
+        crate::theme::sc("⌘", "?")
+    } else {
+        "F1".to_string()
+    }
+}
+
+/// Was the Help key pressed (consumed if so)? F1 everywhere; on a Mac also ⌘? (⌘⇧/: egui
+/// reports it as "?" or as "/" with Shift, by keyboard).
+pub fn take_help_key(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|i| {
+        i.consume_key(Modifiers::NONE, Key::F1)
+            || (cfg!(target_os = "macos")
+                && (i.consume_key(Modifiers::COMMAND, Key::Questionmark)
+                    || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Slash)))
+    })
 }
 
 /// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a

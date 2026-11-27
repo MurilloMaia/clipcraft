@@ -642,25 +642,31 @@ pub struct StatusOut {
     pub right: Rect,
     /// The keyboard button's place: drawn last (`status_button`), so Tab reaches it last.
     pub button: Rect,
+    /// The Help button's place, left of the keyboard button (docs/specs/tours.md §5.7): drawn
+    /// just before it (`help_button`).
+    pub help: Rect,
 }
 
 /// The status bar's contents: on the right "Open from any app", the global shortcut's keycaps
-/// and room for the keyboard button; on the left the last-copy line or the key hint, cut with
-/// "…" where it would meet the right side.
+/// and room for the Help and keyboard buttons; on the left the last-copy line or the key hint,
+/// cut with "…" where it would meet the right side.
 pub fn status_contents(ui: &mut Ui, m: &StatusModel) -> StatusOut {
     let pal = th::pal(ui.ctx());
     let bar = ui.available_rect_before_wrap();
     let mut button = Rect::NOTHING;
+    let mut help = Rect::NOTHING;
     let right = ui
         .scope_builder(
             UiBuilder::new()
                 .max_rect(bar)
                 .layout(Layout::right_to_left(Align::Center)),
             |ui| {
+                // The two buttons 4 apart, the rest 8.
+                ui.spacing_mut().item_spacing.x = tok::SPACE[1];
+                let size = vec2(tok::CONTROL_H, tok::CONTROL_H);
+                button = ui.allocate_exact_size(size, Sense::hover()).0;
                 ui.spacing_mut().item_spacing.x = tok::SPACE[2];
-                button = ui
-                    .allocate_exact_size(vec2(tok::CONTROL_H, tok::CONTROL_H), Sense::hover())
-                    .0;
+                help = ui.allocate_exact_size(size, Sense::hover()).0;
                 if !m.hotkey.is_empty() {
                     let keys = ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.x = tok::SPACE[0];
@@ -705,7 +711,56 @@ pub fn status_contents(ui: &mut Ui, m: &StatusModel) -> StatusOut {
         left,
         right,
         button,
+        help,
     }
+}
+
+/// The status bar's 32 × 32 Help button (docs/specs/tours.md §5.7): a ghost icon button with
+/// the 6-point dot while there is something to see (`dot`: a tour not announced yet, or one
+/// left halfway). Its tooltip names its key: F1, or ⌘? on a Mac.
+pub fn help_button(ui: &mut Ui, rect: Rect, dot: bool) -> Response {
+    let pal = th::pal(ui.ctx());
+    let resp = ui.interact(rect, ui.scope_id().with("status-help"), Sense::click());
+    let hover = th::fade(
+        ui.ctx(),
+        resp.id.with("hover"),
+        resp.hovered(),
+        tok::MOTION_FAST,
+    );
+    let r = th::control_radius();
+    let p = ui.painter();
+    if hover > 0.0 {
+        p.rect_filled(
+            rect,
+            CornerRadius::same(r),
+            th::alpha(pal.hover, (255.0 * hover) as u8),
+        );
+    }
+    let fg = th::lerp(pal.text_secondary, pal.text_primary, hover);
+    crate::icons::paint_at(p, Icon::Help, rect.center(), 16.0, fg);
+    if dot {
+        widgets::update_dot(p, rect.center() + vec2(7.0, -7.0));
+    }
+    let name = if dot {
+        format!(
+            "{}, {}",
+            t("Help and tours"),
+            t("new tours, or one to finish")
+        )
+    } else {
+        t("Help and tours").to_string()
+    };
+    th::accessible(ui, &resp, rect, r, egui::Role::Button, &name, None);
+    let tip = if th::os() == th::Os::Mac {
+        t("Help and tours (⌘?)")
+    } else {
+        t("Help and tours (F1)")
+    };
+    crate::tour_ui::TourAnchor::tour_anchor(
+        resp.on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand),
+        crate::tour_ui::Anchor::StatusHelpButton,
+    )
 }
 
 /// The 32 × 32 "Show keyboard shortcuts" button at the right end of the status bar; `on` while
@@ -1277,8 +1332,8 @@ impl ShelfApp {
         }
     }
 
-    /// The status bar under everything. Returns where the keyboard button goes.
-    pub(crate) fn status_bar(&mut self, ui: &mut Ui) -> Rect {
+    /// The status bar under everything. Returns where the Help and keyboard buttons go.
+    pub(crate) fn status_bar(&mut self, ui: &mut Ui) -> (Rect, Rect) {
         let pal = th::pal(ui.ctx());
         let practising = self.practising();
         let model = {
@@ -1302,7 +1357,7 @@ impl ShelfApp {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
         }
-        let mut button = Rect::NOTHING;
+        let mut buttons = (Rect::NOTHING, Rect::NOTHING);
         egui::Panel::bottom("status")
             .exact_size(tok::STATUS_H)
             .frame(egui::Frame::new().fill(pal.sidebar).inner_margin(Margin {
@@ -1319,9 +1374,10 @@ impl ShelfApp {
                     r.top() + 0.5 / ppp,
                     Stroke::new(1.0 / ppp, pal.border_subtle),
                 );
-                button = status_contents(ui, &model).button;
+                let out = status_contents(ui, &model);
+                buttons = (out.help, out.button);
             });
-        button
+        buttons
     }
 
     /// The shortcut strip over `content`: while ⌘ / Ctrl is held past the hold delay (when that
@@ -1470,20 +1526,32 @@ impl ShelfApp {
     }
 }
 
-impl ShellState {
-    /// The keyboard button of the status bar, drawn after the screens so Tab reaches it last.
-    pub(crate) fn status_keyboard_button(&mut self, ui: &mut Ui, rect: Rect) {
-        if !rect.is_positive() {
+impl ShelfApp {
+    /// The status bar's Help and keyboard buttons, drawn after the screens so Tab reaches them
+    /// last: Help (which opens Settings → Help), then the keyboard button.
+    pub(crate) fn status_buttons(&mut self, ui: &mut Ui, (help, keyboard): (Rect, Rect)) {
+        if help.is_positive() {
+            let dot = self.help_dot();
+            let clicked = ui
+                .scope_builder(UiBuilder::new().max_rect(help), |ui| {
+                    help_button(ui, help, dot).clicked()
+                })
+                .inner;
+            if clicked {
+                self.open_help();
+            }
+        }
+        if !keyboard.is_positive() {
             return;
         }
-        let on = self.strip_on;
+        let on = self.shell.strip_on;
         let clicked = ui
-            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                status_button(ui, rect, on).clicked()
+            .scope_builder(UiBuilder::new().max_rect(keyboard), |ui| {
+                status_button(ui, keyboard, on).clicked()
             })
             .inner;
         if clicked {
-            self.strip_on = !self.strip_on;
+            self.shell.strip_on = !self.shell.strip_on;
         }
     }
 }
@@ -1631,7 +1699,7 @@ mod tests {
             s.iter()
                 .filter(|e| matches!(e.target, NavTarget::Section(_)))
                 .count(),
-            10
+            11
         );
         assert!(
             !s.iter()
