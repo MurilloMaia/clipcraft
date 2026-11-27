@@ -257,6 +257,8 @@ pass, and how to render screenshots of any screen without touching your own data
 ([docs/testing.md](docs/testing.md)). Everyone taking part is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
+For a map of the code (modules, data flow, threads, persistence), see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Security
 
 Please do not report security problems in public issues. See [SECURITY.md](SECURITY.md) for

@@ -1,0 +1,269 @@
+# Architecture
+
+This page is a map of ClipCraft for new contributors: what lives where, how a copy travels
+from the clipboard to the screen and to disk, and where to start for common changes. It
+describes the shape of the code, not every detail; the module comments (`//!` at the top of
+each file) go deeper. If something here no longer matches the code, the code wins, and a fix
+to this page is welcome.
+
+ClipCraft is one binary crate (Rust 2024, MSRV 1.95) built on
+[eframe/egui](https://github.com/emilk/egui) 0.37. There is no web view, no server and no
+async runtime: one UI thread, a few plain background threads, and one shared `Store`.
+
+## Bird's-eye view
+
+```
+          system clipboard                   global shortcuts, tray menu
+                 │                                       │
+                 ▼                                       ▼
+  ┌──────────────────────────┐   Arc<Mutex<Store>>   ┌──────────────────────────────┐
+  │ monitor.rs               │ ─────────────────────▶│ app.rs: ShelfApp (UI thread)  │
+  │ "clipboard-watch" thread │      writes, then     │ frame loop, screens, pop-up   │
+  │ polls every 500 ms       │   ctx.request_repaint │ reads the store every frame   │
+  └──────────────────────────┘                       └──────────────────────────────┘
+                 │                                       │
+                 └────────────── Store::save() ──────────┘
+                                     │
+          ┌──────────────────────────┼───────────────────────────┐
+          ▼                          ▼                           ▼
+   history.db (SQLite, db.rs)   *.json, images/*.png      OS secure store (secrets.rs)
+                                                          values of named secrets only
+```
+
+## Module map
+
+All modules sit directly under `src/` (see `main.rs` for the list; `i18n_check.rs` is a test
+module of `i18n`).
+
+**Start-up and the frame loop**
+
+| Module | What it does |
+| --- | --- |
+| `main.rs` | Reads `--screenshot <file.png>` and `--hidden`, builds the window and starts `ShelfApp`. |
+| `app.rs` | `ShelfApp`, the `eframe::App`: UI state for every screen, the frame loop (`logic` and `ui`), global shortcuts, tray and window commands, periodic saving, and the `CLIPCRAFT_*` screenshot hooks read in `ShelfApp::new`. |
+| `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip. |
+| `views.rs` | The undo toast, the Clear dialog, the demo data used by `--screenshot` and tests, small drawing helpers. |
+
+**Data**
+
+| Module | What it does |
+| --- | --- |
+| `store.rs` | The data model (`Store`, `Clip`, `Folder`, `Settings`), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`) and saving (`Store::save`). |
+| `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
+| `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
+| `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
+| `importer.rs` | Clipy import (settings and exported snippets) and backups. |
+| `search.rs` | Search modes (exact, fuzzy, pattern, mixed) and match ranges for highlighting. |
+| `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
+
+**Screens**
+
+| Module | What it does |
+| --- | --- |
+| `detail.rs` | The detail panel shared by History and the pop-up. |
+| `popup.rs` | The quick pop-up: the same window turned into a small borderless list. |
+| `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs. |
+| `settings_ui.rs`, `about_ui.rs` | The ten Settings sections; About includes the update check UI. |
+| `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
+| `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
+| `toast.rs` | Success, info and error messages at the bottom of the window. |
+
+**Look and feel**
+
+| Module | What it does |
+| --- | --- |
+| `theme.rs` | The Slate design tokens, six colour themes and six accents (`Pal`, `palette_for`), egui style (`apply_style`), motion, contrast helpers and the headless accessibility test helpers (`a11y_check`). |
+| `widgets.rs` | One function per Slate component (buttons, chips, rows, inputs, switches, segmented controls...), plus the components gallery. |
+| `icons.rs`, `app_icon.rs`, `fonts.rs` | Painter-drawn line icons, the app icon at any size, and the bundled Inter font (monospace stays egui's own). |
+| `keys.rs`, `shortcuts.rs` | The list of keyboard shortcuts (strip and Settings page) and the one place that records a new shortcut. |
+
+**Languages**
+
+| Module | What it does |
+| --- | --- |
+| `i18n.rs` | `t("…")`, `tf`, `tn`: English source text, swapped for the current language. |
+| `i18n_pt.rs` | The Portuguese (Brazil) table. |
+| `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has a Portuguese entry, and every entry is still used. |
+
+**Operating system**
+
+| Module | What it does |
+| --- | --- |
+| `platform.rs` | Per-system calls: show and hide the window so focus returns to the previous app, which app is in front, clipboard marks (transient, confidential, remote), paste permission, launch at login, cursor and screen geometry. `#[cfg]` blocks for macOS, Windows and Linux. |
+| `x11_front.rs` | Linux only: the active window from `_NET_ACTIVE_WINDOW`. |
+| `tray.rs` | Menu-bar / system-tray icon and its menu. |
+| `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
+| `update.rs` | The "is there a newer ClipCraft?" check. |
+
+## The main data flow
+
+1. **Watch.** `monitor::spawn` starts the `clipboard-watch` thread. Every 500 ms it reads the
+   clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`). If the
+   hash differs from `Store::last_seen`, it is a new copy. Whatever is on the clipboard at
+   start-up counts as already seen.
+2. **Decide.** Under the store lock, the watcher checks whether to skip the copy: saving
+   paused, an excluded app in front (`platform::frontmost_app`), or a copy marked transient or
+   from another device (`platform::clipboard_marks`). It also records "Last copy" for the
+   status bar.
+3. **Add.** `Store::add_text_marked` applies the text rules (ignore patterns, a copy of a saved
+   secret shows only its name, duplicates follow the duplicate settings) and runs `detect_sensitive`. Card
+   numbers, passwords and API keys become temporary items with an expiry time.
+   `Store::add_image` writes the picture to `images/<id>.png` straight away. Either call marks
+   the store dirty (`touch`), and the watcher calls `ctx.request_repaint()`.
+4. **Expire.** Each loop also runs `Store::expire`, removes temporary items whose time is up,
+   and clears the system clipboard if it still holds an expired secret. This runs on the
+   watcher thread so it works while the window is hidden.
+5. **Draw.** `ShelfApp` locks the store when it draws a screen and reads it directly. Each screen
+   is an `impl ShelfApp` block in its own module.
+6. **Save.** The UI thread saves every 2 seconds when the store is dirty. The watcher also
+   saves a dirty store on each pass, because a hidden window doesn't draw frames.
+   `before_quit` saves on exit. `Store::save` syncs history rows
+   to `history.db` and writes the JSON files (see below).
+
+Pasting goes the other way. The UI writes the chosen item to the clipboard and sets
+`Store::last_seen` to its hash (`ShelfApp::set_clipboard_text`), so the watcher doesn't
+record it as a new copy. Then it hides the window if set to (`platform::hide`) and, if allowed, `monitor::paste_into_front_app` presses ⌘V / Ctrl+V 350 ms later.
+
+## Threads and locking
+
+| Thread | Started by | Touches the store |
+| --- | --- | --- |
+| UI (main) | eframe | Every frame, and for every user action. |
+| `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
+| `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
+| short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
+
+Global shortcut and tray events arrive on callbacks that only push an id into a small
+`Arc<Mutex<Vec<_>>>` (`pending_hotkeys`, `pending_tray`) and request a repaint. The UI thread
+handles them in its next frame.
+
+The `Store` is shared as `Arc<Mutex<Store>>` (`std::sync::Mutex`). Locks are meant to be
+short and scoped. Known problems are tracked openly:
+
+- **Poisoning ([#126](https://github.com/MurilloMaia/clipcraft/issues/126)).** Almost every
+  call site uses `.lock().unwrap()`. A panic while the lock is held, for example on the watcher thread,
+  poisons the mutex, and every later lock panics too, including the save on quit.
+- **Slow work under the lock (also #126).** The watcher saves to disk, writes images and reads
+  or clears the clipboard while it holds the store lock, so a slow disk can stall a frame.
+- **`ShelfApp` is a god object ([#125](https://github.com/MurilloMaia/clipcraft/issues/125)).**
+  One struct holds the state of every screen, and `app.rs` is the largest file. The plan is to
+  move state into per-screen structs, one group per pull request.
+
+The background for both is in [docs/reviews/code-review-2026-11.md](docs/reviews/code-review-2026-11.md)
+(findings H1 and H2).
+
+## Persistence and the data files
+
+The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwise
+`ClipCraft` in the system data directory (`dirs::data_dir`). The README lists the
+[files and folders](README.md#data-and-configuration).
+
+- **`history.db`.** The history in SQLite (`rusqlite` with bundled SQLite, WAL journal). Each
+  item is a row with a `rank` for its place in the list. `HistoryDb::sync` remembers a hash of
+  each row as last written, so a new copy writes one row instead of the whole history. An older
+  `history.json` is moved into the database once and kept as `history.json.migrated`. If the
+  database can't be opened, the store falls back to `history.json`.
+- **`snippets.json`, `settings.json`, `secrets.json`.** Pretty JSON, written to a `.tmp` file
+  and then renamed over the old one. A file that is present but can't be parsed is kept aside
+  as `<name>.unreadable-<time>`, so it isn't replaced by defaults on the next save.
+- **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
+  read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
+  versions.
+- **Never written:** temporary (sensitive) items, and secret values.
+
+## The secrets boundary
+
+A named secret is split in two:
+
+- **The value** goes only to the OS secure store, through `secrets::Vault::System` (the
+  `keyring` crate, service name `ClipCraft`, one entry per secret id). It is read only when you
+  copy or reveal that secret.
+- **The metadata** (`SecretMeta`: id, name, dates, use count and a fingerprint) is stored in
+  `secrets.json`. The fingerprint is a hash keyed with the random `fingerprint.key`, created
+  with owner-only permissions, so the history can recognise a copy of a secret and show 🔒 and
+  its name. Opening the app never touches the Keychain.
+
+`Vault::Memory` keeps values in memory instead. `--screenshot` runs and tests use it, so they
+never read or write the real Keychain. Copying a secret (`ShelfApp::use_secret`) never adds it
+to the history, and, when "clear the clipboard" is on, schedules a wipe
+(`Store::clipboard_wipes`) that the watcher carries out after the temporary time.
+
+## The update check
+
+`update.rs` (#74). If Settings → Privacy & secrets → "Check for updates automatically" is on, `update-schedule` wakes up regularly after
+a start-up delay and checks once a day (`update::due`). "Check for updates" in About or the tray
+starts one check right away. A check is one HTTPS GET with `ureq` (native TLS on macOS and
+Windows, rustls on Linux) to this repository's GitHub Releases API. It has a 10 s timeout and
+sends no personal data. The User-Agent is only the app name, version and system. A 404 means
+"nothing published yet". Other failures show only after a check you asked for, and never as a
+pop-up. Only this repository's release pages can be opened (`update::is_release_page`).
+`--screenshot` runs never check; `CLIPCRAFT_UPDATE=…` fakes each state instead. Downloading and
+installing is planned in #75.
+
+## Languages (i18n)
+
+The source text is English. Any visible string goes through `t("…")` (or `tf` with arguments,
+`tn` for counts), which looks it up in `i18n_pt::PT` for Portuguese and falls back to English.
+The app's own widgets call `t` for you. "Match system" reads the OS language with
+`sys-locale`. The current language is a global atomic; in tests it is thread-local, so parallel
+tests don't affect each other. `i18n_check.rs` fails the build's tests if a visible English
+literal has no Portuguese entry, or if an entry is no longer used. Details:
+[CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-portuguese).
+
+## Theme and design system
+
+The interface is the "Slate" design. [docs/specs/slate.md](docs/specs/slate.md) is the
+implementation spec: tokens, components, and the settings migration. The frames and contrast
+tables are in [docs/wireframes/](docs/wireframes/README.md).
+
+- `theme.rs` holds the tokens. Screens get colours by role from `Pal` (`window`,
+  `text_primary`, `accent_fill`, …) and never hard-code them. `palette_for` builds the palette
+  for the chosen theme and accent; `apply_style` sets egui's own style.
+- `docs/wireframes/tools/tokens.py` is the source of the colour values. The test
+  `rust_tokens_equal_tokens_py` keeps `theme.rs` equal to it.
+- `widgets.rs` has one function per component. `CLIPCRAFT_GALLERY=1` draws every component in
+  every state.
+
+## Testing strategy
+
+`cargo test --locked` runs everything. There are no dev-dependencies and no `tests/` folder:
+tests are `#[cfg(test)]` modules next to the code. (`examples/` holds two developer tools,
+not tests.)
+
+- **Unit tests** for the store (adding, expiring, duplicates, loading broken or old files,
+  migration to SQLite), search, the sensitive-text detector, shortcuts, the update logic and
+  more. Every test that touches disk uses its own temporary folder (`Store::load_from(dir)`)
+  and never the real data folder or Keychain.
+- **Headless egui tests.** `theme::a11y_check::context()` creates an `egui::Context` with
+  AccessKit on. Tests run frames of a single widget or of the whole `ShelfApp` (the `test_app`
+  helper in `app.rs`, on the demo data) without a window or GPU, then check the AccessKit tree.
+  They cover screen-reader names, tab order, the focus ring, rows that never read a value
+  aloud, and no overlap on narrow windows, at every interface size and in both languages.
+- **Contrast and parity tests.** Every text and control colour pair meets WCAG AA in all six
+  themes (`theme::contrast_tests`, `widgets::component_colours_reach_contrast`). The Rust
+  tokens match `tokens.py`. Every visible string has a translation (`i18n_check`). Settings
+  files from older versions still load.
+- **Screenshot hooks.** `--screenshot <file.png>` draws any screen, dialog or state from demo
+  data into a PNG and exits. It never takes focus, never touches real data and never starts
+  the watcher, shortcuts or update check. The `CLIPCRAFT_*` variables that choose the screen
+  are listed in [docs/testing.md](docs/testing.md). Use it to compare a UI change before and
+  after.
+- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs rustfmt, clippy with
+  `-D warnings`, build and tests on macOS, Windows and Linux, `cargo deny`, and an MSRV
+  check. A real-X11 test runs under Xvfb. The packaging workflow starts each installer once
+  with `--screenshot`.
+
+## Where to start
+
+| You want to… | Look at |
+| --- | --- |
+| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a Portuguese entry in `i18n_pt.rs`, and a load test for older files. |
+| Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
+| Change sensitive-text detection | `store::detect_sensitive` and its tests. |
+| Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
+| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
+| Work on a screen | Its module (`snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`); shared chrome is in `shell.rs`. |
+| Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
+| Add a screenshot hook | `ShelfApp::new` in `app.rs` (only read when `--screenshot` is set), and document it in [docs/testing.md](docs/testing.md). |
+| Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
+| Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |
