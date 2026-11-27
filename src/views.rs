@@ -49,6 +49,7 @@ impl Media {
         tex
     }
 
+    /// A history item's or snippet's picture, at most 640 pixels across (made the first time).
     pub(crate) fn texture(
         &mut self,
         ctx: &egui::Context,

@@ -1,14 +1,20 @@
-//! The application: [`ShelfApp`], the `eframe::App` that owns the window, and what every
+//! The application: [`ShelfApp`], the `eframe::App` that owns the window, and the glue every
 //! screen shares.
 //!
-//! [`ShelfApp`] holds the UI state of the whole app (tab, selection, search, dialogs, the pop-up,
-//! shortcut recording) and the [`Store`] behind an `Arc<Mutex<_>>`, shared with the clipboard
-//! watcher (`monitor`) and the update check (`update`). Each screen adds its own
-//! `impl ShelfApp` block in its module (`views`, `detail`, `popup`, `snippets_ui`,
-//! `secrets_ui`, `settings_ui`, `about_ui`, `onboarding`, `shell`, ...); this file has the
-//! frame loop ([`eframe::App::ui`] and `logic`), global shortcuts, the tray and window
-//! commands, saving, and the review-only `CLIPCRAFT_*` hooks read by [`ShelfApp::new`] for
-//! `--screenshot` runs.
+//! [`ShelfApp`] owns the [`Store`] behind an `Arc<Mutex<_>>` (shared with the clipboard
+//! watcher, `monitor`, and the update check, `update`) and one state struct per screen or
+//! concern, each defined next to the code that draws it: [`HistoryState`] in `history_ui`,
+//! `SnippetsState`, `SecretsState`, `SettingsState`, `PopupState`, `HotkeysState`,
+//! `RecorderState`, `ToastState`, `Dialogs`, `WindowState`, `ShellState`, `Media`, `Queries`,
+//! `CheckRun` and [`ClipboardState`]. ARCHITECTURE.md ("State and screens") explains the
+//! pattern.
+//!
+//! This file has [`ShelfApp::new`], the frame loop ([`eframe::App::logic`] and
+//! [`eframe::App::ui`]), and what several screens do the same way: using an item ([`Pick`],
+//! [`How`]), deleting with "Undo", clearing the history, masking shown values, the keys that
+//! work on every screen, and saving on quit.
+//!
+//! [`HistoryState`]: crate::history_ui::HistoryState
 
 use crate::history_ui::history_search_id;
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
@@ -30,6 +36,7 @@ pub(crate) struct ClipboardState {
     pub(crate) paste_blocked: bool,
 }
 
+/// The screens of the full window, in the sidebar's order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Tab {
     History,
@@ -153,43 +160,40 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
     how
 }
 
+/// The whole app: the store, and the state of each screen and concern. The fields are the
+/// state structs, each defined (with its fields' meaning) in the module that draws it.
 pub struct ShelfApp {
+    /// The data, shared with the clipboard watcher, the save thread and the update check.
     pub(crate) store: Arc<Mutex<Store>>,
+    /// The screen shown in the full window.
     pub(crate) tab: Tab,
+    /// `--screenshot <file.png>`: this is a check-picture run, and the picture goes there.
     pub(crate) screenshot: Option<PathBuf>,
+    /// When the last save was asked for (egui seconds).
     pub(crate) last_save: f64,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
-    /// The History screen's state.
+
+    // One state per screen.
     pub(crate) history: crate::history_ui::HistoryState,
-    /// The Snippets screen's state.
     pub(crate) snippets: crate::snippets_ui::SnippetsState,
-    /// The Secrets screen's state.
     pub(crate) secrets: crate::secrets_ui::SecretsState,
-    /// The Settings screen's state.
     pub(crate) settings: crate::settings_ui::SettingsState,
-    /// The quick pop-up's state.
     pub(crate) popup: crate::popup::PopupState,
-    /// Global shortcuts: what is registered, and presses not handled yet.
-    pub(crate) hotkeys: crate::hotkeys::HotkeysState,
-    /// Recording a shortcut: which box is waiting for keys, and what it caught.
-    pub(crate) recorder: crate::shortcuts::RecorderState,
-    /// The message at the bottom of the window, and the "Undo" offered after a deletion.
+
+    // What the screens share.
     pub(crate) toasts: crate::toast::ToastState,
-    /// The dialogs drawn over the whole window, while open.
     pub(crate) dialogs: crate::views::Dialogs,
-    /// The window and the tray: what was last sent to the system, and the tray icon.
-    pub(crate) window: crate::window::WindowState,
-    /// The shell around the screens: the sidebar's form, the shortcut strip, and where the screen drawn this frame put its list.
     pub(crate) shell: crate::shell::ShellState,
-    /// Pictures handed to egui: history and snippet pictures, and app icons.
     pub(crate) media: crate::views::Media,
-    /// The searches in use: the mode from Settings, and each search text compiled once.
     pub(crate) queries: crate::search::Queries,
-    /// A --screenshot run's progress, and the hooks it keeps applying.
-    pub(crate) shot: crate::screenshot::CheckRun,
-    /// The system clipboard, and whether ClipCraft may paste into other apps.
     pub(crate) clipboard: ClipboardState,
+
+    // The system around the window.
+    pub(crate) hotkeys: crate::hotkeys::HotkeysState,
+    pub(crate) recorder: crate::shortcuts::RecorderState,
+    pub(crate) window: crate::window::WindowState,
+    pub(crate) shot: crate::screenshot::CheckRun,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
