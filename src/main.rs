@@ -25,6 +25,8 @@ mod hooks;
 mod hotkeys;
 mod i18n;
 mod i18n_pt;
+#[cfg(test)]
+mod icon_render;
 mod icons;
 mod importer;
 mod keys;

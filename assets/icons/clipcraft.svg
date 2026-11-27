@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ClipCraft app icon: master artwork (64 px and up, and the scalable Linux icon).
+
+  1024 x 1024 canvas, macOS grid: an 824 px continuous-corner body (a superellipse, n = 5)
+  centred with a 100 px margin, and a soft drop shadow below it. Colours are Slate tokens
+  (docs/specs/slate.md section 2.5): accent blue #7DB0FF / #1F5FD0 / #1B55BD, ink #14181F /
+  #262A33, paper #FFFFFF / #F1F3F7, selected #DCE8FB, text #9DA6B5.
+
+  The small sizes have their own hand-tuned files (clipcraft-16/20/22/24/32.svg).
+  examples/make_icons.rs renders every file; scripts/make-icons.sh writes assets/icons/.
+  The shadow sits between the two marker comments so make_icons can drop it for the tight
+  Windows variant. Keep the markers.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="body" d="M924 512 L924 635 L923 675 L922 703 L921 726 L919 746 L917 763 L914 779 L911 793 L908 805 L904 817 L899 828 L895 838 L889 847 L884 855 L877 863 L871 871 L863 877 L855 884 L847 889 L838 895 L828 899 L817 904 L805 908 L793 911 L779 914 L763 917 L746 919 L726 921 L703 922 L675 923 L635 924 L512 924 L389 924 L349 923 L321 922 L298 921 L278 919 L261 917 L245 914 L231 911 L219 908 L207 904 L196 899 L186 895 L177 889 L169 884 L161 877 L153 871 L147 863 L140 855 L135 847 L129 838 L125 828 L120 817 L116 805 L113 793 L110 779 L107 763 L105 746 L103 726 L102 703 L101 675 L100 635 L100 512 L100 389 L101 349 L102 321 L103 298 L105 278 L107 261 L110 245 L113 231 L116 219 L120 207 L125 196 L129 186 L135 177 L140 169 L147 161 L153 153 L161 147 L169 140 L177 135 L186 129 L196 125 L207 120 L219 116 L231 113 L245 110 L261 107 L278 105 L298 103 L321 102 L349 101 L389 100 L512 100 L635 100 L675 101 L703 102 L726 103 L746 105 L763 107 L779 110 L793 113 L805 116 L817 120 L828 125 L838 129 L847 135 L855 140 L863 147 L871 153 L877 161 L884 169 L889 177 L895 186 L899 196 L904 207 L908 219 L911 231 L914 245 L917 261 L919 278 L921 298 L922 321 L923 349 L924 389Z"/>
+    <clipPath id="inside"><use href="#body"/></clipPath>
+
+    <!-- The blue glass body: lit from above. -->
+    <linearGradient id="tile" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DB0FF"/>
+      <stop offset="0.4" stop-color="#1F5FD0"/>
+      <stop offset="1" stop-color="#1B55BD"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="512" cy="40" r="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Specular rim: bright along the top edge, a faint bounce along the bottom. -->
+    <linearGradient id="rim" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="0.75" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.3"/>
+    </linearGradient>
+
+    <linearGradient id="paper" x1="0" y1="250" x2="0" y2="830" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F1F3F7"/>
+    </linearGradient>
+    <linearGradient id="clip" x1="0" y1="190" x2="0" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#262A33"/>
+      <stop offset="1" stop-color="#14181F"/>
+    </linearGradient>
+
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="lift" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <!-- shadow -->
+  <use href="#body" transform="translate(0 12)" fill="#000000" fill-opacity="0.3" filter="url(#drop)"/>
+  <!-- /shadow -->
+
+  <!-- Body -->
+  <use href="#body" fill="url(#tile)"/>
+  <g clip-path="url(#inside)">
+    <rect x="100" y="100" width="824" height="460" fill="url(#sheen)"/>
+    <!-- The board's shadow on the glass. -->
+    <rect x="262" y="276" width="500" height="580" rx="72" fill="#0B1626" fill-opacity="0.35" filter="url(#lift)"/>
+  </g>
+  <use href="#body" fill="none" stroke="url(#rim)" stroke-width="8" clip-path="url(#inside)"/>
+
+  <!-- The clipboard: a white board with ClipCraft's list on it. -->
+  <rect x="262" y="250" width="500" height="580" rx="72" fill="url(#paper)"/>
+  <rect x="263.5" y="251.5" width="497" height="577" rx="70.5" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+
+  <!-- The picked row: Slate's selected fill and selection bar. -->
+  <rect x="302" y="356" width="420" height="112" rx="28" fill="#DCE8FB"/>
+  <rect x="326" y="382" width="22" height="60" rx="11" fill="#1F5FD0"/>
+  <rect x="376" y="396" width="270" height="32" rx="16" fill="#1B55BD"/>
+  <!-- Two more rows of history. -->
+  <rect x="376" y="530" width="300" height="32" rx="16" fill="#9DA6B5"/>
+  <rect x="376" y="636" width="210" height="32" rx="16" fill="#9DA6B5"/>
+
+  <!-- The clip. -->
+  <rect x="382" y="190" width="260" height="124" rx="48" fill="url(#clip)"/>
+  <rect x="402" y="200" width="220" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.22"/>
+  <rect x="472" y="236" width="80" height="28" rx="14" fill="#7DB0FF"/>
+</svg>

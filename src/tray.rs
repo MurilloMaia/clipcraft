@@ -590,8 +590,8 @@ fn template_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::Bad
 #[cfg(not(target_os = "macos"))]
 fn color_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     if style == TrayIconStyle::Clipboard {
-        let icon = crate::views::window_icon();
-        return tray_icon::Icon::from_rgba(icon.rgba, icon.width, icon.height);
+        let icon = crate::app_icon::tray();
+        return tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size);
     }
     let n = 32usize;
     let mask = glyph(style, n);

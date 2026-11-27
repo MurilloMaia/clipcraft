@@ -110,6 +110,11 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "NSAccessibility", "block2"] }
 block2 = "0.6"
 
+# Only examples/make_icons.rs and the icon tests: renders assets/icons/*.svg (pure Rust, so
+# the icons come out the same on every system).
+[dev-dependencies]
+resvg = { version = "0.50.0", default-features = false }
+
 # Installers: `cargo packager` (https://github.com/crabnebula-dev/cargo-packager).
 # scripts/package-macos.sh wraps it on macOS to add signing, notarization and the .dmg.
 [package.metadata.packager]
@@ -140,6 +145,8 @@ installer-icon = "assets/icons/clipcraft.ico"
 [package.metadata.packager.deb]
 package-name = "clipcraft"
 section = "utils"
+# The PNGs in `icons` go to hicolor/<n>x<n>/apps/ on their own; the scalable icon needs this.
+files = { "assets/icons/clipcraft.svg" = "usr/share/icons/hicolor/scalable/apps/clipcraft.svg" }
 depends = [
     "libdbus-1-3",
     "libxkbcommon0",
@@ -168,6 +175,8 @@ libs = [
     "libwayland-cursor.so.0",
     "libwayland-egl.so.1",
 ]
+# The scalable icon, as in the .deb.
+files = { "assets/icons/clipcraft.svg" = "usr/share/icons/hicolor/scalable/apps/clipcraft.svg" }
 
 [profile.release]
 opt-level = 3
