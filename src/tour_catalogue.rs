@@ -166,8 +166,7 @@ static WELCOME_STEPS: [Step; 6] = [
     // W6
     Step {
         key: "help",
-        // The status bar's Help button comes with the hub (T5, #157): until then the anchor
-        // isn't drawn and the card sits in the middle (§5.2's fallback).
+        // The status bar's Help button, which opens the hub (Settings → Help).
         anchor: &[Anchor::StatusHelpButton],
         place: Side::Above,
         copy: |c| {
@@ -190,6 +189,7 @@ static WELCOME_STEPS: [Step; 6] = [
                 find.to_string()
             };
             StepCopy::new(t("Help is always here"), &body)
+                .finish(t("See all tours"), CardAction::OpenHub)
         },
         setup: |app, ctx| app.welcome_base(ctx, false),
         ..Step::BLANK
@@ -411,8 +411,7 @@ mod tests {
     /// §9.4 test 1, for `welcome`: every step's anchor is drawn at 1100 × 680 and 760 × 480 (the
     /// pop-up step in the pop-up, with and without its preview), in English and Portuguese, at
     /// interface sizes 1.0 and 1.3; the card is inside the window and off the anchor (unless
-    /// docked and compact). The Help button W6 points at comes with the hub (T5): until then W6
-    /// must fall back to a centred card.
+    /// docked and compact). W6 points at the status bar's Help button.
     #[test]
     fn every_welcome_step_anchor_is_drawn() {
         let mut bad = Vec::new();
@@ -465,12 +464,6 @@ mod tests {
                             let hit = anchors
                                 .iter()
                                 .find_map(|a| last_hit(&ctx, a.resolve(target)));
-                            if s.key == "help" && !crate::tours::HELP_HUB {
-                                if hit.is_some() || placement.is_some_and(|p| p.side.is_some()) {
-                                    bad.push(format!("{tag}: expected the centred fallback"));
-                                }
-                                continue;
-                            }
                             let Some(h) = hit else {
                                 bad.push(format!("{tag}: none of {anchors:?} drawn"));
                                 continue;
@@ -997,13 +990,10 @@ mod tests {
             );
             assert_eq!(app.practising(), tour);
         }
-        // Until the hub exists, the sheet doesn't offer it.
+        // With the hub there (T5), the sheet offers it.
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
         app.dialogs.open_welcome();
-        assert_eq!(
-            app.dialogs.welcome.as_ref().unwrap().offer_tour,
-            crate::tours::HELP_HUB
-        );
+        assert!(app.dialogs.welcome.as_ref().unwrap().offer_tour);
     }
 }

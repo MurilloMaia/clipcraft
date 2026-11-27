@@ -66,11 +66,13 @@ pub enum Section {
     Shortcuts,
     Privacy,
     Advanced,
+    /// Tours and other help (docs/specs/tours.md §3.7), just before About.
+    Help,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
@@ -80,6 +82,7 @@ impl Section {
         Section::Shortcuts,
         Section::Privacy,
         Section::Advanced,
+        Section::Help,
         Section::About,
     ];
 
@@ -115,6 +118,7 @@ impl Section {
             Section::Shortcuts => crate::i18n::t("Shortcuts"),
             Section::Privacy => crate::i18n::t("Privacy & secrets"),
             Section::Advanced => crate::i18n::t("Advanced"),
+            Section::Help => crate::i18n::t("Help"),
             Section::About => crate::i18n::t("About"),
         }
     }
@@ -131,6 +135,7 @@ impl Section {
             Section::Shortcuts => Icon::Keyboard,
             Section::Privacy => Icon::Shield,
             Section::Advanced => Icon::Wrench,
+            Section::Help => Icon::Help,
             Section::About => Icon::Info,
         }
     }
@@ -1682,7 +1687,14 @@ impl ShelfApp {
                     &format!("{} {}", th::sc("⌥⌘", "↑"), th::sc("⌥⌘", "↓")),
                 );
                 ui.add_space(4.0);
-                self.practice_settings_banner(ui);
+                if self.settings.section == Section::Help {
+                    self.help_practice_banner(ui);
+                } else {
+                    self.practice_settings_banner(ui);
+                }
+                // A tour Help's buttons start, once the section is drawn (starting one enters
+                // or leaves practice mode, which swaps the store this frame reads).
+                let mut start = None;
                 let out = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -1704,9 +1716,13 @@ impl ShelfApp {
                                     (st, before)
                                 };
                                 // Read-only in practice mode (docs/specs/tours.md §4.3): every
-                                // section draws disabled, and nothing is written back. (Help's
-                                // tour buttons, T5, will stay enabled and use the real store.)
+                                // section but Help draws disabled, and nothing is written back.
+                                // Help reads and writes tour progress in the real store itself
+                                // (`help_section`), never `st`, and its tour buttons stay on.
                                 let practising = self.practising();
+                                if self.settings.section == Section::Help {
+                                    start = self.help_section(ui, ctx);
+                                }
                                 ui.add_enabled_ui(!practising, |ui| match self.settings.section {
                                     Section::General => self.general(ui, &mut st),
                                     Section::Appearance => appearance(ui, &mut st),
@@ -1723,6 +1739,7 @@ impl ShelfApp {
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
                                     Section::Privacy => self.privacy(ui, &mut st),
                                     Section::Advanced => self.advanced(ui, &mut st),
+                                    Section::Help => {}
                                     Section::About => self.about(ui, ctx),
                                 });
                                 // Room at the end while the shortcut strip covers the bottom (spec §5.3).
@@ -1748,6 +1765,9 @@ impl ShelfApp {
                             });
                     });
                 th::bottom_fade(ui, &out);
+                if let Some((tour, step)) = start {
+                    self.start_tour(ctx, tour, step.as_deref());
+                }
             });
     }
 

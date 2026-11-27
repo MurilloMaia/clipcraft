@@ -984,7 +984,7 @@ impl eframe::App for ShelfApp {
         // and the shortcut strip over the content.
         let mode = self.sidebar_mode(&ctx);
         self.shell.rail = mode == crate::shell::SidebarMode::Rail;
-        let keyboard_button = self.status_bar(ui);
+        let status_buttons = self.status_bar(ui);
         self.sidebar(ui, mode);
         self.practice_banner(ui);
         let content = ui.available_rect_before_wrap();
@@ -995,7 +995,7 @@ impl eframe::App for ShelfApp {
             Tab::Secrets => self.secrets_tab(ui, &ctx),
             Tab::Settings => self.settings_tab(ui, &ctx),
         }
-        self.shell.status_keyboard_button(ui, keyboard_button);
+        self.status_buttons(ui, status_buttons);
         self.shortcut_strip(&ctx, content);
         self.draw_toast(&ctx);
         self.draw_undo(&ctx);
@@ -1092,6 +1092,9 @@ impl ShelfApp {
         }
         if clear {
             self.request_clear(ctx);
+        }
+        if crate::keys::take_help_key(ctx) {
+            self.open_help();
         }
     }
 

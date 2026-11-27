@@ -410,10 +410,24 @@ impl ShelfApp {
     /// tour at that step (a 1-based number or the step's key; the first by default), after
     /// every earlier step's setup, and CLIPCRAFT_TOUR_PHASE=waiting|done|shown shows the step
     /// in that phase (`done`: as if its event had come; `shown`: after Show me).
+    ///
+    /// CLIPCRAFT_TOURS=<key>=done,<key>=skipped,<key>=<n>,<key>=new,<key>=updated seeds the
+    /// hub's states first (`help_ui::seed`), and CLIPCRAFT_OPEN_TOUR=hub opens Settings → Help.
     fn tour_hooks(&mut self, ctx: &egui::Context) {
+        if let Some(spec) = crate::hooks::var("CLIPCRAFT_TOURS") {
+            let mut s = self.real_store().lock_or_recover();
+            let now = crate::store::now_secs();
+            for bad in crate::help_ui::seed(&mut s.settings.tours, &spec, now) {
+                eprintln!("CLIPCRAFT_TOURS: can't read \"{bad}\"");
+            }
+        }
         let Some(value) = crate::hooks::var("CLIPCRAFT_OPEN_TOUR") else {
             return;
         };
+        if value.trim() == "hub" {
+            self.open_help();
+            return;
+        }
         let (key, step) = match value.split_once(':') {
             Some((k, s)) => (k.trim(), Some(s.trim())),
             None => (value.trim(), None),

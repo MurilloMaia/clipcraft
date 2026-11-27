@@ -57,8 +57,9 @@ pub struct Welcome {
     message: Option<Result<String, importer::ImportError>>,
     /// Which page shows (UI state only, never stored). "Show the welcome again" opens page 1.
     page: usize,
-    /// The last page offers the welcome tour ("Show me around", tours spec §3.2). Off until the
-    /// Help hub exists (`tours::HELP_HUB`).
+    /// The last page offers the welcome tour ("Show me around", tours spec §3.2), whose last
+    /// step points at the Help hub's button. On; the tests turn it off to check the sheet
+    /// without it.
     pub(crate) offer_tour: bool,
 }
 
@@ -70,7 +71,7 @@ impl Welcome {
             import_settings: false,
             message: None,
             page: 0,
-            offer_tour: crate::tours::HELP_HUB,
+            offer_tour: true,
         }
     }
 

@@ -1258,6 +1258,12 @@ impl ShelfApp {
         {
             self.toggle_saving(ctx, true);
         }
+        if out.action == Some(CardAction::OpenHub) {
+            // As Done would: the tour ends (and practice mode with it), then the hub opens.
+            self.tour_input(ctx, Input::Next, true);
+            self.open_help();
+            return;
+        }
         if out.restart {
             self.start_tour(ctx, tour, None);
         } else if let Some(input) = out.input {
@@ -1582,6 +1588,29 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                 // is compact (in the same row, so a compact card stays short), the primary on
                 // the right.
                 ui.add_space(4.0);
+                // A second button once done (W6's "See all tours"): beside the primary when the
+                // row has room, else on a row of its own above it (Portuguese is longer).
+                let finish = v.copy.finish.as_ref().filter(|_| !waiting);
+                let row_w = |finish: &str| {
+                    let primary = if last { "Done" } else { "Next" };
+                    let back = if v.step > 0 {
+                        w::button_width(ui, "Back") + 8.0
+                    } else {
+                        0.0
+                    };
+                    back + w::button_width(ui, finish) + 8.0 + w::button_width(ui, primary)
+                };
+                let finish_apart = finish.is_some_and(|(label, _)| row_w(label) > inner_w);
+                if let Some((label, action)) = finish.filter(|_| finish_apart) {
+                    let layout = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.allocate_ui_with_layout(vec2(inner_w, tok::CONTROL_H), layout, |ui| {
+                        let r = w::button(ui, Kind::Secondary, label);
+                        out.ids.push(r.id);
+                        if r.clicked() {
+                            out.action = Some(*action);
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let left = if waiting && v.kind != StepKind::Look {
@@ -1624,6 +1653,15 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         out.primary = Some(r.id);
                         if r.clicked() {
                             out.input = Some(input);
+                        }
+                        // Left of the primary; drawn after it (right to left), so Tab reaches
+                        // it after the primary.
+                        if let Some((label, action)) = finish.filter(|_| !finish_apart) {
+                            let s = w::button(ui, Kind::Secondary, label);
+                            out.ids.push(s.id);
+                            if s.clicked() {
+                                out.action = Some(*action);
+                            }
                         }
                     });
                 });
