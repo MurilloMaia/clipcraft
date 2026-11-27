@@ -793,10 +793,18 @@ mod tests {
         st.set_progress(&WELCOME, Progress::Done, 1);
         let raw = serde_json::json!({"progress": {"state": "from-the-future"}});
         st.records.insert("sync".into(), Slot::Raw(raw.clone()));
+        // A later build's tour (or a removed one), readable but not this build's: kept too.
+        let later: crate::tours::TourRecord = serde_json::from_value(
+            serde_json::json!({"progress": {"state": "done"}, "rev": 2, "at": 5}),
+        )
+        .unwrap();
+        st.records
+            .insert("later-tour".into(), Slot::Known(later.clone()));
         assert!(st.has_progress());
         assert!(st.reset_progress());
         assert_eq!(st.progress(TourId::Welcome), Progress::NotStarted);
         assert_eq!(st.records.get("sync"), Some(&Slot::Raw(raw)));
+        assert_eq!(st.records.get("later-tour"), Some(&Slot::Known(later)));
         assert!(!st.has_progress());
         assert!(!st.reset_progress(), "nothing left to reset");
     }

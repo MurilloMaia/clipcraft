@@ -1173,16 +1173,24 @@ impl ToursState {
     /// The hub's "Reset tour progress…" (§3.7): every tour this build knows is not started
     /// again, its ignored offers forgotten too. A record this build couldn't read (a later
     /// build's) is kept as written, since what it says isn't known here. Offers, `start_rev`
-    /// and `announced_rev` stay. True when something was reset.
+    /// and `announced_rev` stay, and so does the record of a tour this build doesn't have (a
+    /// later build's, or a removed one, §8.3). True when something was reset.
     pub fn reset_progress(&mut self) -> bool {
         let before = self.records.len();
-        self.records.retain(|_, slot| matches!(slot, Slot::Raw(_)));
+        self.records
+            .retain(|key, slot| !Self::resettable(key, slot));
         self.records.len() != before
     }
 
     /// Is there any progress for "Reset tour progress…" to reset?
     pub fn has_progress(&self) -> bool {
-        self.records.values().any(|s| matches!(s, Slot::Known(_)))
+        self.records.iter().any(|(k, s)| Self::resettable(k, s))
+    }
+
+    /// Does "Reset tour progress…" forget this record? Only a readable one of a tour this
+    /// build knows.
+    fn resettable(key: &str, slot: &Slot) -> bool {
+        matches!(slot, Slot::Known(_)) && TourId::from_key(key).is_some()
     }
 
     /// Was `tour` rewritten since it was finished or skipped (the hub's "Updated")? Such a tour
