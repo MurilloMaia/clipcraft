@@ -411,11 +411,15 @@ impl ShelfApp {
         };
         // Disk use is measured every few seconds, not every frame.
         let now = ctx.input(|i| i.time);
-        if self.about_disk.is_none_or(|(at, _)| now - at > 3.0) {
+        if self
+            .settings
+            .about_disk
+            .is_none_or(|(at, _)| now - at > 3.0)
+        {
             let bytes = data_dir.as_deref().map(disk_usage).unwrap_or(0);
-            self.about_disk = Some((now, bytes));
+            self.settings.about_disk = Some((now, bytes));
         }
-        let disk = self.about_disk.map(|(_, b)| b).unwrap_or(0);
+        let disk = self.settings.about_disk.map(|(_, b)| b).unwrap_or(0);
 
         // ---------------------------------------------------------------- who
         ui.add_space(12.0);
@@ -734,7 +738,7 @@ impl ShelfApp {
                 }
             }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Keyboard), "Keyboard shortcuts").clicked() {
-                self.settings_section = crate::settings_ui::Section::Shortcuts;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
             }
             if w::button(ui, Kind::Secondary, "Show the welcome again").clicked() {
                 self.open_welcome();

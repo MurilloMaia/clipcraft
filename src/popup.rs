@@ -1013,7 +1013,7 @@ impl ShelfApp {
             }
             Some(Ask::AllShortcuts) => {
                 self.tab = crate::app::Tab::Settings;
-                self.settings_section = crate::settings_ui::Section::Shortcuts;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
                 self.show_full(ctx);
                 return;
             }

@@ -133,7 +133,7 @@ impl ShelfApp {
             platform::force_paste_blocked();
             self.paste_blocked = true;
         }
-        self.settings_section = crate::settings_ui::Section::from_name(
+        self.settings.section = crate::settings_ui::Section::from_name(
             crate::hooks::var("CLIPCRAFT_START_TAB")
                 .as_deref()
                 .and_then(|t| t.strip_prefix("settings:"))

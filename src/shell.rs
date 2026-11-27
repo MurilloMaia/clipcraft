@@ -1110,7 +1110,7 @@ impl ShelfApp {
             filter: self.history.filter,
             snip_all: self.snippets.all,
             sel_folder: self.snippets.sel_folder,
-            section: self.settings_section,
+            section: self.settings.section,
         }
     }
 
@@ -1122,7 +1122,7 @@ impl ShelfApp {
         self.history.filter = sel.filter;
         self.snippets.all = sel.snip_all;
         self.snippets.sel_folder = sel.sel_folder;
-        self.settings_section = sel.section;
+        self.settings.section = sel.section;
         if fx.focus_search {
             self.history.focus_search = true;
         }
@@ -1171,7 +1171,7 @@ impl ShelfApp {
                 .sel_folder
                 .or_else(|| s.folders.first().map(|f| f.id)),
             secrets: s.secrets.len(),
-            section: self.settings_section,
+            section: self.settings.section,
             update,
         }
     }

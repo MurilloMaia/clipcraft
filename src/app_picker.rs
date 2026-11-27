@@ -216,7 +216,7 @@ impl ShelfApp {
             let apps = scan();
             *f2.lock_or_recover() = Some(apps);
         });
-        self.app_picker = Some(AppPicker {
+        self.settings.app_picker = Some(AppPicker {
             found,
             search: String::new(),
             chosen: HashSet::new(),
@@ -311,7 +311,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn app_picker_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut pk) = self.app_picker.take() else {
+        let Some(mut pk) = self.settings.app_picker.take() else {
             return;
         };
         let (recent, excluded) = {
@@ -485,7 +485,7 @@ impl ShelfApp {
             if pk.found.lock_or_recover().is_none() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
-            self.app_picker = Some(pk);
+            self.settings.app_picker = Some(pk);
         }
     }
 }

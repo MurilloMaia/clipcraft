@@ -113,7 +113,7 @@ impl ShelfApp {
                         self.check_for_updates(ctx);
                     }
                     self.tab = Tab::Settings;
-                    self.settings_section = crate::settings_ui::Section::About;
+                    self.settings.section = crate::settings_ui::Section::About;
                     self.show_full(ctx);
                 }
                 Action::IgnoreNext => {

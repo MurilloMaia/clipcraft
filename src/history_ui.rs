@@ -886,7 +886,7 @@ impl ShelfApp {
             .action
             {
                 self.tab = Tab::Settings;
-                self.settings_section = crate::settings_ui::Section::Shortcuts;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
             }
             true
         } else if let Some(e) = self.tray_error.clone() {
@@ -901,7 +901,7 @@ impl ShelfApp {
             .action
             {
                 self.tab = Tab::Settings;
-                self.settings_section = crate::settings_ui::Section::Menu;
+                self.settings.section = crate::settings_ui::Section::Menu;
             }
             true
         } else {

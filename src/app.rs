@@ -154,11 +154,6 @@ pub struct ShelfApp {
     pub(crate) hotkey_error: Option<String>,
     /// Which shortcut is waiting for keys to be pressed.
     pub(crate) recording: Option<RecKey>,
-    pub(crate) settings_section: crate::settings_ui::Section,
-    pub(crate) login_error: Option<String>,
-    pub(crate) exclude_sel: Option<usize>,
-    pub(crate) exclude_new: String,
-    pub(crate) pattern_new: String,
     pub(crate) pending_hotkeys: Arc<Mutex<Vec<u32>>>,
     pub(crate) screenshot: Option<PathBuf>,
     pub(crate) frames: u32,
@@ -180,8 +175,6 @@ pub struct ShelfApp {
     pub(crate) paste_blocked: bool,
     /// The selection moved with the keyboard: scroll it into view this frame.
     pub(crate) scroll_to_sel: bool,
-    /// The "Choose apps" window for the Exclude list, when open.
-    pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<TextureHandle>>,
     pub(crate) icon_budget: usize,
@@ -209,8 +202,6 @@ pub struct ShelfApp {
     pub(crate) hotkeys_suspended: bool,
     /// The box that is recording was drawn this frame.
     pub(crate) rec_alive: bool,
-    /// About page: (when measured, bytes on disk).
-    pub(crate) about_disk: Option<(f64, u64)>,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: crate::shortcuts::Manual,
     /// The minimum window size last sent (points), see `min_inner_size`.
@@ -244,6 +235,8 @@ pub struct ShelfApp {
     pub(crate) snippets: crate::snippets_ui::SnippetsState,
     /// The Secrets screen's state.
     pub(crate) secrets: crate::secrets_ui::SecretsState,
+    /// The Settings screen's state.
+    pub(crate) settings: crate::settings_ui::SettingsState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -324,11 +317,6 @@ impl ShelfApp {
             hotkeys: None,
             hotkey_error: None,
             recording: None,
-            settings_section: crate::settings_ui::Section::General,
-            login_error: None,
-            exclude_sel: None,
-            exclude_new: String::new(),
-            pattern_new: String::new(),
             pending_hotkeys: Arc::new(Mutex::new(Vec::new())),
             screenshot: screenshot.clone(),
             frames: 0,
@@ -345,7 +333,6 @@ impl ShelfApp {
             asked_permission: false,
             paste_blocked: false,
             scroll_to_sel: false,
-            app_picker: None,
             app_icons: HashMap::new(),
             icon_budget: 0,
             popup: None,
@@ -361,7 +348,6 @@ impl ShelfApp {
             recorded: None,
             hotkeys_suspended: false,
             rec_alive: false,
-            about_disk: None,
             manual: crate::shortcuts::Manual::default(),
             min_size_sent: None,
             close_hint: false,
@@ -380,6 +366,7 @@ impl ShelfApp {
             history: Default::default(),
             snippets: Default::default(),
             secrets: Default::default(),
+            settings: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -1099,7 +1086,7 @@ impl ShelfApp {
         if self.recording.is_some()
             || self.confirm_clear
             || self.secrets.dialog.is_some()
-            || self.app_picker.is_some()
+            || self.settings.app_picker.is_some()
         {
             return ListKeys::default();
         }
@@ -1163,7 +1150,7 @@ impl ShelfApp {
             self.history.focus_search = true;
         }
         if (up || down) && self.tab == Tab::Settings {
-            self.settings_section = self.settings_section.step(if up { -1 } else { 1 });
+            self.settings.section = self.settings.section.step(if up { -1 } else { 1 });
         }
         if pause {
             self.toggle_saving(ctx, true);
@@ -1177,7 +1164,7 @@ impl ShelfApp {
     pub(crate) fn dialog_open(&self) -> bool {
         self.confirm_clear
             || self.secrets.dialog.is_some()
-            || self.app_picker.is_some()
+            || self.settings.app_picker.is_some()
             || self.welcome.is_some()
             || self.reset_dialog.is_some()
             || self.close_hint
@@ -1418,7 +1405,7 @@ pub(crate) mod tests {
                     for &(tab, section) in &screens {
                         app.tab = tab;
                         if let Some(sec) = section {
-                            app.settings_section = sec;
+                            app.settings.section = sec;
                         }
                         let size = vec2(w, h);
                         let mut nodes = Vec::new();

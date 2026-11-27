@@ -710,7 +710,7 @@ impl ShelfApp {
         self.applied_theme = None;
         self.applied_look = None;
         self.apply_hotkeys();
-        self.settings_section = crate::settings_ui::Section::General;
+        self.settings.section = crate::settings_ui::Section::General;
         self.toast(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {
             self.open_welcome();

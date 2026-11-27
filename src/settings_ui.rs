@@ -23,6 +23,38 @@ use eframe::egui::{
     self, Align, CornerRadius, Layout, Margin, RichText, Sense, Stroke, pos2, vec2,
 };
 
+/// The Settings screen's state.
+pub(crate) struct SettingsState {
+    /// The section shown.
+    pub(crate) section: Section,
+    /// "Start ClipCraft when I log in" couldn't be changed: the sentence to show.
+    pub(crate) login_error: Option<String>,
+    /// The selected row of the Exclude list.
+    pub(crate) exclude_sel: Option<usize>,
+    /// The app being typed into the Exclude list.
+    pub(crate) exclude_new: String,
+    /// The "Advanced pattern" being typed (ignore text matching it).
+    pub(crate) pattern_new: String,
+    /// The "Choose apps" window for the Exclude list, when open.
+    pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
+    /// About page: (when measured, bytes on disk).
+    pub(crate) about_disk: Option<(f64, u64)>,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            section: crate::settings_ui::Section::General,
+            login_error: None,
+            exclude_sel: None,
+            exclude_new: String::new(),
+            pattern_new: String::new(),
+            app_picker: None,
+            about_disk: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
     General,
@@ -1539,7 +1571,7 @@ impl ShelfApp {
         };
         drop(s);
         if let Some(c) = change {
-            self.settings_section = Section::General;
+            self.settings.section = Section::General;
             ctx.data_mut(|d| d.insert_temp(lowering_id(), c));
         }
     }
@@ -1634,11 +1666,11 @@ impl ShelfApp {
                 let title = ui
                     .horizontal(|ui| {
                         let r = ui.label(
-                            RichText::new(self.settings_section.title())
+                            RichText::new(self.settings.section.title())
                                 .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
                                 .color(pal.text_primary),
                         );
-                        if self.settings_section == Section::Privacy {
+                        if self.settings.section == Section::Privacy {
                             w::badge(ui, t("NEW"), w::BadgeKind::New);
                         }
                         r
@@ -1670,12 +1702,12 @@ impl ShelfApp {
                                     let before = serde_json::to_string(&st).unwrap_or_default();
                                     (st, before)
                                 };
-                                match self.settings_section {
+                                match self.settings.section {
                                     Section::General => self.general(ui, &mut st),
                                     Section::Appearance => appearance(ui, &mut st),
                                     Section::Popup => {
                                         if popup_settings(ui, &mut st) {
-                                            self.settings_section = Section::Shortcuts;
+                                            self.settings.section = Section::Shortcuts;
                                         }
                                     }
                                     Section::Menu => menu(ui, &mut st, self.tray_error.as_deref()),
@@ -1748,12 +1780,15 @@ impl ShelfApp {
             match platform::set_launch_at_login(login) {
                 Ok(()) => {
                     st.launch_at_login = login;
-                    self.login_error = None;
+                    self.settings.login_error = None;
                 }
-                Err(e) => self.login_error = Some(tf("Couldn't change it: {}", &[&e.to_string()])),
+                Err(e) => {
+                    self.settings.login_error =
+                        Some(tf("Couldn't change it: {}", &[&e.to_string()]));
+                }
             }
         }
-        if let Some(e) = &self.login_error {
+        if let Some(e) = &self.settings.login_error {
             w::status(ui, StatusKind::Danger, e);
         }
         checkbox(
@@ -1994,10 +2029,10 @@ impl ShelfApp {
                     }
                     for (i, a) in st.excluded_apps.iter().enumerate() {
                         // Icon and name only (the id shows on hover).
-                        let on = self.exclude_sel == Some(i);
+                        let on = self.settings.exclude_sel == Some(i);
                         let icon = self.app_icon(ui.ctx(), &a.path);
                         if Self::picker_row(ui, a, icon, on, false).clicked() {
-                            self.exclude_sel = Some(i);
+                            self.settings.exclude_sel = Some(i);
                         }
                     }
                 });
@@ -2008,7 +2043,7 @@ impl ShelfApp {
                     self.open_app_picker();
                 }
                 if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked()
-                    && let Some(i) = self.exclude_sel.take()
+                    && let Some(i) = self.settings.exclude_sel.take()
                     && i < st.excluded_apps.len()
                 {
                     st.excluded_apps.remove(i);
@@ -2046,13 +2081,13 @@ impl ShelfApp {
                 ui.horizontal(|ui| {
                     let r = text_field(
                         ui,
-                        &mut self.exclude_new,
+                        &mut self.settings.exclude_new,
                         t("App name"),
                         220.0,
                         false,
                         false,
                     );
-                    let valid = !self.exclude_new.trim().is_empty();
+                    let valid = !self.settings.exclude_new.trim().is_empty();
                     let add = ui
                         .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
                         .inner
@@ -2062,10 +2097,10 @@ impl ShelfApp {
                             && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if add {
                         st.excluded_apps.push(AppRef {
-                            name: self.exclude_new.trim().to_string(),
+                            name: self.settings.exclude_new.trim().to_string(),
                             ..Default::default()
                         });
-                        self.exclude_new.clear();
+                        self.settings.exclude_new.clear();
                     }
                 });
             });
@@ -2164,12 +2199,12 @@ impl ShelfApp {
             if let Some(i) = remove {
                 st.ignore_patterns.remove(i);
             }
-            let typed = !self.pattern_new.trim().is_empty();
-            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
+            let typed = !self.settings.pattern_new.trim().is_empty();
+            let valid = typed && regex::Regex::new(self.settings.pattern_new.trim()).is_ok();
             ui.horizontal(|ui| {
                 let r = text_field(
                     ui,
-                    &mut self.pattern_new,
+                    &mut self.settings.pattern_new,
                     t("a pattern, like ^\\d{6}$"),
                     240.0,
                     typed && !valid,
@@ -2181,8 +2216,9 @@ impl ShelfApp {
                     .clicked()
                     || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if add {
-                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
-                    self.pattern_new.clear();
+                    st.ignore_patterns
+                        .push(self.settings.pattern_new.trim().to_string());
+                    self.settings.pattern_new.clear();
                 }
             });
             if typed && !valid {
