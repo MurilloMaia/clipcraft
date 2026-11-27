@@ -2253,7 +2253,7 @@ mod tests {
             app.store.lock_or_recover().snippet(sn.id).is_none(),
             "the question's button deletes it"
         );
-        assert!(app.undo.is_some(), "and Undo is offered");
+        assert!(app.toasts.undo.is_some(), "and Undo is offered");
         app.undo_delete(&ctx);
         let s = app.store.lock_or_recover();
         let (back_folder, back) = s.snippet(sn.id).expect("Undo brings it back");

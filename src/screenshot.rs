@@ -249,7 +249,7 @@ impl ShelfApp {
         let now = ctx.input(|i| i.time);
         for kind in which.split(',') {
             match kind {
-                "undo" if self.undo.is_none() && self.frames > 2 => {
+                "undo" if self.toasts.undo.is_none() && self.frames > 2 => {
                     let id = self
                         .store
                         .lock_or_recover()
@@ -263,11 +263,11 @@ impl ShelfApp {
                     self.demo_toast = Some(which.replace("undo", "undone"));
                 }
                 "undone" => {
-                    if let Some(u) = &mut self.undo {
+                    if let Some(u) = &mut self.toasts.undo {
                         u.until = now + 3600.0;
                     }
                 }
-                "success" | "info" | "error" if self.toast.is_none() => {
+                "success" | "info" | "error" if self.toasts.current.is_none() => {
                     match kind {
                         "success" => self.toast(ctx, crate::i18n::t("Copied")),
                         "info" => {
@@ -279,7 +279,7 @@ impl ShelfApp {
                             Some("The operation couldn't be completed (os error 35)".into()),
                         ),
                     }
-                    if let Some(t) = &mut self.toast {
+                    if let Some(t) = &mut self.toasts.current {
                         t.until = now + 3600.0;
                     }
                 }

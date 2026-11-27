@@ -152,7 +152,6 @@ pub struct ShelfApp {
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
-    pub(crate) toast: Option<crate::toast::Toast>,
     /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
     /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
@@ -179,8 +178,6 @@ pub struct ShelfApp {
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
-    /// The last deleted history item or snippet, while "Undo" is offered.
-    pub(crate) undo: Option<crate::undo::Undo>,
     /// The minimum window size last sent (points), see `min_inner_size`.
     pub(crate) min_size_sent: Option<egui::Vec2>,
     /// "ClipCraft is still running", shown the first time the window is closed.
@@ -200,12 +197,6 @@ pub struct ShelfApp {
     /// The list column of the screen drawn this frame (History's), where toasts are centred;
     /// None: the whole content area (spec §4.13).
     pub(crate) toast_column: Option<egui::Rect>,
-    /// Data files that couldn't be read at start (and so are never saved over this session):
-    /// said once, in an error toast on the first frame drawn (worded then, in the language
-    /// the window shows).
-    pub(crate) unreadable_note: bool,
-    /// The store's `save_error` has been shown in a toast (once per run of failed saves).
-    pub(crate) save_error_shown: bool,
     /// The History screen's state.
     pub(crate) history: crate::history_ui::HistoryState,
     /// The Snippets screen's state.
@@ -220,6 +211,8 @@ pub struct ShelfApp {
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
     /// Recording a shortcut: which box is waiting for keys, and what it caught.
     pub(crate) recorder: crate::shortcuts::RecorderState,
+    /// The message at the bottom of the window, and the "Undo" offered after a deletion.
+    pub(crate) toasts: crate::toast::ToastState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -301,7 +294,6 @@ impl ShelfApp {
             frames: 0,
             shot_requested: false,
             last_save: 0.0,
-            toast: None,
             applied_theme: None,
             confirm_clear: false,
             confirm_set_aside: None,
@@ -319,7 +311,6 @@ impl ShelfApp {
             applied_look: None,
             welcome: None,
             reset_dialog: None,
-            undo: None,
             min_size_sent: None,
             close_hint: false,
             updates: Default::default(),
@@ -332,8 +323,6 @@ impl ShelfApp {
             content_left: 0.0,
             rail: false,
             toast_column: None,
-            unreadable_note: true,
-            save_error_shown: false,
             history: Default::default(),
             snippets: Default::default(),
             secrets: Default::default(),
@@ -341,6 +330,7 @@ impl ShelfApp {
             popup: Default::default(),
             hotkeys: Default::default(),
             recorder: Default::default(),
+            toasts: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -400,7 +390,7 @@ impl ShelfApp {
     /// Clear the history (and the system clipboard too, if Settings says so).
     pub(crate) fn clear_history(&mut self, keep_pinned: bool) {
         // "This can't be undone": a deletion from just before can't come back either.
-        self.undo = None;
+        self.toasts.undo = None;
         let wipe = {
             let mut s = self.store.lock_or_recover();
             s.clear(keep_pinned);
@@ -471,14 +461,15 @@ impl ShelfApp {
             ctx.input(|i| i.time),
             &self.store.lock_or_recover(),
         );
-        self.undo = Some(undo);
+        self.toasts.undo = Some(undo);
         // The undo toast takes the place of whatever toast was showing.
-        self.toast = None;
+        self.toasts.current = None;
     }
 
     /// Is "Undo" still offered? Not after its 5 s, and never once the history was cleared.
     pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
-        self.undo
+        self.toasts
+            .undo
             .as_ref()
             .is_some_and(|u| self.undo_open_for(u, ctx))
     }
@@ -489,7 +480,9 @@ impl ShelfApp {
 
     /// Bring the last deleted item or snippet back, as it was.
     pub(crate) fn undo_delete(&mut self, ctx: &egui::Context) {
-        let Some(u) = self.undo.take() else { return };
+        let Some(u) = self.toasts.undo.take() else {
+            return;
+        };
         if !self.undo_open_for(&u, ctx) {
             return;
         }
@@ -944,7 +937,7 @@ impl eframe::App for ShelfApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // Once, when the window is first drawn (not while it starts hidden in the tray).
-        if std::mem::take(&mut self.unreadable_note) {
+        if std::mem::take(&mut self.toasts.unreadable_note) {
             let note = {
                 let s = self.store.lock_or_recover();
                 unreadable_note(&s.unreadable, s.newer_history.as_deref())
@@ -1184,10 +1177,10 @@ pub(crate) mod tests {
         let ctx = egui::Context::default();
         let mut app = test_app(&ctx);
         app.note_save_error(&ctx);
-        assert!(app.toast.is_none(), "nothing failed");
+        assert!(app.toasts.current.is_none(), "nothing failed");
         app.store.lock_or_recover().save_error = Some("settings.json: Permission denied".into());
         app.note_save_error(&ctx);
-        let toast = app.toast.take().unwrap();
+        let toast = app.toasts.current.take().unwrap();
         assert_eq!(toast.kind, crate::toast::ToastKind::Error);
         assert_eq!(
             toast.msg,
@@ -1198,13 +1191,16 @@ pub(crate) mod tests {
             Some("settings.json: Permission denied")
         );
         app.note_save_error(&ctx);
-        assert!(app.toast.is_none(), "not again while it keeps failing");
+        assert!(
+            app.toasts.current.is_none(),
+            "not again while it keeps failing"
+        );
         app.store.lock_or_recover().save_error = None;
         app.note_save_error(&ctx);
         app.store.lock_or_recover().save_error = Some("snippets.json: No space left".into());
         app.note_save_error(&ctx);
         assert!(
-            app.toast.take().is_some(),
+            app.toasts.current.take().is_some(),
             "a new failure after a save worked"
         );
     }
@@ -1225,7 +1221,7 @@ pub(crate) mod tests {
             let done = crate::settings_ui::export_history(&app.store, &path);
             assert!(done.is_err());
             app.history_exported(&ctx, done);
-            let toast = app.toast.take().unwrap();
+            let toast = app.toasts.current.take().unwrap();
             assert_eq!(toast.kind, crate::toast::ToastKind::Error);
             assert_eq!(
                 toast.msg,
@@ -1238,7 +1234,7 @@ pub(crate) mod tests {
         let done = crate::settings_ui::export_history(&app.store, &path);
         assert!(done.is_ok());
         app.history_exported(&ctx, done);
-        assert!(app.toast.is_none());
+        assert!(app.toasts.current.is_none());
         let back: Vec<(String, String, bool)> =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(!back.is_empty(), "the sample history's text items");

@@ -13,12 +13,12 @@ impl ShelfApp {
     pub(crate) fn draw_undo(&mut self, ctx: &egui::Context) {
         use crate::theme::{self as th, Hint};
         let now = ctx.input(|i| i.time);
-        let Some(until) = self.undo.as_ref().map(|u| u.until) else {
+        let Some(until) = self.toasts.undo.as_ref().map(|u| u.until) else {
             return;
         };
         // Over, or the history was cleared since (by hand, periodically or by a reset).
         if !self.undo_open(ctx) {
-            self.undo = None;
+            self.toasts.undo = None;
             return;
         }
         // A newer message toast is showing in its place (⌘Z still undoes).

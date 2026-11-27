@@ -13,6 +13,31 @@ use crate::theme as th;
 use crate::widgets;
 use eframe::egui::{self, Align2, Pos2, Rect, pos2};
 
+/// The message at the bottom of the window, and the "Undo" offered after a deletion.
+pub(crate) struct ToastState {
+    /// The message showing, if any.
+    pub(crate) current: Option<Toast>,
+    /// The last deleted history item or snippet, while "Undo" is offered.
+    pub(crate) undo: Option<crate::undo::Undo>,
+    /// Data files that couldn't be read at start (and so are never saved over this session):
+    /// said once, in an error toast on the first frame drawn (worded then, in the language
+    /// the window shows).
+    pub(crate) unreadable_note: bool,
+    /// The store's `save_error` has been shown in a toast (once per run of failed saves).
+    pub(crate) save_error_shown: bool,
+}
+
+impl Default for ToastState {
+    fn default() -> Self {
+        Self {
+            current: None,
+            undo: None,
+            unreadable_note: true,
+            save_error_shown: false,
+        }
+    }
+}
+
 /// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13, §5.3).
 pub const TOAST_Y: f32 = -(th::tok::STATUS_H + 12.0);
 
@@ -147,8 +172,8 @@ impl ShelfApp {
     pub(crate) fn note_save_error(&mut self, ctx: &egui::Context) {
         let error = self.store.lock_or_recover().save_error.clone();
         match error {
-            Some(detail) if !self.save_error_shown => {
-                self.save_error_shown = true;
+            Some(detail) if !self.toasts.save_error_shown => {
+                self.toasts.save_error_shown = true;
                 self.toast_error(
                     ctx,
                     crate::i18n::t("Couldn't save your changes. ClipCraft will keep trying."),
@@ -156,7 +181,7 @@ impl ShelfApp {
                 );
             }
             Some(_) => {}
-            None => self.save_error_shown = false,
+            None => self.toasts.save_error_shown = false,
         }
     }
 
@@ -187,7 +212,7 @@ impl ShelfApp {
         msg: impl Into<String>,
         detail: Option<String>,
     ) {
-        self.toast = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
+        self.toasts.current = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
     }
 
     /// Where toasts go this frame: History's list column, else the content right of the sidebar.
@@ -205,11 +230,13 @@ impl ShelfApp {
     pub(crate) fn toast_front(&self, ctx: &egui::Context) -> Option<Front> {
         let now = ctx.input(|i| i.time);
         let message = self
-            .toast
+            .toasts
+            .current
             .as_ref()
             .filter(|t| now <= t.until)
             .map(|t| t.shown_at);
         let undo = self
+            .toasts
             .undo
             .as_ref()
             .filter(|u| now <= u.until)
@@ -222,12 +249,12 @@ impl ShelfApp {
         {
             self.toast_error(ctx, msg, None);
         }
-        let Some(toast) = self.toast.clone() else {
+        let Some(toast) = self.toasts.current.clone() else {
             return;
         };
         let now = ctx.input(|i| i.time);
         if now > toast.until {
-            self.toast = None;
+            self.toasts.current = None;
             return;
         }
         let pal = th::pal(ctx);
@@ -273,10 +300,10 @@ impl ShelfApp {
                 });
             });
         if close {
-            self.toast = None;
+            self.toasts.current = None;
         } else if error && area.response.contains_pointer() {
             // Kept while the pointer rests on it, so it can be read to the end.
-            if let Some(t) = &mut self.toast {
+            if let Some(t) = &mut self.toasts.current {
                 t.until = t.until.max(now + 1.0);
             }
         }

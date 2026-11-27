@@ -645,7 +645,7 @@ impl ShelfApp {
     /// Put things back as they were on first install, at the chosen level.
     pub(crate) fn factory_reset(&mut self, ctx: &egui::Context, level: ResetLevel) {
         // Nothing deleted before the reset comes back after it.
-        self.undo = None;
+        self.toasts.undo = None;
         let was_login;
         let mut vault_error = None;
         // Asks the system (Reduce motion), so it is done before taking the store's lock.
