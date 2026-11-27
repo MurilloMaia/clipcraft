@@ -143,7 +143,7 @@ impl ShelfApp {
         // Accessibility permission (the History banner, Settings → General and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
             platform::force_paste_blocked();
-            self.paste_blocked = true;
+            self.clipboard.paste_blocked = true;
         }
         self.settings.section = crate::settings_ui::Section::from_name(
             crate::hooks::var("CLIPCRAFT_START_TAB")

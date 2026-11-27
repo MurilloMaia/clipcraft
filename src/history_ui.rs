@@ -834,7 +834,7 @@ impl ShelfApp {
                 self.ask_set_history_aside();
             }
             true
-        } else if self.paste_blocked && !platform::can_paste() {
+        } else if self.clipboard.paste_blocked && !platform::can_paste() {
             let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
             // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
             if self.screenshot.is_some()

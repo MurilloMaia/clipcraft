@@ -19,6 +19,17 @@ use eframe::egui::{self, Key, Modifiers, TextureHandle, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+/// The system clipboard, and whether ClipCraft may paste into other apps.
+#[derive(Default)]
+pub(crate) struct ClipboardState {
+    /// The system clipboard (None in a `--screenshot` run, or if the system gave none).
+    pub(crate) system: Option<arboard::Clipboard>,
+    /// The system was asked once for the permission to paste (macOS Accessibility).
+    pub(crate) asked_permission: bool,
+    /// Pasting into another app was blocked by the system: the banners say how to allow it.
+    pub(crate) paste_blocked: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Tab {
     History,
@@ -144,12 +155,9 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
 
 pub struct ShelfApp {
     pub(crate) store: Arc<Mutex<Store>>,
-    pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
     pub(crate) screenshot: Option<PathBuf>,
     pub(crate) last_save: f64,
-    pub(crate) asked_permission: bool,
-    pub(crate) paste_blocked: bool,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
     /// The History screen's state.
@@ -180,6 +188,8 @@ pub struct ShelfApp {
     pub(crate) queries: crate::search::Queries,
     /// A --screenshot run's progress, and the hooks it keeps applying.
     pub(crate) shot: crate::screenshot::CheckRun,
+    /// The system clipboard, and whether ClipCraft may paste into other apps.
+    pub(crate) clipboard: ClipboardState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -254,12 +264,9 @@ impl ShelfApp {
 
         let mut app = Self {
             store: store.clone(),
-            clipboard: None,
             tab: Tab::History,
             screenshot: screenshot.clone(),
             last_save: 0.0,
-            asked_permission: false,
-            paste_blocked: false,
             updates: Default::default(),
             history: Default::default(),
             snippets: Default::default(),
@@ -283,6 +290,7 @@ impl ShelfApp {
                     .as_ref()
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             },
+            clipboard: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -310,7 +318,7 @@ impl ShelfApp {
 
         if screenshot.is_none() {
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
-            app.clipboard = arboard::Clipboard::new().ok();
+            app.clipboard.system = arboard::Clipboard::new().ok();
             // Saves are written on their own thread, with the store unlocked (#126).
             crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
             crate::monitor::spawn(store, ctx.clone());
@@ -349,7 +357,7 @@ impl ShelfApp {
             s.settings.clear_system_clipboard
         };
         if wipe {
-            if let Some(cb) = &mut self.clipboard {
+            if let Some(cb) = &mut self.clipboard.system {
                 let _ = cb.clear();
             }
             self.store.lock_or_recover().last_seen = 0;
@@ -552,7 +560,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn set_clipboard_text(&mut self, text: &str) -> bool {
-        let Some(cb) = &mut self.clipboard else {
+        let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
         };
         if cb.set_text(text.to_string()).is_ok() {
@@ -586,7 +594,7 @@ impl ShelfApp {
             }
             ClipData::Image { .. } => {
                 let mut ok = self.screenshot.is_some();
-                if let (Some(cb), Some(img)) = (&mut self.clipboard, img) {
+                if let (Some(cb), Some(img)) = (&mut self.clipboard.system, img) {
                     let data = arboard::ImageData {
                         width: img.0,
                         height: img.1,
@@ -692,7 +700,7 @@ impl ShelfApp {
         match image {
             Some((true, img)) => {
                 let mut ok = self.screenshot.is_some();
-                if let Some(cb) = &mut self.clipboard {
+                if let Some(cb) = &mut self.clipboard.system {
                     let data = arboard::ImageData {
                         width: img.0,
                         height: img.1,
@@ -721,7 +729,11 @@ impl ShelfApp {
     }
 
     pub(crate) fn use_snippet(&mut self, ctx: &egui::Context, content: &str, paste: bool) {
-        let current = self.clipboard.as_mut().and_then(|c| c.get_text().ok());
+        let current = self
+            .clipboard
+            .system
+            .as_mut()
+            .and_then(|c| c.get_text().ok());
         let text = store::expand_placeholders(content, current.as_deref());
         if self.set_clipboard_text(&text) {
             self.after_use(ctx, paste);
@@ -734,11 +746,11 @@ impl ShelfApp {
         let hide = self.store.lock_or_recover().settings.hide_after_use;
         if paste && self.screenshot.is_none() && !platform::can_paste() {
             // Without the system permission the key press would silently do nothing.
-            if !self.asked_permission {
-                self.asked_permission = true;
+            if !self.clipboard.asked_permission {
+                self.clipboard.asked_permission = true;
                 platform::ask_paste_permission();
             }
-            self.paste_blocked = true;
+            self.clipboard.paste_blocked = true;
             self.toast_error(
                 ctx,
                 crate::i18n::tf(
@@ -749,7 +761,7 @@ impl ShelfApp {
             );
             platform::show(ctx);
         } else if paste && self.screenshot.is_none() {
-            self.paste_blocked = false;
+            self.clipboard.paste_blocked = false;
             self.hide_window(ctx);
             crate::monitor::paste_into_front_app();
             self.toast(ctx, crate::i18n::t("Pasted"));
