@@ -103,6 +103,11 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "ClipCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(app::ShelfApp::new(cc, screenshot, start_hidden)))),
+        Box::new(move |cc| {
+            let mut app = app::ShelfApp::new(cc, screenshot, start_hidden);
+            // A real --screenshot run fails instead of hanging (#150); tests never arm it (#166).
+            app.arm_watchdog();
+            Ok(Box::new(app))
+        }),
     )
 }

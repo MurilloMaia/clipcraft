@@ -242,6 +242,16 @@ pub(crate) fn unreadable_note(
 }
 
 impl ShelfApp {
+    /// Starts the thread that fails a real `--screenshot` run instead of letting it hang if no
+    /// frame is left to notice the deadline (#150). Only `main` calls it, so the apps unit
+    /// tests build never get a thread that ends the test process after 35 s (#166).
+    pub(crate) fn arm_watchdog(&mut self) {
+        if self.screenshot.is_some() && !self.shot.watchdog_armed {
+            self.shot.watchdog_armed = true;
+            crate::screenshot::start_watchdog(std::sync::Arc::clone(&self.shot.finish));
+        }
+    }
+
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<PathBuf>,
@@ -294,10 +304,6 @@ impl ShelfApp {
             ),
             clipboard: Default::default(),
         };
-        // A --screenshot run fails instead of hanging if no frame is left to notice (#150).
-        if screenshot.is_some() {
-            crate::screenshot::start_watchdog(std::sync::Arc::clone(&app.shot.finish));
-        }
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
         if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
@@ -1084,6 +1090,16 @@ pub(crate) mod tests {
             Some(std::env::temp_dir().join("clipcraft-test-never-written.png")),
             false,
         )
+    }
+
+    /// #166: the app the tests build never arms the --screenshot watchdog, which would end the
+    /// whole test process 35 s later.
+    #[test]
+    fn test_app_does_not_arm_the_watchdog() {
+        let ctx = egui::Context::default();
+        let app = test_app(&ctx);
+        assert!(app.screenshot.is_some(), "test_app is a --screenshot app");
+        assert!(!app.shot.watchdog_armed);
     }
 
     /// #128: a failed save is said once, in an error toast with the system's words, and again
