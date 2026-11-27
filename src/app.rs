@@ -11,6 +11,7 @@
 //! `--screenshot` runs.
 
 use crate::history_ui::{Filter, history_search_id};
+use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
@@ -28,39 +29,6 @@ pub enum Tab {
     Snippets,
     Secrets,
     Settings,
-}
-
-/// Keys pressed for list navigation this frame.
-#[derive(Default)]
-pub struct ListKeys {
-    pub up: bool,
-    pub down: bool,
-    pub left: bool,
-    pub right: bool,
-    pub enter: bool,
-    /// ⌘/Ctrl+Enter: copy without pasting.
-    pub copy_only: bool,
-    /// ⌘/Ctrl+1–9.
-    pub quick: Option<usize>,
-    /// ⌘N new item, ⇧⌘N new folder, ⌘⌫ delete, ⌘I show, ⌘P pin.
-    pub new: bool,
-    pub new_folder: bool,
-    pub delete: bool,
-    pub show: bool,
-    pub pin: bool,
-}
-
-/// Move a selection one step through `ids` (clamped at the ends).
-pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
-    if ids.is_empty() {
-        return None;
-    }
-    let pos = current.and_then(|c| ids.iter().position(|x| *x == c));
-    let next = match pos {
-        None => 0,
-        Some(p) => (p as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize,
-    };
-    Some(ids[next])
 }
 
 /// The window is being closed while "keep running" is on: is this the first time? Marks it as
@@ -108,33 +76,6 @@ pub fn parse_size(v: &str) -> Option<[f32; 2]> {
 /// Has a value shown at `shown_at` been on screen for long enough?
 pub fn reveal_over(shown_at: f64, now: f64) -> bool {
     now - shown_at >= REVEAL_SECS
-}
-
-/// The keys for "Clear history…" inside the window and the pop-up: ⌥⌘⌫ on a Mac. Elsewhere
-/// Ctrl+Shift+Delete, because Ctrl+Alt+Backspace ends the whole session on X11 setups where the
-/// server's "zap" option is on (and the X server takes it before any app sees it).
-pub fn clear_keys() -> (Modifiers, Key) {
-    if cfg!(target_os = "macos") {
-        (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-    } else {
-        (Modifiers::SHIFT | Modifiers::COMMAND, Key::Delete)
-    }
-}
-
-/// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
-pub fn clear_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⌥⌘", "⌫")
-    } else {
-        crate::theme::sc("⇧⌘", "Delete")
-    }
-}
-
-/// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a
-/// text field: those keys edit text there. The search box with nothing in it is the exception,
-/// since it holds the focus whenever History is open and there is no text to edit.
-pub fn list_may_take_edit_keys(text_focused: bool, search_focused: bool, search: &str) -> bool {
-    !text_focused || (search_focused && search.is_empty())
 }
 
 /// What a global shortcut does.
@@ -2055,15 +1996,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn edit_keys_go_to_the_list_only_when_nothing_is_being_typed() {
-        assert!(list_may_take_edit_keys(false, false, ""));
-        assert!(list_may_take_edit_keys(true, true, ""));
-        assert!(!list_may_take_edit_keys(true, true, "abc"));
-        // Another field (a picture's name, say) is being edited.
-        assert!(!list_may_take_edit_keys(true, false, ""));
-    }
-
-    #[test]
     fn window_size_hook_reads_width_by_height() {
         assert_eq!(parse_size("760x480"), Some([760.0, 480.0]));
         assert_eq!(parse_size(" 900X600 "), Some([900.0, 600.0]));
@@ -2077,33 +2009,6 @@ pub(crate) mod tests {
         assert!(!reveal_over(100.0, 100.0));
         assert!(!reveal_over(100.0, 109.9));
         assert!(reveal_over(100.0, 110.0));
-    }
-
-    #[test]
-    fn clear_history_keys_avoid_the_x11_session_killer() {
-        let (m, k) = clear_keys();
-        if cfg!(target_os = "macos") {
-            assert_eq!(
-                (m, k),
-                (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-            );
-            assert_eq!(clear_keys_label(), "⌥⌘⌫");
-        } else {
-            // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
-            assert!(!(m.alt && m.command && k == Key::Backspace));
-            assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
-        }
-    }
-
-    #[test]
-    fn arrow_steps_stay_in_the_list() {
-        let ids = [10, 20, 30];
-        assert_eq!(step(&ids, None, 1), Some(10));
-        assert_eq!(step(&ids, Some(10), 1), Some(20));
-        assert_eq!(step(&ids, Some(30), 1), Some(30));
-        assert_eq!(step(&ids, Some(10), -1), Some(10));
-        assert_eq!(step(&ids, Some(99), -1), Some(10));
-        assert_eq!(step(&[], Some(1), 1), None);
     }
 
     /// #14: closing the window with "keep running" on said nothing. The first close now says

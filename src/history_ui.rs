@@ -2,7 +2,8 @@
 //! its rows, search box, banners and empty states, its keys, and what its rows and detail panel
 //! do to an item.
 
-use crate::app::{How, Pick, ShelfApp, Tab, list_may_take_edit_keys, use_menu};
+use crate::app::{How, Pick, ShelfApp, Tab, use_menu};
+use crate::keys::list_may_take_edit_keys;
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Sensitive, now_secs};
 use crate::sync::LockExt;
@@ -1325,8 +1326,8 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::step;
     use crate::app::tests::{app_frame, tab_key, test_app};
+    use crate::keys::step;
 
     #[test]
     fn visible_rows_finds_the_rows_in_a_band() {

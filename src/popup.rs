@@ -81,7 +81,7 @@ impl PopupKeys {
 /// before the box is drawn, so taking a key here keeps it from the text.
 pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
-    let (clear_mods, clear_key) = crate::app::clear_keys();
+    let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
     let delete = crate::history_ui::take_list_keys(
         ctx,
@@ -1795,7 +1795,7 @@ mod tests {
 
     #[test]
     fn clear_history_keys_are_not_taken_for_delete() {
-        let (mods, key) = crate::app::clear_keys();
+        let (mods, key) = crate::keys::clear_keys();
         let (k, _) = keys_for("", key, mods);
         assert!(k.clear && !k.delete);
     }

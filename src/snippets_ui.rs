@@ -4,9 +4,10 @@
 //! and "All snippets" — can have its own global shortcut that opens the quick pop-up with just
 //! those snippets; a single snippet can have one too.
 
-use crate::app::{HotAction, How, ListKeys, Pick, RecKey, ShelfApp, Tab};
+use crate::app::{HotAction, How, Pick, RecKey, ShelfApp, Tab};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
+use crate::keys::ListKeys;
 use crate::store::{Folder, Snippet};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
@@ -450,7 +451,7 @@ impl ShelfApp {
         }
         if keys.up || keys.down {
             self.sel_snippet =
-                crate::app::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
+                crate::keys::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
             self.scroll_to_sel = true;
         }
         let mut use_now: Option<(u64, How)> = None;
@@ -767,9 +768,9 @@ impl ShelfApp {
             }
         }
         if let Some(id) = delete_snippet {
-            let next = crate::app::step(&ids, Some(id), 1)
+            let next = crate::keys::step(&ids, Some(id), 1)
                 .filter(|x| *x != id)
-                .or_else(|| crate::app::step(&ids, Some(id), -1).filter(|x| *x != id));
+                .or_else(|| crate::keys::step(&ids, Some(id), -1).filter(|x| *x != id));
             self.delete_snippet(ctx, id);
             self.sel_snippet = next;
         }

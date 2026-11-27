@@ -434,7 +434,8 @@ impl ShelfApp {
             .map(|x| x.id)
             .collect();
         if keys.up || keys.down {
-            self.sel_secret = crate::app::step(&ids, self.sel_secret, if keys.up { -1 } else { 1 });
+            self.sel_secret =
+                crate::keys::step(&ids, self.sel_secret, if keys.up { -1 } else { 1 });
             self.revealed_secret = None;
             self.scroll_to_sel = true;
         }
