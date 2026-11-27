@@ -5,6 +5,7 @@ use crate::app::{How, Pick, ShelfApp, Tab};
 use crate::platform;
 use crate::store::{self, Store};
 use crate::sync::LockExt;
+use crate::tours::TourEvent;
 use eframe::egui;
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -243,6 +244,12 @@ impl ShelfApp {
             // acts on the real store (docs/specs/tours.md §4.3).
             if target.is_some() && self.practising() && !crate::practice::kept_in_practice(target) {
                 self.leave_practice_keeping_place();
+            }
+            // Before acting, as a tour step waiting for it sees it (tours spec §3.5).
+            match target {
+                Some(HotTarget::Action(a)) => self.tours.observe(TourEvent::HotkeyPressed(a)),
+                Some(HotTarget::Folder(_)) => self.tours.observe(TourEvent::FolderHotkey),
+                Some(HotTarget::Snippet(_)) | None => {}
             }
             let action = match target {
                 Some(HotTarget::Action(a)) => Some(a),

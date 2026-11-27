@@ -57,6 +57,9 @@ pub struct Welcome {
     message: Option<Result<String, importer::ImportError>>,
     /// Which page shows (UI state only, never stored). "Show the welcome again" opens page 1.
     page: usize,
+    /// The last page offers the welcome tour ("Show me around", tours spec §3.2). Off until the
+    /// Help hub exists (`tours::HELP_HUB`).
+    pub(crate) offer_tour: bool,
 }
 
 impl Welcome {
@@ -67,6 +70,7 @@ impl Welcome {
             import_settings: false,
             message: None,
             page: 0,
+            offer_tour: crate::tours::HELP_HUB,
         }
     }
 
@@ -111,7 +115,7 @@ impl Welcome {
 
     /// Open on a page by its number as the check pictures name it (1, 2, 3; on Windows and Linux,
     /// 2 is the last page).
-    fn go_to(&mut self, n: usize, mac: bool) {
+    pub(crate) fn go_to(&mut self, n: usize, mac: bool) {
         self.page = n.saturating_sub(1).min(WelcomePage::all(mac).len() - 1);
     }
 }
@@ -196,23 +200,42 @@ struct WelcomeFooter {
     dots: egui::Response,
     skip: egui::Response,
     back: Option<egui::Response>,
+    /// Next, or "Start using ClipCraft" on the last page.
     next: egui::Response,
+    /// "Show me around" on the last page when the tour is offered: the primary (⏎) there, and
+    /// "Start using ClipCraft" becomes secondary (tours spec §3.2).
+    tour: Option<egui::Response>,
+}
+
+/// The last page's buttons with the tour offered.
+const TOUR_FOOTER: [&str; 4] = ["Skip", "Back", "Start using ClipCraft", "Show me around"];
+
+/// Do the last page's four buttons (with the tour offered) not fit across `width`? Then Back
+/// moves to the left beside Skip, and the other two get a row of their own (tours spec §5.5).
+fn footer_needs_two_rows(ui: &egui::Ui, width: f32) -> bool {
+    let buttons: f32 = TOUR_FOOTER.iter().map(|b| w::button_width(ui, b)).sum();
+    buttons + 8.0 * (TOUR_FOOTER.len() - 1) as f32 > width
 }
 
 /// The welcome's footer: the page dots on a row of their own, centred, so no button (however
 /// long its words: "Começar a usar o ClipCraft" + "Voltar") can cover them; then Skip at the
-/// left and Back + Next / "Start using ClipCraft" at the right.
+/// left and Back + Next / "Start using ClipCraft" at the right. With the tour offered, the last
+/// page adds "Show me around" as its primary ([`tour_footer`]).
 fn welcome_footer(
     ui: &mut egui::Ui,
     pages: usize,
     current: usize,
     step: WelcomeStep,
+    tour: bool,
 ) -> WelcomeFooter {
     ui.add_space(4.0);
     let dots = ui
         .vertical_centered(|ui| page_dots(ui, pages, current))
         .inner;
     ui.add_space(4.0);
+    if step == WelcomeStep::Finish && tour {
+        return tour_footer(ui, dots, current);
+    }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
@@ -229,6 +252,60 @@ fn welcome_footer(
                 skip,
                 back,
                 next,
+                tour: None,
+            }
+        })
+        .inner
+    })
+    .inner
+}
+
+/// The last page with the tour offered (§3.2, §5.5): `[Skip] … [Back] [Start using ClipCraft]
+/// [Show me around]` on one row when they fit; otherwise `[Skip] [Back]`, then the other two on
+/// a row of their own at the right.
+fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> WelcomeFooter {
+    let two_rows = footer_needs_two_rows(ui, ui.available_width());
+    // Right to left: the primary at the right edge, then "Start using ClipCraft".
+    let pair = |ui: &mut egui::Ui| {
+        let tour = th::Hint::hint(w::button(ui, Kind::Primary, "Show me around"), "", "⏎");
+        let next = w::button(ui, Kind::Secondary, "Start using ClipCraft");
+        (next, tour)
+    };
+    let back_of = |ui: &mut egui::Ui| (current > 0).then(|| w::button(ui, Kind::Secondary, "Back"));
+    let rtl = egui::Layout::right_to_left(egui::Align::Center);
+    if two_rows {
+        let (skip, back) = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+                (skip, back_of(ui))
+            })
+            .inner;
+        let (next, tour) = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.with_layout(rtl, pair).inner
+            })
+            .inner;
+        return WelcomeFooter {
+            dots,
+            skip,
+            back,
+            next,
+            tour: Some(tour),
+        };
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+        ui.with_layout(rtl, |ui| {
+            let (next, tour) = pair(ui);
+            WelcomeFooter {
+                dots,
+                skip,
+                back: back_of(ui),
+                next,
+                tour: Some(tour),
             }
         })
         .inner
@@ -242,6 +319,7 @@ impl ShelfApp {
             return;
         };
         let mut done = false;
+        let mut tour = false;
         let mac = cfg!(target_os = "macos");
         let pages = WelcomePage::all(mac);
         let modal_id = egui::Id::unique("welcome");
@@ -250,7 +328,14 @@ impl ShelfApp {
         th::dialog(ctx, modal_id).show(ctx, |ui| {
             // A 480 × 400 sheet (padding 20): the page, then the footer.
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
-            let page_h = (400.0 - 40.0 - tok::CONTROL_H - DOTS_H - 32.0).min(ctx.content_rect().height() - 160.0).max(160.0);
+            let offer_tour = wl.offer_tour && wl.step(mac) == WelcomeStep::Finish;
+            // A second row of buttons comes out of the page, so the sheet keeps its height.
+            let extra_row = if offer_tour && footer_needs_two_rows(ui, tok::DIALOG_W_FORM - 40.0) {
+                tok::CONTROL_H + ui.spacing().item_spacing.y
+            } else {
+                0.0
+            };
+            let page_h = (400.0 - 40.0 - tok::CONTROL_H - DOTS_H - 32.0 - extra_row).min(ctx.content_rect().height() - 160.0 - extra_row).max(160.0);
             egui::ScrollArea::vertical().id_salt("welcome-page").max_height(page_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_min_height(page_h);
                 ui.spacing_mut().item_spacing.y = 12.0;
@@ -265,13 +350,21 @@ impl ShelfApp {
                 }
             });
             let step = wl.step(mac);
-            let f = welcome_footer(ui, pages.len(), wl.page.min(pages.len() - 1), step);
+            let f = welcome_footer(ui, pages.len(), wl.page.min(pages.len() - 1), step, wl.offer_tour);
             if f.skip.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                 wl.import_settings = false;
                 done = true;
             }
-            // Enter goes on (or starts ClipCraft on the last page); it never ticks Clipy.
-            if f.next.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any())) {
+            // Enter goes on (or, on the last page, does what its primary says: "Show me around"
+            // when the tour is offered, else "Start using ClipCraft"); it never ticks Clipy.
+            // A footer button the keyboard focus is on takes Enter itself (it is "clicked").
+            let tour_clicked = f.tour.as_ref().is_some_and(egui::Response::clicked);
+            let clicked = tour_clicked || f.next.clicked() || f.skip.clicked() || f.back.as_ref().is_some_and(egui::Response::clicked);
+            let enter = !clicked && keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
+            if tour_clicked || (enter && offer_tour) {
+                done = true;
+                tour = true;
+            } else if f.next.clicked() || enter {
                 match step {
                     WelcomeStep::Next => wl.next(mac),
                     WelcomeStep::Finish => done = true,
@@ -296,9 +389,16 @@ impl ShelfApp {
                 self.toasts
                     .success(ctx, t("Settings brought over from Clipy"));
             }
-            let mut s = self.store.lock_or_recover();
-            s.first_run = false;
-            s.touch();
+            {
+                let mut s = self.store.lock_or_recover();
+                s.first_run = false;
+                s.touch();
+            }
+            // "Show me around": the sheet closed as it always does, then the tour starts (in
+            // practice mode). "Start using ClipCraft" and Skip start none (Q1).
+            if tour {
+                self.start_tour(ctx, &crate::tour_catalogue::WELCOME, None);
+            }
         } else {
             self.dialogs.welcome = Some(wl);
         }
@@ -987,49 +1087,56 @@ mod tests {
         let ctx = crate::theme::a11y_check::context();
         for lang in [Language::English, Language::Portuguese] {
             for mac in [true, false] {
-                let n = WelcomePage::all(mac).len();
-                for current in 0..n {
-                    let step = if current + 1 == n {
-                        WelcomeStep::Finish
-                    } else {
-                        WelcomeStep::Next
-                    };
-                    let mut rects = None;
-                    for _ in 0..2 {
-                        set_language(lang);
-                        let mut out = ctx.run_ui(crate::theme::a11y_check::input(vec![]), |ui| {
-                            ui.set_width(tok::DIALOG_W_FORM - 40.0);
-                            let f = welcome_footer(ui, n, current, step);
-                            rects = Some((
-                                f.dots.rect,
-                                vec![f.skip.rect, f.next.rect]
-                                    .into_iter()
-                                    .chain(f.back.map(|b| b.rect))
-                                    .collect::<Vec<_>>(),
-                            ));
-                        });
-                        out.textures_delta.clear();
-                    }
-                    let (dots, buttons) = rects.unwrap();
-                    for b in &buttons {
+                // With and without "Show me around" on the last page (tours spec §3.2).
+                for tour in [false, true] {
+                    let n = WelcomePage::all(mac).len();
+                    for current in 0..n {
+                        let step = if current + 1 == n {
+                            WelcomeStep::Finish
+                        } else {
+                            WelcomeStep::Next
+                        };
+                        let mut rects = None;
+                        for _ in 0..2 {
+                            set_language(lang);
+                            let mut out =
+                                ctx.run_ui(crate::theme::a11y_check::input(vec![]), |ui| {
+                                    ui.set_width(tok::DIALOG_W_FORM - 40.0);
+                                    let f = welcome_footer(ui, n, current, step, tour);
+                                    rects = Some((
+                                        f.dots.rect,
+                                        vec![f.skip.rect, f.next.rect]
+                                            .into_iter()
+                                            .chain(f.back.map(|b| b.rect))
+                                            .chain(f.tour.map(|b| b.rect))
+                                            .collect::<Vec<_>>(),
+                                    ));
+                                });
+                            out.textures_delta.clear();
+                        }
+                        let (dots, buttons) = rects.unwrap();
+                        let tag = format!("{lang:?}, mac {mac}, tour {tour}, page {}", current + 1);
+                        for (i, b) in buttons.iter().enumerate() {
+                            assert!(
+                                !dots.intersects(*b),
+                                "{tag}: dots {dots:?} touch a button {b:?}"
+                            );
+                            for o in &buttons[i + 1..] {
+                                assert!(!b.intersects(*o), "{tag}: {b:?} overlaps {o:?}");
+                            }
+                        }
+                        let tour_button = tour && step == WelcomeStep::Finish;
+                        assert_eq!(
+                            buttons.len(),
+                            usize::from(current > 0) + 2 + usize::from(tour_button),
+                            "{tag}: Back from page 2 on, Show me around on the last page"
+                        );
                         assert!(
-                            !dots.intersects(*b),
-                            "{lang:?}, mac {mac}, page {}: dots {dots:?} touch a button {b:?}",
-                            current + 1
+                            buttons.iter().all(|b| b.left() >= -1.0
+                                && b.right() <= tok::DIALOG_W_FORM - 40.0 + 1.0),
+                            "{tag}: the buttons fit the sheet"
                         );
                     }
-                    assert_eq!(
-                        buttons.len(),
-                        if current > 0 { 3 } else { 2 },
-                        "Back from page 2 on"
-                    );
-                    assert!(
-                        buttons
-                            .iter()
-                            .all(|b| b.right() <= tok::DIALOG_W_FORM - 40.0 + 1.0),
-                        "{lang:?} page {}: the buttons fit the sheet",
-                        current + 1
-                    );
                 }
             }
         }

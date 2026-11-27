@@ -22,8 +22,8 @@ use crate::settings_ui::Section;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step as Type, Weight, tok};
 use crate::tours::{
-    self, Condition, Effect, EventMatch, IdMatch, Input, Phase, Run, SandboxKind, SettingKey,
-    StepCopy, StepKind, Tour, TourEvent, TourId, Wait,
+    self, CardAction, Condition, CopyNote, Effect, EventMatch, IdMatch, Input, Phase, PickResult,
+    Run, SandboxKind, SettingKey, StepCopy, StepKind, Tour, TourEvent, TourId, Wait,
 };
 use crate::widgets::{self as w, Kind};
 use eframe::egui::{self, Color32, Id, LayerId, Order, Pos2, Rect, Response, Vec2, pos2, vec2};
@@ -105,7 +105,7 @@ pub enum Anchor {
 
 impl Anchor {
     /// This anchor with [`TARGET`] replaced by the item the step chose.
-    fn resolve(self, target: Option<u64>) -> Anchor {
+    pub(crate) fn resolve(self, target: Option<u64>) -> Anchor {
         let t = |id: u64| {
             if id == TARGET {
                 target.unwrap_or(id)
@@ -404,15 +404,19 @@ fn caret_along(center: f32, edge: egui::Rangef) -> f32 {
 
 // ------------------------------------------------------------------ the tour catalogue
 
-/// Every tour the overlay can show, by its stored key. The catalogue's own tours arrive with
-/// T4 and T7–T9; today only the overlay's [`DEMO`], which the check-picture hook and the tests
-/// open.
+/// Every tour the overlay can show, by its stored key: the catalogue's tours
+/// (`tour_catalogue.rs`: the welcome tour so far; the rest arrive with T7–T9), and the overlay's
+/// [`DEMO`], which only the check-picture hook and the tests open.
 pub fn catalogue(key: &str) -> Option<&'static Tour> {
     #[cfg(test)]
     if key == tests::PRACTICE.key() {
         return Some(&tests::PRACTICE);
     }
-    [&DEMO].into_iter().find(|t| t.key() == key)
+    crate::tour_catalogue::TOURS
+        .iter()
+        .copied()
+        .chain([&DEMO])
+        .find(|t| t.key() == key)
 }
 
 /// The tour a run belongs to.
@@ -619,6 +623,12 @@ pub(crate) struct ToursUi {
     pub(crate) open_menu: Option<Anchor>,
     /// When `CanPaste` was last asked of the system (it is an FFI call).
     can_paste_at: f64,
+    /// The last copy the current step saw, for its words (W2: why it wasn't saved, or that it
+    /// was already in the history). Cleared when the step changes.
+    pub(crate) last_copy: Option<CopyNote>,
+    /// May ClipCraft paste (`platform::can_paste`), as last asked, and when (at most once a
+    /// second: it is an FFI call). For the words after a practice pick (W4).
+    can_paste: Option<(f64, bool)>,
     /// Where the card went this frame.
     placement: Option<Placement>,
     /// `theme::tour_dim` for the palette it was worked out for (§5.4: once per palette).
@@ -637,23 +647,61 @@ impl ToursUi {
             self.events.push(e);
         }
     }
+
+    /// Where the card went in the last frame, and whether it was ever measured (so shown).
+    #[cfg(test)]
+    pub(crate) fn card_placement(&self) -> (Option<Placement>, bool) {
+        (self.placement, self.full_h > 0.0)
+    }
 }
 
-/// The card's words for the person's own keys.
-fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
-    let hotkey = app.store.lock_or_recover().settings.hotkey_history.clone();
+/// The card's words for the person's own keys, this system and the state the step meets.
+pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
+    let (hotkey, opens_window, auto_paste) = {
+        let s = app.store.lock_or_recover();
+        (
+            s.settings.hotkey_history.clone(),
+            s.settings.open_mode == crate::store::OpenMode::Window,
+            s.settings.auto_paste,
+        )
+    };
+    let mac = th::os() == th::Os::Mac;
+    // A check picture says what the CLIPCRAFT_PASTE_BLOCKED hook says, not what this build
+    // happens to be allowed.
+    let can_paste = if app.screenshot.is_some() {
+        !app.clipboard.paste_blocked
+    } else {
+        app.tours.can_paste.is_none_or(|(_, ok)| ok)
+    };
     tours::Ctx {
-        cmd: if th::os() == th::Os::Mac {
-            "⌘"
-        } else {
-            "Ctrl"
-        },
+        cmd: if mac { "⌘" } else { "Ctrl" },
         hotkey: if hotkey.is_empty() {
             Vec::new()
         } else {
             crate::views::hotkey_keys(&hotkey)
         },
+        mac,
+        shortcuts_off: app.hotkeys.error.is_some(),
+        opens_window,
+        pick: match (auto_paste, can_paste) {
+            (false, _) => PickResult::Copies,
+            (true, false) => PickResult::Blocked,
+            (true, true) => PickResult::Pastes,
+        },
+        paused: app.real_store().lock_or_recover().paused,
+        copy: app.tours.last_copy,
+        copied_during_tour: app.practice.as_ref().is_some_and(|p| {
+            let s = app.store.lock_or_recover();
+            p.mirrored
+                .keys()
+                .any(|id| s.clips.iter().any(|c| c.id == *id))
+        }),
     }
+}
+
+/// What `step` points at in the state it meets: its words' anchors, or else its own.
+pub(crate) fn step_anchors(step: &tours::Step, copy: &StepCopy) -> &'static [Anchor] {
+    copy.anchor.unwrap_or(step.anchor)
 }
 
 /// Keycaps as a screen reader says them ("Shift Command V").
@@ -684,6 +732,7 @@ struct CardOut {
     more: bool,
     menu: bool,
     restart: bool,
+    action: Option<CardAction>,
 }
 
 impl ShelfApp {
@@ -697,15 +746,22 @@ impl ShelfApp {
         if self.tours.run.is_some() {
             self.tour_input(ctx, Input::Leave, false);
         }
+        if tour.sandbox == SandboxKind::Practice {
+            self.enter_practice(ctx, Some(tour));
+        }
+        self.begin_run(ctx, tour, step_key);
+    }
+
+    /// The run itself, once practice mode is on for a practice tour: at `step_key` (or the
+    /// first step), recorded as started, with that step's setup run.
+    fn begin_run(&mut self, ctx: &egui::Context, tour: &'static Tour, step_key: Option<&str>) {
         let (run, effect) = match step_key {
             Some(k) => Run::resume(tour, k),
             None => Run::start(tour),
         };
         self.tours.run = Some(run);
         self.tours.events.clear();
-        if tour.sandbox == SandboxKind::Practice {
-            self.enter_practice(ctx, Some(tour));
-        }
+        self.tours.last_copy = None;
         // Progress is help state, saved in the person's own settings: the real store's.
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
@@ -720,6 +776,10 @@ impl ShelfApp {
     /// Show `tour` at step `at` (check pictures and tests, §9.1): every earlier step's setup runs
     /// first, in order, then this one's; `phase` is `done` (as if its event had come), `shown`
     /// (after Show me) or anything else (waiting).
+    ///
+    /// A practice tour enters practice mode **before** the earlier setups run, so none of them
+    /// ever acts on the real store: what they select, open or choose lands in the practice
+    /// store (and entering practice mode after them would reset it anyway).
     pub(crate) fn open_tour_at(
         &mut self,
         ctx: &egui::Context,
@@ -730,13 +790,19 @@ impl ShelfApp {
         let Some(step) = tour.steps.get(at) else {
             return;
         };
+        if self.tours.run.is_some() {
+            self.tour_input(ctx, Input::Leave, false);
+        }
+        if tour.sandbox == SandboxKind::Practice {
+            self.enter_practice(ctx, Some(tour));
+        }
         self.tours.run = Some(Run::start(tour).0);
         for s in &tour.steps[..at] {
             (s.setup)(self, ctx);
         }
         // Only a stand-in for the earlier setups (a target to set): not a run to leave.
         self.tours.run = None;
-        self.start_tour(ctx, tour, Some(step.key));
+        self.begin_run(ctx, tour, Some(step.key));
         match phase {
             Some("done") => {
                 if let Some(run) = &mut self.tours.run {
@@ -778,6 +844,7 @@ impl ShelfApp {
                 self.tours.more_open = false;
                 self.tours.menu_open = false;
                 self.tours.open_menu = None;
+                self.tours.last_copy = None;
                 if let Some(step) = tour.steps.get(i) {
                     (step.setup)(self, ctx);
                 }
@@ -859,11 +926,22 @@ impl ShelfApp {
             return;
         }
         self.tour_keys(ctx);
+        if self.screenshot.is_none() {
+            let now = ctx.input(|i| i.time);
+            if self.tours.can_paste.is_none_or(|(at, _)| now - at >= 1.0) {
+                self.tours.can_paste = Some((now, crate::platform::can_paste()));
+            }
+        }
         if let Some(p) = &mut self.practice {
             self.tours.events.append(&mut p.events);
         }
         for e in std::mem::take(&mut self.tours.events) {
+            // The step's words follow the last copy it saw (W2), whatever it came to.
+            let note = CopyNote::of(&e);
             self.tour_input(ctx, Input::Event(e), false);
+            if note.is_some() && self.tours.run.is_some() {
+                self.tours.last_copy = note;
+            }
         }
         let Some(run) = &self.tours.run else {
             return;
@@ -980,9 +1058,9 @@ impl ShelfApp {
         let reduce = th::reduce_motion(ctx);
         let pal = th::pal(ctx);
 
+        let copy = (step.copy)(&copy_ctx(self));
         // The anchor: the first of the step's list drawn this frame.
-        let anchors: Vec<Anchor> = step
-            .anchor
+        let anchors: Vec<Anchor> = step_anchors(step, &copy)
             .iter()
             .map(|a| a.resolve(run.target()))
             .collect();
@@ -1117,7 +1195,6 @@ impl ShelfApp {
             away * (1.0 - ease_out(k))
         };
 
-        let copy = (step.copy)(&copy_ctx(self));
         // The first frame measures the whole card (at alpha 0), compact or not.
         let compact = placement.compact && !self.tours.more_open && !measuring;
         let out = draw_card(
@@ -1176,6 +1253,11 @@ impl ShelfApp {
         }
         // Where the focus is as the frame ends: next frame's Esc goes by it (`tour_keys`).
         self.tours.card_focus = self.card_has_focus(ctx);
+        if out.action == Some(CardAction::ResumeSaving)
+            && self.real_store().lock_or_recover().paused
+        {
+            self.toggle_saving(ctx, true);
+        }
         if out.restart {
             self.start_tour(ctx, tour, None);
         } else if let Some(input) = out.input {
@@ -1321,7 +1403,7 @@ fn paint_caret(p: &egui::Painter, base: Pos2, side: Side, pal: &th::Pal, k: f32)
     p.line_segment([tip, b], stroke);
 }
 
-fn card_id() -> Id {
+pub(crate) fn card_id() -> Id {
     Id::unique("tour-card")
 }
 
@@ -1471,6 +1553,13 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                             egui::WidgetInfo::labeled(egui::Role::Label, true, spoken.trim())
                         });
                     }
+                    if waiting && let Some((label, action)) = &v.copy.action {
+                        let r = w::button(ui, Kind::Secondary, label);
+                        out.ids.push(r.id);
+                        if r.clicked() {
+                            out.action = Some(*action);
+                        }
+                    }
                     if !waiting && let Some(ok) = &v.copy.success {
                         let line = w::status(ui, w::StatusKind::Success, ok);
                         // Read without moving the focus, ending with the way to the card.
@@ -1545,13 +1634,13 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::tests::test_app;
     use egui::accesskit::{Live, Role};
 
     /// Where `a` was drawn in the last frame (`hit` answers for the frame being drawn).
-    fn last_hit(ctx: &egui::Context, a: Anchor) -> Option<Hit> {
+    pub(crate) fn last_hit(ctx: &egui::Context, a: Anchor) -> Option<Hit> {
         hits(ctx)
             .into_iter()
             .find(|(x, _)| *x == a)
@@ -1787,11 +1876,11 @@ mod tests {
         assert_eq!(dim_mesh(screen, None, Color32::BLACK).indices.len(), 6);
     }
 
-    type Node = (Role, String, Rect, Option<Live>);
+    pub(crate) type Node = (Role, String, Rect, Option<Live>);
 
     /// One frame at `size`; returns the AccessKit nodes as (role, name, bounds, live) and the
     /// focused node's name.
-    fn frame(
+    pub(crate) fn frame(
         ctx: &egui::Context,
         app: &mut ShelfApp,
         size: Vec2,
@@ -1864,7 +1953,7 @@ mod tests {
     const WIDE: Vec2 = vec2(1100.0, 680.0);
 
     /// The window size to draw at: the pop-up's own while it is open.
-    fn size_for(app: &ShelfApp, window: Vec2) -> Vec2 {
+    pub(crate) fn size_for(app: &ShelfApp, window: Vec2) -> Vec2 {
         match &app.popup.open {
             Some(p) => crate::popup::popup_size(p.preview || p.auto_side),
             None => window,

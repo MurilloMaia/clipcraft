@@ -121,10 +121,14 @@ also be listed on this page.
   page.
 - `CLIPCRAFT_OPEN_TOUR=<tour>[:<step>]` starts that tour (docs/specs/tours.md §9.1) at that
   step: a 1-based number or the step's key, the first by default. Every earlier step's setup
-  runs first, so any step renders on its own. Today the only tour is the overlay's `demo`
-  (steps `list`, `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows
-  the card beside a row, a detail button, an item in the open More menu, a button inside
-  "Clear history?", the status bar, the pop-up, and centred with no anchor.
+  runs first, so any step renders on its own; a practice tour enters practice mode before
+  them, so none of them touches the real store. The tours are `welcome` (steps `history`,
+  `copy-something`, `open-anywhere`, `pick-one`, `pin`, `help`; with `CLIPCRAFT_BANNER=shortcuts`
+  step 3 shows its "shortcuts unavailable" words, and with `CLIPCRAFT_PASTE_BLOCKED=1` step 4's
+  success line says macOS doesn't let ClipCraft paste) and the overlay's `demo` (steps `list`,
+  `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows the card beside
+  a row, a detail button, an item in the open More menu, a button inside "Clear history?", the
+  status bar, the pop-up, and centred with no anchor.
   `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase (`waiting` by
   default; `done` draws the success line as if the step's action had come, `shown` is after
   Show me).

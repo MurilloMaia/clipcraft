@@ -544,7 +544,9 @@ impl ShelfApp {
     }
 
     pub(crate) fn history_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if !self.dialogs.confirm_clear {
+        // A dialog over History keeps its keys: Enter on the welcome sheet is its primary
+        // ("Show me around" or "Start using ClipCraft"), never the selected item behind it.
+        if !self.dialog_open() {
             self.history_keys(ctx);
         }
         let (clips, settings, paused) = {
@@ -991,6 +993,8 @@ impl ShelfApp {
                 pal.text_primary,
                 pin_tip,
             );
+            let pr =
+                crate::tour_ui::TourAnchor::tour_anchor(pr, crate::tour_ui::Anchor::RowPin(c.id));
             if pr.on_hover_text(pin_tip).clicked() {
                 self.toggle_pin(c.id);
             }
