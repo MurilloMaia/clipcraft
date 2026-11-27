@@ -1,0 +1,301 @@
+//! The window and the tray: its smallest size, hiding it (so focus goes back to the app you were
+//! using), keeping ClipCraft running when it is closed, the title bar following the theme, and
+//! the tray icon and its menu.
+
+use crate::app::{How, Pick, ShelfApp, Tab};
+use crate::platform;
+use crate::store;
+use crate::sync::LockExt;
+use eframe::egui::{self, ViewportCommand};
+
+/// The window is being closed while "keep running" is on: is this the first time? Marks it as
+/// told, so "ClipCraft is still running" is shown once only.
+pub fn first_close(st: &mut store::Settings) -> bool {
+    !std::mem::replace(&mut st.close_hint_shown, true)
+}
+
+/// Smallest window, in points at "Normal" interface size. Below about 760 points the rail, the
+/// list and the detail panel no longer fit (#17); a larger Interface size raises it in step.
+pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
+
+/// Room left around the smallest window, in screen points: the title bar, the menu bar or
+/// taskbar, the Dock. winit gives the monitor's whole size, not the part windows may use.
+const SCREEN_MARGIN: [f32; 2] = [40.0, 120.0];
+
+/// The smallest window, in egui points, at interface zoom `zoom` on a monitor of
+/// `monitor` points (egui points, so already divided by the zoom; `None` while unknown).
+/// It grows with the zoom (MIN_SIZE points) but never past the monitor less a margin (#64),
+/// and never below the base MIN_SIZE in screen points (the size at "Normal").
+pub fn min_inner_size(zoom: f32, monitor: Option<egui::Vec2>) -> egui::Vec2 {
+    let want = egui::vec2(MIN_SIZE[0], MIN_SIZE[1]);
+    // MIN_SIZE screen points; below "Normal" the plain MIN_SIZE points are already smaller.
+    let base = want / zoom.max(1.0);
+    let Some(m) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else {
+        return want;
+    };
+    let usable = m - egui::vec2(SCREEN_MARGIN[0], SCREEN_MARGIN[1]) / zoom.max(0.1);
+    want.min(usable).max(base)
+}
+
+/// Reads "WxH" (as in CLIPCRAFT_SIZE=760x480) into a window size.
+pub fn parse_size(v: &str) -> Option<[f32; 2]> {
+    let (w, h) = v.trim().split_once(['x', 'X'])?;
+    let (w, h): (f32, f32) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    (w >= 200.0 && h >= 200.0 && w <= 8000.0 && h <= 8000.0).then_some([w, h])
+}
+
+impl ShelfApp {
+    pub(crate) fn hide_window(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        // Nothing stays shown for the next time the window opens.
+        self.mask_all();
+        let hide_dock = self.store.lock_or_recover().settings.hide_dock_in_tray;
+        platform::hide(ctx, self.tray.is_some(), self.tray.is_some() && hide_dock);
+    }
+
+    pub(crate) fn ensure_tray(&mut self) {
+        if self.tray.is_none() {
+            match crate::tray::Tray::new(self.store.lock_or_recover().settings.tray_icon_style) {
+                Ok(t) => {
+                    self.tray = Some(t);
+                    self.tray_error = None;
+                }
+                Err(e) => {
+                    eprintln!("tray icon error: {e}");
+                    self.tray_error = Some(crate::i18n::tf(
+                        "The tray icon couldn't be created: {}",
+                        &[&e.to_string()],
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Create or remove the tray icon to match settings, refresh its menu and act on its clicks.
+    pub(crate) fn handle_tray(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        let want = self.store.lock_or_recover().settings.show_tray;
+        if want {
+            self.ensure_tray();
+        } else if self.tray.is_some() {
+            self.tray = None;
+            platform::show(ctx);
+        }
+        let newer = self.update_available().map(|r| r.version);
+        if let Some(t) = &mut self.tray {
+            t.refresh(&mut self.store.lock_or_recover(), newer.as_deref());
+        }
+
+        let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock_or_recover());
+        for id in ids {
+            let Some(action) = crate::tray::parse(&id) else {
+                continue;
+            };
+            use crate::tray::Action;
+            match action {
+                Action::Show | Action::Snippets | Action::Settings | Action::SecretsTab => {
+                    self.tab = match action {
+                        Action::Snippets => Tab::Snippets,
+                        Action::SecretsTab => Tab::Secrets,
+                        Action::Settings => Tab::Settings,
+                        _ => Tab::History,
+                    };
+                    self.focus_search = true;
+                    self.show_full(ctx);
+                }
+                // Both open Settings → About, where the answer shows (never a pop-up).
+                Action::ShowUpdate | Action::CheckUpdates => {
+                    if matches!(action, Action::CheckUpdates) {
+                        self.check_for_updates(ctx);
+                    }
+                    self.tab = Tab::Settings;
+                    self.settings_section = crate::settings_ui::Section::About;
+                    self.show_full(ctx);
+                }
+                Action::IgnoreNext => {
+                    let mut s = self.store.lock_or_recover();
+                    s.ignore_next = !s.ignore_next;
+                }
+                Action::TogglePause => {
+                    let mut s = self.store.lock_or_recover();
+                    s.paused = !s.paused;
+                }
+                Action::Clear => self.request_clear(ctx),
+                Action::Quit => {
+                    self.before_quit();
+                    std::process::exit(0);
+                }
+                Action::Clip(cid) => self.pick(ctx, Pick::Clip(cid), How::Use),
+                Action::Secret(id) => self.pick(ctx, Pick::Secret(id), How::Use),
+                Action::Snippet(sid) => self.pick(ctx, Pick::Snippet(sid), How::Use),
+            }
+        }
+    }
+
+    /// Hand the theme to egui and the native title bar when it changes (spec §3.2, §5.2).
+    pub(crate) fn follow_theme(&mut self, ctx: &egui::Context) {
+        let look = {
+            let s = self.store.lock_or_recover();
+            (s.settings.theme, s.settings.color_theme)
+        };
+        let x11 = crate::platform::x11_session();
+        let (theme, color) = look;
+        if self.applied_theme.map(|k| (k.theme, k.color)) != Some(look) {
+            ctx.set_theme(crate::settings_ui::egui_theme(theme, color));
+        }
+        // On X11 the System card pins the base egui resolved, so a later change of the system's
+        // theme (once egui hears of it) changes the key and the title bar follows (spec §5.2).
+        let key =
+            crate::settings_ui::title_bar_key(theme, color, x11, ctx.theme() == egui::Theme::Dark);
+        if self.applied_theme != Some(key) {
+            // The native title bar follows the card: System hands it back to the system (so
+            // macOS keeps following the system's appearance), the others pin their base.
+            ctx.send_viewport_cmd(ViewportCommand::SetTheme(
+                crate::settings_ui::title_bar_theme(
+                    theme,
+                    color,
+                    x11,
+                    ctx.theme() == egui::Theme::Dark,
+                ),
+            ));
+            self.applied_theme = Some(key);
+        }
+    }
+
+    /// The window's close button while "keep running" is on: stay in the background, like a
+    /// menu-bar helper, and say so the first time.
+    pub(crate) fn keep_running_when_closed(&mut self, ctx: &egui::Context) {
+        // Keep watching in the background when the window is closed, like a menu-bar helper.
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.store.lock_or_recover().settings.close_to_tray
+            && !self.quitting
+            && self.screenshot.is_none()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            let first = self.popup.is_none() && {
+                let mut s = self.store.lock_or_recover();
+                let first = first_close(&mut s.settings);
+                if first {
+                    s.touch();
+                }
+                first
+            };
+            if first {
+                // Say where ClipCraft went before it goes; "Got it" hides the window.
+                self.close_hint = true;
+            } else if !self.close_hint {
+                self.hide_window(ctx);
+            }
+        }
+    }
+
+    /// Send the smallest window size for interface zoom `scale` when it changes (#64).
+    pub(crate) fn send_min_size(&mut self, ctx: &egui::Context, scale: f32) {
+        // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
+        // same room for the layout instead of squeezing it (sent once the zoom applies),
+        // as far as the screen allows (#64). Sent again when the window changes monitor,
+        // and when the pop-up (whose own minimum is smaller) hands the window back.
+        let monitor = ctx.input(|i| i.viewport().monitor_size);
+        let min = min_inner_size(scale, monitor);
+        if self.min_size_sent != Some(min) {
+            self.min_size_sent = Some(min);
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Screen points (what the person's display shows) of a minimum given in egui points.
+    fn on_screen(zoom: f32, pts: egui::Vec2) -> egui::Vec2 {
+        pts * zoom
+    }
+
+    #[test]
+    fn min_window_grows_with_interface_size_on_a_big_screen() {
+        // 1920x1080 at 100%: the monitor is 1920x1080 screen points, divided by the zoom.
+        for zoom in [0.8, 1.0, 1.15, 1.3, 1.4] {
+            let m = egui::vec2(1920.0, 1080.0) / zoom;
+            assert_eq!(
+                min_inner_size(zoom, Some(m)),
+                egui::vec2(760.0, 480.0),
+                "zoom {zoom}"
+            );
+        }
+        // Unknown monitor (first frame): as before #64.
+        assert_eq!(min_inner_size(1.3, None), egui::vec2(760.0, 480.0));
+        assert_eq!(
+            min_inner_size(1.3, Some(egui::Vec2::ZERO)),
+            egui::vec2(760.0, 480.0)
+        );
+    }
+
+    #[test]
+    fn min_window_fits_a_small_laptop_at_larger() {
+        // 1366x768 at 125% is 1093x614 screen points; "Larger" is zoom 1.3.
+        let zoom = 1.3;
+        let screen = egui::vec2(1366.0, 768.0) / 1.25;
+        let min = on_screen(zoom, min_inner_size(zoom, Some(screen / zoom)));
+        // Before: 988x624, taller than the screen.
+        assert!(
+            min.x <= screen.x - 40.0 + 0.01 && min.y <= screen.y - 120.0 + 0.01,
+            "{min:?} on {screen:?}"
+        );
+        assert!(
+            (min.x - 988.0).abs() < 0.01,
+            "the width still fits, so it still grows: {min:?}"
+        );
+        assert!(min.y >= 480.0, "never below the base size: {min:?}");
+    }
+
+    #[test]
+    fn min_window_never_goes_below_the_base_size() {
+        // A tiny 800x500 screen at "Larger": the base 760x480 stays, even if it is tight.
+        let zoom = 1.3;
+        let min = on_screen(
+            zoom,
+            min_inner_size(zoom, Some(egui::vec2(800.0, 500.0) / zoom)),
+        );
+        assert!(
+            (min.x - 760.0).abs() < 0.01 && (min.y - 480.0).abs() < 0.01,
+            "{min:?}"
+        );
+        // At "Normal" nothing changes on any screen.
+        let min = min_inner_size(1.0, Some(egui::vec2(800.0, 500.0)));
+        assert_eq!(min, egui::vec2(760.0, 480.0));
+    }
+
+    #[test]
+    fn window_size_hook_reads_width_by_height() {
+        assert_eq!(parse_size("760x480"), Some([760.0, 480.0]));
+        assert_eq!(parse_size(" 900X600 "), Some([900.0, 600.0]));
+        assert_eq!(parse_size("760"), None);
+        assert_eq!(parse_size("ax480"), None);
+        assert_eq!(parse_size("10x10"), None);
+    }
+
+    /// #14: closing the window with "keep running" on said nothing. The first close now says
+    /// where ClipCraft went, once, and remembers that in the settings.
+    #[test]
+    fn closing_the_window_explains_once() {
+        let mut st = store::Settings::default();
+        assert!(st.close_to_tray, "keep running is the default");
+        assert!(!st.close_hint_shown);
+        assert!(first_close(&mut st), "the first close explains");
+        assert!(st.close_hint_shown);
+        assert!(!first_close(&mut st), "later closes just hide the window");
+        // Remembered across restarts: it is part of the saved settings.
+        let back: store::Settings =
+            serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        assert!(back.close_hint_shown);
+        // Settings files from before this change read as "not told yet".
+        let old: store::Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.close_hint_shown);
+    }
+}

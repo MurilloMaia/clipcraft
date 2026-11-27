@@ -49,6 +49,7 @@ mod undo;
 mod update;
 mod views;
 mod widgets;
+mod window;
 #[cfg(target_os = "linux")]
 mod x11_front;
 
@@ -68,12 +69,12 @@ fn main() -> eframe::Result {
 
     // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH).
     let size = hooks::var("CLIPCRAFT_SIZE")
-        .and_then(|v| app::parse_size(&v))
+        .and_then(|v| window::parse_size(&v))
         .unwrap_or([900.0, 600.0]);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("ClipCraft")
         .with_inner_size(size)
-        .with_min_inner_size(app::MIN_SIZE)
+        .with_min_inner_size(window::MIN_SIZE)
         .with_icon(std::sync::Arc::new(views::window_icon()));
 
     let mut options = eframe::NativeOptions::default();
