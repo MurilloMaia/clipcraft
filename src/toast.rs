@@ -228,7 +228,7 @@ impl ShelfApp {
     /// Changes couldn't be saved (`Store::save_error`): said once, in an error toast with the
     /// system's words, until a save works again. The store keeps trying meanwhile.
     pub(crate) fn note_save_error(&mut self, ctx: &egui::Context) {
-        let error = self.store.lock_or_recover().save_error.clone();
+        let error = self.real_store().lock_or_recover().save_error.clone();
         match error {
             Some(detail) if !self.toasts.save_error_shown => {
                 self.toasts.save_error_shown = true;

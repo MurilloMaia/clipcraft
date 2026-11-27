@@ -376,7 +376,8 @@ impl ShelfApp {
             return true;
         }
         if shift && shift_on {
-            self.use_clip(ctx, id, true);
+            // Through `pick`, like every other use (it only pretends in practice mode).
+            self.pick(ctx, crate::app::Pick::Clip(id), How::Paste);
             self.delete_clip(ctx, id);
             self.history.selected = None;
             return true;
@@ -743,11 +744,13 @@ impl ShelfApp {
         use crate::icons::Icon;
         use crate::widgets::{BannerKind, banner};
         let t = crate::i18n::t;
+        // About the real files, also in practice mode (where Start fresh… is not offered).
         let stuck = {
-            let s = self.store.lock_or_recover();
+            let s = self.real_store().lock_or_recover();
             s.history_can_be_set_aside()
                 .then_some(s.newer_history.is_some())
         };
+        let start_fresh = (!self.practising()).then_some("Start fresh…");
         let shown = if let Some(newer) = stuck {
             let text = if newer {
                 t("From a newer ClipCraft.")
@@ -759,7 +762,7 @@ impl ShelfApp {
                 BannerKind::Danger,
                 Icon::Warning,
                 text,
-                Some("Start fresh…"),
+                start_fresh,
                 None,
             )
             .action
@@ -896,6 +899,18 @@ impl ShelfApp {
         let badge = match (c.lang, c.sensitive) {
             (Some(lang), None) => Some(lang.tag()),
             _ => None,
+        };
+        // Practice mode's sample items say so (docs/specs/tours.md §5.6).
+        let sample = self.is_sample(c.id);
+        let badge = if sample {
+            Some(crate::i18n::t("Sample"))
+        } else {
+            badge
+        };
+        let spoken = if sample {
+            crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
         };
         let spec = RowSpec {
             index: st.show_numbers.then_some(num),

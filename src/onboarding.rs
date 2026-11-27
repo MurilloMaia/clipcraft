@@ -353,7 +353,7 @@ impl ShelfApp {
                         s.settings.hotkey_history = value;
                         s.touch();
                     }
-                    self.hotkeys.apply(&self.store);
+                    self.apply_hotkeys();
                 }
             }
             // Same as Settings → Shortcuts: a shortcut that is taken or that the system refused
@@ -438,6 +438,7 @@ impl ShelfApp {
             "Import snippets file…",
         )
         .clicked()
+            && !self.practising()
             && let Some(path) = rfd::FileDialog::new()
                 .add_filter("Snippets", &["xml", "json"])
                 .pick_file()
@@ -446,7 +447,7 @@ impl ShelfApp {
                 Ok(folders) => {
                     let r =
                         importer::merge_folders(&mut self.store.lock_or_recover(), folders, None);
-                    self.hotkeys.apply(&self.store);
+                    self.apply_hotkeys();
                     wl.message = Some(Ok(importer::imported_message(r, None)));
                 }
                 Err(e) => wl.message = Some(Err(e)),
@@ -526,6 +527,10 @@ impl ShelfApp {
     }
 
     pub(crate) fn reset_ui(&mut self, ctx: &egui::Context) {
+        // Never open in practice mode (docs/specs/tours.md §4.3).
+        if self.practising() {
+            self.dialogs.reset = None;
+        }
         let Some(mut d) = self.dialogs.reset.take() else {
             return;
         };
@@ -619,6 +624,10 @@ impl ShelfApp {
 
     /// Put things back as they were on first install, at the chosen level.
     pub(crate) fn factory_reset(&mut self, ctx: &egui::Context, level: ResetLevel) {
+        // Never in practice mode (docs/specs/tours.md §4.3): Settings is read-only then.
+        if self.practising() {
+            return;
+        }
         // Nothing deleted before the reset comes back after it.
         self.toasts.undo = None;
         let was_login;
@@ -687,7 +696,7 @@ impl ShelfApp {
         i18n::set_language(Language::System);
         self.window.applied_theme = None;
         self.window.applied_look = None;
-        self.hotkeys.apply(&self.store);
+        self.apply_hotkeys();
         self.settings.section = crate::settings_ui::Section::General;
         self.toasts.success(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {

@@ -1682,6 +1682,7 @@ impl ShelfApp {
                     &format!("{} {}", th::sc("⌥⌘", "↑"), th::sc("⌥⌘", "↓")),
                 );
                 ui.add_space(4.0);
+                self.practice_settings_banner(ui);
                 let out = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -1702,7 +1703,11 @@ impl ShelfApp {
                                     let before = serde_json::to_string(&st).unwrap_or_default();
                                     (st, before)
                                 };
-                                match self.settings.section {
+                                // Read-only in practice mode (docs/specs/tours.md §4.3): every
+                                // section draws disabled, and nothing is written back. (Help's
+                                // tour buttons, T5, will stay enabled and use the real store.)
+                                let practising = self.practising();
+                                ui.add_enabled_ui(!practising, |ui| match self.settings.section {
                                     Section::General => self.general(ui, &mut st),
                                     Section::Appearance => appearance(ui, &mut st),
                                     Section::Popup => {
@@ -1719,10 +1724,12 @@ impl ShelfApp {
                                     Section::Privacy => self.privacy(ui, &mut st),
                                     Section::Advanced => self.advanced(ui, &mut st),
                                     Section::About => self.about(ui, ctx),
-                                }
+                                });
                                 // Room at the end while the shortcut strip covers the bottom (spec §5.3).
                                 crate::shell::pad_for_strip(ui);
-                                if serde_json::to_string(&st).unwrap_or_default() != before {
+                                if !practising
+                                    && serde_json::to_string(&st).unwrap_or_default() != before
+                                {
                                     let hotkeys_changed = HotAction::ALL.iter().any(|a| {
                                         let mut old = self.store.lock_or_recover().settings.clone();
                                         let mut new = st.clone();
@@ -1735,7 +1742,7 @@ impl ShelfApp {
                                         s.touch();
                                     }
                                     if hotkeys_changed {
-                                        self.hotkeys.apply(&self.store);
+                                        self.apply_hotkeys();
                                     }
                                 }
                             });
@@ -1778,7 +1785,10 @@ impl ShelfApp {
 
         group(ui, "Behavior");
         let mut login = st.launch_at_login;
-        if checkbox(ui, &mut login, "Start ClipCraft when I log in", None).changed() {
+        // Never in practice mode (the section is disabled then, too).
+        if checkbox(ui, &mut login, "Start ClipCraft when I log in", None).changed()
+            && !self.practising()
+        {
             match platform::set_launch_at_login(login) {
                 Ok(()) => {
                     st.launch_at_login = login;
@@ -2377,6 +2387,7 @@ impl ShelfApp {
                 "Export history…",
             )
             .clicked()
+                && !self.practising()
                 && let Some(path) = rfd::FileDialog::new()
                     .set_file_name("history.json")
                     .save_file()

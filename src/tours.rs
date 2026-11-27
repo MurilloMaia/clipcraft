@@ -10,8 +10,10 @@
 //! * T4, T7–T9: the tours themselves (the catalogue, `tour_ui::catalogue`), the per-tour and
 //!   per-step `when`, and the `observe(TourEvent::…)` calls that emit events.
 //!
-//! The one place this module is wired in today is [`ToursState`], the `tours` field of
-//! [`crate::store::Settings`], with `start_rev` set once by `Store::load_from` (§8.2).
+//! It is wired in through [`ToursState`], the `tours` field of [`crate::store::Settings`] (with
+//! `start_rev` set once by `Store::load_from`, §8.2), through practice mode (`practice.rs`),
+//! which runs a [`Tour`], records its [`Progress`] when left from outside, and reports the
+//! [`TourEvent`]s it notices, and through the overlay (`tour_ui.rs`).
 
 use crate::app::{How, ShelfApp, Tab};
 use crate::history_ui::Filter;

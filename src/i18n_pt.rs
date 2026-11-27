@@ -1221,6 +1221,28 @@ pub const PT: &[(&str, &str)] = &[
         "The saved history can't be used, so new copies aren't saved. Set it aside to start a new one: the old file is kept and renamed, and nothing is deleted.",
         "O histórico salvo não pode ser usado, então as novas cópias não são salvas. Guarde-o à parte para começar um novo: o arquivo antigo é mantido com outro nome, e nada é apagado.",
     ),
+    // Tours: practice mode (docs/specs/tours.md §7.2)
+    (
+        "You're practising with sample items. Nothing here changes your real history.",
+        "Você está praticando com itens de exemplo. Nada aqui muda o seu histórico de verdade.",
+    ),
+    (
+        "You're practising, so settings can't be changed. Leave the tour to change them.",
+        "Você está praticando, então as configurações não podem ser mudadas. Saia do tour para mudá-las.",
+    ),
+    ("Leave tour", "Sair do tour"),
+    (
+        "Practice mode — sample items only",
+        "Modo de prática — só itens de exemplo",
+    ),
+    ("ClipCraft — Practice", "ClipCraft — Prática"),
+    ("Sample", "Exemplo"),
+    ("{}, sample", "{}, exemplo"),
+    ("Practice: nothing was pasted", "Prática: nada foi colado"),
+    (
+        "Not available while you practise",
+        "Indisponível enquanto você pratica",
+    ),
     // 0.2: welcome in three steps
     ("Copy as you always do", "Copie como sempre"),
     (
@@ -1901,7 +1923,6 @@ pub const PT: &[(&str, &str)] = &[
     ("Tour: {}, step {} of {}", "Tour: {}, passo {} de {}"),
     ("{} of {}", "{} de {}"),
     ("Step {} of {}", "Passo {} de {}"),
-    ("Leave tour", "Sair do tour"),
     ("Tour options", "Opções do tour"),
     ("Skip the tour", "Pular o tour"),
     ("Don't show tours again", "Não mostrar mais tours"),

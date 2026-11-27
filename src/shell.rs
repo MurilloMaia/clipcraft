@@ -1255,12 +1255,15 @@ impl ShelfApp {
 
     /// Pause or resume saving new copies (the Saving row, ⌥⌘P). The shortcut says what happened
     /// in a toast, as it always did; the row shows it.
+    /// Pause is a real privacy control: in practice mode it pauses real saving too, and the
+    /// practice store shows the same (docs/specs/tours.md §4.2).
     pub(crate) fn toggle_saving(&mut self, ctx: &egui::Context, toast: bool) {
         let paused = {
-            let mut s = self.store.lock_or_recover();
+            let mut s = self.real_store().lock_or_recover();
             s.paused = !s.paused;
             s.paused
         };
+        self.store.lock_or_recover().paused = paused;
         if toast {
             let msg = if paused {
                 "Paused: new copies aren't saved"
@@ -1274,15 +1277,21 @@ impl ShelfApp {
     /// The status bar under everything. Returns where the keyboard button goes.
     pub(crate) fn status_bar(&mut self, ui: &mut Ui) -> Rect {
         let pal = th::pal(ui.ctx());
+        let practising = self.practising();
         let model = {
             let s = self.store.lock_or_recover();
             StatusModel {
-                left: status_left(
-                    self.tab,
-                    &s.last_copy,
-                    crate::store::now_secs(),
-                    s.settings.auto_paste,
-                ),
+                // Practice mode says so in place of "Last copy…" (docs/specs/tours.md §5.6).
+                left: if practising {
+                    Some((t("Practice mode — sample items only").to_string(), false))
+                } else {
+                    status_left(
+                        self.tab,
+                        &s.last_copy,
+                        crate::store::now_secs(),
+                        s.settings.auto_paste,
+                    )
+                },
                 hotkey: s.settings.hotkey_history.clone(),
             }
         };

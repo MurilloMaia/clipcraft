@@ -297,6 +297,10 @@ impl ShelfApp {
     }
 
     pub(crate) fn app_picker_ui(&mut self, ctx: &egui::Context) {
+        // Never open in practice mode, where Settings is read-only (docs/specs/tours.md §4.3).
+        if self.practising() {
+            self.settings.app_picker = None;
+        }
         let Some(mut pk) = self.settings.app_picker.take() else {
             return;
         };

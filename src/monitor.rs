@@ -109,22 +109,19 @@ impl Watcher {
         if let Ok(text) = self.cb.get_text()
             && !text.is_empty()
         {
-            let h = hash_text(&text);
-            if h != last_seen {
+            if hash_text(&text) != last_seen {
                 let marks = crate::platform::clipboard_marks();
                 let mut s = self.store.lock_or_recover();
-                s.last_seen = h;
-                let (skip, confidential) = decide(&mut s, &marks, front.as_ref(), before.as_ref());
-                let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
-                if !paused && !skip && fresh {
-                    if std::mem::take(&mut s.ignore_next) {
-                        ctx.request_repaint();
-                    } else {
-                        s.copy_source = front.clone();
-                        s.add_text_marked(text, confidential);
-                        s.copy_source = None;
-                        ctx.request_repaint();
-                    }
+                if note_text_copy(
+                    &mut s,
+                    text,
+                    &marks,
+                    front.as_ref(),
+                    before.as_ref(),
+                    paused,
+                    first,
+                ) {
+                    ctx.request_repaint();
                 }
             }
             return;
@@ -150,6 +147,35 @@ impl Watcher {
             }
         }
     }
+}
+
+/// New text on the clipboard, with the store locked: remember it as seen, note what happened
+/// to it (`decide`), and save it unless saving is paused, it is skipped, "Ignore next copy" takes
+/// it, or (on the first pass) it is already the newest item. True when the window should look
+/// again. Practice mode's tests drive the real store through this, as the watcher does
+/// (docs/specs/tours.md §4.4).
+pub(crate) fn note_text_copy(
+    s: &mut Store,
+    text: String,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+    first: bool,
+) -> bool {
+    let h = hash_text(&text);
+    s.last_seen = h;
+    let (skip, confidential) = decide(s, marks, front, before);
+    let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
+    if paused || skip || !fresh {
+        return false;
+    }
+    if !std::mem::take(&mut s.ignore_next) {
+        s.copy_source = front.cloned();
+        s.add_text_marked(text, confidential);
+        s.copy_source = None;
+    }
+    true
 }
 
 /// Should a new copy be skipped? (excluded app, marked short-lived, or from another device)
