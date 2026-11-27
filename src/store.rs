@@ -1046,7 +1046,12 @@ impl Store {
     pub fn init_fingerprints(&mut self) {
         let (key, new) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
         self.fp_key = Some(key);
-        if new && self.secrets.iter().any(crate::secrets::SecretMeta::has_fingerprint) {
+        if new
+            && self
+                .secrets
+                .iter()
+                .any(crate::secrets::SecretMeta::has_fingerprint)
+        {
             // Made with an older key: they are refreshed as each secret is used.
             for x in &mut self.secrets {
                 x.clear_fingerprint();
