@@ -3129,6 +3129,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A 0.6.0 history.db (step 2 pending) with a row step 2 accepts but loading doesn't (keyed
+    /// 5, it says it is item 9), with and without a log left from before: the session doesn't
+    /// keep the migration, so history.db, its log and its version stay as they were.
+    #[test]
+    fn a_0_6_0_history_db_that_wont_load_is_not_migrated() {
+        for leftover_wal in [false, true] {
+            let what = format!("0.6.0, row keyed 5 holding item 9, leftover log: {leftover_wal}");
+            let dir = test_dir(&format!("history-db-0.6.0-wont-load-{leftover_wal}"));
+            write_0_6_0_history(
+                &dir,
+                &[(
+                    7,
+                    r#"{"id":7,"data":{"Text":"top"},"hash":1,"created":100}"#,
+                )],
+            );
+            {
+                let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+                if leftover_wal {
+                    conn.set_db_config(
+                        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+                        true,
+                    )
+                    .unwrap();
+                }
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data) VALUES (5, 1, ?1)",
+                    [r#"{"id":9,"data":{"Text":"misfiled"},"hash":2,"created":90}"#],
+                )
+                .unwrap();
+            }
+            let wal = dir.join("history.db-wal");
+            let read_wal = || std::fs::read(&wal).unwrap_or_default();
+            let log = read_wal();
+            assert_eq!(!log.is_empty(), leftover_wal, "{what}");
+            let content = std::fs::read(dir.join("history.db")).unwrap();
+            assert_history_db_left_alone(&dir, &content, &what);
+            assert_eq!(read_wal(), log, "{what}: history.db-wal untouched");
+            let version: u32 = rusqlite::Connection::open(dir.join("history.db"))
+                .unwrap()
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 0, "{what}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// The names in `dir`, sorted.
     fn names_in(dir: &std::path::Path) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(dir)

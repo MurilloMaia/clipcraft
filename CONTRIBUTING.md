@@ -146,8 +146,9 @@ steps in `MIGRATIONS`. To change the schema:
 
 - Append a new `(version, fn)` with the next number. Never edit, reorder or renumber a step
   that has been released: databases out there are already past it.
-- The step gets a `&Transaction`; `HistoryDb::open` sets `user_version` in that same
-  transaction, so a failing step leaves the file unchanged. Don't commit or change the
+- The step gets a `&Transaction`; `HistoryDb::open` runs every pending step and sets
+  `user_version` in that same transaction, and commits it only if every row then loads, so a
+  failing step (or rows that wouldn't load) leaves the file unchanged. Don't commit or change the
   journal mode inside a step.
 - Read rows through a type frozen inside the step (like `frozen_v2` for step 2), never through
   `Clip` or another type that will keep changing, and keep every field you don't change as

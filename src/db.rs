@@ -207,9 +207,39 @@ fn current_version(conn: &Connection) -> rusqlite::Result<u32> {
     Ok(if scheme.unwrap_or(0) >= 2 { 2 } else { 1 })
 }
 
-/// Bring the database to the last of `migrations`: each missing step runs once, in order, in
-/// its own transaction with the new `user_version`, so a failure rolls back that step and
-/// leaves the file as it was. A database newer than `migrations` knows is left alone.
+/// Every row of `clips`, top of the list first, as (id, rank, data, item), read the way
+/// [`HistoryDb::load`] needs it: an SQLite error, a value of the wrong type, JSON that isn't an
+/// item, or a row keyed by another id than its item's fails the whole read.
+fn read_rows(conn: &Connection) -> rusqlite::Result<Vec<(i64, i64, String, Clip)>> {
+    let mut stmt = conn.prepare("SELECT id, rank, data FROM clips ORDER BY rank DESC")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, rank, data) = row?;
+        let c = serde_json::from_str::<Clip>(&data).map_err(|e| bad_row(e.into()))?;
+        if c.id != id as u64 {
+            // Written as one, keyed as another: saving would put it in a second row and
+            // delete this one.
+            return Err(bad_row(format!("row {id} holds item {}", c.id).into()));
+        }
+        out.push((id, rank, data, c));
+    }
+    Ok(out)
+}
+
+/// Bring the database to the last of `migrations`. Every missing step runs once, in order, and
+/// all of them in one transaction with the new `user_version`, which commits only once every
+/// row then reads as [`HistoryDb::load`] reads it ([`read_rows`]). So a step that fails, or
+/// rows that wouldn't load after the steps, roll everything back and leave the file as it was:
+/// an open that fails never changes it. A database newer than `migrations` knows is left alone.
+/// (The check reads rows as today's `Clip`, as `load` does right after; the steps themselves
+/// read them through types frozen when they shipped.)
 fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), OpenError> {
     let known = migrations.last().map_or(0, |m| m.0);
     let found = current_version(conn)?;
@@ -218,18 +248,20 @@ fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), OpenEr
     }
     let recorded: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let todo: Vec<&Migration> = migrations.iter().filter(|m| m.0 > found).collect();
-    if todo.is_empty() && recorded != found {
+    if todo.is_empty() && recorded == found {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    if todo.is_empty() {
         // A 0.6.x database already at the latest schema: record it.
-        let tx = conn.transaction()?;
         tx.pragma_update(None, "user_version", found)?;
-        tx.commit()?;
     }
     for (version, step) in todo {
-        let tx = conn.transaction()?;
         step(&tx)?;
         tx.pragma_update(None, "user_version", version)?;
-        tx.commit()?;
     }
+    read_rows(&tx)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -299,31 +331,13 @@ impl HistoryDb {
     /// another id than its item's fails the whole load, and the caller must then not write to
     /// this database (see `Store::load_history`).
     pub fn load(&mut self) -> rusqlite::Result<(Vec<Clip>, u64)> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, rank, data FROM clips ORDER BY rank DESC")?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?;
         let mut clips = Vec::new();
-        for row in rows {
-            let (id, rank, data) = row?;
-            let c = serde_json::from_str::<Clip>(&data).map_err(|e| bad_row(e.into()))?;
-            if c.id != id as u64 {
-                // Written as one, keyed as another: saving would put it in a second row and
-                // delete this one.
-                return Err(bad_row(format!("row {id} holds item {}", c.id).into()));
-            }
+        for (id, rank, data, c) in read_rows(&self.conn)? {
             self.saved.insert(id as u64, row_hash(&data, rank));
             self.ranks.insert(id as u64, rank);
             self.next_rank = self.next_rank.max(rank + 1);
             clips.push(c);
         }
-        drop(stmt);
         let next_id: u64 = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| {
@@ -958,6 +972,74 @@ mod tests {
         );
         let mut db = HistoryDb::open(&path).unwrap();
         assert_eq!(db.load().unwrap().0.len(), 4);
+    }
+
+    /// A row step 2 accepts (a 0.6.0 item with a stale hash) but `load` doesn't (keyed 12, it
+    /// says it is item 9): the pending step must not be kept. The open fails, and history.db
+    /// (and a log left from before, when there is one) stays byte for byte, at version 0.
+    #[test]
+    fn a_migration_is_not_kept_when_the_rows_wont_load() {
+        const ROW: &str = r#"{"id":9,"data":{"Text":"filed under 12"},"hash":4,"created":70}"#;
+        for leftover_wal in [false, true] {
+            let name = format!("schema-wont-load-{leftover_wal}");
+            let path = older_db(&name, 0, None);
+            {
+                let conn = Connection::open(&path).unwrap();
+                if leftover_wal {
+                    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+                        .unwrap();
+                }
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data) VALUES (12, 1, ?1)",
+                    [ROW],
+                )
+                .unwrap();
+            }
+            assert!(
+                frozen_v2::rehash(ROW).unwrap().is_some(),
+                "step 2 accepts it"
+            );
+            let wal = sidecar(&path, "-wal");
+            let read_wal = || std::fs::read(&wal).unwrap_or_default();
+            let (db_before, wal_before) = (std::fs::read(&path).unwrap(), read_wal());
+            assert_eq!(!wal_before.is_empty(), leftover_wal, "{name}");
+            match HistoryDb::open(&path) {
+                Err(OpenError::Sqlite(e)) => {
+                    assert!(e.to_string().contains("row 12 holds item 9"), "{name}: {e}");
+                }
+                Err(e) => panic!("{name}: {e}"),
+                Ok(_) => panic!("{name}: opened"),
+            }
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                db_before,
+                "{name}: history.db"
+            );
+            assert_eq!(read_wal(), wal_before, "{name}: history.db-wal");
+            assert_eq!(user_version(&path), 0, "{name}");
+            let data: String = Connection::open(&path)
+                .unwrap()
+                .query_row("SELECT data FROM clips WHERE id = 7", [], |r| r.get(0))
+                .unwrap();
+            assert!(data.contains(r#""hash":1"#), "{name}: not rehashed: {data}");
+        }
+    }
+
+    /// The first look is read-only: a newer database, with an empty log and an index left
+    /// beside it, is refused with every file kept as it was, the log included. (A read-write
+    /// connection deletes an empty log as it closes.)
+    #[test]
+    fn a_refused_open_only_reads() {
+        let path = older_db("schema-read-only-look", SCHEMA_VERSION + 1, None);
+        let wal = sidecar(&path, "-wal");
+        std::fs::write(&wal, b"").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(matches!(
+            HistoryDb::open(&path),
+            Err(OpenError::Newer { .. })
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(wal.exists(), "the empty log is still there");
     }
 
     /// A database from a newer ClipCraft is refused before anything is written.

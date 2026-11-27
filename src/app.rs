@@ -2737,7 +2737,7 @@ impl ShelfApp {
         };
         let shown = if let Some(newer) = stuck {
             let text = if newer {
-                t("Saved by a newer ClipCraft.")
+                t("From a newer ClipCraft.")
             } else {
                 t("Couldn't read the history.")
             };

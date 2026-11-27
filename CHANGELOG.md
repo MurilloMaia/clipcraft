@@ -46,8 +46,9 @@ the installers and attaches them to a draft release on GitHub for review.
   file. The README has a new "If your history can't be read" section with the steps by hand.
   (#137)
 - **A history that fails to open is never changed.** ClipCraft now looks at `history.db`
-  read-only first, and no longer lets SQLite fold a log left by a crash (`history.db-wal`)
-  into a file it then couldn't read. New items also no longer take the id of a picture left
+  read-only first, no longer lets SQLite fold a log left by a crash (`history.db-wal`) into a
+  file it then couldn't read, and keeps an upgrade of an older history only if every item then
+  loads: before, a 0.6.x file with one bad row was upgraded and then reported unreadable. New items also no longer take the id of a picture left
   in `images/` by a history that couldn't be read. (#137)
 - **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
   environment could change a normal session: open another screen, switch to Portuguese, or

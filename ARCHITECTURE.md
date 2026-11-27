@@ -180,7 +180,8 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` until the history has been read to the end (`load`) or is
   written (`sync`): by default SQLite folds the log into the file as the last connection
   closes, which would change a file that then fails to load. Tests check both files byte for
-  byte (#137). SQLite's `-shm` index holds no data and is rebuilt by any open.
+  byte, and one fails if the read-only look is removed (a read-write connection deletes an
+  empty `-wal` as it closes) (#137). SQLite's `-shm` index holds no data and is rebuilt by any open.
 - **The way out: "Start fresh…" (#137).** While `history.db` is unreadable or newer
   (`Store::history_can_be_set_aside`, and never otherwise), History shows a Danger banner
   with "Start fresh…" and Settings → Advanced a "History file" group. Both open a confirm
@@ -194,9 +195,13 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   (in the file header, so it can be read before any table exists, and set inside the same
   transaction as a schema change). `MIGRATIONS` is an ordered list of `(version, fn)`:
   1 creates the tables (`clips` with `rank`, its index, `meta`), 2 rehashes the rows (#127).
-  `HistoryDb::open` runs each step above the file's version once, in order, each in its own
-  transaction that also sets `user_version`, so a failed step rolls back and leaves the file
-  as it was (the open then fails, and the file is treated as unreadable). The WAL journal mode
+  `HistoryDb::open` runs each step above the file's version once, in order, all in one
+  transaction that also sets `user_version`. That transaction commits only once every row
+  then reads as `load` reads it (`read_rows`: decodes as `Clip`, key equals the item's id). So
+  a failed step, or rows that wouldn't load after the steps, roll everything back and leave
+  the file as it was (the open then fails, and the file is treated as unreadable). A test
+  opens a 0.6.0 file with a row step 2 accepts but `load` rejects, with and without a leftover
+  `-wal`, and checks both files and `user_version` stay the same (#137). The WAL journal mode
   is set only after that, as it can't change inside a transaction (a test opens a file in
   SQLite's rollback-journal mode with a failing step and checks it is left byte for byte, and
   another that the versions are exactly 1..=N). A step reads rows as they were when it

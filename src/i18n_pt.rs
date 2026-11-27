@@ -1168,7 +1168,7 @@ pub const PT: &[(&str, &str)] = &[
         "Não deu para ler history.db. O arquivo fica como está, e as novas cópias não são salvas. Para guardá-las, use “Recomeçar…” no Histórico.",
     ),
     ("Couldn't read the history.", "Histórico ilegível."),
-    ("Saved by a newer ClipCraft.", "Histórico de versão nova."),
+    ("From a newer ClipCraft.", "Histórico de versão nova."),
     ("Start fresh…", "Recomeçar…"),
     (
         "Set the old history aside and start fresh?",
