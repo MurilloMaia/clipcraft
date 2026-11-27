@@ -67,7 +67,8 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `importer.rs` | Clipy import (settings and exported snippets) and backups. |
 | `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
-| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for), the state machine (`Run::apply`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`). The overlay, practice mode and the tours themselves come later in the rollout. |
+| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for), the state machine (`Run::apply`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`). A `Step` names its anchors, words, setup and Show me; nothing here draws. Practice mode and the tours themselves come later in the rollout. |
+| `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. Only the overlay's demo tour exists so far (`CLIPCRAFT_OPEN_TOUR=demo`). |
 
 **Screens**
 
