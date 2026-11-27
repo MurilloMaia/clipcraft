@@ -385,6 +385,11 @@ pub fn content_box<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// A picture's Name field in the detail panel.
+pub(crate) fn picture_name_id(clip: u64) -> egui::Id {
+    egui::Id::unique(("picture-name", clip))
+}
+
 /// One line of the details: the label (104 wide, `text_secondary`), 12, then what `add` draws.
 pub fn meta_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let pal = th::pal(ui.ctx());
@@ -709,6 +714,7 @@ impl ShelfApp {
                     let r = widgets::boxed(ui, ui.available_width(), false, |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut name)
+                                .id(picture_name_id(c.id))
                                 .frame(egui::Frame::NONE)
                                 .hint_text(store::default_picture_name(*width, *height))
                                 .desired_width(ui.available_width()),

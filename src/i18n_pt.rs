@@ -1916,8 +1916,8 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("hold Alt · hold Shift", "segure Alt · segure Shift"),
     (
-        "In the window, the first deletes the item from the history after using it; the second pastes it and then deletes it. Turn them on in Advanced.",
-        "Na janela, o primeiro apaga o item do histórico depois de usá-lo; o segundo cola e depois apaga. Ligue-os em Avançado.",
+        "In the window, the first deletes the item from the history; the second pastes it and then deletes it. Turn them on in Advanced.",
+        "Na janela, o primeiro apaga o item do histórico; o segundo cola e depois apaga. Ligue-os em Avançado.",
     ),
     // Tours: the coach-mark card (docs/specs/tours.md §7.2) and the overlay's demo tour.
     ("Tour: {}, step {} of {}", "Tour: {}, passo {} de {}"),
