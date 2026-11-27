@@ -12,18 +12,164 @@ use crate::shortcuts::RecKey;
 use crate::store::Store;
 use crate::sync::LockExt;
 use eframe::egui;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A `--screenshot` run's progress, and the hooks it keeps applying.
 pub(crate) struct CheckRun {
-    /// Frames drawn so far (the picture is taken at frame 120).
+    /// Frames run so far (the picture is first asked for at frame 120).
     pub(crate) frames: u32,
-    /// The picture was asked of egui.
-    pub(crate) requested: bool,
+    /// Asking egui for the picture, again if it doesn't come, and giving up (#150).
+    pub(crate) wait: ShotWait,
+    /// Which of "a picture arrived" and "the deadline passed" ends the run.
+    pub(crate) finish: Arc<Finish>,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
     pub(crate) gallery: bool,
     /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
     pub(crate) demo_toast: Option<String>,
+}
+
+impl CheckRun {
+    pub(crate) fn new(gallery: bool, demo_toast: Option<String>) -> Self {
+        Self {
+            frames: 0,
+            wait: ShotWait::new(Instant::now()),
+            finish: Arc::new(Finish::default()),
+            gallery,
+            demo_toast,
+        }
+    }
+}
+
+/// The frame the picture is first asked for, once the window has settled.
+const FIRST_REQUEST_FRAME: u32 = 120;
+/// Ask again when no picture came this many frames after asking…
+const RETRY_FRAMES: u32 = 60;
+/// …or this long after asking, whichever comes first.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
+/// A run with no picture by then fails instead of hanging (#150).
+const DEADLINE: Duration = Duration::from_secs(30);
+/// The watchdog thread's margin over [`DEADLINE`], for when frames stop coming altogether.
+const WATCHDOG_GRACE: Duration = Duration::from_secs(5);
+/// The exit status of a run that timed out (1 is a picture that couldn't be saved).
+const TIMED_OUT: i32 = 2;
+
+/// What a frame of a `--screenshot` run does about the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShotStep {
+    /// Nothing yet: the window is settling, or a request is still in flight.
+    Wait,
+    /// Ask egui for the picture (the first time, or again).
+    Request,
+    /// No picture came in time: fail the run.
+    GiveUp,
+}
+
+/// When to ask egui for the picture, and when to stop waiting for it.
+///
+/// egui 0.37 can lose a request without a word. The frame that carries it may never be
+/// painted: a window that doesn't get its redraws (an inactive one behind other windows, or
+/// one starved under load) gets only logic passes, which leave the request queued. The
+/// renderer drops it with only a log line when it has no surface or render state, the surface
+/// is zero-sized or can't be recreated, its format can't be read back, or mapping the
+/// read-back buffer fails. And the read-back completes only on a later GPU poll, which only
+/// the next painted frame makes. So the request is sent again after a while, and the run
+/// fails after [`DEADLINE`] instead of hanging (#150). Kept apart from the window, so the
+/// timing is tested without one.
+#[derive(Debug)]
+pub(crate) struct ShotWait {
+    started: Instant,
+    /// The frame and time of the last request, if any.
+    last: Option<(u32, Instant)>,
+    /// Requests sent so far.
+    pub(crate) requests: u32,
+}
+
+impl ShotWait {
+    pub(crate) fn new(started: Instant) -> Self {
+        Self {
+            started,
+            last: None,
+            requests: 0,
+        }
+    }
+
+    /// The step for frame `frame` (counted from 1) at `now`.
+    pub(crate) fn step(&mut self, frame: u32, now: Instant) -> ShotStep {
+        if now.saturating_duration_since(self.started) >= DEADLINE {
+            return ShotStep::GiveUp;
+        }
+        let due = match self.last {
+            None => frame >= FIRST_REQUEST_FRAME,
+            Some((at_frame, at)) => {
+                frame.saturating_sub(at_frame) >= RETRY_FRAMES
+                    || now.saturating_duration_since(at) >= RETRY_AFTER
+            }
+        };
+        if !due {
+            return ShotStep::Wait;
+        }
+        self.last = Some((frame, now));
+        self.requests += 1;
+        ShotStep::Request
+    }
+}
+
+/// Lets exactly one of "a picture arrived" and "the deadline passed" end the run: a second
+/// picture (from a request sent again) is ignored, and the deadline never cuts a save short.
+#[derive(Debug, Default)]
+pub(crate) struct Finish(AtomicU8);
+
+impl Finish {
+    const WAITING: u8 = 0;
+    const SAVING: u8 = 1;
+    const TIMED_OUT: u8 = 2;
+
+    /// A picture arrived: true if it is the one to save.
+    pub(crate) fn claim_save(&self) -> bool {
+        self.claim(Self::SAVING)
+    }
+
+    /// The deadline passed: true if the run should fail now (no picture is being saved).
+    pub(crate) fn claim_timeout(&self) -> bool {
+        self.claim(Self::TIMED_OUT)
+    }
+
+    fn claim(&self, to: u8) -> bool {
+        self.0
+            .compare_exchange(Self::WAITING, to, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+}
+
+/// The message of a run that timed out, with the requests sent when a frame noticed it.
+fn timeout_message(requests: Option<u32>) -> String {
+    let detail = match requests {
+        Some(n) => format!("{n} request(s) sent to the renderer"),
+        None => "no frame ran to notice".to_owned(),
+    };
+    format!(
+        "screenshot timed out: no picture after {} s ({detail})",
+        DEADLINE.as_secs()
+    )
+}
+
+/// Fails the run from its own thread a little after [`DEADLINE`], for when no frame runs at
+/// all to notice it (for example, the event loop is stuck waiting on the window system).
+pub(crate) fn start_watchdog(finish: Arc<Finish>) {
+    let spawned = std::thread::Builder::new()
+        .name("screenshot-watchdog".into())
+        .spawn(move || {
+            std::thread::sleep(DEADLINE + WATCHDOG_GRACE);
+            if finish.claim_timeout() {
+                eprintln!("{}", timeout_message(None));
+                std::process::exit(TIMED_OUT);
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("could not start the screenshot watchdog: {e}");
+    }
 }
 
 /// The error the CLIPCRAFT_BANNER check pictures show.
@@ -321,38 +467,193 @@ impl ShelfApp {
         }
     }
 
-    /// Count frames, and take the picture once the window has settled (frame 120); the process
-    /// exits once it is written.
+    /// Count frames, and ask for the picture once the window has settled (frame 120), again
+    /// if it doesn't come (#150). The process exits once it is written, or fails after
+    /// [`DEADLINE`] with no picture.
     pub(crate) fn take_picture(&mut self, ctx: &egui::Context) {
         if let Some(path) = self.screenshot.clone() {
             self.shot.frames += 1;
+            // Keep frames coming while waiting: a painted frame serves the request, and the
+            // GPU poll of a later one completes its read-back.
             ctx.request_repaint();
-            if self.shot.frames >= 120 && !self.shot.requested {
-                self.shot.requested = true;
-                ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
-                    let [w, h] = img.size;
-                    let mut bytes = Vec::with_capacity(w * h * 4);
-                    for p in &img.pixels {
-                        bytes.extend_from_slice(&p.to_srgba_unmultiplied());
+            match self.shot.wait.step(self.shot.frames, Instant::now()) {
+                ShotStep::Wait => {}
+                ShotStep::GiveUp => {
+                    // Unless a picture is being saved right now, which then exits.
+                    if self.shot.finish.claim_timeout() {
+                        eprintln!("{}", timeout_message(Some(self.shot.wait.requests)));
+                        std::process::exit(TIMED_OUT);
                     }
-                    if let Some(parent) = path.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    match image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
-                        Some(buf) => match buf.save(&path) {
-                            Ok(()) => {
-                                println!("saved screenshot to {}", path.display());
-                                std::process::exit(0);
-                            }
-                            Err(e) => {
-                                eprintln!("could not save screenshot: {e}");
-                                std::process::exit(1);
-                            }
-                        },
-                        None => std::process::exit(1),
-                    }
-                });
+                }
+                ShotStep::Request => {
+                    let finish = Arc::clone(&self.shot.finish);
+                    ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
+                        // Only the first picture is saved (a request sent again can bring a
+                        // second one), and none once the run has timed out.
+                        if finish.claim_save() {
+                            save_picture(&path, &img);
+                        }
+                    });
+                }
             }
         }
+    }
+}
+
+/// Write the picture and exit: 0 once it is saved, 1 if it couldn't be.
+fn save_picture(path: &std::path::Path, img: &egui::ColorImage) -> ! {
+    let [w, h] = img.size;
+    let mut bytes = Vec::with_capacity(w * h * 4);
+    for p in &img.pixels {
+        bytes.extend_from_slice(&p.to_srgba_unmultiplied());
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
+        Some(buf) => match buf.save(path) {
+            Ok(()) => {
+                println!("saved screenshot to {}", path.display());
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("could not save screenshot: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => std::process::exit(1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs frames `from..=to`, `per_frame` apart from `t0 + start`, and returns the frames
+    /// that asked for the picture, and the first that gave up.
+    fn run(
+        wait: &mut ShotWait,
+        t0: Instant,
+        frames: std::ops::RangeInclusive<u32>,
+        start: Duration,
+        per_frame: Duration,
+    ) -> (Vec<u32>, Option<u32>) {
+        let first = *frames.start();
+        let mut asked = vec![];
+        for f in frames {
+            let now = t0 + start + per_frame * (f - first);
+            match wait.step(f, now) {
+                ShotStep::Wait => {}
+                ShotStep::Request => asked.push(f),
+                ShotStep::GiveUp => return (asked, Some(f)),
+            }
+        }
+        (asked, None)
+    }
+
+    const FPS60: Duration = Duration::from_micros(16_667);
+
+    #[test]
+    fn asks_first_at_frame_120_and_not_before() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        let (asked, gave_up) = run(&mut w, t0, 1..=130, Duration::ZERO, FPS60);
+        assert_eq!(asked, vec![120]);
+        assert_eq!(gave_up, None);
+        assert_eq!(w.requests, 1);
+    }
+
+    #[test]
+    fn asks_again_after_60_frames_when_frames_come_quickly() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        // 60 frames at 60 fps is 1 s: the frame count, not the clock, asks again.
+        let (asked, _) = run(&mut w, t0, 1..=300, Duration::ZERO, FPS60);
+        assert_eq!(asked, vec![120, 180, 240, 300]);
+    }
+
+    #[test]
+    fn asks_again_after_2_s_when_frames_come_slowly() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        assert_eq!(w.step(120, t0 + Duration::from_secs(1)), ShotStep::Request);
+        // Logic-only passes of a window that isn't redrawn come about every 250 ms.
+        let slow = Duration::from_millis(250);
+        let (asked, _) = run(&mut w, t0, 121..=140, Duration::from_millis(1250), slow);
+        // 2 s after frame 120 (at 1 s) is 3 s: frame 128; then frame 136.
+        assert_eq!(asked, vec![128, 136]);
+    }
+
+    #[test]
+    fn waits_while_a_request_is_fresh() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        assert_eq!(w.step(120, t0), ShotStep::Request);
+        assert_eq!(
+            w.step(179, t0 + Duration::from_millis(1999)),
+            ShotStep::Wait
+        );
+        assert_eq!(w.step(179, t0 + RETRY_AFTER), ShotStep::Request);
+        assert_eq!(w.requests, 2);
+    }
+
+    #[test]
+    fn gives_up_at_the_deadline_even_before_frame_120() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        // A window starved of frames: 10 frames in 30 s.
+        assert_eq!(
+            w.step(9, t0 + DEADLINE - Duration::from_millis(1)),
+            ShotStep::Wait
+        );
+        assert_eq!(w.step(10, t0 + DEADLINE), ShotStep::GiveUp);
+        assert_eq!(w.requests, 0);
+    }
+
+    #[test]
+    fn gives_up_at_the_deadline_after_asking_again() {
+        let t0 = Instant::now();
+        let mut w = ShotWait::new(t0);
+        let (asked, gave_up) = run(&mut w, t0, 1..=10_000, Duration::ZERO, FPS60);
+        // 30 s at 60 fps is frame 1801; asked at 120 and every 60 frames after.
+        assert_eq!(gave_up, Some(1801));
+        assert_eq!(asked.first(), Some(&120));
+        assert_eq!(asked.last(), Some(&1800));
+        assert_eq!(w.requests as usize, asked.len());
+        // And it stays given up.
+        assert_eq!(w.step(1802, t0 + DEADLINE * 2), ShotStep::GiveUp);
+    }
+
+    #[test]
+    fn a_clock_that_seems_to_go_back_does_not_panic_or_ask() {
+        let t0 = Instant::now() + Duration::from_secs(10);
+        let mut w = ShotWait::new(t0);
+        assert_eq!(w.step(120, t0), ShotStep::Request);
+        assert_eq!(w.step(121, t0 - Duration::from_secs(5)), ShotStep::Wait);
+    }
+
+    #[test]
+    fn only_the_first_picture_is_saved() {
+        let f = Finish::default();
+        assert!(f.claim_save());
+        assert!(!f.claim_save(), "a second picture is ignored");
+        assert!(!f.claim_timeout(), "the deadline doesn't cut a save short");
+    }
+
+    #[test]
+    fn no_picture_is_saved_once_timed_out() {
+        let f = Finish::default();
+        assert!(f.claim_timeout());
+        assert!(!f.claim_save());
+        assert!(!f.claim_timeout());
+    }
+
+    #[test]
+    fn the_timeout_message_says_what_happened() {
+        assert_eq!(
+            timeout_message(Some(15)),
+            "screenshot timed out: no picture after 30 s (15 request(s) sent to the renderer)"
+        );
+        assert!(timeout_message(None).contains("no frame ran to notice"));
     }
 }
