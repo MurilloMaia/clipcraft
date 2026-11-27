@@ -316,8 +316,10 @@ mod tests {
         assert!(s.add_image(2, 2, rgba.clone(), 42)); // the same picture, copied again
         let again = s.clips[0].id;
         let again_file = s.image_path(again).unwrap();
+        s.save().unwrap(); // pictures are written (and deleted) by a save
         assert!(again_file.exists());
         assert!(s.restore_clip(d));
+        s.save().unwrap();
         assert_eq!(s.clips.len(), 1);
         assert_eq!(s.clips[0].id, id);
         assert!(

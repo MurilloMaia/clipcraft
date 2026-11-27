@@ -1490,9 +1490,13 @@ fn lowering_id() -> egui::Id {
     egui::Id::unique("settings-lowering-confirm")
 }
 
-/// "Export history…": write the saved text items (`Store::history_export`) to `path`.
-pub(crate) fn export_history(store: &store::Store, path: &std::path::Path) -> std::io::Result<()> {
-    let bytes = store.history_export()?;
+/// "Export history…": write the saved text items (`Store::history_export`) to `path`. The
+/// store is locked only to build the file, not to write it.
+pub(crate) fn export_history(
+    store: &std::sync::Mutex<store::Store>,
+    path: &std::path::Path,
+) -> std::io::Result<()> {
+    let bytes = store.lock_or_recover().history_export()?;
     std::fs::write(path, bytes)
 }
 
@@ -2456,7 +2460,7 @@ impl ShelfApp {
                     .set_file_name("history.json")
                     .save_file()
             {
-                let done = export_history(&self.store.lock_or_recover(), &path);
+                let done = export_history(&self.store, &path);
                 self.history_exported(ui.ctx(), done);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {

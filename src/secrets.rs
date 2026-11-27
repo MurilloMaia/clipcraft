@@ -2,8 +2,10 @@
 //! (macOS Keychain, Windows Credential Manager, Linux Secret Service);
 //! ClipCraft's own files only keep the names.
 
+use crate::sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 const SERVICE: &str = "ClipCraft";
 
@@ -295,23 +297,31 @@ pub enum VaultError {
     NotFound,
 }
 
+/// Where secret values are kept. Cheap to clone, and every call takes `&self`, so a copy can
+/// be asked with the store unlocked (the system's store may block on a password prompt, #126).
+#[derive(Clone)]
 pub enum Vault {
     /// The operating system's secure store.
     System,
-    /// Kept in memory only (sample data for pictures, and tests).
-    Memory(HashMap<u64, String>),
+    /// Kept in memory only (sample data for pictures, and tests); clones share the values.
+    Memory(Arc<Mutex<HashMap<u64, String>>>),
 }
 
 impl Vault {
+    /// A memory-only vault holding `values`.
+    pub fn memory(values: HashMap<u64, String>) -> Vault {
+        Vault::Memory(Arc::new(Mutex::new(values)))
+    }
+
     fn entry(id: u64) -> Result<keyring::Entry, VaultError> {
         Ok(keyring::Entry::new(SERVICE, &account(id))?)
     }
 
-    pub fn set(&mut self, id: u64, value: &str) -> Result<(), VaultError> {
+    pub fn set(&self, id: u64, value: &str) -> Result<(), VaultError> {
         match self {
             Vault::System => Ok(Self::entry(id)?.set_password(value)?),
             Vault::Memory(m) => {
-                m.insert(id, value.to_string());
+                m.lock_or_recover().insert(id, value.to_string());
                 Ok(())
             }
         }
@@ -320,18 +330,22 @@ impl Vault {
     pub fn get(&self, id: u64) -> Result<String, VaultError> {
         match self {
             Vault::System => Ok(Self::entry(id)?.get_password()?),
-            Vault::Memory(m) => m.get(&id).cloned().ok_or(VaultError::NotFound),
+            Vault::Memory(m) => m
+                .lock_or_recover()
+                .get(&id)
+                .cloned()
+                .ok_or(VaultError::NotFound),
         }
     }
 
-    pub fn delete(&mut self, id: u64) -> Result<(), VaultError> {
+    pub fn delete(&self, id: u64) -> Result<(), VaultError> {
         match self {
             Vault::System => match Self::entry(id)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(e.into()),
             },
             Vault::Memory(m) => {
-                m.remove(&id);
+                m.lock_or_recover().remove(&id);
                 Ok(())
             }
         }

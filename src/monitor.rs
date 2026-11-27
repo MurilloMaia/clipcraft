@@ -1,7 +1,11 @@
 //! Background clipboard watcher: notices new copies (text and pictures), and
 //! removes expiring sensitive items even while the window is hidden.
+//!
+//! The system clipboard (`arboard`, `platform::clipboard_marks`) is only read or cleared with
+//! the store unlocked (#126): each pass reads what it needs from the store, lets go, talks to
+//! the clipboard, then locks again to record what it found. Saving goes to the save thread.
 
-use crate::store::{Store, hash_image, hash_text, now_secs};
+use crate::store::{AppRef, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
@@ -11,154 +15,184 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
     std::thread::Builder::new()
         .name("clipboard-watch".into())
         .spawn(move || {
-            let mut cb = match arboard::Clipboard::new() {
+            let cb = match arboard::Clipboard::new() {
                 Ok(cb) => cb,
                 Err(e) => {
                     eprintln!("clipboard unavailable: {e}");
                     return;
                 }
             };
-            // Whatever is on the clipboard at start-up counts as already seen.
-            let mut first = true;
-            // The app that was in front on the previous check (in case you switch right after copying).
-            let mut prev_front: Option<crate::store::AppRef> = None;
+            let mut w = Watcher {
+                store,
+                ctx,
+                cb,
+                first: true,
+                prev_front: None,
+            };
             loop {
-                if !first {
+                if !w.first {
                     std::thread::sleep(Duration::from_millis(500));
                 }
-                let (paused, save_images, last_seen) = {
-                    let mut s = store.lock_or_recover();
-                    let mut changed = s.expire(now_secs());
-                    let mut hashes = std::mem::take(&mut s.expired_hashes);
-                    // Secrets copied to the clipboard are wiped after the temporary time.
-                    let now = now_secs();
-                    s.clipboard_wipes.retain(|(h, at)| {
-                        if now >= *at {
-                            hashes.push(*h);
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    if !hashes.is_empty() {
-                        // Clear the system clipboard if it still holds an expired secret.
-                        if let Ok(t) = cb.get_text()
-                            && hashes.contains(&hash_text(&t))
-                        {
-                            let _ = cb.clear();
-                            s.last_seen = 0;
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        ctx.request_repaint();
-                    }
-                    // Save here too: the window may be hidden and not drawing. A failure is kept
-                    // in `save_error`; the window shows it.
-                    if s.save_due(now_secs()) {
-                        let _ = s.save();
-                    }
-                    // "Clear history periodically".
-                    if s.auto_clear_due(now_secs()) {
-                        ctx.request_repaint();
-                    }
-                    (s.paused, s.settings.save_images, s.last_seen)
-                };
-
-                // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
-                let front =
-                    crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
-                if let Some(a) = &front {
-                    store.lock_or_recover().note_recent_app(a);
+                // A panic in one pass (say, an odd payload) must not end the watcher: the store
+                // lock recovers from it (`sync::LockExt`), and the next pass goes on.
+                let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.pass()));
+                if pass.is_err() {
+                    eprintln!("the clipboard watcher hit a problem; going on with the next copy");
+                    w.first = false;
                 }
-                let before = prev_front.clone();
-                if front.is_some() {
-                    prev_front = front.clone();
-                }
-                // Should a new copy be skipped? (excluded app, marked short-lived, or from another
-                // device) Also notes what happened, for the Exclude apps page.
-                let decide = |s: &mut Store| -> (bool, bool) {
-                    let marks = crate::platform::clipboard_marks();
-                    let excluded = s.excluded_copy(front.as_ref(), before.as_ref(), &marks.types);
-                    let from = front.as_ref().map(|a| a.name.clone());
-                    let (skip, reason) = if let Some(app) = &excluded {
-                        s.last_copy = crate::store::LastCopy {
-                            app: Some(app.clone()),
-                            saved: false,
-                            reason: "excluded app",
-                            at: crate::store::now_secs(),
-                        };
-                        (true, "")
-                    } else if marks.transient {
-                        (true, "marked short-lived")
-                    } else if marks.remote && s.settings.ignore_remote {
-                        (true, "from another device")
-                    } else {
-                        (
-                            false,
-                            if marks.confidential {
-                                "marked confidential"
-                            } else {
-                                ""
-                            },
-                        )
-                    };
-                    if excluded.is_none() {
-                        s.last_copy = crate::store::LastCopy {
-                            app: from,
-                            saved: !skip,
-                            reason,
-                            at: crate::store::now_secs(),
-                        };
-                    }
-                    (skip, marks.confidential)
-                };
-
-                if let Ok(text) = cb.get_text()
-                    && !text.is_empty()
-                {
-                    let h = hash_text(&text);
-                    if h != last_seen {
-                        let mut s = store.lock_or_recover();
-                        s.last_seen = h;
-                        let (skip, confidential) = decide(&mut s);
-                        let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
-                        if !paused && !skip && fresh {
-                            if std::mem::take(&mut s.ignore_next) {
-                                ctx.request_repaint();
-                            } else {
-                                s.copy_source = front.clone();
-                                s.add_text_marked(text, confidential);
-                                s.copy_source = None;
-                                ctx.request_repaint();
-                            }
-                        }
-                    }
-                    first = false;
-                    continue;
-                }
-                if save_images && let Ok(img) = cb.get_image() {
-                    let h = hash_image(img.width, img.height, &img.bytes);
-                    if h != last_seen {
-                        let mut s = store.lock_or_recover();
-                        s.last_seen = h;
-                        let (skip, _) = decide(&mut s);
-                        if !paused
-                            && !skip
-                            && s.clips.first().is_none_or(|c| c.hash != h)
-                            && !std::mem::take(&mut s.ignore_next)
-                        {
-                            s.copy_source = front.clone();
-                            s.add_image(img.width, img.height, img.bytes.into_owned(), h);
-                            s.copy_source = None;
-                            ctx.request_repaint();
-                        }
-                    }
-                }
-                first = false;
             }
         })
         .expect("spawn clipboard thread");
+}
+
+struct Watcher {
+    store: Arc<Mutex<Store>>,
+    ctx: egui::Context,
+    cb: arboard::Clipboard,
+    /// Whatever is on the clipboard at start-up counts as already seen.
+    first: bool,
+    /// The app that was in front on the previous check (in case you switch right after copying).
+    prev_front: Option<AppRef>,
+}
+
+impl Watcher {
+    fn pass(&mut self) {
+        let ctx = &self.ctx;
+        let (paused, save_images, last_seen, expired) = {
+            let mut s = self.store.lock_or_recover();
+            let changed = s.expire(now_secs());
+            let mut hashes = std::mem::take(&mut s.expired_hashes);
+            // Secrets copied to the clipboard are wiped after the temporary time.
+            let now = now_secs();
+            s.clipboard_wipes.retain(|(h, at)| {
+                if now >= *at {
+                    hashes.push(*h);
+                    false
+                } else {
+                    true
+                }
+            });
+            if changed {
+                ctx.request_repaint();
+            }
+            // Save here too: the window may be hidden and not drawing. The save thread writes
+            // it; a failure is kept in `save_error`, and the window shows it.
+            s.save_in_background(now_secs());
+            // "Clear history periodically".
+            if s.auto_clear_due(now_secs()) {
+                ctx.request_repaint();
+            }
+            (s.paused, s.settings.save_images, s.last_seen, hashes)
+        };
+        if !expired.is_empty() {
+            // Clear the system clipboard if it still holds an expired secret.
+            if let Ok(t) = self.cb.get_text()
+                && expired.contains(&hash_text(&t))
+            {
+                let _ = self.cb.clear();
+                self.store.lock_or_recover().last_seen = 0;
+                ctx.request_repaint();
+            }
+        }
+
+        // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
+        let front = crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
+        if let Some(a) = &front {
+            self.store.lock_or_recover().note_recent_app(a);
+        }
+        let before = self.prev_front.clone();
+        if front.is_some() {
+            self.prev_front = front.clone();
+        }
+        let first = std::mem::replace(&mut self.first, false);
+
+        if let Ok(text) = self.cb.get_text()
+            && !text.is_empty()
+        {
+            let h = hash_text(&text);
+            if h != last_seen {
+                let marks = crate::platform::clipboard_marks();
+                let mut s = self.store.lock_or_recover();
+                s.last_seen = h;
+                let (skip, confidential) = decide(&mut s, &marks, front.as_ref(), before.as_ref());
+                let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
+                if !paused && !skip && fresh {
+                    if std::mem::take(&mut s.ignore_next) {
+                        ctx.request_repaint();
+                    } else {
+                        s.copy_source = front.clone();
+                        s.add_text_marked(text, confidential);
+                        s.copy_source = None;
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            return;
+        }
+        if save_images && let Ok(img) = self.cb.get_image() {
+            let h = hash_image(img.width, img.height, &img.bytes);
+            if h != last_seen {
+                let marks = crate::platform::clipboard_marks();
+                let mut s = self.store.lock_or_recover();
+                s.last_seen = h;
+                let (skip, _) = decide(&mut s, &marks, front.as_ref(), before.as_ref());
+                if !paused
+                    && !skip
+                    && s.clips.first().is_none_or(|c| c.hash != h)
+                    && !std::mem::take(&mut s.ignore_next)
+                {
+                    s.copy_source = front.clone();
+                    // The picture is written by the next save, off the store lock.
+                    s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+                    s.copy_source = None;
+                    ctx.request_repaint();
+                }
+            }
+        }
+    }
+}
+
+/// Should a new copy be skipped? (excluded app, marked short-lived, or from another device)
+/// Also notes what happened, for the Exclude apps page. Returns (skip, confidential).
+fn decide(
+    s: &mut Store,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+) -> (bool, bool) {
+    let excluded = s.excluded_copy(front, before, &marks.types);
+    let from = front.map(|a| a.name.clone());
+    let (skip, reason) = if let Some(app) = &excluded {
+        s.last_copy = crate::store::LastCopy {
+            app: Some(app.clone()),
+            saved: false,
+            reason: "excluded app",
+            at: crate::store::now_secs(),
+        };
+        (true, "")
+    } else if marks.transient {
+        (true, "marked short-lived")
+    } else if marks.remote && s.settings.ignore_remote {
+        (true, "from another device")
+    } else {
+        (
+            false,
+            if marks.confidential {
+                "marked confidential"
+            } else {
+                ""
+            },
+        )
+    };
+    if excluded.is_none() {
+        s.last_copy = crate::store::LastCopy {
+            app: from,
+            saved: !skip,
+            reason,
+            at: crate::store::now_secs(),
+        };
+    }
+    (skip, marks.confidential)
 }
 
 /// Press the system "paste" shortcut a moment after our window steps aside.

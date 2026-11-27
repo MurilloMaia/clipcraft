@@ -204,10 +204,7 @@ impl ShelfApp {
         }
         if write {
             crate::views::forget_focus(ctx, modal_id);
-            let res = self
-                .store
-                .lock_or_recover()
-                .change_secret_value(id, &d.value);
+            let res = crate::store::change_secret_value_in(&self.store, id, &d.value);
             match res {
                 Ok(()) => {
                     self.revealed_secret = None;
@@ -290,7 +287,7 @@ impl ShelfApp {
             }
             let can = !d.value.is_empty() && !d.name.trim().is_empty();
             if can && (b.confirm.hint("", "⏎").clicked() || enter_in_field) {
-                let res = self.store.lock_or_recover().add_secret(&d.name, &d.value);
+                let res = crate::store::add_secret_in(&self.store, &d.name, &d.value);
                 match res {
                     Ok(id) => saved = Some(id),
                     Err(e) => {
@@ -380,7 +377,7 @@ impl ShelfApp {
 
     /// Delete a secret for good (after it was confirmed).
     fn delete_secret_now(&mut self, ctx: &egui::Context, id: u64) {
-        let res = self.store.lock_or_recover().delete_secret(id);
+        let res = crate::store::delete_secret_in(&self.store, id);
         match res {
             Ok(()) => self.toast(ctx, t("Secret deleted")),
             Err(e) => self.toast_error(

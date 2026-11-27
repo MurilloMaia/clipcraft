@@ -656,27 +656,40 @@ impl ShelfApp {
                 s.clear(false);
             }
             if level == ResetLevel::Everything {
-                let ids: Vec<u64> = s.secrets.iter().map(|x| x.id).collect();
-                for id in ids {
-                    // A secret the vault won't delete stays in the list, and is said below.
-                    if let Err(e) = s.delete_secret(id) {
-                        vault_error.get_or_insert(e);
-                    }
-                }
                 s.folders = store::starter_folders(&mut s.next_id);
-                if let Some(dir) = s.data_dir.clone() {
-                    let _ = std::fs::remove_file(dir.join("fingerprint.key"));
-                }
-                s.fp_key = None;
-                s.init_fingerprints();
                 s.recent_apps.clear();
                 s.first_run = true;
             }
             s.paused = false;
             s.touch();
-            // A failure is kept in `save_error` and shown like any other failed save.
-            let _ = s.save();
         }
+        if level == ResetLevel::Everything {
+            // The vault is asked with the store unlocked (#126). A secret the vault won't
+            // delete stays in the list, and is said below.
+            let ids: Vec<u64> = self
+                .store
+                .lock_or_recover()
+                .secrets
+                .iter()
+                .map(|x| x.id)
+                .collect();
+            for id in ids {
+                if let Err(e) = store::delete_secret_in(&self.store, id) {
+                    vault_error.get_or_insert(e);
+                }
+            }
+            let mut s = self.store.lock_or_recover();
+            // A save taken before the reset must not write the old key's fingerprints, nor
+            // anything else from before, after the new key (this waits for one being written).
+            s.drop_pending_saves();
+            if let Some(dir) = s.data_dir.clone() {
+                let _ = std::fs::remove_file(dir.join("fingerprint.key"));
+            }
+            s.fp_key = None;
+            s.init_fingerprints();
+        }
+        // A failure is kept in `save_error` and shown like any other failed save.
+        let _ = crate::save::save_now(&self.store);
         if let Some(e) = vault_error {
             self.toast_error(
                 ctx,

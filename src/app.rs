@@ -1093,6 +1093,8 @@ impl ShelfApp {
         if screenshot.is_none() {
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
             app.clipboard = arboard::Clipboard::new().ok();
+            // Saves are written on their own thread, with the store unlocked (#126).
+            crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
             crate::monitor::spawn(store, ctx.clone());
             match GlobalHotKeyManager::new() {
                 Ok(manager) => {
@@ -1245,12 +1247,16 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
-        let mut s = self.store.lock_or_recover();
-        if s.settings.clear_on_quit {
-            s.clear(true);
+        {
+            let mut s = self.store.lock_or_recover();
+            if s.settings.clear_on_quit {
+                s.clear(true);
+            }
         }
-        // Nothing can be shown any more; `save` has logged what failed.
-        if let Err(e) = s.save() {
+        // Written here, before returning (so before the app exits), with the store unlocked: a
+        // save the save thread is writing finishes first, and one still waiting is skipped.
+        // Nothing can be shown any more; the save has logged what failed.
+        if let Err(e) = crate::save::save_now(&self.store) {
             eprintln!("quitting with unsaved changes: {e}");
         }
     }
@@ -1429,7 +1435,7 @@ impl ShelfApp {
             self.revealed_secret = None;
             return;
         }
-        let v = self.store.lock_or_recover().read_secret(id);
+        let v = crate::store::read_secret_in(&self.store, id);
         match v {
             Ok(v) => {
                 self.revealed_secret = Some((id, v));
@@ -1536,7 +1542,7 @@ impl ShelfApp {
     /// Copy a saved secret (and paste it if asked). The clipboard is wiped again after the
     /// temporary time, and the copy never enters the history.
     pub(crate) fn use_secret(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
-        let value = self.store.lock_or_recover().use_secret(id);
+        let value = crate::store::use_secret_in(&self.store, id);
         match value {
             Ok(v) => {
                 if self.set_clipboard_text(&v) {
@@ -1984,11 +1990,9 @@ impl eframe::App for ShelfApp {
         let now = ctx.input(|i| i.time);
         if self.screenshot.is_none() && now - self.last_save > 2.0 {
             self.last_save = now;
-            let mut s = self.store.lock_or_recover();
-            if s.save_due(now_secs()) {
-                // A failure is kept in `save_error` and shown below.
-                let _ = s.save();
-            }
+            // Written by the save thread; a failure is kept in `save_error` and shown below
+            // (the thread wakes the window when it is done).
+            self.store.lock_or_recover().save_in_background(now_secs());
         }
         if self.screenshot.is_none() {
             self.note_save_error(ctx);
@@ -3878,7 +3882,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("history.json");
         if crate::store::tests::make_read_only(&dir) {
-            let done = crate::settings_ui::export_history(&app.store.lock_or_recover(), &path);
+            let done = crate::settings_ui::export_history(&app.store, &path);
             assert!(done.is_err());
             app.history_exported(&ctx, done);
             let toast = app.toast.take().unwrap();
@@ -3891,7 +3895,7 @@ mod tests {
             assert!(!path.exists());
             crate::store::tests::make_writable(&dir);
         }
-        let done = crate::settings_ui::export_history(&app.store.lock_or_recover(), &path);
+        let done = crate::settings_ui::export_history(&app.store, &path);
         assert!(done.is_ok());
         app.history_exported(&ctx, done);
         assert!(app.toast.is_none());

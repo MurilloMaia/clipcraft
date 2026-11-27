@@ -313,13 +313,13 @@ fn delete_folder_question(empty: bool) -> &'static str {
 }
 
 /// Write `folders` to `path` as ClipCraft's JSON export (read back by `importer`), each picture
-/// snippet with its picture (#120).
+/// snippet with its picture (#120). The store is locked only to build the file, not to write it.
 pub(crate) fn export_to(
     path: &std::path::Path,
-    store: &crate::store::Store,
+    store: &std::sync::Mutex<crate::store::Store>,
     folders: &[Folder],
 ) -> std::io::Result<()> {
-    let bytes = crate::importer::export_json(store, folders)?;
+    let bytes = crate::importer::export_json(&store.lock_or_recover(), folders)?;
     std::fs::write(path, bytes)
 }
 
@@ -921,7 +921,7 @@ impl ShelfApp {
         let path = rfd::FileDialog::new()
             .set_file_name(file_name)
             .save_file()?;
-        let done = export_to(&path, &self.store.lock_or_recover(), folders);
+        let done = export_to(&path, &self.store, folders);
         Some(match done {
             Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
             Err(e) => (
@@ -2246,7 +2246,8 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("one.json");
         let folders = crate::views::demo_store().folders;
-        super::export_to(&path, &crate::views::demo_store(), &folders[..1]).unwrap();
+        let store = std::sync::Mutex::new(crate::views::demo_store());
+        super::export_to(&path, &store, &folders[..1]).unwrap();
         let back = crate::importer::read_snippets_file(&path).unwrap().folders;
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].name, folders[0].name);
@@ -2267,13 +2268,15 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("replies.json");
-        let mut store = crate::views::demo_store();
+        let store = crate::views::demo_store();
         let first = store.folders[0].clone();
         assert!(
             !first.hotkey.is_empty(),
             "the sample folder has a shortcut to collide with"
         );
-        super::export_to(&path, &store, std::slice::from_ref(&first)).unwrap();
+        let locked = std::sync::Mutex::new(store);
+        super::export_to(&path, &locked, std::slice::from_ref(&first)).unwrap();
+        let mut store = locked.into_inner().unwrap();
         let folders_before = store.folders.len();
         let snippets_before = store.folders[0].snippets.len();
         let shortcuts = |s: &crate::store::Store| {

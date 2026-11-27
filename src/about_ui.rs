@@ -406,7 +406,7 @@ impl ShelfApp {
                 s.paused,
                 s.vault.place(),
                 s.data_dir.clone(),
-                s.db.is_some(),
+                s.has_history_db(),
             )
         };
         // Disk use is measured every few seconds, not every frame.
