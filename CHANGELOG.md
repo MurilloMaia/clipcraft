@@ -10,11 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
-### Changed
+## [0.6.3] - 2026-11-27
 
-- A new app icon: a clipboard on a blue glass tile, in Slate's colours, with sharp hand-drawn
-  versions for the small sizes (16 to 48 px) on every system. Linux gets the 22 and 24 px sizes
-  and a scalable icon; Windows gets every size it asks for (16 to 256 px).
+This release gives ClipCraft a new look in your Dock, taskbar and menus. Nothing needs to be
+set up again, and your history, snippets, secrets and settings are untouched.
+
+### Changed
+- **A new app icon.** A clipboard on a blue glass tile, in Slate's colours. The small sizes
+  (16 to 48 px) are drawn by hand so they stay sharp on every system. On Linux the icon now
+  also comes in 22 and 24 px and as a scalable picture; on Windows it comes in every size the
+  system asks for (16 to 256 px). (#147)
 
 ## [0.6.2] - 2026-11-27
 
