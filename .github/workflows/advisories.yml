@@ -1,0 +1,26 @@
+# Re-checks the locked dependencies against the RustSec advisory database every week, so a
+# new advisory shows up even when nobody pushes. ci.yml runs the full `cargo deny check`.
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    name: Security advisories (cargo-deny)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+        with:
+          command: check advisories

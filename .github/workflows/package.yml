@@ -9,6 +9,10 @@ on:
         type: boolean
         default: false
 
+# Read-only token by default. The caller's token can only be narrowed here, never widened.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_PACKAGER_VERSION: 0.11.8
@@ -16,13 +20,15 @@ env:
 jobs:
   macos:
     name: macOS (.dmg)
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
       - name: Build, sign and notarize
@@ -52,7 +58,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/data"
           CLIPCRAFT_DATA_DIR="$RUNNER_TEMP/data" "$mnt/ClipCraft.app/Contents/MacOS/clipcraft" --screenshot "$RUNNER_TEMP/macos.png"
           hdiutil detach "$mnt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clipcraft-macos
           path: dist/*.dmg
@@ -61,10 +67,13 @@ jobs:
   windows:
     name: Windows (installer .exe)
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$env:CARGO_PACKAGER_VERSION"
       - name: Build
@@ -89,7 +98,7 @@ jobs:
           $env:CLIPCRAFT_DATA_DIR = "$env:RUNNER_TEMP\data"
           $p = Start-Process $env:CLIPCRAFT_EXE -ArgumentList '--screenshot', "$env:RUNNER_TEMP\windows.png" -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\windows.png")) { throw "exit code $($p.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clipcraft-windows
           path: dist/*-setup.exe
@@ -99,10 +108,13 @@ jobs:
     name: Linux (.deb, AppImage)
     # The oldest supported Ubuntu runner, so the packages run on older distributions too.
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Linux libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file
       - name: Install cargo-packager
@@ -126,7 +138,7 @@ jobs:
           xvfb-run -a dist/*.AppImage --screenshot "$RUNNER_TEMP/appimage.png"
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a clipcraft --screenshot "$RUNNER_TEMP/deb.png"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clipcraft-linux
           path: |
