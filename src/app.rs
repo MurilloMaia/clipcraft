@@ -147,17 +147,11 @@ pub struct ShelfApp {
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
     pub(crate) screenshot: Option<PathBuf>,
-    pub(crate) frames: u32,
-    pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
     pub(crate) asked_permission: bool,
     pub(crate) paste_blocked: bool,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
-    /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
-    pub(crate) gallery: bool,
-    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
-    pub(crate) demo_toast: Option<String>,
     /// The History screen's state.
     pub(crate) history: crate::history_ui::HistoryState,
     /// The Snippets screen's state.
@@ -184,6 +178,8 @@ pub struct ShelfApp {
     pub(crate) media: crate::views::Media,
     /// The searches in use: the mode from Settings, and each search text compiled once.
     pub(crate) queries: crate::search::Queries,
+    /// A --screenshot run's progress, and the hooks it keeps applying.
+    pub(crate) shot: crate::screenshot::CheckRun,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -261,17 +257,10 @@ impl ShelfApp {
             clipboard: None,
             tab: Tab::History,
             screenshot: screenshot.clone(),
-            frames: 0,
-            shot_requested: false,
             last_save: 0.0,
             asked_permission: false,
             paste_blocked: false,
             updates: Default::default(),
-            gallery: screenshot.is_some()
-                && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
-            demo_toast: screenshot
-                .as_ref()
-                .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             history: Default::default(),
             snippets: Default::default(),
             secrets: Default::default(),
@@ -285,6 +274,15 @@ impl ShelfApp {
             shell: Default::default(),
             media: Default::default(),
             queries: Default::default(),
+            shot: crate::screenshot::CheckRun {
+                frames: 0,
+                requested: false,
+                gallery: screenshot.is_some()
+                    && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
+                demo_toast: screenshot
+                    .as_ref()
+                    .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
+            },
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -961,7 +959,7 @@ impl eframe::App for ShelfApp {
             return;
         }
         crate::theme::background(ui, ui.max_rect());
-        if self.gallery {
+        if self.shot.gallery {
             crate::widgets::gallery(ui);
             return;
         }

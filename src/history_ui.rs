@@ -838,7 +838,7 @@ impl ShelfApp {
             let text = t("macOS is blocking paste. Items are copied; press ⌘V yourself.");
             // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
             if self.screenshot.is_some()
-                && self.frames < 2
+                && self.shot.frames < 2
                 && crate::hooks::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Some("open")
             {
                 ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("banner", text)), true));

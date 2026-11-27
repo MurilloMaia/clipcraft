@@ -14,6 +14,18 @@ use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
+/// A `--screenshot` run's progress, and the hooks it keeps applying.
+pub(crate) struct CheckRun {
+    /// Frames drawn so far (the picture is taken at frame 120).
+    pub(crate) frames: u32,
+    /// The picture was asked of egui.
+    pub(crate) requested: bool,
+    /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
+    pub(crate) gallery: bool,
+    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
+    pub(crate) demo_toast: Option<String>,
+}
+
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
@@ -243,13 +255,13 @@ impl ShelfApp {
     /// Check pictures only (CLIPCRAFT_TOAST): keep a success, info or error toast, or the
     /// "Deleted · Undo" toast of a real deletion of a sample item, on screen until the picture.
     pub(crate) fn demo_toasts(&mut self, ctx: &egui::Context) {
-        let Some(which) = self.demo_toast.clone() else {
+        let Some(which) = self.shot.demo_toast.clone() else {
             return;
         };
         let now = ctx.input(|i| i.time);
         for kind in which.split(',') {
             match kind {
-                "undo" if self.toasts.undo.is_none() && self.frames > 2 => {
+                "undo" if self.toasts.undo.is_none() && self.shot.frames > 2 => {
                     let id = self
                         .store
                         .lock_or_recover()
@@ -260,7 +272,7 @@ impl ShelfApp {
                     if let Some(id) = id {
                         self.delete_clip(ctx, id);
                     }
-                    self.demo_toast = Some(which.replace("undo", "undone"));
+                    self.shot.demo_toast = Some(which.replace("undo", "undone"));
                 }
                 "undone" => {
                     if let Some(u) = &mut self.toasts.undo {
@@ -292,11 +304,12 @@ impl ShelfApp {
         // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
         // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
         // times (from the search field that has the focus at start, back into the sidebar).
-        if self.screenshot.is_some() && self.frames >= 60 && self.frames.is_multiple_of(2) {
+        if self.screenshot.is_some() && self.shot.frames >= 60 && self.shot.frames.is_multiple_of(2)
+        {
             let presses = crate::hooks::var("CLIPCRAFT_TAB")
                 .and_then(|v| v.parse::<i32>().ok())
                 .unwrap_or(0);
-            if (self.frames - 60) / 2 < presses.unsigned_abs() {
+            if (self.shot.frames - 60) / 2 < presses.unsigned_abs() {
                 let dir = if presses < 0 {
                     egui::FocusDirection::Previous
                 } else {
@@ -311,10 +324,10 @@ impl ShelfApp {
     /// exits once it is written.
     pub(crate) fn take_picture(&mut self, ctx: &egui::Context) {
         if let Some(path) = self.screenshot.clone() {
-            self.frames += 1;
+            self.shot.frames += 1;
             ctx.request_repaint();
-            if self.frames >= 120 && !self.shot_requested {
-                self.shot_requested = true;
+            if self.shot.frames >= 120 && !self.shot.requested {
+                self.shot.requested = true;
                 ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
                     let [w, h] = img.size;
                     let mut bytes = Vec::with_capacity(w * h * 4);
