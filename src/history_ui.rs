@@ -448,7 +448,7 @@ impl ShelfApp {
             if k_show {
                 match secret {
                     Some(sid) => self.toggle_secret_shown(ctx, sid),
-                    None => self.history.toggle_reveal(ctx, id),
+                    None => self.toggle_reveal(ctx, id),
                 }
             }
             if k_open && let Some(sid) = secret {
@@ -486,11 +486,11 @@ impl ShelfApp {
             let p = pos
                 .map(|p| (p + 1).min(self.history.visible.len() - 1))
                 .unwrap_or(0);
-            self.history.selected = Some(self.history.visible[p]);
+            self.select_clip(self.history.visible[p]);
         }
         if up && !self.history.visible.is_empty() {
             let p = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
-            self.history.selected = Some(self.history.visible[p]);
+            self.select_clip(self.history.visible[p]);
         }
         if enter {
             use_sel = self.history.selected;
@@ -544,6 +544,17 @@ impl ShelfApp {
     }
 
     pub(crate) fn history_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let search_before = self.history.search.clone();
+        self.history_tab_inner(ui, ctx);
+        // However the search changed this frame (typing, ✕, Esc), a tour step sees it (§3.5).
+        if self.history.search != search_before {
+            self.tours.observe(crate::tours::TourEvent::SearchTyped {
+                len: self.history.search.chars().count(),
+            });
+        }
+    }
+
+    fn history_tab_inner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // A dialog over History keeps its keys: Enter on the welcome sheet is its primary
         // ("Show me around" or "Start using ClipCraft"), never the selected item behind it.
         if !self.dialog_open() {
@@ -700,7 +711,7 @@ impl ShelfApp {
                     }
                 });
                 if let Some((id, how)) = clicked {
-                    self.history.selected = Some(id);
+                    self.select_clip(id);
                     let m = ctx.input(|i| i.modifiers);
                     // Alt-click deletes and Shift-double-click pastes and deletes (when on);
                     // the right-click menu does just what it says.
@@ -933,7 +944,10 @@ impl ShelfApp {
             temporary: c.expires_at.is_some(),
             selected,
         };
-        let resp = crate::widgets::list_row_named(ui, &spec, &spoken);
+        let resp = crate::tour_ui::TourAnchor::tour_anchor(
+            crate::widgets::list_row_named(ui, &spec, &spoken),
+            crate::tour_ui::Anchor::HistoryRow(c.id),
+        );
         ui.add_space(ROW_GAP);
         let rect = resp.rect;
         let painter = ui.painter_at(rect);
@@ -1021,7 +1035,7 @@ impl ShelfApp {
 
         crate::keys::note_row_focus(ctx, &resp);
         if resp.gained_focus() {
-            self.history.selected = Some(c.id);
+            self.select_clip(c.id);
         }
 
         let mut out = None;
@@ -1091,6 +1105,7 @@ impl ShelfApp {
     pub(crate) fn toggle_temporary(&mut self, id: u64) {
         let mut s = self.store.lock_or_recover();
         let ttl = s.settings.sensitive_ttl_secs as u64;
+        let mut event = None;
         if let Some(x) = s.clips.iter_mut().find(|x| x.id == id) {
             if x.secret_id().is_some() || x.is_image() {
                 return;
@@ -1098,13 +1113,19 @@ impl ShelfApp {
             if x.sensitive.is_some() {
                 x.sensitive = None;
                 x.expires_at = None;
+                event = Some(crate::tours::TourEvent::Kept(id));
             } else {
                 x.sensitive = Some(Sensitive::Manual);
                 x.pinned = false;
                 x.expires_at = Some(now_secs() + ttl);
+                event = Some(crate::tours::TourEvent::MadeTemporary(id));
             }
         }
         s.touch();
+        drop(s);
+        if let Some(e) = event {
+            self.tours.observe(e);
+        }
     }
 
     /// Open "Save to Secrets" for a text item, with a suggested name.
@@ -1261,15 +1282,33 @@ impl ShelfApp {
             None => {}
         }
     }
+
+    /// The person chose `id` in the list (a click, the arrows, Tab): it is selected, and a tour
+    /// step waiting for a selection sees it (§3.5). A tour's own setup selects directly.
+    pub(crate) fn select_clip(&mut self, id: u64) {
+        self.history.selected = Some(id);
+        self.tours.observe(crate::tours::TourEvent::Selected(id));
+    }
+
+    /// Show or hide a hidden item's text (⌘I, Show / Hide); showing it is what a tour step
+    /// waits for.
+    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
+        if self.history.toggle_reveal(ctx, id) {
+            self.tours.observe(crate::tours::TourEvent::Revealed(id));
+        }
+    }
 }
 
 impl HistoryState {
     /// Show or hide a hidden item's text in the preview.
     /// (Masked again after `REVEAL_SECS`.)
-    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
+    /// Returns whether it is shown now.
+    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) -> bool {
         if self.reveal.remove(&id).is_none() {
             self.reveal.insert(id, ctx.input(|i| i.time));
+            return true;
         }
+        false
     }
 
     /// The History search field (spec §4.5): a search icon, "Search history", the quiet "⌘F" while
@@ -1338,6 +1377,11 @@ impl HistoryState {
             .inner
         });
         let r = inner.inner;
+        crate::tour_ui::register_rect(
+            ui,
+            crate::tour_ui::Anchor::HistorySearch,
+            inner.response.rect,
+        );
         th::paint_hint(ui.ctx(), inner.response.rect, &key);
         if th::shows_focus(&r) {
             th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());

@@ -622,7 +622,7 @@ impl ShelfApp {
     fn toggle_shown(&mut self, ctx: &egui::Context, c: &Clip) {
         match c.secret_id() {
             Some(sid) => self.toggle_secret_shown(ctx, sid),
-            None if c.sensitive.is_some() => self.history.toggle_reveal(ctx, c.id),
+            None if c.sensitive.is_some() => self.toggle_reveal(ctx, c.id),
             None => {}
         }
     }
@@ -691,6 +691,25 @@ impl ShelfApp {
     }
 
     pub(crate) fn popup_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let before = self.popup.open.as_ref().map(|p| (p.search.clone(), p.tab));
+        self.popup_ui_inner(ui, ctx);
+        // However the search or the list changed this frame (typing, ⇥, a click), a tour step
+        // sees it (tours spec §3.5). A pick closes the pop-up: nothing to report then.
+        let after = self.popup.open.as_ref().map(|p| (p.search.clone(), p.tab));
+        if let (Some((search, tab)), Some((search_now, tab_now))) = (before, after) {
+            if search_now != search {
+                self.tours.observe(crate::tours::TourEvent::SearchTyped {
+                    len: search_now.chars().count(),
+                });
+            }
+            if tab_now != tab {
+                self.tours
+                    .observe(crate::tours::TourEvent::PopupTabChanged(tab_now));
+            }
+        }
+    }
+
+    fn popup_ui_inner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let pal = th::pal(ctx);
         let st = {
             let s = self.store.lock_or_recover();
@@ -1683,6 +1702,7 @@ impl PopupState {
                         (w - tools - GAP).max(120.0),
                         Some(popup_search_id()),
                     );
+                    crate::tour_ui::register_rect(ui, crate::tour_ui::Anchor::PopupSearch, r.rect);
                     if focus {
                         r.request_focus();
                         pp.focus_search = false;
@@ -1692,14 +1712,23 @@ impl PopupState {
                     }
                 }
                 let mut chosen = tab;
-                if widgets::segmented_icons(
+                let segments = ui.scope(|ui| {
+                    widgets::segmented_icons(
+                        ui,
+                        &mut chosen,
+                        &[
+                            (PopupTab::History, Icon::History, "History"),
+                            (PopupTab::Snippets, Icon::Snippet, "Snippets"),
+                        ],
+                    )
+                });
+                crate::tour_ui::register_rect(
                     ui,
-                    &mut chosen,
-                    &[
-                        (PopupTab::History, Icon::History, "History"),
-                        (PopupTab::Snippets, Icon::Snippet, "Snippets"),
-                    ],
-                ) && let Some(pp) = &mut self.open
+                    crate::tour_ui::Anchor::PopupTabs,
+                    segments.response.rect,
+                );
+                if segments.inner
+                    && let Some(pp) = &mut self.open
                 {
                     pp.tab = chosen;
                     pp.folder = None;

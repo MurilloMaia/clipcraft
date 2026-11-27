@@ -13,6 +13,7 @@ use crate::icons::Icon;
 use crate::settings_ui::Section;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
+use crate::tour_ui::TourAnchor;
 use crate::widgets;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Layout, Margin, Rect, Response, Sense, Stroke, StrokeKind,
@@ -582,6 +583,18 @@ pub fn sidebar_contents(
                             if resp.gained_focus() || (reveal_current && e.current) {
                                 resp.scroll_to_me(None);
                             }
+                            let resp = match e.target {
+                                NavTarget::Tab(tab) => {
+                                    resp.tour_anchor(crate::tour_ui::Anchor::SidebarTab(tab))
+                                }
+                                NavTarget::Filter(f) => {
+                                    resp.tour_anchor(crate::tour_ui::Anchor::SidebarFilter(f))
+                                }
+                                NavTarget::Section(s) => {
+                                    resp.tour_anchor(crate::tour_ui::Anchor::SidebarSection(s))
+                                }
+                                _ => resp,
+                            };
                             if resp.clicked() {
                                 out.activated = Some(e.target);
                             }
@@ -1222,6 +1235,10 @@ impl ShelfApp {
         if fx.new_folder {
             self.new_folder();
         }
+        // A filter chosen in the sidebar or the narrow filter button (tours spec §3.5).
+        if let NavTarget::Filter(f) = target {
+            self.tours.observe(crate::tours::TourEvent::FilterChosen(f));
+        }
     }
 
     /// Everything the sidebar shows, from the store and the screens' state.
@@ -1443,7 +1460,8 @@ impl ShelfApp {
             return;
         };
         let name = format!("{}: {}", t("Filter"), cur.name);
-        let resp = popup_button(ui, Icon::Funnel, &cur.label, cur.count, width, &name);
+        let resp = popup_button(ui, Icon::Funnel, &cur.label, cur.count, width, &name)
+            .tour_anchor(crate::tour_ui::Anchor::NarrowFilterButton);
         if let Some(target) = popup_menu(&resp, &entries) {
             self.choose(target);
         }
@@ -1550,7 +1568,9 @@ impl ShelfApp {
         let on = self.shell.strip_on;
         let clicked = ui
             .scope_builder(UiBuilder::new().max_rect(keyboard), |ui| {
-                status_button(ui, keyboard, on).clicked()
+                status_button(ui, keyboard, on)
+                    .tour_anchor(crate::tour_ui::Anchor::StatusKeysButton)
+                    .clicked()
             })
             .inner;
         if clicked {
