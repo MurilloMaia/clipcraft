@@ -1,0 +1,64 @@
+# cargo-deny (https://github.com/EmbarkStudios/cargo-deny): `cargo deny check`.
+# Checks the dependencies' licences, security advisories, banned or duplicated crates, and
+# where crates come from. Every build target ClipCraft ships for is checked.
+
+[graph]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = false
+
+[advisories]
+version = 2
+# Report "unmaintained" notices for every crate in the tree, not only direct dependencies.
+unmaintained = "all"
+# Every vulnerability fails the check. "Unmaintained" notices fail it too, except for these
+# crates, which come in through eframe/egui and have no maintained replacement we could pick.
+ignore = [
+    # ttf-parser: window decorations on Wayland (winit -> sctk-adwaita -> ab_glyph).
+    { id = "RUSTSEC-2026-0192", reason = "winit's Wayland title bar; waits for winit/sctk-adwaita" },
+    # zbus_names, zvariant, zvariant_derive: AccessKit's Linux screen-reader bridge
+    # (eframe -> accesskit_unix -> atspi -> zbus).
+    { id = "RUSTSEC-2026-0370", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
+    { id = "RUSTSEC-2026-0371", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
+    { id = "RUSTSEC-2026-0372", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
+]
+
+[licenses]
+version = 2
+# ClipCraft is MIT OR Apache-2.0. Permissive licences only, plus MPL-2.0 (file-level copyleft,
+# fine for a binary that doesn't change those files: option-ext, through dirs-sys).
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+# A GUI dependency tree has many crates in two versions (windows-sys, bitflags, ...); report
+# them, but don't fail.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
