@@ -149,6 +149,9 @@ steps in `MIGRATIONS`. To change the schema:
 - The step gets a `&Transaction`; `HistoryDb::open` sets `user_version` in that same
   transaction, so a failing step leaves the file unchanged. Don't commit or change the
   journal mode inside a step.
+- Read rows through a type frozen inside the step (like `frozen_v2` for step 2), never through
+  `Clip` or another type that will keep changing, and keep every field you don't change as
+  it is.
 - There are no down migrations. An older build refuses a newer database and doesn't write it.
 - Add a test in `db.rs` that builds a database at the previous version with raw SQL, opens it,
   and checks the data survived.
