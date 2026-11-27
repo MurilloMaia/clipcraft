@@ -10,6 +10,32 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-11-27
+
+This release adds a guided tour and a Help page. Nothing needs to be set up again, and your
+history, snippets, secrets and settings are untouched.
+
+### Added
+- **A welcome tour.** The welcome sheet now has a **Show me around** button. It starts a short
+  tour that shows you how to copy, open your history from anywhere, pick an item and pin it.
+  The tour runs in practice mode with sample items, so it never touches your real history,
+  snippets, secrets or clipboard. (#173)
+- **Settings → Help.** A new page lists the tours, each with its progress (not started, Step n
+  of m, Done or Skipped). You can start, resume or replay a tour from there, turn tour offers
+  on or off, and reset tour progress. It also links to the keyboard shortcuts, the welcome
+  sheet and the release notes. (#177)
+- **A Help button and shortcut.** The status bar has a Help button, and F1 (or ⌘? on macOS)
+  opens Help from anywhere in the window. (#177)
+
+### Fixed
+- **The main window keeps its size when the pop-up closes.** Each time the pop-up opened and
+  closed, the main window grew by the height of its title bar. (#174)
+
+### Changed
+- **For contributors: sturdier test pictures and checks.** `--screenshot` runs retry and give
+  up after 30 s instead of hanging, and the checks that keep practice mode away from your real
+  data are stricter. Nothing changes for you. (#152, #167, #171, #176)
+
 ## [0.6.4] - 2026-11-27
 
 This release finishes the new look from 0.6.3. Nothing needs to be set up again, and your
