@@ -634,32 +634,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The same, as the reviewer saw it happen, with the exact steps interleaved by hand: the
-    /// skipped job reports nothing (no error, no success), and the next save writes the state.
+    /// The same, in the order the reviewer saw it happen, through `save_now` itself: quit comes
+    /// while a save is being written (the disk lock held), so `save_now` takes its snapshot and
+    /// waits. Meanwhile the watcher takes a newer snapshot, which gets the disk first and whose
+    /// write fails (nothing of it reaches the disk). `save_now`'s own snapshot is then skipped
+    /// as superseded; it must take a fresh one and write it, not return Ok with nothing written.
+    /// Deterministic: only the `save_now` thread waits for the disk lock.
     #[test]
-    fn a_superseded_job_reports_nothing_and_the_next_save_writes() {
+    fn the_final_save_superseded_while_it_waits_for_the_disk_writes_a_fresh_snapshot() {
         let (dir, store) = store_in("rev-quit-superseded");
         let disk = store.lock_or_recover().disk.clone();
         store
             .lock_or_recover()
             .add_text("copied before quitting".into());
-        let quit_job = store.lock_or_recover().begin_save().unwrap();
-        let bg_job = {
+        let held = disk.lock_or_recover();
+        let before = store.lock_or_recover().save_seq;
+        let quit = {
+            let store = store.clone();
+            std::thread::spawn(move || save_now(&store))
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while store.lock_or_recover().save_seq == before {
+            assert!(Instant::now() < until, "save_now never took its snapshot");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut held = held;
+        {
             let mut s = store.lock_or_recover();
             s.add_text("watcher copy".into());
-            s.begin_save().unwrap()
-        };
-        disk.lock_or_recover().hook = Some(Box::new(|| panic!("write failed")));
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| bg_job.run()));
-        assert!(r.is_err());
-        disk.lock_or_recover().hook = None;
-        let out = quit_job.run();
-        assert!(out.superseded);
-        assert!(
-            texts(&reload(&dir)).is_empty(),
-            "nothing reached the disk yet"
+            let watcher_job = s.begin_save().unwrap();
+            assert_eq!(watcher_job.seq, before + 2, "newer than save_now's");
+            // It had the disk, and its write failed before writing anything.
+            held.skip_up_to(watcher_job.seq);
+        }
+        drop(held);
+        quit.join().unwrap().unwrap();
+        assert_eq!(
+            store.lock_or_recover().save_seq,
+            before + 3,
+            "save_now took a fresh snapshot"
         );
-        save_now(&store).unwrap();
         assert_eq!(
             texts(&reload(&dir)),
             ["watcher copy", "copied before quitting"]

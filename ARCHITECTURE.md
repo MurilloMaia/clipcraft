@@ -346,7 +346,8 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
 - **The fingerprint key.** If a new key can't be written (`secrets::KeyOrigin::Unsaved`), it
   works like `SessionOnly`: no fingerprint made with it is saved. The next save tries again
   (`secrets::save_fingerprint_key`), but never over a key file that holds a key by then or
-  can't be read.
+  can't be read. A file that already holds exactly this key counts as written (an older save
+  wrote it, and its result may be recorded after a newer one's).
 - **Exports.** "Export history…", the snippets export and the backup show an error toast when
   the file can't be written. "Restore factory settings" says when the vault won't delete a
   secret, or "start at login" can't be turned off.
