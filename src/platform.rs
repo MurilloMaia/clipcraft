@@ -800,9 +800,20 @@ pub fn clipboard_marks() -> Marks {
     Marks::default()
 }
 
+/// Why "start when I log in" couldn't be changed (the system's words).
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchAtLoginError {
+    /// Where ClipCraft's program is couldn't be found.
+    #[error(transparent)]
+    Exe(#[from] std::io::Error),
+    /// The system refused to add or remove the login item.
+    #[error(transparent)]
+    System(#[from] auto_launch::Error),
+}
+
 /// Turn "start when I log in" on or off.
-pub fn set_launch_at_login(on: bool) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
+    let exe = std::env::current_exe()?;
     // Inside an AppImage the program runs from a temporary mount that changes every start;
     // the AppImage file itself is the thing to start at login.
     #[cfg(target_os = "linux")]
@@ -814,14 +825,13 @@ pub fn set_launch_at_login(on: bool) -> Result<(), String> {
         .set_app_path(&exe.to_string_lossy())
         .set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent)
         .set_args(&["--hidden"])
-        .build()
-        .map_err(|e| e.to_string())?;
-    let res = if on {
-        launcher.enable()
+        .build()?;
+    if on {
+        launcher.enable()?;
     } else {
-        launcher.disable()
-    };
-    res.map_err(|e| e.to_string())
+        launcher.disable()?;
+    }
+    Ok(())
 }
 
 /// Ask the person to pick apps (macOS: from Applications; Windows: programs), for the Exclude list.

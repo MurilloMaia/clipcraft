@@ -52,9 +52,10 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     if changed {
                         ctx.request_repaint();
                     }
-                    // Save here too: the window may be hidden and not drawing.
-                    if s.dirty {
-                        s.save();
+                    // Save here too: the window may be hidden and not drawing. A failure is kept
+                    // in `save_error`; the window shows it.
+                    if s.save_due(now_secs()) {
+                        let _ = s.save();
                     }
                     // "Clear history periodically".
                     if s.auto_clear_due(now_secs()) {

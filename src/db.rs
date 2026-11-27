@@ -153,31 +153,15 @@ pub fn sidecar(path: &Path, suffix: &str) -> std::path::PathBuf {
 }
 
 /// Why [`HistoryDb::open`] failed.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum OpenError {
     /// SQLite couldn't open, read or migrate it (nothing was changed).
-    Sqlite(rusqlite::Error),
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
     /// Saved by a newer ClipCraft (schema `found`, this build knows up to `known`): it is
     /// neither migrated down nor written.
+    #[error("history.db has schema version {found}; this build knows up to {known}")]
     Newer { found: u32, known: u32 },
-}
-
-impl From<rusqlite::Error> for OpenError {
-    fn from(e: rusqlite::Error) -> Self {
-        Self::Sqlite(e)
-    }
-}
-
-impl std::fmt::Display for OpenError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Sqlite(e) => e.fmt(f),
-            Self::Newer { found, known } => write!(
-                f,
-                "history.db has schema version {found}; this build knows up to {known}"
-            ),
-        }
-    }
 }
 
 /// The schema version of a database: `PRAGMA user_version`; for one made before versions were
@@ -362,6 +346,8 @@ impl HistoryDb {
     }
 
     /// Write what changed since the last call. Returns how many rows were written or removed.
+    /// What is known to be on disk is updated only once the transaction is committed: after
+    /// a failure the next call writes all of it again.
     pub fn sync(&mut self, clips: &[Clip], next_id: u64) -> rusqlite::Result<usize> {
         self.trust()?;
         // Only items that may go to disk.
@@ -383,6 +369,8 @@ impl HistoryDb {
         }
         let tx = self.conn.transaction()?;
         let mut changes = 0;
+        let mut written: Vec<(u64, u64)> = Vec::new();
+        let mut removed: Vec<u64> = Vec::new();
         {
             let mut upsert = tx.prepare_cached(
                 "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)
@@ -394,7 +382,7 @@ impl HistoryDb {
                 let h = row_hash(&data, rank);
                 if self.saved.get(&c.id) != Some(&h) {
                     upsert.execute(params![c.id as i64, rank, data, c.text()])?;
-                    self.saved.insert(c.id, h);
+                    written.push((c.id, h));
                     changes += 1;
                 }
             }
@@ -408,8 +396,7 @@ impl HistoryDb {
             let mut del = tx.prepare_cached("DELETE FROM clips WHERE id = ?1")?;
             for id in gone {
                 del.execute(params![id as i64])?;
-                self.saved.remove(&id);
-                self.ranks.remove(&id);
+                removed.push(id);
                 changes += 1;
             }
             if next_id != self.saved_next_id {
@@ -418,11 +405,36 @@ impl HistoryDb {
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     params![next_id.to_string()],
                 )?;
-                self.saved_next_id = next_id;
             }
         }
         tx.commit()?;
+        self.saved.extend(written);
+        for id in removed {
+            self.saved.remove(&id);
+            self.ranks.remove(&id);
+        }
+        self.saved_next_id = next_id;
         Ok(changes)
+    }
+}
+
+impl HistoryDb {
+    /// Tests only: make every write to the history fail (as a full disk would), or work again.
+    #[cfg(test)]
+    pub fn fail_writes(&self, on: bool) {
+        let sql = if on {
+            "CREATE TEMP TRIGGER IF NOT EXISTS fail_insert BEFORE INSERT ON clips
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;
+             CREATE TEMP TRIGGER IF NOT EXISTS fail_update BEFORE UPDATE ON clips
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;
+             CREATE TEMP TRIGGER IF NOT EXISTS fail_delete BEFORE DELETE ON clips
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;"
+        } else {
+            "DROP TRIGGER IF EXISTS temp.fail_insert;
+             DROP TRIGGER IF EXISTS temp.fail_update;
+             DROP TRIGGER IF EXISTS temp.fail_delete;"
+        };
+        self.conn.execute_batch(sql).unwrap();
     }
 }
 
@@ -430,6 +442,52 @@ impl HistoryDb {
 mod tests {
     use super::*;
     use crate::store::Store;
+
+    /// #128: a sync that fails (a full disk) changes nothing on disk, and the next one writes
+    /// everything the failed one should have: new and changed rows, and rows removed.
+    #[test]
+    fn a_failed_sync_is_written_by_the_next_one() {
+        let p = fresh_db("sync-retry");
+        let mut db = HistoryDb::open(&p).unwrap();
+        let mut s = Store::empty(None);
+        s.add_text("one".into());
+        s.add_text("two".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+
+        // Only the delete fails: the new row was written before it, then rolled back.
+        db.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON clips
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+            )
+            .unwrap();
+        s.add_text("three".into());
+        let gone = s.clips.iter().find(|c| c.text() == Some("one")).unwrap().id;
+        s.remove(gone);
+        assert!(db.sync(&s.clips, s.next_id).is_err());
+        db.fail_writes(false);
+        // Read beside it: `load` would refill what `db` knows to be on disk.
+        let texts = |p: &std::path::Path| -> Vec<String> {
+            let c = Connection::open(p).unwrap();
+            let mut q = c
+                .prepare("SELECT text FROM clips ORDER BY rank DESC")
+                .unwrap();
+            q.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        assert_eq!(texts(&p), ["two", "one"], "the failed sync changed nothing");
+
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert_eq!(texts(&p), ["three", "two"]);
+        drop(db);
+        let mut db = HistoryDb::open(&p).unwrap();
+        let (on_disk, next_id) = db.load().unwrap();
+        let texts: Vec<&str> = on_disk.iter().filter_map(|c| c.text()).collect();
+        assert_eq!(texts, ["three", "two"], "written by the next sync");
+        assert_eq!(next_id, s.next_id);
+    }
 
     fn fresh_db(name: &str) -> std::path::PathBuf {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"));

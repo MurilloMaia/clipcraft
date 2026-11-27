@@ -8,6 +8,78 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Why a secret couldn't be added, read, changed or deleted.
+#[derive(Debug, thiserror::Error)]
+pub enum SecretError {
+    /// Without the saved names, a new id could be one already used in the vault.
+    #[error("secrets.json couldn't be read, so no secret can be added now")]
+    NamesUnreadable,
+    #[error("this secret no longer exists")]
+    Unknown,
+    #[error("the new value is empty")]
+    EmptyValue,
+    /// The system's secure store refused (its own words).
+    #[error(transparent)]
+    Vault(#[from] crate::secrets::VaultError),
+}
+
+/// Why "Set the old history aside and start fresh…" didn't happen.
+#[derive(Debug, thiserror::Error)]
+pub enum SetAsideError {
+    /// It isn't offered: history.db can be read.
+    #[error("history.db can be read: nothing to set aside")]
+    NotNeeded,
+    #[error("no data folder")]
+    NoDataFolder,
+    /// A file of the new name is there already (nothing was moved).
+    #[error("{} is there already", .0.display())]
+    Taken(PathBuf),
+    /// A rename failed (those done before it were undone).
+    #[error("{}: {source}", .path.display())]
+    Move {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The new history.db couldn't be made.
+    #[error(transparent)]
+    Open(#[from] crate::db::OpenError),
+    /// This session's items couldn't be written into it.
+    #[error(transparent)]
+    Write(#[from] rusqlite::Error),
+}
+
+/// One thing a save couldn't write.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveFailure {
+    #[error("history.db: {0}")]
+    History(#[source] rusqlite::Error),
+    #[error("{file}: {source}")]
+    File {
+        file: &'static str,
+        source: std::io::Error,
+    },
+    #[error("images/{id}.png: {source}")]
+    Image { id: u64, source: image::ImageError },
+    #[error("fingerprint.key: {0}")]
+    Key(#[source] std::io::Error),
+}
+
+/// What [`Store::save`] couldn't write. The store stays dirty, so the next save tries again.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", join_failures(.0))]
+pub struct SaveError(pub Vec<SaveFailure>);
+
+fn join_failures(f: &[SaveFailure]) -> String {
+    f.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// After a save that failed, the next one waits this long (seconds), so a full disk isn't
+/// written to twice a second.
+pub const SAVE_RETRY_SECS: u64 = 5;
+
 pub fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -709,6 +781,15 @@ pub struct Store {
     /// history.db was saved by a newer ClipCraft (the reason, in the system's words): this
     /// session keeps history in memory and never writes it (said in the start-up toast).
     pub newer_history: Option<String>,
+    /// Pictures kept in `images` whose file couldn't be written yet: the next save tries again.
+    unsaved_images: std::collections::BTreeSet<u64>,
+    /// The fingerprint key couldn't be written (`KeyOrigin::Unsaved`): the next save tries again.
+    unsaved_key: bool,
+    /// What the last save couldn't write, in the system's words (None: everything it had to
+    /// write went to disk). The window shows it once in an error toast.
+    pub save_error: Option<String>,
+    /// No save is due before this time (seconds) after one failed (see [`Store::save_due`]).
+    retry_at: u64,
 }
 
 impl Store {
@@ -741,6 +822,10 @@ impl Store {
             ignore_rx_src: String::new(),
             unreadable: Vec::new(),
             newer_history: None,
+            unsaved_images: std::collections::BTreeSet::new(),
+            unsaved_key: false,
+            save_error: None,
+            retry_at: 0,
         }
     }
 
@@ -869,8 +954,11 @@ impl Store {
                 if v.hash_scheme < HASH_SCHEME {
                     rehash_clips(&mut self.clips);
                 }
-                if db.sync(&self.clips, self.next_id).is_ok() {
-                    let _ = std::fs::rename(&old_json, dir.join("history.json.migrated"));
+                if db.sync(&self.clips, self.next_id).is_ok()
+                    && let Err(e) = std::fs::rename(&old_json, dir.join("history.json.migrated"))
+                {
+                    // Harmless: an old history.json is only taken into an empty database.
+                    eprintln!("history.json couldn't be renamed after moving it in: {e}");
                 }
             }
         } else {
@@ -904,12 +992,12 @@ impl Store {
     /// endings), then make a new history.db holding this session's items. Nothing is deleted.
     /// Returns the new name. Refused (and nothing touched) when it isn't offered, or when a
     /// file of that name is there already; if one of the renames fails, those done are undone.
-    pub fn set_history_aside(&mut self, secs: u64) -> Result<String, String> {
+    pub fn set_history_aside(&mut self, secs: u64) -> Result<String, SetAsideError> {
         if !self.history_can_be_set_aside() {
-            return Err("history.db can be read: nothing to set aside".into());
+            return Err(SetAsideError::NotNeeded);
         }
         let Some(dir) = self.data_dir.clone() else {
-            return Err("no data folder".into());
+            return Err(SetAsideError::NoDataFolder);
         };
         // No connection may hold the files while they move (there is none when the history
         // couldn't be read, but make sure).
@@ -928,7 +1016,7 @@ impl Store {
             .collect();
         for (_, to) in &moves {
             if to.try_exists().unwrap_or(true) {
-                return Err(format!("{} is there already", to.display()));
+                return Err(SetAsideError::Taken(to.clone()));
             }
         }
         let mut done: Vec<&(PathBuf, PathBuf)> = Vec::new();
@@ -940,9 +1028,14 @@ impl Store {
                 Err(e) => {
                     // Put back what moved, so the database and its log stay together.
                     for (from, to) in done.iter().rev() {
-                        let _ = std::fs::rename(to, from);
+                        if let Err(e) = std::fs::rename(to, from) {
+                            eprintln!("couldn't move {} back: {e}", to.display());
+                        }
                     }
-                    return Err(format!("{}: {e}", m.0.display()));
+                    return Err(SetAsideError::Move {
+                        path: m.0.clone(),
+                        source: e,
+                    });
                 }
             }
         }
@@ -950,9 +1043,8 @@ impl Store {
         self.unreadable.retain(|(f, _)| *f != "history.db");
         self.newer_history = None;
         // A new database, with this session's items in it.
-        let mut db = crate::db::HistoryDb::open(&path).map_err(|e| e.to_string())?;
-        db.sync(&self.clips, self.next_id)
-            .map_err(|e| e.to_string())?;
+        let mut db = crate::db::HistoryDb::open(&path)?;
+        db.sync(&self.clips, self.next_id)?;
         self.db = Some(db);
         self.touch();
         Ok(name)
@@ -1003,10 +1095,24 @@ impl Store {
         self.version += 1;
     }
 
-    pub fn save(&mut self) {
-        self.dirty = false;
-        let Some(dir) = &self.data_dir else { return };
-        let _ = std::fs::create_dir_all(dir);
+    /// Is a save due at `now`? When something changed, but not again within
+    /// [`SAVE_RETRY_SECS`] of a save that failed.
+    pub fn save_due(&self, now: u64) -> bool {
+        self.dirty && now >= self.retry_at
+    }
+
+    /// Write what changed to disk. What couldn't be written (a full disk, a read-only folder)
+    /// is returned and kept in `save_error`, and the store stays dirty, so the next save tries
+    /// all of it again. A file that couldn't be read at start is never written (see
+    /// `unreadable`).
+    pub fn save(&mut self) -> Result<(), SaveError> {
+        let Some(dir) = self.data_dir.clone() else {
+            self.dirty = false;
+            return Ok(());
+        };
+        // If the folder can't be made, the writes below say why.
+        let _ = std::fs::create_dir_all(&dir);
+        let mut failed = Vec::new();
         // Sensitive items live in memory only and are never written to disk. Without a
         // database (history.db unreadable, or couldn't be made) the history stays in memory:
         // no history.json is written in its place, as that would be taken into an empty
@@ -1014,28 +1120,112 @@ impl Store {
         if let Some(db) = &mut self.db
             && let Err(e) = db.sync(&self.clips, self.next_id)
         {
-            eprintln!("could not save history: {e}");
+            failed.push(SaveFailure::History(e));
         }
-        // A file that couldn't be read at start is never written (see `unreadable`).
+        let mut json = |file: &'static str, r: std::io::Result<()>| {
+            if let Err(source) = r {
+                failed.push(SaveFailure::File { file, source });
+            }
+        };
         if self.may_write("snippets.json") {
-            write_json(&dir.join("snippets.json"), &self.folders);
+            json(
+                "snippets.json",
+                write_json(&dir.join("snippets.json"), &self.folders),
+            );
         }
         if self.may_write("settings.json") {
-            write_json(&dir.join("settings.json"), &self.settings);
+            json(
+                "settings.json",
+                write_json(&dir.join("settings.json"), &self.settings),
+            );
         }
         // Only names and dates; the values are in the system's secure store.
         if self.may_write("secrets.json") {
-            write_json(&dir.join("secrets.json"), &self.secrets);
+            json(
+                "secrets.json",
+                write_json(&dir.join("secrets.json"), &self.secrets),
+            );
         }
+        let pending: Vec<u64> = self.unsaved_images.iter().copied().collect();
+        for id in pending {
+            match self.write_image(id) {
+                Ok(()) => {
+                    self.unsaved_images.remove(&id);
+                }
+                Err(source) => failed.push(SaveFailure::Image { id, source }),
+            }
+        }
+        if self.unsaved_key
+            && let Some(key) = self.fp_key
+        {
+            match crate::secrets::save_fingerprint_key(&dir, &key) {
+                Ok(written) => {
+                    self.unsaved_key = false;
+                    // Written now: fingerprints made with it may be saved from here on.
+                    // Otherwise the file holds another key now, and it stays this session's.
+                    self.fp_key_session_only = !written;
+                }
+                Err(e) => failed.push(SaveFailure::Key(e)),
+            }
+        }
+        self.saved(failed)
+    }
+
+    /// Record how a save went: done, or what failed (logged once, kept for the toast).
+    fn saved(&mut self, failed: Vec<SaveFailure>) -> Result<(), SaveError> {
+        if failed.is_empty() {
+            if self.save_error.take().is_some() {
+                eprintln!("saved again after the failure above");
+            }
+            self.dirty = false;
+            self.retry_at = 0;
+            return Ok(());
+        }
+        let e = SaveError(failed);
+        let text = e.to_string();
+        if self.save_error.as_deref() != Some(text.as_str()) {
+            eprintln!("could not save: {text}; will try again");
+        }
+        self.save_error = Some(text);
+        self.dirty = true;
+        self.retry_at = now_secs() + SAVE_RETRY_SECS;
+        Err(e)
+    }
+
+    /// Keep picture `id` in memory and write it to `images/<id>.png`. If that fails, it is
+    /// kept for the next save to write (and that save reports the failure).
+    pub(crate) fn put_image(&mut self, id: u64, img: Arc<(usize, usize, Vec<u8>)>) {
+        self.images.insert(id, img);
+        if let Err(e) = self.write_image(id) {
+            eprintln!("images/{id}.png couldn't be written ({e}); will try again");
+            self.unsaved_images.insert(id);
+            self.dirty = true;
+        }
+    }
+
+    /// Write picture `id` from memory to its file (nothing to do without a data folder, or
+    /// when it is no longer in memory).
+    fn write_image(&self, id: u64) -> Result<(), image::ImageError> {
+        let (Some(path), Some(img)) = (self.image_path(id), self.images.get(&id)) else {
+            return Ok(());
+        };
+        let Some(buf) = image::RgbaImage::from_raw(img.0 as u32, img.1 as u32, img.2.clone())
+        else {
+            return Ok(());
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        buf.save(path)
     }
 
     /// Save a named secret into the secure store. Plain copies of it in the history are
     /// replaced by one entry that shows only the name (with a padlock).
-    pub fn add_secret(&mut self, name: &str, value: &str) -> Result<u64, String> {
+    pub fn add_secret(&mut self, name: &str, value: &str) -> Result<u64, SecretError> {
         if !self.may_write("secrets.json") {
             // Without the saved names, a new id could be one already used in the vault, and
             // saving it would write over that secret's value.
-            return Err("secrets.json couldn't be read, so no secret can be added now".into());
+            return Err(SecretError::NamesUnreadable);
         }
         let id = self.new_id();
         self.vault.set(id, value)?;
@@ -1159,14 +1349,22 @@ impl Store {
         use crate::secrets::KeyOrigin;
         let (key, origin) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
         self.fp_key = Some(key);
-        self.fp_key_session_only = matches!(origin, KeyOrigin::SessionOnly(_));
+        self.fp_key_session_only =
+            matches!(origin, KeyOrigin::SessionOnly(_) | KeyOrigin::Unsaved(_));
+        self.unsaved_key = matches!(origin, KeyOrigin::Unsaved(_));
         self.unreadable.retain(|(f, _)| *f != "fingerprint.key");
-        if let KeyOrigin::SessionOnly(why) = &origin
-            && self.data_dir.is_some()
-        {
-            self.unreadable.push(("fingerprint.key", why.clone()));
+        match &origin {
+            KeyOrigin::SessionOnly(why) if self.data_dir.is_some() => {
+                self.unreadable.push(("fingerprint.key", why.clone()));
+            }
+            // Said like any failed save; the next save writes it.
+            KeyOrigin::Unsaved(why) => {
+                self.save_error = Some(format!("fingerprint.key: {why}"));
+                self.dirty = true;
+            }
+            _ => {}
         }
-        origin == KeyOrigin::New
+        matches!(origin, KeyOrigin::New | KeyOrigin::Unsaved(_))
     }
 
     /// The fingerprint key, if fingerprints made with it may be saved (see `fp_key_session_only`).
@@ -1176,7 +1374,7 @@ impl Store {
 
     /// Read a secret's value from the vault (only when the person uses or shows it), filling
     /// in its fingerprint if it had none, or only the 0.6.0 one.
-    pub fn read_secret(&mut self, id: u64) -> Result<String, String> {
+    pub fn read_secret(&mut self, id: u64) -> Result<String, SecretError> {
         let v = self.vault.get(id)?;
         if let (Some(key), Some(m)) = (
             self.lasting_fp_key(),
@@ -1193,12 +1391,12 @@ impl Store {
     /// Write a new value for an existing secret ("Change value…", #61). The name, dates, use
     /// count and its history entry (with its pin) stay as they are: only the value in the vault
     /// and its fingerprint change. Nothing changes if the vault refuses the new value.
-    pub fn change_secret_value(&mut self, id: u64, value: &str) -> Result<(), String> {
+    pub fn change_secret_value(&mut self, id: u64, value: &str) -> Result<(), SecretError> {
         if !self.secrets.iter().any(|x| x.id == id) {
-            return Err("this secret no longer exists".into());
+            return Err(SecretError::Unknown);
         }
         if value.is_empty() {
-            return Err("the new value is empty".into());
+            return Err(SecretError::EmptyValue);
         }
         self.vault.set(id, value)?;
         if self.fp_key.is_none() {
@@ -1218,7 +1416,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn delete_secret(&mut self, id: u64) -> Result<(), String> {
+    pub fn delete_secret(&mut self, id: u64) -> Result<(), SecretError> {
         self.vault.delete(id)?;
         self.secrets.retain(|x| x.id != id);
         self.clips.retain(|c| c.secret_id() != Some(id));
@@ -1227,7 +1425,7 @@ impl Store {
     }
 
     /// Read a secret's value and count it as used.
-    pub fn use_secret(&mut self, id: u64) -> Result<String, String> {
+    pub fn use_secret(&mut self, id: u64) -> Result<String, SecretError> {
         let v = self.read_secret(id)?;
         if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
             m.uses += 1;
@@ -1281,7 +1479,7 @@ impl Store {
 
     /// Run the standard formatter on a text item marked as code. Ok(true): the text changed;
     /// Ok(false): it was already tidy; Err: why it couldn't be formatted (the text is kept).
-    pub fn format_clip(&mut self, id: u64) -> Result<bool, String> {
+    pub fn format_clip(&mut self, id: u64) -> Result<bool, crate::code::FormatError> {
         let indent = self.settings.code_indent;
         let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else {
             return Ok(false);
@@ -1317,7 +1515,7 @@ impl Store {
     }
 
     /// Run the standard formatter on a code snippet (see `format_clip`).
-    pub fn format_snippet(&mut self, id: u64) -> Result<bool, String> {
+    pub fn format_snippet(&mut self, id: u64) -> Result<bool, crate::code::FormatError> {
         let indent = self.settings.code_indent;
         let Some(sn) = self.snippet_mut(id) else {
             return Ok(false);
@@ -1391,13 +1589,7 @@ impl Store {
             ClipData::Image { width, height } => {
                 let img = self.image(clip_id)?;
                 let id = self.new_id();
-                if let Some(path) = self.image_path(id)
-                    && let Some(buf) =
-                        image::RgbaImage::from_raw(*width as u32, *height as u32, img.2.clone())
-                {
-                    let _ = buf.save(path);
-                }
-                self.images.insert(id, img);
+                self.put_image(id, img);
                 let idx = self.folder_index(folder);
                 self.folders[idx].snippets.push(Snippet {
                     id,
@@ -1643,12 +1835,7 @@ impl Store {
             return true;
         }
         let id = self.new_id();
-        if let Some(path) = self.image_path(id)
-            && let Some(buf) = image::RgbaImage::from_raw(width as u32, height as u32, rgba.clone())
-        {
-            let _ = buf.save(path);
-        }
-        self.images.insert(id, Arc::new((width, height, rgba)));
+        self.put_image(id, Arc::new((width, height, rgba)));
         self.clips.insert(
             0,
             Clip {
@@ -1709,6 +1896,7 @@ impl Store {
 
     fn forget_image(&mut self, id: u64) {
         self.images.remove(&id);
+        self.unsaved_images.remove(&id);
         if let Some(p) = self.image_path(id) {
             let _ = std::fs::remove_file(p);
         }
@@ -1890,13 +2078,18 @@ fn read_or_set_aside<T>(
     Ok(None)
 }
 
-fn write_json<T: Serialize>(path: &std::path::Path, value: &T) {
-    if let Ok(b) = serde_json::to_vec_pretty(value) {
-        let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, b).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
-    }
+/// Write `value` to `path` as JSON: into `path.tmp` first, synced to the disk, then renamed
+/// over `path`, so a crash or a power cut leaves the old file or the new one, never a part or
+/// an empty one. On failure `path` is as it was.
+fn write_json<T: Serialize>(path: &std::path::Path, value: &T) -> std::io::Result<()> {
+    use std::io::Write;
+    let bytes = serde_json::to_vec_pretty(value)?;
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(&bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
 }
 
 /// Whether "Remove items older than `days` days" removes this item (0 days: never).
@@ -2240,7 +2433,7 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// #47: the masked length is a whole, translated word.
@@ -2384,7 +2577,7 @@ mod tests {
         assert_eq!(s.settings.max_history, 321, "a valid file still loads");
         assert!(s.folders.is_empty() && s.secrets.is_empty());
         s.touch();
-        s.save();
+        s.save().unwrap();
 
         let aside = |name: &str| -> Vec<Vec<u8>> {
             let prefix = format!("{name}.unreadable-");
@@ -2583,7 +2776,7 @@ mod tests {
         let router = s.secrets.iter().find(|x| x.id == 41).unwrap();
         assert!(router.fp.is_some() && router.fp_mac.is_none());
         assert_eq!(s.secret_for_text("router-pass"), Some(41));
-        s.save();
+        s.save().unwrap();
 
         // Saved: the new schemes, with their markers; the old fingerprint only where the value
         // hasn't been seen yet.
@@ -2634,7 +2827,7 @@ mod tests {
         s.vault = crate::secrets::Vault::Memory(HashMap::new());
         s.add_text("hello".into());
         s.add_secret("PIN", "1234").unwrap();
-        s.save();
+        s.save().unwrap();
         let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
         assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         let saved: serde_json::Value =
@@ -2697,7 +2890,7 @@ mod tests {
             assert_eq!(s.secrets[1].fp, Some(893_591_495_573_735_227));
             let new = s.secrets.iter().find(|x| x.id == id).unwrap();
             assert!(!new.has_fingerprint());
-            s.save();
+            s.save().unwrap();
 
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
             assert_eq!(
@@ -2778,8 +2971,8 @@ mod tests {
             s.settings.max_history = 77;
             s.folders.clear();
             s.touch();
-            s.save();
-            s.save();
+            s.save().unwrap();
+            s.save().unwrap();
 
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), content, "{file} untouched");
@@ -2818,7 +3011,7 @@ mod tests {
             s.add_text(format!("saved {i} {}", "x".repeat(text_len)));
         }
         s.touch();
-        s.save();
+        s.save().unwrap();
         assert!(s.unreadable.is_empty());
         drop(s);
         dir
@@ -2853,8 +3046,8 @@ mod tests {
         let ids: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), s.clips.len(), "{what}: ids are unique");
         s.touch();
-        s.save();
-        s.save();
+        s.save().unwrap();
+        s.save().unwrap();
         drop(s);
 
         let mode = |m| {
@@ -3046,7 +3239,7 @@ mod tests {
             s.add_text(format!("new {i}"));
         }
         s.touch();
-        s.save();
+        s.save().unwrap();
         drop(s);
         let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
         for (id, data) in &stored {
@@ -3089,8 +3282,8 @@ mod tests {
         assert!(pt.contains("ClipCraft mais novo"), "{pt}");
         s.add_text("a new copy".into());
         s.touch();
-        s.save();
-        s.save();
+        s.save().unwrap();
+        s.save().unwrap();
         drop(s);
         assert_eq!(std::fs::read(&path).unwrap(), content, "untouched");
         assert!(!dir.join("history.json").exists());
@@ -3215,7 +3408,7 @@ mod tests {
         s.add_text("copied this session".into());
         s.add_text("and this".into());
         s.touch();
-        s.save();
+        s.save().unwrap();
 
         let name = s.set_history_aside(1_234).unwrap();
         assert_eq!(name, "history.db.unreadable-1234");
@@ -3245,7 +3438,7 @@ mod tests {
         // New copies are saved from now on.
         s.add_text("after starting fresh".into());
         s.touch();
-        s.save();
+        s.save().unwrap();
         drop(s);
 
         let s = Store::load_from(Some(dir.clone()));
@@ -3348,6 +3541,226 @@ mod tests {
         assert!(!pt.contains("reiniciar"), "{pt}");
     }
 
+    /// Make `dir` read-only (Unix 0500). False, with the mode put back, when it can still be
+    /// written to (running as root, as in a container): the caller skips its test then.
+    #[cfg(unix)]
+    pub(crate) fn make_read_only(dir: &std::path::Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let probe = dir.join("write-probe");
+        if std::fs::write(&probe, b"x").is_ok() {
+            eprintln!(
+                "skipped: {} is writable while read-only (root?)",
+                dir.display()
+            );
+            let _ = std::fs::remove_file(&probe);
+            make_writable(dir);
+            return false;
+        }
+        true
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn make_writable(dir: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// #128: a save into a folder that can't be written (a read-only folder; a full disk is
+    /// the same) fails without a word lost: it says what failed, the files are as they were,
+    /// the store stays dirty, no save is due again for `SAVE_RETRY_SECS`, and the next save
+    /// once the folder can be written writes it all. A file that couldn't be read at start is
+    /// still never written.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_save_keeps_the_changes_and_tries_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = test_dir("save-read-only");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.save().unwrap();
+        // secrets.json can't be read this session: it must never be written.
+        let secrets = dir.join("secrets.json");
+        std::fs::write(&secrets, b"[]").unwrap();
+        std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o000)).unwrap();
+        s.unreadable
+            .push(("secrets.json", "Permission denied".into()));
+        let settings_before = std::fs::read(dir.join("settings.json")).unwrap();
+        let snippets_before = std::fs::read(dir.join("snippets.json")).unwrap();
+        if !make_read_only(&dir) {
+            std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        s.settings.max_history = 321;
+        s.add_text_snippet(None, "New", "a new snippet");
+        let e = s.save().unwrap_err();
+        let failed: Vec<&str> =
+            e.0.iter()
+                .filter_map(|f| match f {
+                    SaveFailure::File { file, source } => {
+                        assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
+                        Some(*file)
+                    }
+                    _ => None,
+                })
+                .collect();
+        assert_eq!(failed, ["snippets.json", "settings.json"], "{e}");
+        assert!(s.dirty, "still to be saved");
+        let said = s.save_error.clone().unwrap();
+        assert!(
+            said.contains("settings.json") && said.contains("snippets.json"),
+            "{said}"
+        );
+        assert!(!s.save_due(now_secs()), "not again at once");
+        assert!(s.save_due(now_secs() + SAVE_RETRY_SECS));
+        assert_eq!(
+            std::fs::read(dir.join("settings.json")).unwrap(),
+            settings_before
+        );
+        assert_eq!(
+            std::fs::read(dir.join("snippets.json")).unwrap(),
+            snippets_before
+        );
+
+        make_writable(&dir);
+        s.save().unwrap();
+        assert!(!s.dirty);
+        assert_eq!(s.save_error, None);
+        assert!(!dir.join("settings.tmp").exists() && !dir.join("snippets.tmp").exists());
+        let again = Store::load_from(Some(dir.clone()));
+        assert_eq!(again.settings.max_history, 321);
+        assert!(
+            again
+                .folders
+                .iter()
+                .flat_map(|f| &f.snippets)
+                .any(|sn| sn.content == "a new snippet")
+        );
+        std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(std::fs::read(&secrets).unwrap(), b"[]", "never written");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #128: history.db refusing a write (here a full disk, made by a trigger) leaves the
+    /// store dirty, and the next save writes every change the failed one should have.
+    #[test]
+    fn a_failed_history_write_is_saved_by_the_next_save() {
+        let dir = test_dir("save-history-full");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.add_text("first".into());
+        s.save().unwrap();
+        s.db.as_ref().unwrap().fail_writes(true);
+        s.add_text("second".into());
+        let e = s.save().unwrap_err();
+        assert!(matches!(e.0.as_slice(), [SaveFailure::History(_)]), "{e:?}");
+        assert!(s.dirty);
+        assert!(s.save_error.as_deref().unwrap().starts_with("history.db: "));
+        s.db.as_ref().unwrap().fail_writes(false);
+        s.save().unwrap();
+        drop(s);
+        let s = Store::load_from(Some(dir.clone()));
+        let texts: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
+        assert_eq!(texts, ["second", "first"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #128: a picture whose file can't be written (copied, made a snippet, restored by Undo
+    /// or imported) stays in memory and is written by the next save that can.
+    #[cfg(unix)]
+    #[test]
+    fn a_picture_that_cant_be_written_is_written_later() {
+        let dir = test_dir("save-images-read-only");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.save().unwrap();
+        let images = dir.join("images");
+        if !make_read_only(&images) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let rgba = vec![200u8; 2 * 3 * 4];
+        assert!(s.add_image(2, 3, rgba.clone(), hash_image(2, 3, &rgba)));
+        let id = s.clips[0].id;
+        let snip = s.add_snippet_from_clip(id, None).unwrap();
+        assert!(s.image(id).is_some(), "kept in memory");
+        let e = s.save().unwrap_err();
+        let ids: Vec<u64> =
+            e.0.iter()
+                .filter_map(|f| match f {
+                    SaveFailure::Image { id, .. } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+        assert_eq!(ids, [id, snip], "{e}");
+        assert!(s.dirty);
+
+        make_writable(&images);
+        s.save().unwrap();
+        for n in [id, snip] {
+            let img = image::open(images.join(format!("{n}.png")))
+                .unwrap()
+                .to_rgba8();
+            assert_eq!(img.into_raw(), rgba, "picture {n}");
+        }
+        // A picture deleted before it could be written isn't written afterwards.
+        make_read_only(&images);
+        let rgba2 = vec![9u8; 4];
+        s.add_image(1, 1, rgba2.clone(), hash_image(1, 1, &rgba2));
+        let gone = s.clips[0].id;
+        s.remove(gone);
+        make_writable(&images);
+        s.save().unwrap();
+        assert!(!images.join(format!("{gone}.png")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #128: a fingerprint key that can't be written at start is said like a failed save; no
+    /// fingerprint made with it is saved until it is written, which the next save does.
+    #[cfg(unix)]
+    #[test]
+    fn a_fingerprint_key_that_cant_be_written_is_written_later() {
+        let dir = test_dir("save-key-read-only");
+        if !make_read_only(&dir) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(
+            s.save_error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("fingerprint.key: ")),
+            "{:?}",
+            s.save_error
+        );
+        assert!(
+            s.unreadable.is_empty(),
+            "nothing unreadable: it isn't there"
+        );
+        let id = s.add_secret("PIN", "1234").unwrap();
+        assert!(
+            !s.secrets[0].has_fingerprint(),
+            "not saved with a key the next start wouldn't have"
+        );
+        let e = s.save().unwrap_err();
+        assert!(e.0.iter().any(|f| matches!(f, SaveFailure::Key(_))), "{e}");
+
+        make_writable(&dir);
+        s.save().unwrap();
+        assert_eq!(s.save_error, None);
+        let key = s.fp_key.unwrap();
+        assert_eq!(
+            crate::secrets::local_fingerprint_key(Some(&dir)),
+            (key, crate::secrets::KeyOrigin::Saved),
+            "written"
+        );
+        // Lasting now: the fingerprint comes on the next use and is saved.
+        s.read_secret(id).unwrap();
+        assert!(s.secrets[0].has_fingerprint());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A history.db that isn't there is made new, as on a first start, with no notice (#135).
     #[test]
     fn a_missing_history_db_is_made_new() {
@@ -3359,7 +3772,7 @@ mod tests {
         assert!(dir.join("history.db").exists());
         s.add_text("first".into());
         s.touch();
-        s.save();
+        s.save().unwrap();
         assert!(!dir.join("history.json").exists());
         let s = Store::load_from(Some(dir.clone()));
         assert_eq!(s.clips[0].text(), Some("first"));
@@ -3577,10 +3990,10 @@ mod tests {
         // Turning it into code changes how it is shown, not the text.
         s.set_clip_lang(id, Some(crate::code::Lang::Sql));
         assert_eq!(s.clips[0].text(), Some("select a from t where b = 1"));
-        assert_eq!(s.format_clip(id), Ok(true));
+        assert!(s.format_clip(id).unwrap());
         assert_eq!(s.clips[0].text(), Some("SELECT a\nFROM t\nWHERE b = 1"));
         assert_eq!(s.clips[0].hash, hash_text("SELECT a\nFROM t\nWHERE b = 1"));
-        assert_eq!(s.format_clip(id), Ok(false)); // already tidy
+        assert!(!s.format_clip(id).unwrap()); // already tidy
         // Broken JSON is reported and the text is kept.
         s.add_text("{broken".into());
         let bad = s.clips[0].id;
@@ -3591,7 +4004,7 @@ mod tests {
         let sid = s.add_snippet_from_clip(id, None).unwrap();
         assert_eq!(s.snippet(sid).unwrap().1.lang, Some(crate::code::Lang::Sql));
         s.set_snippet_lang(sid, None);
-        assert_eq!(s.format_snippet(sid), Ok(false)); // plain text is never formatted
+        assert!(!s.format_snippet(sid).unwrap()); // plain text is never formatted
         // "Format when turning into code" and "mark copies as code".
         s.settings.code_format_on_convert = true;
         s.settings.code_auto_detect = true;

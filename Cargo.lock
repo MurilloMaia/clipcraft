@@ -743,6 +743,7 @@ dependencies = [
  "sha2",
  "siphasher",
  "sys-locale",
+ "thiserror 2.0.21",
  "tray-icon",
  "ureq",
  "windows-sys 0.61.2",

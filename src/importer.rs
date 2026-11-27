@@ -314,14 +314,31 @@ pub fn folders_json(store: &Store, folders: &[Folder]) -> serde_json::Value {
     v
 }
 
+/// Why a snippets file couldn't be read.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    /// The file couldn't be read (the system's words).
+    #[error(transparent)]
+    Read(#[from] std::io::Error),
+    /// It looks like JSON but isn't valid, or isn't ClipCraft's (the parser's words).
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// Read, but there was nothing to import in it.
+    #[error(
+        "{}",
+        crate::i18n::t("No folders or snippets were found in that file.")
+    )]
+    Empty,
+}
+
 /// ClipCraft's export of `folders` (a JSON list of folders, read back by `read_snippets_file`).
-pub fn export_json(store: &Store, folders: &[Folder]) -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(&folders_json(store, folders)).map_err(|e| e.to_string())
+pub fn export_json(store: &Store, folders: &[Folder]) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&folders_json(store, folders))
 }
 
 /// Folders from ClipCraft's JSON: an export (a list of folders) or the `snippets` of a backup.
 /// Each snippet gets a file-local id, and the picture it carries goes to `pictures`.
-fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, String> {
+fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, ImportError> {
     use base64::Engine;
     let mut out = SnippetsFile::default();
     let mut next = 1;
@@ -339,7 +356,7 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Strin
                 }));
             }
         }
-        let mut f: Folder = serde_json::from_value(fv).map_err(|e| e.to_string())?;
+        let mut f: Folder = serde_json::from_value(fv)?;
         for (sn, png) in f.snippets.iter_mut().zip(pictures) {
             sn.id = next;
             next += 1;
@@ -355,19 +372,18 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Strin
 /// Read a snippets file: ClipCraft's own JSON export, the snippets of a ClipCraft backup (and
 /// nothing else from it: no history, settings or secrets), or Clipy's XML export (folders →
 /// snippets with title and content).
-pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, ImportError> {
+    let text = std::fs::read_to_string(path)?;
     let start = text.trim_start();
     if start.starts_with('[') {
-        let list: Vec<serde_json::Value> =
-            serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let list: Vec<serde_json::Value> = serde_json::from_str(&text)?;
         return folders_from_json(list);
     }
     if start.starts_with('{') {
-        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut v: serde_json::Value = serde_json::from_str(&text)?;
         return match v.get_mut("snippets").map(serde_json::Value::take) {
             Some(serde_json::Value::Array(list)) => folders_from_json(list),
-            _ => Err(crate::i18n::t("No folders or snippets were found in that file.").to_string()),
+            _ => Err(ImportError::Empty),
         };
     }
     let mut folders = Vec::new();
@@ -393,7 +409,7 @@ pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, String> {
         });
     }
     if folders.is_empty() {
-        Err(crate::i18n::t("No folders or snippets were found in that file.").to_string())
+        Err(ImportError::Empty)
     } else {
         Ok(folders.into())
     }
@@ -551,7 +567,8 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
 }
 
 /// Save the picture that came with an imported picture snippet as `images/<its new id>.png`
-/// (and keep it decoded, like a picture just added). A picture that isn't a readable PNG is
+/// (and keep it decoded, like a picture just added; a file that can't be written now is
+/// written by the next save, see `Store::put_image`). A picture that isn't a readable PNG is
 /// dropped: the snippet comes in with its size only, as from a file made before #120.
 fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
     let Some(png) = png.filter(|_| sn.image.is_some()) else {
@@ -561,18 +578,8 @@ fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
         return;
     };
     let (w, h) = (img.width() as usize, img.height() as usize);
-    if let Some(path) = store.image_path(sn.id) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if img.save(&path).is_err() {
-            return;
-        }
-    }
     sn.image = Some((w, h));
-    store
-        .images
-        .insert(sn.id, std::sync::Arc::new((w, h, img.into_raw())));
+    store.put_image(sn.id, std::sync::Arc::new((w, h, img.into_raw())));
 }
 
 /// The most pixels an imported picture may have (an 8K screen has 33 million). A PNG compresses
@@ -659,6 +666,57 @@ pub fn backup_json(store: &Store) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #128: an imported picture whose file can't be written is kept, not dropped: it stays
+    /// in memory and the next save that can writes it.
+    #[cfg(unix)]
+    #[test]
+    fn an_imported_picture_that_cant_be_written_is_written_later() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("import-images-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let images = dir.join("images");
+        std::fs::create_dir_all(&images).unwrap();
+        let rgba = vec![120u8; 2 * 2 * 4];
+        let mut png = Vec::new();
+        image::RgbaImage::from_raw(2, 2, rgba.clone())
+            .unwrap()
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let file = SnippetsFile {
+            folders: vec![Folder {
+                id: 0,
+                name: "Pictures".into(),
+                enabled: true,
+                snippets: vec![Snippet {
+                    id: 1,
+                    title: "Logo".into(),
+                    image: Some((2, 2)),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            pictures: std::collections::HashMap::from([(1, png)]),
+        };
+        if !crate::store::tests::make_read_only(&images) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut s = Store::empty(Some(dir.clone()));
+        let r = merge_folders(&mut s, file, None);
+        assert_eq!(r.snippets, 1);
+        let sn = s.folders[0].snippets[0].clone();
+        assert_eq!(sn.image, Some((2, 2)));
+        assert!(s.image(sn.id).is_some(), "kept in memory");
+        assert!(s.save().is_err(), "the picture couldn't be written yet");
+        crate::store::tests::make_writable(&images);
+        s.save().unwrap();
+        let back = image::open(images.join(format!("{}.png", sn.id)))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(back.into_raw(), rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn import_message_counts_in_both_languages() {
@@ -904,7 +962,7 @@ mod tests {
         // A backup without snippets, or any other JSON object, says so.
         let empty = write("not-a-backup.json", br#"{"app":"ClipCraft","history":[]}"#);
         assert_eq!(
-            read_snippets_file(&empty).unwrap_err(),
+            read_snippets_file(&empty).unwrap_err().to_string(),
             "No folders or snippets were found in that file."
         );
     }

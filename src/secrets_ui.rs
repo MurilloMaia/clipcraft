@@ -214,7 +214,7 @@ impl ShelfApp {
                     self.toast_error(
                         ctx,
                         t("Couldn't save the new value in the system vault."),
-                        Some(e),
+                        Some(e.to_string()),
                     );
                     d.confirm = false;
                 }
@@ -292,7 +292,7 @@ impl ShelfApp {
                     Err(e) => {
                         d.error = Some((
                             t("Couldn't save the secret in the system vault.").to_string(),
-                            e,
+                            e.to_string(),
                         ));
                     }
                 }
@@ -382,7 +382,7 @@ impl ShelfApp {
             Err(e) => self.toast_error(
                 ctx,
                 t("Couldn't delete the secret from the system vault."),
-                Some(e),
+                Some(e.to_string()),
             ),
         }
         self.confirm_delete_secret = None;

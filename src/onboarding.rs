@@ -50,7 +50,7 @@ pub struct Welcome {
     /// over Clipy's settings (such as a 20-character title length).
     import_settings: bool,
     /// The result of the last snippets import: Ok(summary) or Err(what went wrong).
-    message: Option<Result<String, String>>,
+    message: Option<Result<String, importer::ImportError>>,
     /// Which page shows (UI state only, never stored). "Show the welcome again" opens page 1.
     page: usize,
 }
@@ -484,7 +484,7 @@ impl ShelfApp {
             Some(Err(e)) => {
                 // A plain sentence first, then the reason as it was given.
                 w::status(ui, StatusKind::Danger, t("Couldn't import that file."));
-                small(ui, e);
+                small(ui, &e.to_string());
             }
             None => {}
         }
@@ -643,6 +643,7 @@ impl ShelfApp {
         // Nothing deleted before the reset comes back after it.
         self.undo = None;
         let was_login;
+        let mut vault_error = None;
         // Asks the system (Reduce motion), so it is done before taking the store's lock.
         let fresh = Settings::first_install();
         {
@@ -655,7 +656,10 @@ impl ShelfApp {
             if level == ResetLevel::Everything {
                 let ids: Vec<u64> = s.secrets.iter().map(|x| x.id).collect();
                 for id in ids {
-                    let _ = s.delete_secret(id);
+                    // A secret the vault won't delete stays in the list, and is said below.
+                    if let Err(e) = s.delete_secret(id) {
+                        vault_error.get_or_insert(e);
+                    }
                 }
                 s.folders = store::starter_folders(&mut s.next_id);
                 if let Some(dir) = s.data_dir.clone() {
@@ -668,10 +672,22 @@ impl ShelfApp {
             }
             s.paused = false;
             s.touch();
-            s.save();
+            // A failure is kept in `save_error` and shown like any other failed save.
+            let _ = s.save();
         }
-        if was_login {
-            let _ = crate::platform::set_launch_at_login(false);
+        if let Some(e) = vault_error {
+            self.toast_error(
+                ctx,
+                t("Couldn't delete the secret from the system vault."),
+                Some(e.to_string()),
+            );
+        }
+        if was_login && let Err(e) = crate::platform::set_launch_at_login(false) {
+            self.toast_error(
+                ctx,
+                t("Couldn't turn off “Start ClipCraft when I log in”."),
+                Some(e.to_string()),
+            );
         }
         i18n::set_language(Language::System);
         self.applied_theme = None;

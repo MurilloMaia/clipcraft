@@ -317,9 +317,9 @@ pub(crate) fn export_to(
     path: &std::path::Path,
     store: &crate::store::Store,
     folders: &[Folder],
-) -> Result<(), String> {
+) -> std::io::Result<()> {
     let bytes = crate::importer::export_json(store, folders)?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    std::fs::write(path, bytes)
 }
 
 /// A file name for exporting `name` ("Replies.json"), without characters a file system refuses.
@@ -820,7 +820,7 @@ impl ShelfApp {
                 (_, Err(e)) => (
                     ToastKind::Error,
                     t("Couldn't format it: the code may have a mistake.").to_string(),
-                    Some(e),
+                    Some(e.to_string()),
                 ),
             });
         }
@@ -906,7 +906,7 @@ impl ShelfApp {
             Err(e) => (
                 ToastKind::Error,
                 t("Couldn't import that file.").to_string(),
-                Some(e),
+                Some(e.to_string()),
             ),
         })
     }
@@ -926,7 +926,7 @@ impl ShelfApp {
             Err(e) => (
                 ToastKind::Error,
                 t("Couldn't export the snippets. Try another folder.").to_string(),
-                Some(e),
+                Some(e.to_string()),
             ),
         })
     }

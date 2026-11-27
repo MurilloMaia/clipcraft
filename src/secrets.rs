@@ -134,18 +134,15 @@ pub enum KeyOrigin {
     /// (the system's words here), or there is no random source. The saved fingerprints may
     /// still be right, so they are kept, and none made with this key may be saved.
     SessionOnly(String),
+    /// Made now, but `fingerprint.key` couldn't be written (the system's words here). Like
+    /// `SessionOnly` until [`save_fingerprint_key`] manages to write it (the store tries again
+    /// on each save), so no fingerprint is saved that the next start couldn't check.
+    Unsaved(String),
 }
 
 /// The key for value fingerprints, kept in ClipCraft's own folder (readable only by you), so
 /// starting the app never has to open the Keychain. Returns the key and where it comes from.
 pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, KeyOrigin) {
-    let parse = |v: &[u8]| -> Option<FpKey> {
-        let (a, b) = std::str::from_utf8(v).ok()?.trim().split_once('-')?;
-        Some([
-            u64::from_str_radix(a, 16).ok()?,
-            u64::from_str_radix(b, 16).ok()?,
-        ])
-    };
     let Some(dir) = dir else {
         return (
             random_key().unwrap_or_else(session_only_key),
@@ -155,7 +152,7 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, KeyOrigin
     let path = dir.join("fingerprint.key");
     match std::fs::read(&path) {
         Ok(bytes) => {
-            if let Some(k) = parse(&bytes) {
+            if let Some(k) = parse_key(&bytes) {
                 return (k, KeyOrigin::Saved);
             }
             // Read, but not a key: nothing can be checked with it, so a new one replaces it.
@@ -176,30 +173,76 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, KeyOrigin
             KeyOrigin::SessionOnly("no random source".into()),
         );
     };
-    let _ = std::fs::create_dir_all(dir);
-    if write_private(&path, format!("{:016x}-{:016x}", key[0], key[1]).as_bytes()).is_ok() {
-        #[cfg(unix)]
-        {
-            // A file that was already there (unreadable as a key) keeps its old mode otherwise.
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    match write_key_file(dir, &key) {
+        Ok(()) => (key, KeyOrigin::New),
+        Err(e) => {
+            eprintln!("fingerprint.key couldn't be written ({e}); will try again on the next save");
+            (key, KeyOrigin::Unsaved(e.to_string()))
         }
     }
-    (key, KeyOrigin::New)
 }
 
-/// Write `bytes` to `path`, a new file being readable by its owner only from the start (Unix
-/// 0600), so there is no moment when other accounts on the computer could read it.
+/// Try again to write a key that [`local_fingerprint_key`] couldn't (`KeyOrigin::Unsaved`).
+/// Ok(true): written, so fingerprints made with it may be saved now. Ok(false): left alone,
+/// since `fingerprint.key` now holds a key or can't be read (it is never written over then);
+/// the session keeps its key to itself. Err: the write failed again.
+pub fn save_fingerprint_key(dir: &std::path::Path, key: &FpKey) -> std::io::Result<bool> {
+    match std::fs::read(dir.join("fingerprint.key")) {
+        Ok(bytes) if parse_key(&bytes).is_some() => return Ok(false),
+        // Read, but not a key: written over, as at start.
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Ok(false),
+    }
+    write_key_file(dir, key).map(|()| true)
+}
+
+fn parse_key(v: &[u8]) -> Option<FpKey> {
+    let (a, b) = std::str::from_utf8(v).ok()?.trim().split_once('-')?;
+    Some([
+        u64::from_str_radix(a, 16).ok()?,
+        u64::from_str_radix(b, 16).ok()?,
+    ])
+}
+
+/// Write `key` to `dir/fingerprint.key` (see [`write_private`]).
+fn write_key_file(dir: &std::path::Path, key: &FpKey) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    write_private(
+        &dir.join("fingerprint.key"),
+        format!("{:016x}-{:016x}", key[0], key[1]).as_bytes(),
+    )
+}
+
+/// Write `bytes` to `path` through a new temporary file beside it, readable by its owner only
+/// from the start (Unix 0600), so there is no moment when other accounts on the computer could
+/// read it. The file is synced before it takes `path`'s place, so a power cut leaves the old
+/// file or the new one, never an empty one.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    let tmp = path.with_extension("key.tmp");
+    // A leftover from an earlier attempt would keep its own mode.
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(bytes)
+    let written = options.open(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, path)) {
+        // Best effort: what may be left is the temporary file, never the key itself.
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// A new fingerprint key from the operating system's random source (`getrandom`, made for
@@ -241,6 +284,17 @@ fn account(id: u64) -> String {
     format!("secret-{id}")
 }
 
+/// Why the secure store refused.
+#[derive(Debug, thiserror::Error)]
+pub enum VaultError {
+    /// The operating system's store (its own words).
+    #[error(transparent)]
+    System(#[from] keyring::Error),
+    /// Not in the memory-only vault.
+    #[error("not found")]
+    NotFound,
+}
+
 pub enum Vault {
     /// The operating system's secure store.
     System,
@@ -249,15 +303,13 @@ pub enum Vault {
 }
 
 impl Vault {
-    fn entry(id: u64) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, &account(id)).map_err(|e| e.to_string())
+    fn entry(id: u64) -> Result<keyring::Entry, VaultError> {
+        Ok(keyring::Entry::new(SERVICE, &account(id))?)
     }
 
-    pub fn set(&mut self, id: u64, value: &str) -> Result<(), String> {
+    pub fn set(&mut self, id: u64, value: &str) -> Result<(), VaultError> {
         match self {
-            Vault::System => Self::entry(id)?
-                .set_password(value)
-                .map_err(|e| e.to_string()),
+            Vault::System => Ok(Self::entry(id)?.set_password(value)?),
             Vault::Memory(m) => {
                 m.insert(id, value.to_string());
                 Ok(())
@@ -265,18 +317,18 @@ impl Vault {
         }
     }
 
-    pub fn get(&self, id: u64) -> Result<String, String> {
+    pub fn get(&self, id: u64) -> Result<String, VaultError> {
         match self {
-            Vault::System => Self::entry(id)?.get_password().map_err(|e| e.to_string()),
-            Vault::Memory(m) => m.get(&id).cloned().ok_or_else(|| "not found".to_string()),
+            Vault::System => Ok(Self::entry(id)?.get_password()?),
+            Vault::Memory(m) => m.get(&id).cloned().ok_or(VaultError::NotFound),
         }
     }
 
-    pub fn delete(&mut self, id: u64) -> Result<(), String> {
+    pub fn delete(&mut self, id: u64) -> Result<(), VaultError> {
         match self {
             Vault::System => match Self::entry(id)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(e.into()),
             },
             Vault::Memory(m) => {
                 m.remove(&id);
@@ -410,6 +462,44 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+    }
+
+    /// #128: a key file that can't be written is said (`Unsaved`), and written by a later
+    /// try; a later try never writes over a key that is there by then.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_that_cant_be_written_is_written_later_but_never_over_another() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("fp-key-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if !crate::store::tests::make_read_only(&dir) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let (key, origin) = super::local_fingerprint_key(Some(&dir));
+        assert!(
+            matches!(&origin, super::KeyOrigin::Unsaved(why) if !why.is_empty()),
+            "{origin:?}"
+        );
+        assert!(
+            super::save_fingerprint_key(&dir, &key).is_err(),
+            "still read-only"
+        );
+        crate::store::tests::make_writable(&dir);
+        assert!(super::save_fingerprint_key(&dir, &key).unwrap(), "written");
+        assert_eq!(
+            super::local_fingerprint_key(Some(&dir)),
+            (key, super::KeyOrigin::Saved)
+        );
+        assert!(!dir.join("fingerprint.key.tmp").exists());
+        let other = [1, 2];
+        assert!(
+            !super::save_fingerprint_key(&dir, &other).unwrap(),
+            "another key is there: left alone"
+        );
+        assert_eq!(super::local_fingerprint_key(Some(&dir)).0, key);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A new key file is private from the moment it is made, not only once it is written.
