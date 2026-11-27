@@ -24,6 +24,8 @@ pub(crate) struct CheckRun {
     pub(crate) wait: ShotWait,
     /// Which of "a picture arrived" and "the deadline passed" ends the run.
     pub(crate) finish: Arc<Finish>,
+    /// Whether the watchdog thread was started (only `main` starts it, #166).
+    pub(crate) watchdog_armed: bool,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
     pub(crate) gallery: bool,
     /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
@@ -36,6 +38,7 @@ impl CheckRun {
             frames: 0,
             wait: ShotWait::new(Instant::now()),
             finish: Arc::new(Finish::default()),
+            watchdog_armed: false,
             gallery,
             demo_toast,
         }
