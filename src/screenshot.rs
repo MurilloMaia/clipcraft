@@ -170,7 +170,7 @@ impl ShelfApp {
             }
         }
         // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link
-        // (check pictures only: read with --self.screenshot alone).
+        // (check pictures only: read with --screenshot alone).
         let kind = self
             .screenshot
             .as_ref()

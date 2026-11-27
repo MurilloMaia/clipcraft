@@ -150,8 +150,7 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 
 Global shortcut and tray events arrive on callbacks that only push an id into a small
 `Arc<Mutex<Vec<_>>>` (`HotkeysState::pending`, `WindowState::pending_tray`) and request a
-repaint. The UI thread
-handles them in its next frame.
+repaint. The UI thread handles them in its next frame.
 
 The `Store` is shared as `Arc<Mutex<Store>>` (`std::sync::Mutex`). Locks are short and
 scoped, and slow work happens with the store unlocked (#126):
