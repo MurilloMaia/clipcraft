@@ -14,7 +14,8 @@ use std::path::Path;
 
 pub struct HistoryDb {
     conn: Connection,
-    /// id → fingerprint of the row as last written (to write only what changed).
+    /// id → fingerprint of the row as last written (to write only what changed). In memory
+    /// only, never saved, so `DefaultHasher` is fine here.
     saved: HashMap<u64, u64>,
     /// id → rank (bigger = higher in the list).
     ranks: HashMap<u64, i64>,
@@ -92,6 +93,30 @@ impl HistoryDb {
             .unwrap_or(1);
         self.saved_next_id = next_id;
         Ok((clips, next_id))
+    }
+
+    /// The scheme of the content hashes in the rows (`meta.hash_scheme`, see
+    /// [`crate::store::HASH_SCHEME`]); 0 for a database written by 0.6.0 or earlier.
+    pub fn hash_scheme(&self) -> u32 {
+        self.conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'hash_scheme'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Record that every row's hash is in `scheme`.
+    pub fn set_hash_scheme(&mut self, scheme: u32) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('hash_scheme', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![scheme.to_string()],
+        )?;
+        Ok(())
     }
 
     /// Write what changed since the last call. Returns how many rows were written or removed.

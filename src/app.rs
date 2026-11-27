@@ -705,6 +705,23 @@ pub struct ShelfApp {
     /// The list column of the screen drawn this frame (History's), where toasts are centred;
     /// None: the whole content area (spec §4.13).
     pub(crate) toast_column: Option<egui::Rect>,
+    /// Data files that couldn't be read at start (and so are never saved over this session):
+    /// said once, in an error toast on the first frame drawn.
+    pub(crate) unreadable_note: Option<(String, String)>,
+}
+
+/// The error toast for data files that couldn't be read at start: the sentence, and the
+/// system's words for the first problem.
+pub(crate) fn unreadable_note(unreadable: &[(&'static str, String)]) -> Option<(String, String)> {
+    let (_, first) = unreadable.first()?;
+    let files: Vec<&str> = unreadable.iter().map(|(f, _)| *f).collect();
+    Some((
+        crate::i18n::tf(
+            "Couldn't read {}. It is left as it is, and changes to it aren't saved until ClipCraft restarts.",
+            &[&files.join(", ")],
+        ),
+        first.clone(),
+    ))
 }
 
 impl ShelfApp {
@@ -719,34 +736,34 @@ impl ShelfApp {
         crate::theme::apply_style(&ctx);
         crate::theme::set_force_focus_ring(crate::theme::forces_focus_ring(
             screenshot.is_some(),
-            std::env::var_os("CLIPCRAFT_TAB").as_deref(),
+            crate::hooks::var("CLIPCRAFT_TAB")
+                .as_deref()
+                .map(std::ffi::OsStr::new),
         ));
 
         let store = if screenshot.is_some() {
             // Pictures for checks use sample data, never the person's real clipboard
             // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
-            let mut s = if std::env::var_os("CLIPCRAFT_EMPTY").is_some() {
+            let mut s = if crate::hooks::is_set("CLIPCRAFT_EMPTY") {
                 crate::views::empty_demo_store()
             } else {
                 crate::views::demo_store()
             };
             // Review-only hooks for check pictures: theme, accent, effects, density and
             // interface size.
-            crate::settings_ui::apply_look_hooks(&mut s.settings, |k| std::env::var(k).ok());
-            if let Some(v) = std::env::var("CLIPCRAFT_SCALE")
-                .ok()
-                .and_then(|v| v.parse::<f32>().ok())
+            crate::settings_ui::apply_look_hooks(&mut s.settings, crate::hooks::var);
+            if let Some(v) =
+                crate::hooks::var("CLIPCRAFT_SCALE").and_then(|v| v.parse::<f32>().ok())
             {
                 s.settings.ui_scale = v;
             }
             // Saving paused, as the sidebar's Saving row (or ⌥⌘P) would leave it.
-            if std::env::var_os("CLIPCRAFT_PAUSED").is_some() {
+            if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
                 s.paused = true;
             }
             // A long history, to check that History stays quick (#65).
-            if let Some(n) = std::env::var("CLIPCRAFT_DEMO_ITEMS")
-                .ok()
-                .and_then(|v| v.parse::<usize>().ok())
+            if let Some(n) =
+                crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
             {
                 crate::views::add_demo_items(&mut s, n.min(100_000));
             }
@@ -826,27 +843,28 @@ impl ShelfApp {
             close_hint: false,
             updates: Default::default(),
             gallery: screenshot.is_some()
-                && std::env::var("CLIPCRAFT_GALLERY").as_deref() == Ok("1"),
+                && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
             demo_toast: screenshot
                 .as_ref()
-                .and_then(|_| std::env::var("CLIPCRAFT_TOAST").ok()),
+                .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             strip_on: false,
             content_left: 0.0,
             rail: false,
             reveal_folder: false,
             toast_column: None,
+            unreadable_note: unreadable_note(&store.lock().unwrap().unreadable),
         };
         // Lets a check picture open on a given screen.
-        app.tab = match std::env::var("CLIPCRAFT_START_TAB").as_deref() {
-            Ok("snippets") => Tab::Snippets,
-            Ok("secrets") => Tab::Secrets,
-            Ok(t) if t.starts_with("settings") => Tab::Settings,
+        app.tab = match crate::hooks::var("CLIPCRAFT_START_TAB").as_deref() {
+            Some("snippets") => Tab::Snippets,
+            Some("secrets") => Tab::Secrets,
+            Some(t) if t.starts_with("settings") => Tab::Settings,
             _ => Tab::History,
         };
         // Check pictures only: the Snippets and Secrets hooks open their screen (spec §8.2).
         if let Some(tab) = screenshot
             .as_ref()
-            .and_then(|_| crate::snippets_ui::hook_tab(|k| std::env::var(k).ok()))
+            .and_then(|_| crate::snippets_ui::hook_tab(crate::hooks::var))
         {
             app.tab = tab;
         }
@@ -854,46 +872,46 @@ impl ShelfApp {
         // History on that filter.
         if let Some(f) = screenshot
             .as_ref()
-            .and_then(|_| std::env::var("CLIPCRAFT_FILTER").ok())
+            .and_then(|_| crate::hooks::var("CLIPCRAFT_FILTER"))
             .as_deref()
             .and_then(Filter::from_name)
         {
             app.filter = f;
         }
         crate::i18n::set_language(store.lock().unwrap().settings.language);
-        if std::env::var("CLIPCRAFT_LANG").as_deref() == Ok("pt") {
+        if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
             crate::i18n::set_language(crate::i18n::Language::Portuguese);
         }
         if (screenshot.is_none() && store.lock().unwrap().first_run)
-            || std::env::var("CLIPCRAFT_OPEN_WELCOME").is_ok()
+            || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
         {
             app.open_welcome();
         }
-        if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+        if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
             app.recording = Some(RecKey::Action(HotAction::Secrets));
             app.rec_alive = true;
         }
-        if std::env::var("CLIPCRAFT_OPEN_POPUP").is_ok() {
+        if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
             app.open_popup(&ctx, crate::popup::PopupTab::History);
         }
-        if std::env::var("CLIPCRAFT_OPEN_PICKER").is_ok() {
+        if crate::hooks::is_set("CLIPCRAFT_OPEN_PICKER") {
             app.open_app_picker();
         }
         // Check pictures only: CLIPCRAFT_SEARCH=text types it into History's search field (for
         // `01-08`); CLIPCRAFT_BANNER=shortcuts|tray shows the "global shortcuts unavailable" or
         // "tray icon couldn't be created" banner.
         if screenshot.is_some() {
-            if let Ok(q) = std::env::var("CLIPCRAFT_SEARCH") {
+            if let Some(q) = crate::hooks::var("CLIPCRAFT_SEARCH") {
                 app.search = q;
             }
-            match std::env::var("CLIPCRAFT_BANNER").as_deref() {
-                Ok("shortcuts") => {
+            match crate::hooks::var("CLIPCRAFT_BANNER").as_deref() {
+                Some("shortcuts") => {
                     app.hotkey_error = Some(crate::i18n::tf(
                         "Global shortcuts are unavailable here: {}",
                         &[&SAMPLE_ERROR],
                     ));
                 }
-                Ok("tray") => {
+                Some("tray") => {
                     app.tray_error = Some(crate::i18n::tf(
                         "The tray icon couldn't be created: {}",
                         &[&SAMPLE_ERROR],
@@ -904,13 +922,12 @@ impl ShelfApp {
         }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
         // Accessibility permission (the History banner, Settings → General and About).
-        if screenshot.is_some() && std::env::var_os("CLIPCRAFT_PASTE_BLOCKED").is_some() {
+        if screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
             platform::force_paste_blocked();
             app.paste_blocked = true;
         }
         app.settings_section = crate::settings_ui::Section::from_name(
-            std::env::var("CLIPCRAFT_START_TAB")
-                .ok()
+            crate::hooks::var("CLIPCRAFT_START_TAB")
                 .as_deref()
                 .and_then(|t| t.strip_prefix("settings:"))
                 .unwrap_or(""),
@@ -925,7 +942,7 @@ impl ShelfApp {
                 .and_then(|f| f.snippets.first())
                 .map(|s| s.id);
             // For check pictures: start on the first item shown as code.
-            if screenshot.is_some() && std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some() {
+            if screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_SELECT_CODE") {
                 if let Some(c) = s.clips.iter().find(|c| c.lang.is_some()) {
                     app.selected = Some(c.id);
                 }
@@ -942,7 +959,7 @@ impl ShelfApp {
             // (check pictures only: read with --screenshot alone).
             let kind = screenshot
                 .as_ref()
-                .and_then(|_| std::env::var("CLIPCRAFT_SELECT").ok())
+                .and_then(|_| crate::hooks::var("CLIPCRAFT_SELECT"))
                 .unwrap_or_default();
             let found = s.clips.iter().find(|c| match kind.as_str() {
                 "text" => c.text().is_some() && c.sensitive.is_none() && c.lang.is_none(),
@@ -964,30 +981,30 @@ impl ShelfApp {
         // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
         // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
         if screenshot.is_some() {
-            match std::env::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
-                Ok("clear") => {
+            match crate::hooks::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
+                Some("clear") => {
                     app.tab = Tab::History;
                     app.confirm_clear = true;
                 }
-                Ok("reset") => {
+                Some("reset") => {
                     app.reset_dialog = Some(crate::onboarding::ResetDialog {
                         level: crate::onboarding::ResetLevel::Settings,
                         confirm: String::new(),
                     });
                 }
                 // Slate P6: the settings and welcome dialogs.
-                Ok(d @ ("lower" | "old-items")) => {
+                Some(d @ ("lower" | "old-items")) => {
                     app.tab = Tab::Settings;
                     app.open_lowering_demo(&ctx, d == "old-items");
                 }
-                Ok("still-running") => app.close_hint = true,
-                Ok("reset-everything") => {
+                Some("still-running") => app.close_hint = true,
+                Some("reset-everything") => {
                     app.reset_dialog = Some(crate::onboarding::ResetDialog {
                         level: crate::onboarding::ResetLevel::Everything,
                         confirm: String::new(),
                     });
                 }
-                Ok("secret") => match app.selected {
+                Some("secret") => match app.selected {
                     Some(id)
                         if store
                             .lock()
@@ -1003,11 +1020,10 @@ impl ShelfApp {
                 _ => {}
             }
             // Slate P6: CLIPCRAFT_WELCOME_PAGE=1|2|3 and CLIPCRAFT_OPEN_POPOVER=type-shortcut.
-            crate::onboarding::apply_welcome_hooks(&mut app, &ctx, |k| std::env::var(k).ok());
+            crate::onboarding::apply_welcome_hooks(&mut app, &ctx, crate::hooks::var);
             // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
             // that update-check state, with no network (#74).
-            if let Some(st) = std::env::var("CLIPCRAFT_UPDATE")
-                .ok()
+            if let Some(st) = crate::hooks::var("CLIPCRAFT_UPDATE")
                 .as_deref()
                 .and_then(crate::update::demo_state)
             {
@@ -1959,12 +1975,15 @@ impl eframe::App for ShelfApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Once, when the window is first drawn (not while it starts hidden in the tray).
+        if let Some((msg, detail)) = self.unreadable_note.take() {
+            self.toast_error(&ctx, msg, Some(detail));
+        }
         // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
         // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
         // times (from the search field that has the focus at start, back into the sidebar).
         if self.screenshot.is_some() && self.frames >= 60 && self.frames.is_multiple_of(2) {
-            let presses = std::env::var("CLIPCRAFT_TAB")
-                .ok()
+            let presses = crate::hooks::var("CLIPCRAFT_TAB")
                 .and_then(|v| v.parse::<i32>().ok())
                 .unwrap_or(0);
             if (self.frames - 60) / 2 < presses.unsigned_abs() {
@@ -1996,7 +2015,7 @@ impl eframe::App for ShelfApp {
             )
         };
         self.search_mode = mode;
-        if std::env::var("CLIPCRAFT_LANG").is_err() {
+        if !crate::hooks::is_set("CLIPCRAFT_LANG") {
             crate::i18n::set_language(self.store.lock().unwrap().settings.language);
         }
         // Appearance: hand the choices to the drawing code; restyle egui when the colour theme or
@@ -2654,7 +2673,7 @@ impl ShelfApp {
             // Check pictures only: CLIPCRAFT_PASTE_BLOCKED=open shows the banner opened by "Fix…".
             if self.screenshot.is_some()
                 && self.frames < 2
-                && std::env::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Ok("open")
+                && crate::hooks::var("CLIPCRAFT_PASTE_BLOCKED").as_deref() == Some("open")
             {
                 ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("banner", text)), true));
             }

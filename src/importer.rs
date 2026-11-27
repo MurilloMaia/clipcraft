@@ -796,6 +796,7 @@ mod tests {
             last_used: 0,
             uses: 0,
             fp: None,
+            fp_mac: None,
         });
         let original = pixels(&a, pic);
         assert_eq!(original.as_raw(), &rgba);

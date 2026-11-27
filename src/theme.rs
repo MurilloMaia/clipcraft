@@ -1528,7 +1528,7 @@ pub fn hold(ctx: &egui::Context) -> HoldToShow {
 /// CLIPCRAFT_SHOW_HINTS=1 shows the badges and strip without holding the key (for check pictures).
 pub fn hints_forced() -> bool {
     static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FORCE.get_or_init(|| std::env::var_os("CLIPCRAFT_SHOW_HINTS").is_some())
+    *FORCE.get_or_init(|| crate::hooks::is_set("CLIPCRAFT_SHOW_HINTS"))
 }
 
 /// Is a dialog open over the window? Then the window's own badges stay hidden.

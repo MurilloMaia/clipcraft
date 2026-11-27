@@ -190,7 +190,7 @@ fn skip_string(b: &[char], mut i: usize) -> usize {
 
 /// The source with comments, char literals and `#[cfg(test)]` items blanked out, so only code
 /// and string literals are left.
-fn code_only(src: &str) -> String {
+pub(crate) fn code_only(src: &str) -> String {
     let b: Vec<char> = src.chars().collect();
     let cfg_test: Vec<char> = CFG_TEST.chars().collect();
     let mut out = String::with_capacity(src.len());

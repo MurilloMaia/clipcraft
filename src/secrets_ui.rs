@@ -350,7 +350,7 @@ impl ShelfApp {
         else {
             return;
         };
-        let var = |k: &str| std::env::var(k).ok();
+        let var = crate::hooks::var;
         let change = match (
             var("CLIPCRAFT_CHANGE_SECRET").as_deref(),
             var("CLIPCRAFT_OPEN_DIALOG").as_deref(),

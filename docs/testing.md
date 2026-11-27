@@ -32,7 +32,13 @@ screens. The README shows them at half their pixel size with `width` attributes:
 
 Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
 
-The variables below are read only together with `--screenshot`.
+The variables below are read only together with `--screenshot`: without it, every one of them
+is ignored, so one left in your environment can't change a normal session (#129). They are all
+read through `src/hooks.rs`, and the test
+`hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans the
+source to keep it that way: a `CLIPCRAFT_*` variable read anywhere else fails it, unless it is
+a real option listed in `hooks::OPTIONS` (today only `CLIPCRAFT_DATA_DIR`). Every variable must
+also be listed on this page.
 
 ## Window and look
 
@@ -101,6 +107,17 @@ The variables below are read only together with `--screenshot`.
   network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
   nothing published yet (404), or a check still running. Use it with
   `CLIPCRAFT_START_TAB=settings:about`.
+- `CLIPCRAFT_TEST_RECORD=1` starts with the "Open Secrets" shortcut recorder listening (the
+  `record` picture). Should a key combination reach the recorder before the picture is taken,
+  it prints what it caught and quits.
+
+## Read only by `cargo test`
+
+These are read by test code alone (`#[cfg(test)]`), never by the app:
+
+- `CLIPCRAFT_TEST_ZONE` and `CLIPCRAFT_TEST_PRINT` are set by the local-dates test for the
+  copy of itself it runs in each time zone. Don't set them yourself.
+- `CLIPCRAFT_TEST_X11_FRONT` is described under Linux below.
 
 ## Linux
 
