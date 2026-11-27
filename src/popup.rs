@@ -25,7 +25,8 @@ use eframe::egui::{
 pub(crate) struct PopupState {
     /// The quick pop-up, while the window is showing as one.
     pub(crate) open: Option<Popup>,
-    /// Where the full window was before it turned into the pop-up.
+    /// Where the full window was before it turned into the pop-up: its frame's position and
+    /// its content's size (see `full_geom`).
     pub(crate) saved_geom: Option<egui::Rect>,
     /// Frames to wait before showing the pop-up (lets the resize land first).
     pub(crate) show_in: u8,
@@ -336,6 +337,17 @@ fn highlighted(
     job
 }
 
+/// The full window's place and size to put back after the pop-up, in the terms the restore
+/// sends them: `min` is the frame's top-left (what `OuterPosition` sets) and the size is the
+/// content's (what `InnerSize` sets). Taking the frame's size, title bar included, as the
+/// content's grew the window by the title bar on every open and close (#174).
+fn full_geom(v: &egui::ViewportInfo) -> Option<egui::Rect> {
+    Some(egui::Rect::from_min_size(
+        v.outer_rect?.min,
+        v.inner_rect?.size(),
+    ))
+}
+
 /// What the pop-up's footer and header asked for this frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ask {
@@ -358,7 +370,7 @@ impl ShelfApp {
         if self.popup.open.is_none() {
             // Remember where the full window was, to put it back later.
             self.popup.saved_geom = ctx
-                .input(|i| i.viewport().outer_rect)
+                .input(|i| full_geom(i.viewport()))
                 .or(self.popup.saved_geom);
         }
         let (preview, position, last) = {
@@ -2588,6 +2600,85 @@ mod tests {
                     .all(|r| !r.intersects(strip)),
                 "a badge on the strip"
             );
+        }
+
+        /// A window as the system keeps it: the frame's top-left, the content's size, and a
+        /// title bar above the content while it has decorations (#174).
+        struct FakeWindow {
+            pos: egui::Pos2,
+            inner: egui::Vec2,
+            decorated: bool,
+            min: egui::Vec2,
+        }
+
+        impl FakeWindow {
+            const TITLE_BAR: f32 = 32.0;
+
+            fn info(&self) -> egui::ViewportInfo {
+                let bar = if self.decorated { Self::TITLE_BAR } else { 0.0 };
+                egui::ViewportInfo {
+                    outer_rect: Some(egui::Rect::from_min_size(
+                        self.pos,
+                        self.inner + vec2(0.0, bar),
+                    )),
+                    inner_rect: Some(egui::Rect::from_min_size(
+                        self.pos + vec2(0.0, bar),
+                        self.inner,
+                    )),
+                    ..Default::default()
+                }
+            }
+
+            /// Run `f` for one frame with this window's info, then apply what it sent the
+            /// way winit does: `InnerSize` sizes the content, `OuterPosition` places the frame.
+            fn run(&mut self, ctx: &egui::Context, mut f: impl FnMut(&egui::Context)) {
+                let mut input = egui::RawInput::default();
+                input.viewports.insert(egui::ViewportId::ROOT, self.info());
+                let mut out = ctx.run_ui(input, |ui| f(ui.ctx()));
+                out.textures_delta.clear();
+                let cmds = out
+                    .viewport_output
+                    .remove(&egui::ViewportId::ROOT)
+                    .map(|v| v.commands)
+                    .unwrap_or_default();
+                for cmd in cmds {
+                    match cmd {
+                        ViewportCommand::Decorations(on) => self.decorated = on,
+                        ViewportCommand::MinInnerSize(m) => self.min = m,
+                        ViewportCommand::InnerSize(s) => self.inner = s.max(self.min),
+                        ViewportCommand::OuterPosition(p) => self.pos = p,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        /// #174: opening and closing the pop-up again and again puts the full window back at
+        /// the same size and place every time; the title bar is never counted into the size.
+        #[test]
+        fn popup_open_close_cycles_keep_the_window_size_and_place() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            let start = (pos2(200.0, 150.0), vec2(1100.0, 680.0));
+            let mut win = FakeWindow {
+                pos: start.0,
+                inner: start.1,
+                decorated: true,
+                min: FULL_MIN,
+            };
+            for cycle in 0..5 {
+                win.run(&ctx, |c| app.open_popup(c, PopupTab::History));
+                assert!(!win.decorated, "cycle {cycle}: the pop-up has no frame");
+                // The pop-up is moved somewhere else before it closes.
+                win.pos = pos2(600.0, 300.0);
+                win.run(&ctx, |c| app.restore_full_layout(c));
+                assert!(win.decorated, "cycle {cycle}: the frame is back");
+                assert_eq!(
+                    (win.pos, win.inner),
+                    start,
+                    "cycle {cycle}: the window came back changed"
+                );
+            }
         }
     }
 }
