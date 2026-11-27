@@ -194,6 +194,8 @@ pub struct ShelfApp {
     pub(crate) recorder: crate::shortcuts::RecorderState,
     pub(crate) window: crate::window::WindowState,
     pub(crate) shot: crate::screenshot::CheckRun,
+    /// The tour being taken, and its card (`tour_ui`).
+    pub(crate) tours: crate::tour_ui::ToursUi,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -293,6 +295,7 @@ impl ShelfApp {
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             ),
             clipboard: Default::default(),
+            tours: Default::default(),
         };
         // A --screenshot run fails instead of hanging if no frame is left to notice (#150).
         if screenshot.is_some() {
@@ -914,12 +917,14 @@ impl eframe::App for ShelfApp {
         crate::theme::track_hold(&ctx);
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
+        self.tour_logic(&ctx);
         if self.popup.open.is_some() {
             self.shell.content_left = 0.0;
             self.shell.toast_column = None;
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
+            self.tour_overlay(&ctx);
             return;
         }
         crate::theme::background(ui, ui.max_rect());
@@ -955,6 +960,7 @@ impl eframe::App for ShelfApp {
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
         self.close_hint_ui(&ctx);
+        self.tour_overlay(&ctx);
     }
 
     fn on_exit(&mut self) {

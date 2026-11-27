@@ -775,7 +775,6 @@ pub fn alpha(c: Color32, a: u8) -> Color32 {
 }
 
 /// WCAG relative luminance of an sRGB color.
-#[cfg(test)]
 fn luminance(c: Color32) -> f64 {
     let ch = |v: u8| {
         let v = v as f64 / 255.0;
@@ -789,10 +788,53 @@ fn luminance(c: Color32) -> f64 {
 }
 
 /// WCAG contrast ratio between two opaque colors (1 to 21).
-#[cfg(test)]
 pub(crate) fn contrast(a: Color32, b: Color32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// The tour overlay's dim (tours spec §5.4, §6.4): the theme's `scrim` colour at the largest
+/// alpha, at most half of `scrim`'s, that keeps every text colour readable on the dimmed
+/// surfaces (4.5:1, and `text_tertiary` 5.0:1 on a dimmed selected row) and the ring
+/// (`accent_fill`, 3:1) visible against them. Searched in 1/255 steps. High contrast draws no
+/// dim (alpha 0), as it draws no glow or grid.
+pub fn tour_dim(pal: &Pal) -> Color32 {
+    if pal.theme == ColorTheme::HighContrast {
+        return Color32::TRANSPARENT;
+    }
+    let [r, g, b, a] = pal.scrim.to_srgba_unmultiplied();
+    (1..=a / 2)
+        .rev()
+        .map(|k| Color32::from_rgba_unmultiplied(r, g, b, k))
+        .find(|dim| tour_dim_keeps_contrast(pal, *dim))
+        .unwrap_or(Color32::TRANSPARENT)
+}
+
+/// Does `dim` over the window's surfaces keep the text and the ring at their contrast bars?
+pub(crate) fn tour_dim_keeps_contrast(pal: &Pal, dim: Color32) -> bool {
+    const TEXT: f64 = 4.5;
+    const HEAD_TEXT: f64 = 5.0;
+    const UI: f64 = 3.0;
+    let texts = [pal.text_primary, pal.text_secondary, pal.text_tertiary];
+    let text_ok = [pal.window, pal.sidebar, pal.surface, pal.selected]
+        .into_iter()
+        .all(|bg| {
+            let dimmed = over(dim, bg);
+            let tertiary_bar = if bg == pal.selected { HEAD_TEXT } else { TEXT };
+            texts.iter().all(|t| contrast(*t, dimmed) >= TEXT)
+                && contrast(pal.text_tertiary, dimmed) >= tertiary_bar
+        });
+    let ring_ok = [
+        pal.window,
+        pal.sidebar,
+        pal.surface,
+        pal.raised,
+        pal.selected,
+        pal.hover,
+    ]
+    .into_iter()
+    .all(|bg| contrast(pal.accent_fill, over(dim, over(bg, pal.window))) >= UI);
+    text_ok && ring_ok
 }
 
 /// A (premultiplied, possibly translucent) color painted over an opaque one.
@@ -2883,6 +2925,72 @@ mod contrast_tests {
             seen += 1;
         }
         assert_eq!(seen, Accent::ALL.len(), "every accent was read");
+    }
+
+    /// Tours spec §6.4, checks 2 and 4: the tour dim keeps every text colour at AA on the
+    /// dimmed window, sidebar and surface (and `text_tertiary` at 5.0 on a dimmed selected row),
+    /// in all 36 palettes; High contrast has no dim; and every other theme does dim.
+    #[test]
+    fn tour_dim_keeps_tertiary_text_at_aa() {
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            let dim = tour_dim(&p);
+            if p.theme == ColorTheme::HighContrast {
+                assert_eq!(dim.a(), 0, "{label}: High contrast draws no dim");
+                continue;
+            }
+            assert!(dim.a() > 0, "{label}: the dim is on");
+            assert!(
+                dim.a() <= p.scrim.a() / 2 + 1,
+                "{label}: at most half the scrim"
+            );
+            for (b, bg) in [
+                ("window", p.window),
+                ("sidebar", p.sidebar),
+                ("surface", p.surface),
+                ("selected", p.selected),
+            ] {
+                let dimmed = over(dim, bg);
+                for (f, fg) in texts(&p).into_iter().take(3) {
+                    let need = if b == "selected" && f == "text/tertiary" {
+                        HEAD_TEXT
+                    } else {
+                        TEXT
+                    };
+                    bad.extend(low(&label, &[(f, fg, b, dimmed, need)]));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Tours spec §6.4, check 1: the ring (`accent_fill`) stands out at 3:1 against the
+    /// surfaces an anchor sits on, undimmed (the anchor's own hole) and dimmed (the ring's outer
+    /// edge meets the dim), in all 36 palettes.
+    #[test]
+    fn tour_ring_stands_out_dimmed_and_not() {
+        let mut bad = Vec::new();
+        for (label, _, p) in palettes() {
+            let dim = tour_dim(&p);
+            for (b, bg) in [
+                ("window", p.window),
+                ("sidebar", p.sidebar),
+                ("surface", p.surface),
+                ("raised", p.raised),
+                ("selected", p.selected),
+                ("hover", p.hover),
+            ] {
+                let bg = over(bg, p.window);
+                bad.extend(low(
+                    &label,
+                    &[
+                        ("accent/fill", p.accent_fill, b, bg, UI),
+                        ("accent/fill", p.accent_fill, b, over(dim, bg), UI),
+                    ],
+                ));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }
 

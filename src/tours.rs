@@ -1,29 +1,26 @@
 //! In-app tours: the catalogue's types, the pure state machine and the progress kept in
 //! `settings.json` (docs/specs/tours.md §3.3, §3.4, §8).
 //!
-//! Nothing here draws or touches egui, so the tests drive the state machine directly. The app
-//! side builds on it in later steps of the rollout (spec §10):
-//! * T2 (`tour_ui.rs`): the anchors, placement and the card. It adds each step's `anchor`,
-//!   `place` and `copy` to [`Step`], and feeds the person's clicks in as [`Input`]s.
+//! Nothing here draws: the state machine is pure, so the tests drive it directly. A [`Step`]
+//! only names what the app runs for it (its `setup`, `show_me` and `copy` functions, its
+//! anchors). The app side builds on it (spec §10):
+//! * T2 (`tour_ui.rs`): the anchors, placement and the card, which feeds the person's clicks in
+//!   as [`Input`]s and runs each [`Effect`].
 //! * T3: practice mode, which a [`SandboxKind::Practice`] tour runs in.
-//! * T4, T7–T9: the tours themselves (the catalogue), each step's `setup` and `show_me`, the
-//!   per-tour and per-step `when`, and the `observe(TourEvent::…)` calls that emit events.
+//! * T4, T7–T9: the tours themselves (the catalogue, `tour_ui::catalogue`), the per-tour and
+//!   per-step `when`, and the `observe(TourEvent::…)` calls that emit events.
 //!
 //! The one place this module is wired in today is [`ToursState`], the `tours` field of
 //! [`crate::store::Settings`], with `start_rev` set once by `Store::load_from` (§8.2).
 
-#![allow(
-    dead_code,
-    reason = "T1 of the tours rollout: the engine lands before the overlay, practice mode and \
-              the tours that use it (docs/specs/tours.md §10)"
-)]
-
-use crate::app::{How, Tab};
+use crate::app::{How, ShelfApp, Tab};
 use crate::history_ui::Filter;
 use crate::hotkeys::HotAction;
 use crate::popup::PopupTab;
 use crate::settings_ui::Section;
 use crate::shortcuts::RecKey;
+use crate::tour_ui::{Anchor, Side};
+use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -33,11 +30,19 @@ pub const CATALOGUE_REV: u32 = 1;
 
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 pub const RETIRED: &[&str] = &[];
 
 // ------------------------------------------------------------------ the catalogue's types
 
 /// One tour per user flow (§2.1), in rank order. The stored id is [`TourId::key`].
+#[allow(
+    dead_code,
+    reason = "the catalogue's tours arrive with T4 and T7–T9; T2 runs only the demo"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TourId {
     Welcome,
@@ -64,9 +69,16 @@ pub enum TourId {
     Types,
     Order,
     Menu,
+    /// The overlay's own demo (T2, `tour_ui::DEMO`): reached only through the check-picture
+    /// hook and the tests, never listed in [`TourId::ALL`], and its progress is never saved.
+    Demo,
 }
 
 impl TourId {
+    #[allow(
+        dead_code,
+        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+    )]
     /// Every tour, in the §2.1 rank (the hub's order inside each group).
     pub const ALL: [TourId; 24] = [
         TourId::Welcome,
@@ -122,9 +134,14 @@ impl TourId {
             TourId::Types => "types",
             TourId::Order => "order",
             TourId::Menu => "menu",
+            TourId::Demo => "demo",
         }
     }
 
+    #[allow(
+        dead_code,
+        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+    )]
     /// The tour saved under `key`, if this build knows it.
     pub fn from_key(key: &str) -> Option<TourId> {
         TourId::ALL.into_iter().find(|t| t.key() == key)
@@ -143,6 +160,10 @@ pub enum SandboxKind {
     Real,
 }
 
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 /// What first shows a tour's contextual offer (§3.6). The app maps each to the moment it
 /// happens (T6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,9 +185,15 @@ pub enum Trigger {
 #[derive(Debug)]
 pub struct Tour {
     pub id: TourId,
+    /// What the card and the hub call it ("Pin what you reuse"), translated.
+    pub title: fn() -> &'static str,
     /// The catalogue revision it appeared or was last rewritten in (§8.3).
     pub rev: u32,
     pub sandbox: SandboxKind,
+    #[allow(
+        dead_code,
+        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+    )]
     /// The contextual offer's trigger, if it has one (§3.6).
     pub offer_on: Option<Trigger>,
     pub steps: &'static [Step],
@@ -180,6 +207,10 @@ impl Tour {
 }
 
 /// The three kinds of step (§3.3).
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StepKind {
     /// Just shows something: it starts done, and its primary button is Next.
@@ -199,8 +230,80 @@ pub struct Step {
     pub kind: StepKind,
     /// What completes it.
     pub wait: Wait,
+    /// What the step points at: the first one drawn this frame wins. Empty: no ring, and the
+    /// card is centred (§5.2). [`crate::tour_ui::TARGET`] in a row anchor stands for the item
+    /// the setup chose.
+    pub anchor: &'static [Anchor],
+    /// The card's preferred side of the anchor (§5.3).
+    pub place: Side,
+    /// The card's words, for this system and state (§7).
+    pub copy: fn(&Ctx) -> StepCopy,
+    /// Brings the UI to this step (tab, selection, an open dialog). Idempotent: it sets state
+    /// rather than replaying earlier steps, so any step can be shown on its own (§9.1).
+    pub setup: fn(&mut ShelfApp, &egui::Context),
+    /// Does the action for them (Show me, §3.3). None: Show me only marks the step shown.
+    pub show_me: Option<fn(&mut ShelfApp, &egui::Context)>,
 }
 
+impl Step {
+    /// A Look step with no anchor, no words and nothing to set up: the base the catalogue's
+    /// steps are written over (`Step { key, …, ..Step::BLANK }`).
+    pub const BLANK: Step = Step {
+        key: "",
+        kind: StepKind::Look,
+        wait: Wait::Next,
+        anchor: &[],
+        place: Side::Right,
+        copy: |_| StepCopy::default(),
+        setup: |_, _| {},
+        show_me: None,
+    };
+}
+
+/// What a step's words may depend on (§7.1): the person's own keys.
+#[derive(Clone, Debug, Default)]
+pub struct Ctx {
+    /// ⌘ on a Mac, Ctrl elsewhere.
+    pub cmd: &'static str,
+    /// The person's "Open history" shortcut as keycaps ("⇧", "⌘", "V"); empty when none is set.
+    pub hotkey: Vec<String>,
+}
+
+/// A step's words, already translated.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StepCopy {
+    pub title: String,
+    pub body: String,
+    /// The "Try it" line: its text, then the keys as keycaps (§5.4).
+    pub try_it: Option<(String, Vec<String>)>,
+    /// The success line, once the step is done or shown.
+    pub success: Option<String>,
+}
+
+impl StepCopy {
+    pub fn new(title: &str, body: &str) -> Self {
+        StepCopy {
+            title: title.to_string(),
+            body: body.to_string(),
+            ..StepCopy::default()
+        }
+    }
+
+    pub fn try_it(mut self, text: &str, keys: &[String]) -> Self {
+        self.try_it = Some((text.to_string(), keys.to_vec()));
+        self
+    }
+
+    pub fn success(mut self, text: &str) -> Self {
+        self.success = Some(text.to_string());
+        self
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 /// What completes a step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wait {
@@ -226,6 +329,10 @@ impl Wait {
     }
 }
 
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 /// The states a step can wait for (§3.5, `Wait::Poll`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Condition {
@@ -240,6 +347,10 @@ pub enum Condition {
 // ------------------------------------------------------------------ events
 
 /// Where an item was used from.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickedFrom {
     Window,
@@ -248,6 +359,10 @@ pub enum PickedFrom {
 }
 
 /// What kind of thing was used or deleted.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ItemKind {
     Clip,
@@ -256,6 +371,10 @@ pub enum ItemKind {
 }
 
 /// Why a copy the watcher saw wasn't saved (§4.4), the first that applies.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotSaved {
     Paused,
@@ -268,6 +387,10 @@ pub enum NotSaved {
 }
 
 /// Where the hidden window was shown from.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ShownFrom {
     Tray,
@@ -277,6 +400,10 @@ pub enum ShownFrom {
 
 /// The settings rows a step can wait on (`SettingChanged`). T2's `SettingsRow` anchor uses the
 /// same enum.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum SettingKey {
     SaveText,
@@ -286,6 +413,10 @@ pub enum SettingKey {
 
 /// What the app's own action functions report (§3.5). The app pushes them with
 /// `tours.observe(…)` at each choke point, whether a key, a click or a menu did it.
+#[allow(
+    dead_code,
+    reason = "T2 emits only `Pinned` and `Unpinned`: the other emitters come with their tours (T4–T9)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TourEvent {
     HotkeyPressed(HotAction),
@@ -345,6 +476,10 @@ pub enum TourEvent {
 }
 
 /// Which item an id-carrying event must be about.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IdMatch {
     /// Any item: detection is generous (§3.3).
@@ -364,6 +499,10 @@ impl IdMatch {
 
 /// What a step waits for: one [`TourEvent`] kind, with optional conditions on what it
 /// carries. A `None` accepts any value.
+#[allow(
+    dead_code,
+    reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EventMatch {
     HotkeyPressed(Option<HotAction>),
@@ -586,6 +725,10 @@ impl Run {
         self.phase
     }
 
+    #[allow(
+        dead_code,
+        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+    )]
     /// Did the person do step `i`?
     pub fn was_done(&self, i: usize) -> bool {
         u32::try_from(i)
@@ -603,6 +746,19 @@ impl Run {
         self.target = id;
     }
 
+    /// The current step as if its event had come (check pictures, `CLIPCRAFT_TOUR_PHASE=done`,
+    /// §9.1). Only a waiting step changes.
+    pub fn show_done(&mut self) {
+        if self.phase == Phase::Waiting {
+            self.phase = Phase::Done;
+            self.mark_done(self.step);
+        }
+    }
+
+    #[allow(
+        dead_code,
+        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
+    )]
     /// The progress to save for this run: in progress at the current step.
     pub fn progress(&self, tour: &Tour) -> Progress {
         Progress::InProgress {
@@ -821,6 +977,10 @@ pub fn start_rev_for(first_run: bool) -> u32 {
     if first_run { 0 } else { CATALOGUE_REV }
 }
 
+#[allow(
+    dead_code,
+    reason = "the hub (T5) and the offers (T6) read the records; T2 writes them"
+)]
 impl ToursState {
     /// The record of `tour`, if one was read and understood.
     pub fn record(&self, tour: TourId) -> Option<&TourRecord> {
@@ -948,31 +1108,37 @@ mod tests {
             key: "look",
             kind: StepKind::Look,
             wait: Wait::Next,
+            ..Step::BLANK
         },
         Step {
             key: "pin",
             kind: StepKind::Do,
             wait: Wait::Event(PIN),
+            ..Step::BLANK
         },
         Step {
             key: "search-or-filter",
             kind: StepKind::Do,
             wait: Wait::Any(&[SEARCH, EventMatch::FilterChosen(Some(Filter::Pinned))]),
+            ..Step::BLANK
         },
         Step {
             key: "permission",
             kind: StepKind::RealWorld,
             wait: Wait::Poll(Condition::CanPaste),
+            ..Step::BLANK
         },
         Step {
             key: "the-end",
             kind: StepKind::Look,
             wait: Wait::Next,
+            ..Step::BLANK
         },
     ];
 
     static TOUR: Tour = Tour {
         id: TourId::Pins,
+        title: || "Pin what you reuse",
         rev: 1,
         sandbox: SandboxKind::Practice,
         offer_on: None,
@@ -1110,6 +1276,7 @@ mod tests {
             key: "only",
             kind: StepKind::Do,
             wait: Wait::Event(PIN),
+            ..Step::BLANK
         }];
         let one = Tour {
             steps: &LAST,

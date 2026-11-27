@@ -533,6 +533,9 @@ impl ShelfApp {
         if esc {
             if !self.history.search.is_empty() {
                 self.history.search.clear();
+            } else if self.tours.active() {
+                // Esc leaves a tour instead of hiding the window (tours spec §6.1).
+                self.leave_tour(ctx);
             } else if self.screenshot.is_none() {
                 self.hide_window(ctx);
             }
@@ -667,6 +670,11 @@ impl ShelfApp {
                 } else {
                     None
                 };
+                crate::tour_ui::register_rect(
+                    ui,
+                    crate::tour_ui::Anchor::HistoryList,
+                    ui.available_rect_before_wrap(),
+                );
                 virtual_list(ui, "history-list", &heights, reveal, |ui, i| {
                     match rows[i] {
                         // One section: no header (spec §4.4).
@@ -1213,13 +1221,21 @@ impl ShelfApp {
 
     pub(crate) fn toggle_pin(&mut self, id: u64) {
         let mut s = self.store.lock_or_recover();
+        let mut pinned = None;
         if let Some(c) = s.clips.iter_mut().find(|c| c.id == id) {
             c.pinned = !c.pinned;
             if c.pinned {
                 c.expires_at = None; // pinned items stay (private ones still never go to disk)
             }
+            pinned = Some(c.pinned);
         }
         s.touch();
+        drop(s);
+        match pinned {
+            Some(true) => self.tours.observe(crate::tours::TourEvent::Pinned(id)),
+            Some(false) => self.tours.observe(crate::tours::TourEvent::Unpinned(id)),
+            None => {}
+        }
     }
 }
 

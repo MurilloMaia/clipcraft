@@ -379,11 +379,16 @@ pub fn clear_dialog_body(
     );
     let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
     focus_once(ui, modal_id, &cancel);
+    use crate::tour_ui::{Anchor, TourAnchor};
+    let keep_pinned = b.confirm.tour_anchor(Anchor::ClearDialogKeepPinned);
+    let everything = b
+        .extra
+        .map(|r| r.tour_anchor(Anchor::ClearDialogEverything));
     if cancel.clicked() {
         Some(ClearChoice::Cancel)
-    } else if b.confirm.clicked() {
+    } else if keep_pinned.clicked() {
         Some(ClearChoice::KeepPinned)
-    } else if b.extra.is_some_and(|r| r.clicked()) {
+    } else if everything.is_some_and(|r| r.clicked()) {
         Some(ClearChoice::Everything)
     } else {
         None

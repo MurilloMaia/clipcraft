@@ -112,9 +112,19 @@ also be listed on this page.
 - `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
 - `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
   snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
-  its picture size.
+  its picture size. `CLIPCRAFT_POPUP_PREVIEW=off` opens it without the preview panel
+  (380 × 480).
 - `CLIPCRAFT_OPEN_WELCOME=1` opens the welcome, and `CLIPCRAFT_WELCOME_PAGE=1|2|3` picks the
   page.
+- `CLIPCRAFT_OPEN_TOUR=<tour>[:<step>]` starts that tour (docs/specs/tours.md §9.1) at that
+  step: a 1-based number or the step's key, the first by default. Every earlier step's setup
+  runs first, so any step renders on its own. Today the only tour is the overlay's `demo`
+  (steps `list`, `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows
+  the card beside a row, a detail button, an item in the open More menu, a button inside
+  "Clear history?", the status bar, the pop-up, and centred with no anchor.
+  `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase (`waiting` by
+  default; `done` draws the success line as if the step's action had come, `shown` is after
+  Show me).
 - `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
   Settings → About and the quiet indicators (the dot on Settings and beside About), with no
   network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
