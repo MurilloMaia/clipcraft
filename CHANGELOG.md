@@ -10,6 +10,12 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Changed
+- **Searching a long history in Pattern or Mixed mode is faster.** The pattern is compiled
+  once per search text instead of once for every item on every frame; results and highlights
+  are the same. Check pictures (`--screenshot`) now pin the clock (`CLIPCRAFT_NOW`), so two
+  pictures of the same screen are identical. (#131)
+
 ### Fixed
 - **Failed writes are no longer silent (#128).** When changes can't be saved (a full disk, a
   read-only folder), ClipCraft now says so once, keeps them, and tries again a few seconds
