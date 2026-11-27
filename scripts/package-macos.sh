@@ -12,6 +12,7 @@
 #      permissions on every build.
 #
 # Environment (all optional):
+#   OUT_DIR                      where the .app and .dmg go (default dist)
 #   UNIVERSAL=1                  build one binary for Apple Silicon and Intel (default: this Mac only)
 #   APPLE_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"; enables signing
 #   LOCAL_SIGNING_IDENTITY       name of a self-signed code-signing identity for local builds
@@ -31,7 +32,7 @@ APP_NAME="ClipCraft"
 BIN="clipcraft"
 ENTITLEMENTS="packaging/macos/entitlements.plist"
 VERSION="$(scripts/version.sh)"
-OUT="dist"
+OUT="${OUT_DIR:-dist}"
 
 log() { printf '\n==> %s\n' "$*"; }
 
