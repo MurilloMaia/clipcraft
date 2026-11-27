@@ -7,17 +7,24 @@ on:
   push:
     tags: ["v*"]
 
+# Read-only token by default; only the `draft` job gets `contents: write`.
 permissions:
   contents: read
+
+# One release run per tag; never cancel a release that is half done.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check:
     name: Check the tag matches Cargo.toml
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: v
         run: |
           version=$(scripts/version.sh)
@@ -43,11 +50,12 @@ jobs:
     name: Draft the GitHub release
     needs: [check, package]
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
@@ -58,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft \
             --verify-tag \

@@ -16,6 +16,7 @@ problems go through [SECURITY.md](SECURITY.md), not public issues.
   write a lot of code, so we can agree on the approach. The plan is in
   [design/roadmap.md](design/roadmap.md).
 - **Small fixes** (typos, wording, an obvious bug) can go straight to a pull request.
+- **New to the code?** [ARCHITECTURE.md](ARCHITECTURE.md) maps the modules, the data flow and where to start.
 
 ## Development setup
 

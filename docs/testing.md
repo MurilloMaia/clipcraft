@@ -19,8 +19,18 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
   in the system keychain) and never checks for updates.
 
-The README pictures in [docs/images/](images/) were made this way: the window at
-`CLIPCRAFT_SIZE=1100x680`, and `popup.png` (the quick pop-up on its own) at 720x480.
+The README pictures in [docs/images/](images/) were made this way, at 2 pixels per point (on
+a Retina display; a 1x display gives 1x pictures), so they stay sharp on high-density
+screens. The README shows them at half their pixel size with `width` attributes:
+
+| Picture | Variables | Size (points → pixels) |
+| --- | --- | --- |
+| `history-light.png`, `history-dark.png` | `CLIPCRAFT_THEME=light` or `dark`, `CLIPCRAFT_SELECT=text` | 1100×657 → 2200×1314 (the list ends on a whole row) |
+| `snippets.png` | `CLIPCRAFT_THEME=light CLIPCRAFT_START_TAB=snippets` | 1100×680 → 2200×1360 |
+| `appearance.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_START_TAB=settings:appearance` | 1100×680 → 2200×1360 |
+| `popup.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
+
+Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
 
 The variables below are read only together with `--screenshot`.
 
