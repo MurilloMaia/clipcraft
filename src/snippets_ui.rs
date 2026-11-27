@@ -4,9 +4,12 @@
 //! and "All snippets" — can have its own global shortcut that opens the quick pop-up with just
 //! those snippets; a single snippet can have one too.
 
-use crate::app::{HotAction, How, ListKeys, Pick, RecKey, ShelfApp, Tab};
+use crate::app::{How, Pick, ShelfApp, Tab};
+use crate::hotkeys::HotAction;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
+use crate::keys::ListKeys;
+use crate::shortcuts::RecKey;
 use crate::store::{Folder, Snippet};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
@@ -16,6 +19,25 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense,
     Stroke, pos2, vec2,
 };
+
+/// The Snippets screen's state.
+#[derive(Default)]
+pub(crate) struct SnippetsState {
+    /// The folder shown (when not showing every folder).
+    pub(crate) sel_folder: Option<u64>,
+    /// The selected snippet, shown in the editor.
+    pub(crate) sel_snippet: Option<u64>,
+    /// Showing every folder at once.
+    pub(crate) all: bool,
+    /// The search box's text.
+    pub(crate) search: String,
+    /// The folder waiting for its "Delete folder?" to be answered.
+    pub(crate) confirm_delete_folder: Option<u64>,
+    /// The snippet waiting for a second "Delete" (or ⌘⌫) to be deleted.
+    pub(crate) confirm_delete_snippet: Option<u64>,
+    /// ← → chose another snippet folder: the sidebar scrolls it into view.
+    pub(crate) reveal_folder: bool,
+}
 
 /// The Snippets search box.
 pub(crate) fn snippet_search_id() -> egui::Id {
@@ -368,18 +390,19 @@ impl ShelfApp {
                 s.settings.auto_paste,
             )
         };
-        if !self.snip_all
+        if !self.snippets.all
             && self
+                .snippets
                 .sel_folder
                 .is_none_or(|f| !folders.iter().any(|x| x.id == f))
         {
-            self.sel_folder = folders.first().map(|f| f.id);
-            self.snip_all = folders.is_empty();
+            self.snippets.sel_folder = folders.first().map(|f| f.id);
+            self.snippets.all = folders.is_empty();
         }
         self.snippet_hooks(ctx, &folders);
         let pop_open = popover_open(ctx);
         // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colors on / off.
-        let (k_format, k_code) = if self.dialog_open() || self.recording.is_some() || pop_open {
+        let (k_format, k_code) = if self.dialog_open() || self.recorder.key.is_some() || pop_open {
             (false, false)
         } else {
             ctx.input_mut(|i| {
@@ -401,33 +424,38 @@ impl ShelfApp {
         let pal = th::pal(ctx);
 
         // The snippets in view: one folder, or all of them; filtered by the search.
-        let q = self.snip_search.trim().to_string();
-        let query = self.search_cache.get(&q, self.search_mode);
+        let q = self.snippets.search.trim().to_string();
+        let query = self.queries.get(&q);
         let shown: Vec<(&Folder, &Snippet)> = folders
             .iter()
-            .filter(|f| self.snip_all || Some(f.id) == self.sel_folder)
+            .filter(|f| self.snippets.all || Some(f.id) == self.snippets.sel_folder)
             .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
             .filter(|(_, sn)| snippet_matches(sn, &query))
             .collect();
         let ids: Vec<u64> = shown.iter().map(|(_, sn)| sn.id).collect();
-        if self.sel_snippet.is_none_or(|id| !ids.contains(&id)) {
-            self.sel_snippet = ids.first().copied();
+        if self
+            .snippets
+            .sel_snippet
+            .is_none_or(|id| !ids.contains(&id))
+        {
+            self.snippets.sel_snippet = ids.first().copied();
         }
         // A pending "Delete snippet?" belongs to the snippet it was asked for.
-        if self.confirm_delete_snippet.is_some() && self.confirm_delete_snippet != self.sel_snippet
+        if self.snippets.confirm_delete_snippet.is_some()
+            && self.snippets.confirm_delete_snippet != self.snippets.sel_snippet
         {
-            self.confirm_delete_snippet = None;
+            self.snippets.confirm_delete_snippet = None;
         }
-        let view = if self.snip_all {
+        let view = if self.snippets.all {
             View::All
         } else {
-            self.sel_folder.map_or(View::All, View::Folder)
+            self.snippets.sel_folder.map_or(View::All, View::Folder)
         };
         // A pending "Delete folder?" belongs to the folder in view, while its pop-over is open.
-        if self.confirm_delete_folder.is_some()
-            && (!pop_open || view != View::Folder(self.confirm_delete_folder.unwrap_or(0)))
+        if self.snippets.confirm_delete_folder.is_some()
+            && (!pop_open || view != View::Folder(self.snippets.confirm_delete_folder.unwrap_or(0)))
         {
-            self.confirm_delete_folder = None;
+            self.snippets.confirm_delete_folder = None;
         }
 
         // ---------------------------------------------------------------- keys
@@ -436,32 +464,39 @@ impl ShelfApp {
         if keys.left || keys.right {
             let mut order: Vec<Option<u64>> = vec![None];
             order.extend(folders.iter().map(|f| Some(f.id)));
-            let cur = if self.snip_all { None } else { self.sel_folder };
+            let cur = if self.snippets.all {
+                None
+            } else {
+                self.snippets.sel_folder
+            };
             let pos = order.iter().position(|x| *x == cur).unwrap_or(0) as i32;
             let next =
                 (pos + if keys.left { -1 } else { 1 }).clamp(0, order.len() as i32 - 1) as usize;
-            self.snip_all = order[next].is_none();
+            self.snippets.all = order[next].is_none();
             if let Some(id) = order[next] {
-                self.sel_folder = Some(id);
+                self.snippets.sel_folder = Some(id);
             }
-            self.sel_snippet = None;
-            self.scroll_to_sel = true;
-            self.reveal_folder = true;
+            self.snippets.sel_snippet = None;
+            self.shell.scroll_to_sel = true;
+            self.snippets.reveal_folder = true;
         }
         if keys.up || keys.down {
-            self.sel_snippet =
-                crate::app::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
-            self.scroll_to_sel = true;
+            self.snippets.sel_snippet = crate::keys::step(
+                &ids,
+                self.snippets.sel_snippet,
+                if keys.up { -1 } else { 1 },
+            );
+            self.shell.scroll_to_sel = true;
         }
         let mut use_now: Option<(u64, How)> = None;
         if let Some(n) = keys.quick
             && let Some(id) = ids.get(n)
         {
-            self.sel_snippet = Some(*id);
+            self.snippets.sel_snippet = Some(*id);
             use_now = Some((*id, How::Use));
         }
         if (keys.enter || keys.copy_only)
-            && let Some(id) = self.sel_snippet
+            && let Some(id) = self.snippets.sel_snippet
         {
             use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
         }
@@ -471,9 +506,11 @@ impl ShelfApp {
         // second one deletes. "Undo" is offered afterwards too.
         let mut delete_snippet: Option<u64> = None;
         if keys.delete {
-            match self.sel_snippet {
-                Some(id) if self.confirm_delete_snippet == Some(id) => delete_snippet = Some(id),
-                Some(id) => self.confirm_delete_snippet = Some(id),
+            match self.snippets.sel_snippet {
+                Some(id) if self.snippets.confirm_delete_snippet == Some(id) => {
+                    delete_snippet = Some(id);
+                }
+                Some(id) => self.snippets.confirm_delete_snippet = Some(id),
                 None => {}
             }
         }
@@ -483,9 +520,15 @@ impl ShelfApp {
         // Code actions on the selected snippet (from the keys, or the buttons further down).
         let mut set_lang: Option<(u64, Option<crate::code::Lang>)> = None;
         let mut detect_lang: Option<u64> = None;
-        let mut format_now: Option<u64> = if k_format { self.sel_snippet } else { None };
+        let mut format_now: Option<u64> = if k_format {
+            self.snippets.sel_snippet
+        } else {
+            None
+        };
         if k_code
-            && let Some((_, sn)) = shown.iter().find(|(_, sn)| Some(sn.id) == self.sel_snippet)
+            && let Some((_, sn)) = shown
+                .iter()
+                .find(|(_, sn)| Some(sn.id) == self.snippets.sel_snippet)
             && sn.image.is_none()
         {
             match sn.lang {
@@ -512,7 +555,7 @@ impl ShelfApp {
                 self.new_folder();
             }
             if let Some((kind, msg, detail)) = toast {
-                self.toast_kind(ctx, kind, msg, detail);
+                self.toasts.show(ctx, kind, msg, detail);
             }
             return;
         }
@@ -522,7 +565,7 @@ impl ShelfApp {
             crate::shell::detail_size(ctx.content_rect().width());
 
         // ---------------------------------------------------------------- editor (right)
-        let selected: Option<(Folder, Snippet)> = self.sel_snippet.and_then(|id| {
+        let selected: Option<(Folder, Snippet)> = self.snippets.sel_snippet.and_then(|id| {
             shown
                 .iter()
                 .find(|(_, sn)| sn.id == id)
@@ -579,7 +622,7 @@ impl ShelfApp {
                     .horizontal(|ui| {
                         ui.set_height(tok::CONTROL_H);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        if self.rail {
+                        if self.shell.rail {
                             let room = (ui.available_width() - tok::CONTROL_H - 8.0).max(80.0);
                             ui.allocate_ui_with_layout(
                                 vec2(room, tok::CONTROL_H),
@@ -633,8 +676,8 @@ impl ShelfApp {
                     toast = out.toast;
                 }
                 if out.deleted {
-                    self.sel_folder = None;
-                    self.sel_snippet = None;
+                    self.snippets.sel_folder = None;
+                    self.snippets.sel_snippet = None;
                 }
                 ui.add_space(8.0);
                 // Search + New snippet.
@@ -648,7 +691,7 @@ impl ShelfApp {
                     };
                     search_box(
                         ui,
-                        &mut self.snip_search,
+                        &mut self.snippets.search,
                         snippet_search_id(),
                         hint,
                         (ui.available_width() - new_w - 8.0).max(120.0),
@@ -690,13 +733,13 @@ impl ShelfApp {
                         };
                         w::empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
                             if w::button(ui, Kind::Secondary, "Clear search").clicked() {
-                                self.snip_search.clear();
+                                self.snippets.search.clear();
                             }
                             if cur_folder.is_some()
                                 && w::text_button(ui, "Search all folders", None).clicked()
                             {
-                                self.snip_all = true;
-                                self.sel_snippet = None;
+                                self.snippets.all = true;
+                                self.snippets.sel_snippet = None;
                             }
                         });
                     }
@@ -713,25 +756,25 @@ impl ShelfApp {
                                 ui.set_max_width(col_w - 4.0);
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 for (n, (f, sn)) in shown.iter().enumerate() {
-                                    let on = self.sel_snippet == Some(sn.id);
+                                    let on = self.snippets.sel_snippet == Some(sn.id);
                                     let resp = self.snippet_row(
                                         ui,
                                         ctx,
                                         sn,
                                         n + 1,
                                         on,
-                                        if self.snip_all {
+                                        if self.snippets.all {
                                             Some(f.name.as_str())
                                         } else {
                                             None
                                         },
                                     );
-                                    if on && self.scroll_to_sel {
+                                    if on && self.shell.scroll_to_sel {
                                         crate::shell::reveal_above_strip(ui, resp.rect);
                                     }
                                     crate::keys::note_row_focus(ctx, &resp);
                                     if resp.clicked() || resp.gained_focus() {
-                                        self.sel_snippet = Some(sn.id);
+                                        self.snippets.sel_snippet = Some(sn.id);
                                     }
                                     if resp.double_clicked() {
                                         use_now = Some((sn.id, How::Use));
@@ -739,7 +782,7 @@ impl ShelfApp {
                                     // Right-click: "Paste" and "Copy only", as in History (#27).
                                     resp.context_menu(|ui| {
                                         if let Some(how) = crate::app::use_menu(ui) {
-                                            self.sel_snippet = Some(sn.id);
+                                            self.snippets.sel_snippet = Some(sn.id);
                                             use_now = Some((sn.id, how));
                                         }
                                     });
@@ -750,31 +793,35 @@ impl ShelfApp {
             });
 
         // ---------------------------------------------------------------- apply
-        self.scroll_to_sel = false;
+        self.shell.scroll_to_sel = false;
         if new_folder {
             self.new_folder();
         }
         if new_snippet {
-            let folder = if self.snip_all { None } else { self.sel_folder };
+            let folder = if self.snippets.all {
+                None
+            } else {
+                self.snippets.sel_folder
+            };
             let mut s = self.store.lock_or_recover();
             let id = s.add_text_snippet(folder, t("New snippet"), "");
             let fid = s.snippet(id).map(|(f, _)| f.id);
             drop(s);
-            self.snip_search.clear();
-            self.sel_snippet = Some(id);
-            if !self.snip_all {
-                self.sel_folder = fid;
+            self.snippets.search.clear();
+            self.snippets.sel_snippet = Some(id);
+            if !self.snippets.all {
+                self.snippets.sel_folder = fid;
             }
         }
         if let Some(id) = delete_snippet {
-            let next = crate::app::step(&ids, Some(id), 1)
+            let next = crate::keys::step(&ids, Some(id), 1)
                 .filter(|x| *x != id)
-                .or_else(|| crate::app::step(&ids, Some(id), -1).filter(|x| *x != id));
+                .or_else(|| crate::keys::step(&ids, Some(id), -1).filter(|x| *x != id));
             self.delete_snippet(ctx, id);
-            self.sel_snippet = next;
+            self.snippets.sel_snippet = next;
         }
         if hotkeys_changed {
-            self.apply_hotkeys();
+            self.hotkeys.apply(&self.store);
         }
         if let Some(id) = detect_lang {
             let guess = self
@@ -826,7 +873,7 @@ impl ShelfApp {
             });
         }
         if let Some((kind, msg, detail)) = toast {
-            self.toast_kind(ctx, kind, msg, detail);
+            self.toasts.show(ctx, kind, msg, detail);
         }
         if let Some((id, how)) = use_now {
             self.pick(ctx, Pick::Snippet(id), how);
@@ -844,28 +891,31 @@ impl ShelfApp {
         }
         ctx.data_mut(|d| d.insert_temp(hooks_key(), true));
         let var = crate::hooks::var;
-        let folder = if self.snip_all {
+        let folder = if self.snippets.all {
             None
         } else {
-            self.sel_folder
+            self.snippets
+                .sel_folder
                 .filter(|id| folders.iter().any(|f| f.id == *id))
         };
         match var("CLIPCRAFT_OPEN_POPOVER").as_deref() {
             Some("folder") => set_popover_open(ctx, true),
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
-                self.recording =
+                self.recorder.key =
                     Some(folder.map_or(RecKey::Action(HotAction::Snippets), RecKey::Folder));
-                self.rec_alive = true;
+                self.recorder.alive = true;
             }
             _ => {}
         }
         match var("CLIPCRAFT_CONFIRM").as_deref() {
             Some("delete-folder") if folder.is_some() => {
                 set_popover_open(ctx, true);
-                self.confirm_delete_folder = folder;
+                self.snippets.confirm_delete_folder = folder;
             }
-            Some("delete-snippet") => self.confirm_delete_snippet = self.sel_snippet,
+            Some("delete-snippet") => {
+                self.snippets.confirm_delete_snippet = self.snippets.sel_snippet;
+            }
             _ => {}
         }
     }
@@ -896,7 +946,7 @@ impl ShelfApp {
                 );
                 // The shortcuts that came with the file work at once (none of them is taken).
                 if r.snippets > 0 || r.new_folders > 0 {
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                 }
                 (
                     ToastKind::Success,
@@ -978,8 +1028,8 @@ impl ShelfApp {
         // first; egui keeps one such menu at a time, so the pop-over is not one of them.
         let nested_before = egui::Popup::is_any_open(&ctx);
         // The click (or Esc) that stops a recording doesn't close the pop-over too.
-        let recording_before = self.recording == Some(rec_key);
-        let asking_before = self.confirm_delete_folder.is_some();
+        let recording_before = self.recorder.key == Some(rec_key);
+        let asking_before = self.snippets.confirm_delete_folder.is_some();
         let pal = th::pal(&ctx);
         let popup_id = anchor.id.with("folder-popover");
         let shown = egui::Popup::from_response(anchor)
@@ -1032,7 +1082,7 @@ impl ShelfApp {
                 );
                 let mut hk = folder.map_or(general_hotkey.to_string(), |f| f.hotkey.clone());
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).max(140.0);
-                if self.record_field(ui, rec_key, &mut hk, rec_w) {
+                if self.recorder.record_field(ui, rec_key, &mut hk, rec_w) {
                     match folder {
                         Some(f) => self.edit_folder(f.id, |x| x.hotkey = hk.clone()),
                         None => {
@@ -1044,7 +1094,7 @@ impl ShelfApp {
                     out.hotkeys_changed = true;
                 }
                 // "… is already used by another shortcut" shows here, under the recorder.
-                if let Some(e) = &self.hotkey_error {
+                if let Some(e) = &self.hotkeys.error {
                     w::status(ui, w::StatusKind::Danger, e);
                 }
                 if let Some(f) = folder {
@@ -1081,14 +1131,17 @@ impl ShelfApp {
                     }
                     if let Some(f) = folder {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let asking = self.confirm_delete_folder == Some(f.id);
+                            let asking = self.snippets.confirm_delete_folder == Some(f.id);
                             if delete_button(ui, "Delete folder", asking).clicked() {
-                                self.confirm_delete_folder = if asking { None } else { Some(f.id) };
+                                self.snippets.confirm_delete_folder =
+                                    if asking { None } else { Some(f.id) };
                             }
                         });
                     }
                 });
-                if let Some(f) = folder.filter(|f| self.confirm_delete_folder == Some(f.id)) {
+                if let Some(f) =
+                    folder.filter(|f| self.snippets.confirm_delete_folder == Some(f.id))
+                {
                     match confirm_in_place(
                         ui,
                         popup_id.with("delete"),
@@ -1100,12 +1153,12 @@ impl ShelfApp {
                             out.deleted = true;
                             out.hotkeys_changed = true;
                         }
-                        Answer::Cancel => self.confirm_delete_folder = None,
+                        Answer::Cancel => self.snippets.confirm_delete_folder = None,
                         Answer::Waiting => {}
                     }
                 }
             });
-        let recording = recording_before || self.recording == Some(rec_key);
+        let recording = recording_before || self.recorder.key == Some(rec_key);
         let rect = shown.as_ref().map(|r| r.response.rect);
         let (clicked, pointer) = ctx.input(|i| (i.pointer.any_click(), i.pointer.interact_pos()));
         let outside = clicked
@@ -1117,9 +1170,9 @@ impl ShelfApp {
         if close {
             // A click outside keeps the typed name (for the folder it was typed for); Esc drops it.
             self.commit_folder_name(&ctx, esc);
-            self.confirm_delete_folder = None;
+            self.snippets.confirm_delete_folder = None;
             if recording {
-                self.recording = None;
+                self.recorder.key = None;
             }
         }
         set_popover_open(&ctx, !close);
@@ -1141,9 +1194,9 @@ impl ShelfApp {
         s.folders.retain(|x| x.id != id);
         s.touch();
         drop(s);
-        self.confirm_delete_folder = None;
-        if self.sel_folder == Some(id) {
-            self.sel_folder = None;
+        self.snippets.confirm_delete_folder = None;
+        if self.snippets.sel_folder == Some(id) {
+            self.snippets.sel_folder = None;
         }
     }
 
@@ -1218,16 +1271,16 @@ impl ShelfApp {
                 out.use_now = Some((sn.id, how));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let asking = self.confirm_delete_snippet == Some(sn.id);
+                let asking = self.snippets.confirm_delete_snippet == Some(sn.id);
                 if delete_button(ui, "Delete snippet", asking)
                     .hint("⌘", "⌫")
                     .clicked()
                 {
-                    self.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
+                    self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
                 }
             });
         });
-        if self.confirm_delete_snippet == Some(sn.id) {
+        if self.snippets.confirm_delete_snippet == Some(sn.id) {
             ui.add_space(8.0);
             // Deleting a snippet can be undone for a few seconds (the toast's Undo).
             match confirm_in_place(
@@ -1237,7 +1290,7 @@ impl ShelfApp {
                 t("Delete snippet"),
             ) {
                 Answer::Confirm => out.delete = Some(sn.id),
-                Answer::Cancel => self.confirm_delete_snippet = None,
+                Answer::Cancel => self.snippets.confirm_delete_snippet = None,
                 Answer::Waiting => {}
             }
         }
@@ -1257,12 +1310,12 @@ impl ShelfApp {
                 field_label(ui, t("Shortcut to paste this snippet"));
                 let mut hk = sn.hotkey.clone();
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).clamp(120.0, 260.0);
-                if self.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
+                if self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
                     self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
                     out.hotkeys_changed = true;
                 }
                 // "… is already used by another shortcut" (the Folder pop-over shows it while open).
-                if let (Some(e), false) = (&self.hotkey_error, popover_open(ctx)) {
+                if let (Some(e), false) = (&self.hotkeys.error, popover_open(ctx)) {
                     w::status(ui, w::StatusKind::Danger, e);
                 }
                 ui.add_space(4.0);
@@ -1362,13 +1415,13 @@ impl ShelfApp {
                 }
                 if target != folder.id {
                     self.move_snippet(sn.id, target);
-                    if !self.snip_all {
-                        self.sel_folder = Some(target);
+                    if !self.snippets.all {
+                        self.snippets.sel_folder = Some(target);
                     }
                 }
                 match sn.image {
                     Some((pw, ph)) => {
-                        if let Some(tex) = self.texture_for(ctx, sn.id) {
+                        if let Some(tex) = self.media.texture(ctx, &self.store, sn.id) {
                             let sz = tex.size_vec2();
                             let s = (ui.available_width() / sz.x).min(1.0);
                             ui.image((tex.id(), sz * s));
@@ -1446,9 +1499,9 @@ impl ShelfApp {
         s.touch();
         drop(s);
         self.tab = crate::app::Tab::Snippets;
-        self.snip_all = false;
-        self.sel_folder = Some(id);
-        self.sel_snippet = None;
+        self.snippets.all = false;
+        self.snippets.sel_folder = Some(id);
+        self.snippets.sel_snippet = None;
     }
 
     fn edit_snippet(&mut self, id: u64, f: impl FnOnce(&mut Snippet)) {
@@ -1545,7 +1598,7 @@ impl ShelfApp {
         let p = ui.painter_at(rect);
         // A picture snippet shows the picture in its tile.
         if sn.image.is_some()
-            && let Some(tex) = self.texture_for(ctx, sn.id)
+            && let Some(tex) = self.media.texture(ctx, &self.store, sn.id)
         {
             let sz = tex.size_vec2();
             let s = (tile.width() / sz.x).max(tile.height() / sz.y);
@@ -1818,7 +1871,8 @@ pub(crate) mod screen_tests {
 #[cfg(test)]
 mod tests {
     use super::screen_tests::*;
-    use crate::app::{RecKey, ShelfApp, Tab};
+    use crate::app::{ShelfApp, Tab};
+    use crate::shortcuts::RecKey;
     use crate::sync::LockExt;
     use eframe::egui;
 
@@ -1828,7 +1882,7 @@ mod tests {
 
     /// The selected folder (the sample data starts on "Replies", which has a shortcut).
     fn folder(app: &ShelfApp) -> crate::store::Folder {
-        let id = app.sel_folder.unwrap();
+        let id = app.snippets.sel_folder.unwrap();
         app.store
             .lock_or_recover()
             .folders
@@ -1980,7 +2034,7 @@ mod tests {
             .unwrap();
         open_popover(&ctx, &mut app, &mut t);
         ctx.data_mut(|d| d.insert_temp(super::rename_key(), (before.id, "Kept".to_string())));
-        app.sel_folder = Some(other);
+        app.snippets.sel_folder = Some(other);
         t += 0.1;
         frame(
             &ctx,
@@ -1991,10 +2045,10 @@ mod tests {
         );
         assert_eq!(folder_named(&app, before.id), "Kept");
         assert_ne!(folder_named(&app, other), "Kept");
-        app.sel_folder = Some(before.id);
+        app.snippets.sel_folder = Some(before.id);
 
         // All snippets: Import… and Export…, no folder name and no Delete folder.
-        app.snip_all = true;
+        app.snippets.all = true;
         let nodes = open_popover(&ctx, &mut app, &mut t);
         assert!(has(&nodes, crate::i18n::t("Import…")) && has(&nodes, crate::i18n::t("Export…")));
         assert!(
@@ -2014,12 +2068,12 @@ mod tests {
         let id = folder(&app).id;
         open_popover(&ctx, &mut app, &mut t);
         // Start recording (as a click on the shortcut box does).
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         assert!(
-            app.hotkeys_suspended,
+            app.recorder.suspended,
             "global shortcuts are off while recording"
         );
         // A click far outside stops the recording but leaves the pop-over open.
@@ -2035,15 +2089,15 @@ mod tests {
             super::popover_open(&ctx),
             "the click that stops recording doesn't close the pop-over"
         );
-        assert_eq!(app.recording, None);
+        assert_eq!(app.recorder.key, None);
         // Esc while recording (the recorder takes it) leaves it open too.
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![key(egui::Key::Escape)], draw);
         assert!(super::popover_open(&ctx));
         // Not recording any more: the next click outside closes it, and the shortcuts resume.
-        app.recording = None;
+        app.recorder.key = None;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         t += 0.1;
@@ -2058,7 +2112,7 @@ mod tests {
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         assert!(
-            !app.hotkeys_suspended,
+            !app.recorder.suspended,
             "global shortcuts are back once the recorder is gone"
         );
     }
@@ -2072,8 +2126,8 @@ mod tests {
         let mut t = 1.0;
         let id = folder(&app).id;
         open_popover(&ctx, &mut app, &mut t);
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         super::set_popover_open(&ctx, false);
@@ -2081,8 +2135,8 @@ mod tests {
             t += 0.1;
             frame(&ctx, &mut app, t, vec![], draw);
         }
-        assert_eq!(app.recording, None);
-        assert!(!app.hotkeys_suspended);
+        assert_eq!(app.recorder.key, None);
+        assert!(!app.recorder.suspended);
     }
 
     /// Deleting a folder asks in place first (`02-07`): the first click only asks, Cancel keeps
@@ -2101,7 +2155,7 @@ mod tests {
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         assert_eq!(
-            app.confirm_delete_folder,
+            app.snippets.confirm_delete_folder,
             Some(f.id),
             "the first click asks"
         );
@@ -2126,7 +2180,7 @@ mod tests {
             vec![click(named(&nodes, crate::i18n::t("Cancel")))],
             draw,
         );
-        assert_eq!(app.confirm_delete_folder, None);
+        assert_eq!(app.snippets.confirm_delete_folder, None);
         assert!(super::popover_open(&ctx), "Cancel keeps the pop-over open");
         assert!(
             app.store
@@ -2178,7 +2232,7 @@ mod tests {
             .find(|s| !s.hotkey.is_empty())
             .cloned()
             .unwrap();
-        app.sel_snippet = Some(sn.id);
+        app.snippets.sel_snippet = Some(sn.id);
         let label = crate::i18n::t("Delete snippet");
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         t += 0.1;
@@ -2186,7 +2240,7 @@ mod tests {
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         assert_eq!(
-            app.confirm_delete_snippet,
+            app.snippets.confirm_delete_snippet,
             Some(sn.id),
             "the first click asks"
         );
@@ -2199,7 +2253,7 @@ mod tests {
             app.store.lock_or_recover().snippet(sn.id).is_none(),
             "the question's button deletes it"
         );
-        assert!(app.undo.is_some(), "and Undo is offered");
+        assert!(app.toasts.undo.is_some(), "and Undo is offered");
         app.undo_delete(&ctx);
         let s = app.store.lock_or_recover();
         let (back_folder, back) = s.snippet(sn.id).expect("Undo brings it back");

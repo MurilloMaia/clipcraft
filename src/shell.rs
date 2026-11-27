@@ -6,7 +6,8 @@
 //! says what the sidebar holds, `sidebar_contents` and `status_contents` draw it, `NavSel::apply`
 //! is what choosing an item does, and the `ShelfApp` methods at the end glue them to the app.
 
-use crate::app::{Filter, ShelfApp, Tab};
+use crate::app::{ShelfApp, Tab};
+use crate::history_ui::Filter;
 use crate::i18n::{t, tf, tn};
 use crate::icons::Icon;
 use crate::settings_ui::Section;
@@ -17,6 +18,24 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Layout, Margin, Rect, Response, Sense, Stroke, StrokeKind,
     Ui, UiBuilder, pos2, vec2,
 };
+
+/// The shell around the screens: the sidebar's form, the shortcut strip, and where the screen
+/// drawn this frame put its list.
+#[derive(Default)]
+pub(crate) struct ShellState {
+    /// The status bar's keyboard button keeps the shortcut strip open.
+    pub(crate) strip_on: bool,
+    /// Where the content starts: the sidebar's width (0 in the pop-up). Toasts centre on the rest.
+    pub(crate) content_left: f32,
+    /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
+    pub(crate) rail: bool,
+    /// The list column of the screen drawn this frame (History's), where toasts are centred;
+    /// None: the whole content area (spec §4.13).
+    pub(crate) toast_column: Option<Rect>,
+    /// The selection moved with the keyboard: the screen's list scrolls it into view this
+    /// frame.
+    pub(crate) scroll_to_sel: bool,
+}
 
 // ------------------------------------------------------------------ breakpoints (§5.3)
 
@@ -272,7 +291,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
         match tab {
             Tab::History => {
                 for &(f, n) in &m.filter_counts {
-                    if !crate::app::chip_shown(f, n, m.filter) {
+                    if !crate::history_ui::chip_shown(f, n, m.filter) {
                         continue;
                     }
                     let mut c = NavEntry::new(NavTarget::Filter(f), f.icon(), t(f.label()));
@@ -1106,10 +1125,10 @@ impl ShelfApp {
     fn nav_sel(&self) -> NavSel {
         NavSel {
             tab: self.tab,
-            filter: self.filter,
-            snip_all: self.snip_all,
-            sel_folder: self.sel_folder,
-            section: self.settings_section,
+            filter: self.history.filter,
+            snip_all: self.snippets.all,
+            sel_folder: self.snippets.sel_folder,
+            section: self.settings.section,
         }
     }
 
@@ -1118,21 +1137,21 @@ impl ShelfApp {
         let mut sel = self.nav_sel();
         let fx = sel.apply(target);
         self.tab = sel.tab;
-        self.filter = sel.filter;
-        self.snip_all = sel.snip_all;
-        self.sel_folder = sel.sel_folder;
-        self.settings_section = sel.section;
+        self.history.filter = sel.filter;
+        self.snippets.all = sel.snip_all;
+        self.snippets.sel_folder = sel.sel_folder;
+        self.settings.section = sel.section;
         if fx.focus_search {
-            self.focus_search = true;
+            self.history.focus_search = true;
         }
         if fx.reset_selection {
             match target {
-                NavTarget::Filter(_) => self.selected = None,
-                _ => self.sel_snippet = None,
+                NavTarget::Filter(_) => self.history.selected = None,
+                _ => self.snippets.sel_snippet = None,
             }
         }
         if fx.stop_recording {
-            self.recording = None;
+            self.recorder.key = None;
         }
         if fx.new_folder {
             self.new_folder();
@@ -1160,14 +1179,17 @@ impl ShelfApp {
             .collect();
         NavModel {
             tab: self.tab,
-            filter: self.filter,
+            filter: self.history.filter,
             filter_counts,
             folders,
             all_hotkey: s.settings.hotkey_snippets.clone(),
-            snip_all: self.snip_all || s.folders.is_empty(),
-            sel_folder: self.sel_folder.or_else(|| s.folders.first().map(|f| f.id)),
+            snip_all: self.snippets.all || s.folders.is_empty(),
+            sel_folder: self
+                .snippets
+                .sel_folder
+                .or_else(|| s.folders.first().map(|f| f.id)),
             secrets: s.secrets.len(),
-            section: self.settings_section,
+            section: self.settings.section,
             update,
         }
     }
@@ -1180,7 +1202,7 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             (!s.paused, s.settings.tab_icons)
         };
-        let keys = self.recording.is_none() && !self.dialog_open();
+        let keys = self.recorder.key.is_none() && !self.dialog_open();
         // The rail collapse animates the width (none with Reduce motion).
         let w = th::follow(
             ui.ctx(),
@@ -1202,7 +1224,7 @@ impl ShelfApp {
                     saving,
                     icons,
                     keys,
-                    std::mem::take(&mut self.reveal_folder),
+                    std::mem::take(&mut self.snippets.reveal_folder),
                 );
                 // The hairline on its right edge.
                 let ppp = ui.ctx().pixels_per_point();
@@ -1217,7 +1239,7 @@ impl ShelfApp {
                     Stroke::new(1.0 / ppp, pal.border_subtle),
                 );
             });
-        self.content_left = w;
+        self.shell.content_left = w;
         if let Some(target) = out.activated {
             self.choose(target);
         }
@@ -1240,7 +1262,7 @@ impl ShelfApp {
             } else {
                 "Saving copies again"
             };
-            self.toast_info(ctx, t(msg));
+            self.toasts.info(ctx, t(msg));
         }
     }
 
@@ -1285,27 +1307,11 @@ impl ShelfApp {
         button
     }
 
-    /// The keyboard button of the status bar, drawn after the screens so Tab reaches it last.
-    pub(crate) fn status_keyboard_button(&mut self, ui: &mut Ui, rect: Rect) {
-        if !rect.is_positive() {
-            return;
-        }
-        let on = self.strip_on;
-        let clicked = ui
-            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                status_button(ui, rect, on).clicked()
-            })
-            .inner;
-        if clicked {
-            self.strip_on = !self.strip_on;
-        }
-    }
-
     /// The shortcut strip over `content`: while ⌘ / Ctrl is held past the hold delay (when that
     /// is on in Settings → Shortcuts) or while the keyboard button is on. Never over a dialog or
     /// a recording box.
     pub(crate) fn shortcut_strip(&mut self, ctx: &egui::Context, content: Rect) {
-        if self.dialog_open() || self.recording.is_some() {
+        if self.dialog_open() || self.recorder.key.is_some() {
             let _ = set_strip_reserve(ctx, 0.0);
             th::set_hint_block(ctx, None);
             return;
@@ -1324,7 +1330,7 @@ impl ShelfApp {
                     Some(_) => true,
                 }
         };
-        if !held && !self.strip_on {
+        if !held && !self.shell.strip_on {
             let _ = set_strip_reserve(ctx, 0.0);
             th::set_hint_block(ctx, None);
             return;
@@ -1347,7 +1353,7 @@ impl ShelfApp {
         th::set_hint_block(ctx, Some(strip));
         // The strip just appeared (or changed height): the selected row moves above it.
         if set_strip_reserve(ctx, strip.height()) {
-            self.scroll_to_sel = true;
+            self.shell.scroll_to_sel = true;
         }
     }
 
@@ -1443,6 +1449,24 @@ impl ShelfApp {
         });
         if let Some(target) = chosen {
             self.choose(target);
+        }
+    }
+}
+
+impl ShellState {
+    /// The keyboard button of the status bar, drawn after the screens so Tab reaches it last.
+    pub(crate) fn status_keyboard_button(&mut self, ui: &mut Ui, rect: Rect) {
+        if !rect.is_positive() {
+            return;
+        }
+        let on = self.strip_on;
+        let clicked = ui
+            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                status_button(ui, rect, on).clicked()
+            })
+            .inner;
+        if clicked {
+            self.strip_on = !self.strip_on;
         }
     }
 }
@@ -2253,7 +2277,7 @@ mod tests {
                                 // Reveal from the second frame on, once the strip's height is known.
                                 let reveal = (i >= 1).then_some(target);
                                 if virtual_rows {
-                                    crate::app::virtual_list(
+                                    crate::history_ui::virtual_list(
                                         ui,
                                         "strip-list",
                                         &heights,

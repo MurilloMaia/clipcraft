@@ -7,7 +7,8 @@
 //! checkboxes, radios and switches of `crate::widgets`. Every control writes straight into the
 //! frame's copy of the settings (`settings_tab` saves it when it changed).
 
-use crate::app::{HotAction, ShelfApp};
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
 use crate::i18n::{t, tf};
 use crate::platform;
 use crate::store::{
@@ -21,6 +22,38 @@ use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};
 use eframe::egui::{
     self, Align, CornerRadius, Layout, Margin, RichText, Sense, Stroke, pos2, vec2,
 };
+
+/// The Settings screen's state.
+pub(crate) struct SettingsState {
+    /// The section shown.
+    pub(crate) section: Section,
+    /// "Start ClipCraft when I log in" couldn't be changed: the sentence to show.
+    pub(crate) login_error: Option<String>,
+    /// The selected row of the Exclude list.
+    pub(crate) exclude_sel: Option<usize>,
+    /// The app being typed into the Exclude list.
+    pub(crate) exclude_new: String,
+    /// The "Advanced pattern" being typed (ignore text matching it).
+    pub(crate) pattern_new: String,
+    /// The "Choose apps" window for the Exclude list, when open.
+    pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
+    /// About page: (when measured, bytes on disk).
+    pub(crate) about_disk: Option<(f64, u64)>,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            section: crate::settings_ui::Section::General,
+            login_error: None,
+            exclude_sel: None,
+            exclude_new: String::new(),
+            pattern_new: String::new(),
+            app_picker: None,
+            about_disk: None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
@@ -1505,7 +1538,7 @@ impl ShelfApp {
     /// and the snippets export).
     pub(crate) fn history_exported(&mut self, ctx: &egui::Context, done: std::io::Result<()>) {
         if let Err(e) = done {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't export the history. Try another folder."),
                 Some(e.to_string()),
@@ -1538,7 +1571,7 @@ impl ShelfApp {
         };
         drop(s);
         if let Some(c) = change {
-            self.settings_section = Section::General;
+            self.settings.section = Section::General;
             ctx.data_mut(|d| d.insert_temp(lowering_id(), c));
         }
     }
@@ -1625,7 +1658,7 @@ impl ShelfApp {
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
                 // narrow layout; the "NEW" badge moved from the list to the Privacy page title.
-                if self.rail {
+                if self.shell.rail {
                     self.section_button(ui);
                     ui.add_space(8.0);
                 }
@@ -1633,11 +1666,11 @@ impl ShelfApp {
                 let title = ui
                     .horizontal(|ui| {
                         let r = ui.label(
-                            RichText::new(self.settings_section.title())
+                            RichText::new(self.settings.section.title())
                                 .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
                                 .color(pal.text_primary),
                         );
-                        if self.settings_section == Section::Privacy {
+                        if self.settings.section == Section::Privacy {
                             w::badge(ui, t("NEW"), w::BadgeKind::New);
                         }
                         r
@@ -1669,15 +1702,17 @@ impl ShelfApp {
                                     let before = serde_json::to_string(&st).unwrap_or_default();
                                     (st, before)
                                 };
-                                match self.settings_section {
+                                match self.settings.section {
                                     Section::General => self.general(ui, &mut st),
                                     Section::Appearance => appearance(ui, &mut st),
                                     Section::Popup => {
                                         if popup_settings(ui, &mut st) {
-                                            self.settings_section = Section::Shortcuts;
+                                            self.settings.section = Section::Shortcuts;
                                         }
                                     }
-                                    Section::Menu => menu(ui, &mut st, self.tray_error.as_deref()),
+                                    Section::Menu => {
+                                        menu(ui, &mut st, self.window.tray_error.as_deref());
+                                    }
                                     Section::Types => types(ui, &mut st),
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
@@ -1700,7 +1735,7 @@ impl ShelfApp {
                                         s.touch();
                                     }
                                     if hotkeys_changed {
-                                        self.apply_hotkeys();
+                                        self.hotkeys.apply(&self.store);
                                     }
                                 }
                             });
@@ -1714,7 +1749,7 @@ impl ShelfApp {
         group(ui, "Shortcut");
         row(ui, "Open ClipCraft", |ui| {
             self.shortcut_field(ui, st, HotAction::History);
-            if let Some(e) = &self.hotkey_error {
+            if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
             note(
@@ -1747,12 +1782,15 @@ impl ShelfApp {
             match platform::set_launch_at_login(login) {
                 Ok(()) => {
                     st.launch_at_login = login;
-                    self.login_error = None;
+                    self.settings.login_error = None;
                 }
-                Err(e) => self.login_error = Some(tf("Couldn't change it: {}", &[&e.to_string()])),
+                Err(e) => {
+                    self.settings.login_error =
+                        Some(tf("Couldn't change it: {}", &[&e.to_string()]));
+                }
             }
         }
-        if let Some(e) = &self.login_error {
+        if let Some(e) = &self.settings.login_error {
             w::status(ui, StatusKind::Danger, e);
         }
         checkbox(
@@ -1993,10 +2031,10 @@ impl ShelfApp {
                     }
                     for (i, a) in st.excluded_apps.iter().enumerate() {
                         // Icon and name only (the id shows on hover).
-                        let on = self.exclude_sel == Some(i);
-                        let icon = self.app_icon(ui.ctx(), &a.path);
+                        let on = self.settings.exclude_sel == Some(i);
+                        let icon = self.media.app_icon(ui.ctx(), &a.path);
                         if Self::picker_row(ui, a, icon, on, false).clicked() {
-                            self.exclude_sel = Some(i);
+                            self.settings.exclude_sel = Some(i);
                         }
                     }
                 });
@@ -2004,10 +2042,10 @@ impl ShelfApp {
                 let recent: Vec<AppRef> = self.store.lock_or_recover().recent_apps.clone();
                 // "+" opens a picker to choose the app itself (like Finder's Open dialog).
                 if w::icon_button(ui, Icon::Plus, "Choose apps to exclude").clicked() {
-                    self.open_app_picker();
+                    self.settings.open_app_picker();
                 }
                 if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked()
-                    && let Some(i) = self.exclude_sel.take()
+                    && let Some(i) = self.settings.exclude_sel.take()
                     && i < st.excluded_apps.len()
                 {
                     st.excluded_apps.remove(i);
@@ -2045,13 +2083,13 @@ impl ShelfApp {
                 ui.horizontal(|ui| {
                     let r = text_field(
                         ui,
-                        &mut self.exclude_new,
+                        &mut self.settings.exclude_new,
                         t("App name"),
                         220.0,
                         false,
                         false,
                     );
-                    let valid = !self.exclude_new.trim().is_empty();
+                    let valid = !self.settings.exclude_new.trim().is_empty();
                     let add = ui
                         .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
                         .inner
@@ -2061,142 +2099,25 @@ impl ShelfApp {
                             && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if add {
                         st.excluded_apps.push(AppRef {
-                            name: self.exclude_new.trim().to_string(),
+                            name: self.settings.exclude_new.trim().to_string(),
                             ..Default::default()
                         });
-                        self.exclude_new.clear();
+                        self.settings.exclude_new.clear();
                     }
                 });
             });
         });
-        self.ignore_text(ui, st);
-    }
-
-    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
-    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
-    /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
-    fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        group(ui, "Don't save text like this");
-        note(ui, "Wherever you copy it from.");
-        let found = ignore_presets(&st.ignore_patterns);
-        let mut six = found.six;
-        if checkbox(
-            ui,
-            &mut six,
-            "6-digit codes, like 482913 (one-time codes)",
-            None,
-        )
-        .changed()
-        {
-            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
-        }
-        let mut long = found.long;
-        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
-            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
-        }
-        // "Anything containing: [words]". The words are edited as a draft and written when the
-        // field is left (or Enter), so half-typed words never become patterns.
-        let draft_id = egui::Id::unique("settings-ignore-words-draft");
-        let on_id = egui::Id::unique("settings-ignore-words-on");
-        let saved = found.words.join(", ");
-        let mut on =
-            !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
-        let mut focus = false;
-        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
-            ui.data_mut(|d| d.insert_temp(on_id, on));
-            if on {
-                // Words from earlier in this session come back.
-                let draft = ui
-                    .data(|d| d.get_temp::<String>(draft_id))
-                    .unwrap_or_default();
-                set_words(&mut st.ignore_patterns, &split_words(&draft));
-                focus = draft.trim().is_empty();
-            } else {
-                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
-                set_words(&mut st.ignore_patterns, &[]);
-            }
-        }
-        nested(ui, on, |ui| {
-            let mut text = ui
-                .data(|d| d.get_temp::<String>(draft_id))
-                .filter(|_| on)
-                .unwrap_or_else(|| saved.clone());
-            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
-            if focus {
-                r.request_focus();
-            }
-            if r.has_focus() || r.changed() {
-                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
-            }
-            if r.lost_focus() && on {
-                set_words(&mut st.ignore_patterns, &split_words(&text));
-                ui.data_mut(|d| d.remove::<String>(draft_id));
-            }
-            if on {
-                note(
-                    ui,
-                    "Separate words with commas. Capital letters don't matter.",
-                );
-            }
-        });
-
-        row(ui, "Advanced pattern", |ui| {
-            let mut remove = None;
-            for &i in &found.other {
-                let pat = st.ignore_patterns[i].clone();
-                let ok = regex::Regex::new(pat.trim()).is_ok();
-                ui.horizontal(|ui| {
-                    let pal = th::pal(ui.ctx());
-                    ui.label(
-                        RichText::new(&pat)
-                            .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
-                            .color(if ok { pal.text_primary } else { pal.danger }),
-                    );
-                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
-                        remove = Some(i);
-                    }
-                });
-                if !ok {
-                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
-                }
-            }
-            if let Some(i) = remove {
-                st.ignore_patterns.remove(i);
-            }
-            let typed = !self.pattern_new.trim().is_empty();
-            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
-            ui.horizontal(|ui| {
-                let r = text_field(
-                    ui,
-                    &mut self.pattern_new,
-                    t("a pattern, like ^\\d{6}$"),
-                    240.0,
-                    typed && !valid,
-                    true,
-                );
-                let add = ui
-                    .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
-                    .inner
-                    .clicked()
-                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if add {
-                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
-                    self.pattern_new.clear();
-                }
-            });
-            if typed && !valid {
-                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
-            }
-            note(
-                ui,
-                "For experts: copies that match any of these regular expressions are never saved.",
-            );
-        });
+        self.settings.ignore_text(ui, st);
     }
 
     fn shortcut_field(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, action: HotAction) {
         let mut value = action.setting(st).clone();
-        if self.record_field(ui, crate::app::RecKey::Action(action), &mut value, 230.0) {
+        if self.recorder.record_field(
+            ui,
+            crate::shortcuts::RecKey::Action(action),
+            &mut value,
+            230.0,
+        ) {
             *action.setting(st) = value;
         }
     }
@@ -2210,7 +2131,7 @@ impl ShelfApp {
         for action in HotAction::ALL {
             row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
         }
-        if let Some(e) = &self.hotkey_error {
+        if let Some(e) = &self.hotkeys.error {
             w::status(ui, StatusKind::Danger, e);
         }
         note(
@@ -2464,7 +2385,7 @@ impl ShelfApp {
                 self.history_exported(ui.ctx(), done);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {
-                self.confirm_clear = true;
+                self.dialogs.confirm_clear = true;
             }
         });
         ui.add_space(16.0);
@@ -2482,7 +2403,7 @@ impl ShelfApp {
         )
         .clicked()
         {
-            self.open_welcome();
+            self.dialogs.open_welcome();
         }
         group(ui, "Start over");
         if w::button_icon(
@@ -2493,7 +2414,7 @@ impl ShelfApp {
         )
         .clicked()
         {
-            self.reset_dialog = Some(crate::onboarding::ResetDialog {
+            self.dialogs.reset = Some(crate::onboarding::ResetDialog {
                 level: crate::onboarding::ResetLevel::Settings,
                 confirm: String::new(),
             });
@@ -2555,6 +2476,130 @@ impl ShelfApp {
                 "Works with Enter and clicks in the window (Shift with a double-click).",
             ),
         );
+    }
+}
+
+impl SettingsState {
+    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
+    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
+    /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
+    fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        group(ui, "Don't save text like this");
+        note(ui, "Wherever you copy it from.");
+        let found = ignore_presets(&st.ignore_patterns);
+        let mut six = found.six;
+        if checkbox(
+            ui,
+            &mut six,
+            "6-digit codes, like 482913 (one-time codes)",
+            None,
+        )
+        .changed()
+        {
+            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
+        }
+        let mut long = found.long;
+        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
+            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
+        }
+        // "Anything containing: [words]". The words are edited as a draft and written when the
+        // field is left (or Enter), so half-typed words never become patterns.
+        let draft_id = egui::Id::unique("settings-ignore-words-draft");
+        let on_id = egui::Id::unique("settings-ignore-words-on");
+        let saved = found.words.join(", ");
+        let mut on =
+            !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
+        let mut focus = false;
+        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
+            ui.data_mut(|d| d.insert_temp(on_id, on));
+            if on {
+                // Words from earlier in this session come back.
+                let draft = ui
+                    .data(|d| d.get_temp::<String>(draft_id))
+                    .unwrap_or_default();
+                set_words(&mut st.ignore_patterns, &split_words(&draft));
+                focus = draft.trim().is_empty();
+            } else {
+                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
+                set_words(&mut st.ignore_patterns, &[]);
+            }
+        }
+        nested(ui, on, |ui| {
+            let mut text = ui
+                .data(|d| d.get_temp::<String>(draft_id))
+                .filter(|_| on)
+                .unwrap_or_else(|| saved.clone());
+            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
+            if focus {
+                r.request_focus();
+            }
+            if r.has_focus() || r.changed() {
+                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
+            }
+            if r.lost_focus() && on {
+                set_words(&mut st.ignore_patterns, &split_words(&text));
+                ui.data_mut(|d| d.remove::<String>(draft_id));
+            }
+            if on {
+                note(
+                    ui,
+                    "Separate words with commas. Capital letters don't matter.",
+                );
+            }
+        });
+
+        row(ui, "Advanced pattern", |ui| {
+            let mut remove = None;
+            for &i in &found.other {
+                let pat = st.ignore_patterns[i].clone();
+                let ok = regex::Regex::new(pat.trim()).is_ok();
+                ui.horizontal(|ui| {
+                    let pal = th::pal(ui.ctx());
+                    ui.label(
+                        RichText::new(&pat)
+                            .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
+                            .color(if ok { pal.text_primary } else { pal.danger }),
+                    );
+                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                if !ok {
+                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+                }
+            }
+            if let Some(i) = remove {
+                st.ignore_patterns.remove(i);
+            }
+            let typed = !self.pattern_new.trim().is_empty();
+            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
+            ui.horizontal(|ui| {
+                let r = text_field(
+                    ui,
+                    &mut self.pattern_new,
+                    t("a pattern, like ^\\d{6}$"),
+                    240.0,
+                    typed && !valid,
+                    true,
+                );
+                let add = ui
+                    .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
+                    .inner
+                    .clicked()
+                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if add {
+                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
+                    self.pattern_new.clear();
+                }
+            });
+            if typed && !valid {
+                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+            }
+            note(
+                ui,
+                "For experts: copies that match any of these regular expressions are never saved.",
+            );
+        });
     }
 }
 

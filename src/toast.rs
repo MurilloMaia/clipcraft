@@ -13,6 +13,89 @@ use crate::theme as th;
 use crate::widgets;
 use eframe::egui::{self, Align2, Pos2, Rect, pos2};
 
+/// The message at the bottom of the window, and the "Undo" offered after a deletion.
+pub(crate) struct ToastState {
+    /// The message showing, if any.
+    pub(crate) current: Option<Toast>,
+    /// The last deleted history item or snippet, while "Undo" is offered.
+    pub(crate) undo: Option<crate::undo::Undo>,
+    /// Data files that couldn't be read at start (and so are never saved over this session):
+    /// said once, in an error toast on the first frame drawn (worded then, in the language
+    /// the window shows).
+    pub(crate) unreadable_note: bool,
+    /// The store's `save_error` has been shown in a toast (once per run of failed saves).
+    pub(crate) save_error_shown: bool,
+}
+
+impl Default for ToastState {
+    fn default() -> Self {
+        Self {
+            current: None,
+            undo: None,
+            unreadable_note: true,
+            save_error_shown: false,
+        }
+    }
+}
+
+impl ToastState {
+    /// The clipboard couldn't be read or written (another app may be holding it).
+    pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
+        self.error(
+            ctx,
+            crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."),
+            None,
+        );
+    }
+
+    /// A success message ("Copied").
+    pub(crate) fn success(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
+        self.show(ctx, ToastKind::Success, msg, None);
+    }
+
+    /// Something worth knowing that isn't a success or a failure.
+    pub(crate) fn info(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
+        self.show(ctx, ToastKind::Info, msg, None);
+    }
+
+    /// Something failed. `msg` is a plain sentence; `detail` the system's own words, if any.
+    pub(crate) fn error(
+        &mut self,
+        ctx: &egui::Context,
+        msg: impl Into<String>,
+        detail: Option<String>,
+    ) {
+        self.show(ctx, ToastKind::Error, msg, detail);
+    }
+
+    /// A message of `kind`, in place of the one showing.
+    pub(crate) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        kind: ToastKind,
+        msg: impl Into<String>,
+        detail: Option<String>,
+    ) {
+        self.current = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
+    }
+
+    /// Which toast shows this frame (`front`).
+    pub(crate) fn front(&self, ctx: &egui::Context) -> Option<Front> {
+        let now = ctx.input(|i| i.time);
+        let message = self
+            .current
+            .as_ref()
+            .filter(|t| now <= t.until)
+            .map(|t| t.shown_at);
+        let undo = self
+            .undo
+            .as_ref()
+            .filter(|u| now <= u.until)
+            .map(|u| u.until - crate::undo::UNDO_SECS);
+        front(message, undo)
+    }
+}
+
 /// Where a toast's bottom edge sits: 12 points above the status bar (spec §4.13, §5.3).
 pub const TOAST_Y: f32 = -(th::tok::STATUS_H + 12.0);
 
@@ -147,87 +230,41 @@ impl ShelfApp {
     pub(crate) fn note_save_error(&mut self, ctx: &egui::Context) {
         let error = self.store.lock_or_recover().save_error.clone();
         match error {
-            Some(detail) if !self.save_error_shown => {
-                self.save_error_shown = true;
-                self.toast_error(
+            Some(detail) if !self.toasts.save_error_shown => {
+                self.toasts.save_error_shown = true;
+                self.toasts.error(
                     ctx,
                     crate::i18n::t("Couldn't save your changes. ClipCraft will keep trying."),
                     Some(detail),
                 );
             }
             Some(_) => {}
-            None => self.save_error_shown = false,
+            None => self.toasts.save_error_shown = false,
         }
-    }
-
-    /// A success message ("Copied").
-    pub(crate) fn toast(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
-        self.toast_kind(ctx, ToastKind::Success, msg, None);
-    }
-
-    /// Something worth knowing that isn't a success or a failure.
-    pub(crate) fn toast_info(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
-        self.toast_kind(ctx, ToastKind::Info, msg, None);
-    }
-
-    /// Something failed. `msg` is a plain sentence; `detail` the system's own words, if any.
-    pub(crate) fn toast_error(
-        &mut self,
-        ctx: &egui::Context,
-        msg: impl Into<String>,
-        detail: Option<String>,
-    ) {
-        self.toast_kind(ctx, ToastKind::Error, msg, detail);
-    }
-
-    pub(crate) fn toast_kind(
-        &mut self,
-        ctx: &egui::Context,
-        kind: ToastKind,
-        msg: impl Into<String>,
-        detail: Option<String>,
-    ) {
-        self.toast = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
     }
 
     /// Where toasts go this frame: History's list column, else the content right of the sidebar.
     pub(crate) fn toast_rect(&self, ctx: &egui::Context) -> Rect {
         let window = ctx.content_rect();
-        self.toast_column.unwrap_or_else(|| {
+        self.shell.toast_column.unwrap_or_else(|| {
             Rect::from_min_max(
-                pos2(window.left() + self.content_left, window.top()),
+                pos2(window.left() + self.shell.content_left, window.top()),
                 window.max,
             )
         })
     }
 
-    /// Which toast shows this frame (`front`).
-    pub(crate) fn toast_front(&self, ctx: &egui::Context) -> Option<Front> {
-        let now = ctx.input(|i| i.time);
-        let message = self
-            .toast
-            .as_ref()
-            .filter(|t| now <= t.until)
-            .map(|t| t.shown_at);
-        let undo = self
-            .undo
-            .as_ref()
-            .filter(|u| now <= u.until)
-            .map(|u| u.until - crate::undo::UNDO_SECS);
-        front(message, undo)
-    }
-
     pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
         if let Some(msg) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(QUEUED_ERROR)))
         {
-            self.toast_error(ctx, msg, None);
+            self.toasts.error(ctx, msg, None);
         }
-        let Some(toast) = self.toast.clone() else {
+        let Some(toast) = self.toasts.current.clone() else {
             return;
         };
         let now = ctx.input(|i| i.time);
         if now > toast.until {
-            self.toast = None;
+            self.toasts.current = None;
             return;
         }
         let pal = th::pal(ctx);
@@ -243,7 +280,7 @@ impl ShelfApp {
         };
         let (icon, icon_color) = widgets::toast_icon(&pal, look);
         // A newer "Deleted · Undo" is showing in its place.
-        if self.toast_front(ctx) != Some(Front::Message) {
+        if self.toasts.front(ctx) != Some(Front::Message) {
             return;
         }
         let column = self.toast_rect(ctx);
@@ -273,10 +310,10 @@ impl ShelfApp {
                 });
             });
         if close {
-            self.toast = None;
+            self.toasts.current = None;
         } else if error && area.response.contains_pointer() {
             // Kept while the pointer rests on it, so it can be read to the end.
-            if let Some(t) = &mut self.toast {
+            if let Some(t) = &mut self.toasts.current {
                 t.until = t.until.max(now + 1.0);
             }
         }

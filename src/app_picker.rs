@@ -2,6 +2,7 @@
 //! (and the ones used recently) to tick, with search and a Browse… fallback.
 
 use crate::app::ShelfApp;
+use crate::settings_ui::SettingsState;
 use crate::store::AppRef;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, alpha, anim, lerp, tok};
@@ -209,21 +210,6 @@ fn avatar(p: &egui::Painter, center: egui::Pos2, name: &str) {
 }
 
 impl ShelfApp {
-    pub(crate) fn open_app_picker(&mut self) {
-        let found = Arc::new(Mutex::new(None));
-        let f2 = found.clone();
-        std::thread::spawn(move || {
-            let apps = scan();
-            *f2.lock_or_recover() = Some(apps);
-        });
-        self.app_picker = Some(AppPicker {
-            found,
-            search: String::new(),
-            chosen: HashSet::new(),
-            focus: true,
-        });
-    }
-
     /// One app line (40 high): its icon and name only; `selected` with a check when chosen,
     /// grayed with "excluded" when it is on the list already.
     pub(crate) fn picker_row(
@@ -311,7 +297,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn app_picker_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut pk) = self.app_picker.take() else {
+        let Some(mut pk) = self.settings.app_picker.take() else {
             return;
         };
         let (recent, excluded) = {
@@ -362,7 +348,7 @@ impl ShelfApp {
                         for a in recent {
                             let k = key(a);
                             let already = is_excluded(a);
-                            let icon = self.app_icon(ui.ctx(), &a.path);
+                            let icon = self.media.app_icon(ui.ctx(), &a.path);
                             if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already)
                                 .clicked()
                                 && !already
@@ -401,7 +387,7 @@ impl ShelfApp {
                             for a in list {
                                 let k = key(a);
                                 let already = is_excluded(a);
-                                let icon = self.app_icon(ui.ctx(), &a.path);
+                                let icon = self.media.app_icon(ui.ctx(), &a.path);
                                 if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already)
                                     .clicked()
                                     && !already
@@ -485,8 +471,25 @@ impl ShelfApp {
             if pk.found.lock_or_recover().is_none() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
-            self.app_picker = Some(pk);
+            self.settings.app_picker = Some(pk);
         }
+    }
+}
+
+impl SettingsState {
+    pub(crate) fn open_app_picker(&mut self) {
+        let found = Arc::new(Mutex::new(None));
+        let f2 = found.clone();
+        std::thread::spawn(move || {
+            let apps = scan();
+            *f2.lock_or_recover() = Some(apps);
+        });
+        self.app_picker = Some(AppPicker {
+            found,
+            search: String::new(),
+            chosen: HashSet::new(),
+            focus: true,
+        });
     }
 }
 

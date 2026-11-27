@@ -1,0 +1,269 @@
+//! Global shortcuts: what each one does, registering them with the system from Settings (and
+//! dropping them while a box records a new one), and acting on a press in the next frame.
+
+use crate::app::{How, Pick, ShelfApp, Tab};
+use crate::platform;
+use crate::store::{self, Store};
+use crate::sync::LockExt;
+use eframe::egui;
+use global_hotkey::hotkey::HotKey;
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+
+/// Global shortcuts: what is registered, and presses not handled yet.
+pub(crate) struct HotkeysState {
+    /// The system's shortcut manager and what is registered with it (None: no manager, as in
+    /// a `--screenshot` run or when the system has none).
+    pub(crate) global: Option<Hotkeys>,
+    /// Shortcuts that couldn't be registered: the sentence the banners and Settings show.
+    pub(crate) error: Option<String>,
+    /// Ids of shortcuts pressed since the last frame, pushed by the system's callback.
+    pub(crate) pending: Arc<Mutex<Vec<u32>>>,
+}
+
+impl Default for HotkeysState {
+    fn default() -> Self {
+        Self {
+            global: None,
+            error: None,
+            pending: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+impl HotkeysState {
+    /// Register every shortcut from Settings (and drop the old ones).
+    pub(crate) fn apply(&mut self, store: &Mutex<Store>) {
+        let Some(hk) = &mut self.global else {
+            return;
+        };
+        for (h, _) in hk.registered.drain(..) {
+            let _ = hk.manager.unregister(h);
+        }
+        // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
+        let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
+        {
+            let s = store.lock_or_recover();
+            let mut st = s.settings.clone();
+            for action in HotAction::ALL {
+                wanted.push((
+                    crate::i18n::t(action.label()).to_string(),
+                    action.setting(&mut st).trim().to_string(),
+                    HotTarget::Action(action),
+                ));
+            }
+            for f in &s.folders {
+                wanted.push((
+                    f.name.clone(),
+                    f.hotkey.trim().to_string(),
+                    HotTarget::Folder(f.id),
+                ));
+                for sn in &f.snippets {
+                    wanted.push((
+                        sn.title.clone(),
+                        sn.hotkey.trim().to_string(),
+                        HotTarget::Snippet(sn.id),
+                    ));
+                }
+            }
+        }
+        let mut errors = Vec::new();
+        let mut used: Vec<u32> = Vec::new();
+        for (label, text, target) in wanted {
+            if text.is_empty() {
+                continue;
+            }
+            match HotKey::from_str(&text) {
+                Ok(h) if used.contains(&h.id()) => {
+                    errors.push(crate::i18n::tf(
+                        "{}: {} is already used by another shortcut",
+                        &[&label, &platform::pretty_hotkey(&text)],
+                    ));
+                }
+                Ok(h) => match hk.manager.register(h) {
+                    Ok(()) => {
+                        used.push(h.id());
+                        hk.registered.push((h, target));
+                    }
+                    Err(e) => {
+                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
+                    }
+                },
+                Err(e) => errors.push(format!("{label}: {e}")),
+            }
+        }
+        self.error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("\n"))
+        };
+    }
+
+    /// How many global shortcuts are registered right now.
+    pub(crate) fn count(&self) -> usize {
+        self.global
+            .as_ref()
+            .map(|h| h.registered.len())
+            .unwrap_or(0)
+    }
+
+    /// Switch every global shortcut off (while a box records one).
+    pub(crate) fn suspend(&mut self) {
+        if let Some(hk) = &mut self.global {
+            for (h, _) in hk.registered.drain(..) {
+                let _ = hk.manager.unregister(h);
+            }
+        }
+    }
+}
+
+/// What a global shortcut does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum HotAction {
+    History,
+    Snippets,
+    Secrets,
+    Clear,
+    Settings,
+}
+
+impl HotAction {
+    pub const ALL: [HotAction; 5] = [
+        HotAction::History,
+        HotAction::Snippets,
+        HotAction::Secrets,
+        HotAction::Clear,
+        HotAction::Settings,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HotAction::History => crate::i18n::t("Open history"),
+            HotAction::Snippets => crate::i18n::t("Snippets"),
+            HotAction::Secrets => crate::i18n::t("Secrets"),
+            HotAction::Clear => crate::i18n::t("Clear history"),
+            HotAction::Settings => crate::i18n::t("Open settings"),
+        }
+    }
+
+    pub fn setting(self, st: &mut store::Settings) -> &mut String {
+        match self {
+            HotAction::History => &mut st.hotkey_history,
+            HotAction::Snippets => &mut st.hotkey_snippets,
+            HotAction::Secrets => &mut st.hotkey_secrets,
+            HotAction::Clear => &mut st.hotkey_clear,
+            HotAction::Settings => &mut st.hotkey_settings,
+        }
+    }
+}
+
+/// What a registered global shortcut triggers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HotTarget {
+    Action(HotAction),
+    /// Open the quick pop-up with this snippet folder.
+    Folder(u64),
+    /// Paste this snippet straight away.
+    Snippet(u64),
+}
+
+pub struct Hotkeys {
+    manager: GlobalHotKeyManager,
+    registered: Vec<(HotKey, HotTarget)>,
+}
+
+impl ShelfApp {
+    /// Start global shortcuts: register those in Settings, and hear their presses (handled in
+    /// the next frame, by `handle_global_hotkeys`).
+    pub(crate) fn install_hotkeys(&mut self, ctx: &egui::Context) {
+        match GlobalHotKeyManager::new() {
+            Ok(manager) => {
+                self.hotkeys.global = Some(Hotkeys {
+                    manager,
+                    registered: Vec::new(),
+                });
+                self.hotkeys.apply(&self.store);
+            }
+            Err(e) => {
+                self.hotkeys.error = Some(crate::i18n::tf(
+                    "Global shortcuts are unavailable here: {}",
+                    &[&e],
+                ));
+            }
+        }
+        let pending = self.hotkeys.pending.clone();
+        let ctx2 = ctx.clone();
+        GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+            if e.state == HotKeyState::Pressed {
+                pending.lock_or_recover().push(e.id);
+                ctx2.request_repaint();
+            }
+        }));
+    }
+
+    pub(crate) fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {
+        let ids: Vec<u32> = std::mem::take(&mut *self.hotkeys.pending.lock_or_recover());
+        if ids.is_empty() || self.recorder.key.is_some() {
+            return;
+        }
+        for id in ids {
+            let target = self.hotkeys.global.as_ref().and_then(|h| {
+                h.registered
+                    .iter()
+                    .find(|(k, _)| k.id() == id)
+                    .map(|(_, a)| *a)
+            });
+            let action = match target {
+                Some(HotTarget::Action(a)) => Some(a),
+                Some(HotTarget::Folder(fid)) => {
+                    // A folder's own shortcut opens the same thing the general snippets shortcut
+                    // does ("Shortcut opens" in Settings), just on that folder.
+                    if self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup {
+                        self.open_popup_folder(ctx, fid);
+                    } else {
+                        self.tab = Tab::Snippets;
+                        self.snippets.all = false;
+                        self.snippets.sel_folder = Some(fid);
+                        self.snippets.sel_snippet = None;
+                        self.show_full(ctx);
+                    }
+                    continue;
+                }
+                Some(HotTarget::Snippet(sid)) => {
+                    // A snippet's own shortcut uses it like picking it anywhere else.
+                    self.pick(ctx, Pick::Snippet(sid), How::Use);
+                    continue;
+                }
+                None => None,
+            };
+            let popup_mode =
+                self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
+            match action {
+                Some(HotAction::History) if popup_mode => {
+                    self.open_popup(ctx, crate::popup::PopupTab::History);
+                    continue;
+                }
+                Some(HotAction::Snippets) if popup_mode => {
+                    self.open_popup(ctx, crate::popup::PopupTab::Snippets);
+                    continue;
+                }
+                Some(HotAction::History) => {
+                    self.tab = Tab::History;
+                    self.history.search.clear();
+                    self.history.selected = None;
+                }
+                Some(HotAction::Snippets) => self.tab = Tab::Snippets,
+                Some(HotAction::Secrets) => self.tab = Tab::Secrets,
+                Some(HotAction::Settings) => self.tab = Tab::Settings,
+                Some(HotAction::Clear) => {
+                    self.request_clear(ctx);
+                    continue;
+                }
+                None => continue,
+            }
+            self.history.focus_search = true;
+            self.show_full(ctx);
+        }
+    }
+}

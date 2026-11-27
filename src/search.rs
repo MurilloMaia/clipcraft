@@ -11,6 +11,30 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
+/// The searches in use: the mode from Settings, and each search text compiled once.
+pub(crate) struct Queries {
+    /// Search mode from Settings, copied here each frame (so searching never waits on a lock).
+    pub(crate) mode: SearchMode,
+    /// The searches compiled for the search texts in use, by (mode, text) (#131).
+    pub(crate) cache: QueryCache,
+}
+
+impl Queries {
+    /// The query for `text` in the mode from Settings, compiled only the first time.
+    pub(crate) fn get(&self, text: &str) -> Rc<Query> {
+        self.cache.get(text, self.mode)
+    }
+}
+
+impl Default for Queries {
+    fn default() -> Self {
+        Self {
+            mode: SearchMode::Mixed,
+            cache: QueryCache::default(),
+        }
+    }
+}
+
 /// A search text in one mode, ready to match many items.
 #[derive(Debug)]
 pub struct Query {

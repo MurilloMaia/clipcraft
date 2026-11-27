@@ -324,7 +324,7 @@ impl ShelfApp {
                     .clicked()
                     && !crate::platform::open_url(&r.url)
                 {
-                    self.toast_error(
+                    self.toasts.error(
                         ctx,
                         t("Couldn't open the release page in your browser."),
                         None,
@@ -373,7 +373,7 @@ impl ShelfApp {
                 .max_by_key(|c| c.uses)
                 .map(|c| {
                     (
-                        crate::views::clip_title(c, &s.settings, false, &self.secret_names),
+                        crate::views::clip_title(c, &s.settings, false, &self.secrets.names),
                         c.uses,
                     )
                 });
@@ -411,11 +411,15 @@ impl ShelfApp {
         };
         // Disk use is measured every few seconds, not every frame.
         let now = ctx.input(|i| i.time);
-        if self.about_disk.is_none_or(|(at, _)| now - at > 3.0) {
+        if self
+            .settings
+            .about_disk
+            .is_none_or(|(at, _)| now - at > 3.0)
+        {
             let bytes = data_dir.as_deref().map(disk_usage).unwrap_or(0);
-            self.about_disk = Some((now, bytes));
+            self.settings.about_disk = Some((now, bytes));
         }
-        let disk = self.about_disk.map(|(_, b)| b).unwrap_or(0);
+        let disk = self.settings.about_disk.map(|(_, b)| b).unwrap_or(0);
 
         // ---------------------------------------------------------------- who
         ui.add_space(12.0);
@@ -526,14 +530,19 @@ impl ShelfApp {
                         .clicked()
                             && !crate::platform::open_paste_permission_settings()
                         {
-                            self.toast_error(ctx, crate::toast::settings_open_failed(), None);
+                            self.toasts
+                                .error(ctx, crate::toast::settings_open_failed(), None);
                         }
                     });
                     crate::views::paste_permission_hints(ui, &who);
                 });
             }
         }
-        match (&self.tray_error, st.show_tray, self.tray.is_some()) {
+        match (
+            &self.window.tray_error,
+            st.show_tray,
+            self.window.tray.is_some(),
+        ) {
             (Some(e), _, _) => {
                 status(ui, StatusKind::Warning, e, None);
             }
@@ -571,8 +580,8 @@ impl ShelfApp {
                 );
             }
         }
-        let active = self.hotkey_count();
-        match &self.hotkey_error {
+        let active = self.hotkeys.count();
+        match &self.hotkeys.error {
             Some(e) => {
                 status(
                     ui,
@@ -702,7 +711,7 @@ impl ShelfApp {
             if let Some(dir) = &data_dir
                 && w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Open the data folder").clicked()
                     && !crate::platform::open_folder(dir) {
-                        self.toast_error(ctx, t("Couldn't open the data folder."), None);
+                        self.toasts.error(ctx, t("Couldn't open the data folder."), None);
                     }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details").clicked() {
                 let details = format!(
@@ -721,23 +730,23 @@ impl ShelfApp {
                     st.open_mode,
                     st.auto_paste,
                     crate::platform::can_paste(),
-                    if self.tray.is_some() { "on" } else { "off" },
+                    if self.window.tray.is_some() { "on" } else { "off" },
                     active,
-                    self.hotkey_error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
+                    self.hotkeys.error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
                     if in_db { "database" } else { "file" },
                     human_size(disk),
                 );
                 if self.set_clipboard_text(&details) {
-                    self.toast(ctx, t("Support details copied"));
+                    self.toasts.success(ctx, t("Support details copied"));
                 } else {
-                    self.clipboard_error(ctx);
+                    self.toasts.clipboard_error(ctx);
                 }
             }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Keyboard), "Keyboard shortcuts").clicked() {
-                self.settings_section = crate::settings_ui::Section::Shortcuts;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
             }
             if w::button(ui, Kind::Secondary, "Show the welcome again").clicked() {
-                self.open_welcome();
+                self.dialogs.open_welcome();
             }
         });
         small(

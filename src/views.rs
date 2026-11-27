@@ -6,6 +6,94 @@ use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
 use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// Pictures handed to egui: history and snippet pictures, and app icons.
+#[derive(Default)]
+pub(crate) struct Media {
+    /// Pictures of history items and snippets by id, made smaller for the screen.
+    pub(crate) textures: HashMap<u64, egui::TextureHandle>,
+    /// App icons by path (None = this system gave none), and how many may still load this frame.
+    pub(crate) app_icons: HashMap<String, Option<egui::TextureHandle>>,
+    pub(crate) icon_budget: usize,
+}
+
+impl Media {
+    /// An app's icon (loaded a few per frame so long lists stay smooth).
+    pub(crate) fn app_icon(
+        &mut self,
+        ctx: &egui::Context,
+        path: &str,
+    ) -> Option<egui::TextureHandle> {
+        if path.is_empty() {
+            return None;
+        }
+        if let Some(t) = self.app_icons.get(path) {
+            return t.clone();
+        }
+        if self.icon_budget == 0 {
+            ctx.request_repaint();
+            return None;
+        }
+        self.icon_budget -= 1;
+        let tex = crate::platform::app_icon_rgba(path).map(|(w, h, rgba)| {
+            let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            ctx.load_texture(
+                format!("app-icon-{path}"),
+                img,
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        self.app_icons.insert(path.to_string(), tex.clone());
+        tex
+    }
+
+    /// A history item's or snippet's picture, at most 640 pixels across (made the first time).
+    pub(crate) fn texture(
+        &mut self,
+        ctx: &egui::Context,
+        store: &Mutex<Store>,
+        id: u64,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(t) = self.textures.get(&id) {
+            return Some(t.clone());
+        }
+        let img = store.lock_or_recover().image(id)?;
+        let (w, h, rgba) = (img.0, img.1, &img.2);
+        let buf = image::RgbaImage::from_raw(w as u32, h as u32, rgba.clone())?;
+        let max = 640;
+        let buf = if w > max || h > max {
+            let scale = max as f32 / (w.max(h) as f32);
+            image::imageops::thumbnail(&buf, (w as f32 * scale) as u32, (h as f32 * scale) as u32)
+        } else {
+            buf
+        };
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [buf.width() as usize, buf.height() as usize],
+            buf.as_raw(),
+        );
+        let tex = ctx.load_texture(format!("clip-{id}"), color, egui::TextureOptions::LINEAR);
+        self.textures.insert(id, tex.clone());
+        Some(tex)
+    }
+}
+
+/// The dialogs drawn over the whole window, while open.
+#[derive(Default)]
+pub(crate) struct Dialogs {
+    /// "Clear history?" is open.
+    pub(crate) confirm_clear: bool,
+    /// "Set the old history aside and start fresh?" is open: the time (seconds) its new name
+    /// was made from.
+    pub(crate) confirm_set_aside: Option<u64>,
+    /// The welcome sheet, on its current page.
+    pub(crate) welcome: Option<crate::onboarding::Welcome>,
+    /// "Restore factory settings", at its current step.
+    pub(crate) reset: Option<crate::onboarding::ResetDialog>,
+    /// "ClipCraft is still running", shown the first time the window is closed.
+    pub(crate) close_hint: bool,
+}
 
 impl ShelfApp {
     /// "Deleted · Undo" for a few seconds after a history item or snippet was deleted, however
@@ -13,16 +101,16 @@ impl ShelfApp {
     pub(crate) fn draw_undo(&mut self, ctx: &egui::Context) {
         use crate::theme::{self as th, Hint};
         let now = ctx.input(|i| i.time);
-        let Some(until) = self.undo.as_ref().map(|u| u.until) else {
+        let Some(until) = self.toasts.undo.as_ref().map(|u| u.until) else {
             return;
         };
         // Over, or the history was cleared since (by hand, periodically or by a reset).
         if !self.undo_open(ctx) {
-            self.undo = None;
+            self.toasts.undo = None;
             return;
         }
         // A newer message toast is showing in its place (⌘Z still undoes).
-        if self.toast_front(ctx) != Some(crate::toast::Front::Undo) {
+        if self.toasts.front(ctx) != Some(crate::toast::Front::Undo) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
@@ -82,27 +170,27 @@ impl ShelfApp {
     /// Keep pinned, then Clear everything (never straight to the most destructive choice).
     pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
         let modal_id = egui::Id::unique("confirm-clear");
-        if !self.confirm_clear {
+        if !self.dialogs.confirm_clear {
             forget_focus(ctx, modal_id);
             return;
         }
         let wipes_clipboard = self.store.lock_or_recover().settings.clear_system_clipboard;
         let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             match clear_dialog_body(ui, wipes_clipboard, modal_id) {
-                Some(ClearChoice::Cancel) => self.confirm_clear = false,
+                Some(ClearChoice::Cancel) => self.dialogs.confirm_clear = false,
                 Some(ClearChoice::KeepPinned) => {
                     self.clear_history(true);
-                    self.confirm_clear = false;
+                    self.dialogs.confirm_clear = false;
                 }
                 Some(ClearChoice::Everything) => {
                     self.clear_history(false);
-                    self.confirm_clear = false;
+                    self.dialogs.confirm_clear = false;
                 }
                 None => {}
             }
         });
         if resp.should_close() {
-            self.confirm_clear = false;
+            self.dialogs.confirm_clear = false;
         }
     }
 }
@@ -111,7 +199,7 @@ impl ShelfApp {
     /// Open "Set the old history aside and start fresh?" (only when it is offered).
     pub(crate) fn ask_set_history_aside(&mut self) {
         if self.store.lock_or_recover().history_can_be_set_aside() {
-            self.confirm_set_aside = Some(now_secs());
+            self.dialogs.confirm_set_aside = Some(now_secs());
         }
     }
 
@@ -121,7 +209,7 @@ impl ShelfApp {
     /// ClipCraft.
     pub(crate) fn set_aside_dialog(&mut self, ctx: &egui::Context) {
         let modal_id = egui::Id::unique("confirm-set-aside");
-        let Some(secs) = self.confirm_set_aside else {
+        let Some(secs) = self.dialogs.confirm_set_aside else {
             forget_focus(ctx, modal_id);
             return;
         };
@@ -129,7 +217,7 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             if !s.history_can_be_set_aside() {
                 drop(s);
-                self.confirm_set_aside = None;
+                self.dialogs.confirm_set_aside = None;
                 return;
             }
             s.newer_history.is_some()
@@ -141,25 +229,25 @@ impl ShelfApp {
         });
         match choice {
             Some(true) => {
-                self.confirm_set_aside = None;
+                self.dialogs.confirm_set_aside = None;
                 let done = self.store.lock_or_recover().set_history_aside(secs);
                 match done {
-                    Ok(name) => self.toast(
+                    Ok(name) => self.toasts.success(
                         ctx,
                         crate::i18n::tf(
                             "Started a new history. The old one is kept as {}.",
                             &[&name],
                         ),
                     ),
-                    Err(e) => self.toast_error(
+                    Err(e) => self.toasts.error(
                         ctx,
                         crate::i18n::t("Couldn't set the old history aside and start fresh."),
                         Some(e.to_string()),
                     ),
                 }
             }
-            Some(false) => self.confirm_set_aside = None,
-            None if resp.should_close() => self.confirm_set_aside = None,
+            Some(false) => self.dialogs.confirm_set_aside = None,
+            None if resp.should_close() => self.dialogs.confirm_set_aside = None,
             None => {}
         }
     }

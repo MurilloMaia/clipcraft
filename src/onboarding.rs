@@ -2,12 +2,15 @@
 //! Mac, privacy and bringing settings / snippets over from Clipy), "ClipCraft is still running",
 //! and "Restore factory settings" with three levels and an optional backup first.
 
-use crate::app::{HotAction, RecKey, ShelfApp};
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
 use crate::i18n::{self, Language, t, tf};
 use crate::importer::{self, ClipyPrefs};
+use crate::shortcuts::RecKey;
 use crate::store::{self, SensitiveAction, Settings};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
+use crate::views::Dialogs;
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
 
@@ -122,7 +125,7 @@ pub(crate) fn apply_welcome_hooks(
     var: impl Fn(&str) -> Option<String>,
 ) {
     if let (Some(w), Some(n)) = (
-        app.welcome.as_mut(),
+        app.dialogs.welcome.as_mut(),
         var("CLIPCRAFT_WELCOME_PAGE").and_then(|v| v.trim().parse::<usize>().ok()),
     ) {
         w.go_to(n, cfg!(target_os = "macos"));
@@ -260,13 +263,8 @@ fn welcome_footer(
 }
 
 impl ShelfApp {
-    pub(crate) fn open_welcome(&mut self) {
-        let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
-        self.welcome = Some(Welcome::new(clipy));
-    }
-
     pub(crate) fn welcome_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut wl) = self.welcome.take() else {
+        let Some(mut wl) = self.dialogs.welcome.take() else {
             return;
         };
         let mut done = false;
@@ -274,7 +272,7 @@ impl ShelfApp {
         let pages = WelcomePage::all(mac);
         let modal_id = egui::Id::unique("welcome");
         // Enter and Esc belong to the shortcut box while it is recording.
-        let keys_free = self.recording.is_none();
+        let keys_free = self.recorder.key.is_none();
         th::dialog(ctx, modal_id).show(ctx, |ui| {
             // A 480 × 400 sheet (padding 20): the page, then the footer.
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
@@ -310,7 +308,7 @@ impl ShelfApp {
             }
         });
         if done {
-            self.recording = None;
+            self.recorder.key = None;
             let imported = {
                 let mut s = self.store.lock_or_recover();
                 let imported = wl.apply_choice(&mut s.settings);
@@ -321,13 +319,14 @@ impl ShelfApp {
                 imported
             };
             if imported {
-                self.toast(ctx, t("Settings brought over from Clipy"));
+                self.toasts
+                    .success(ctx, t("Settings brought over from Clipy"));
             }
             let mut s = self.store.lock_or_recover();
             s.first_run = false;
             s.touch();
         } else {
-            self.welcome = Some(wl);
+            self.dialogs.welcome = Some(wl);
         }
     }
 
@@ -374,18 +373,18 @@ impl ShelfApp {
             }
             if wl.changing_shortcut {
                 let mut value = hotkey.clone();
-                if self.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
+                if self.recorder.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
                     {
                         let mut s = self.store.lock_or_recover();
                         s.settings.hotkey_history = value;
                         s.touch();
                     }
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                 }
             }
             // Same as Settings → Shortcuts: a shortcut that is taken or that the system refused
             // is said here, not only later in Settings.
-            if let Some(e) = &self.hotkey_error {
+            if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
         });
@@ -473,7 +472,7 @@ impl ShelfApp {
                 Ok(folders) => {
                     let r =
                         importer::merge_folders(&mut self.store.lock_or_recover(), folders, None);
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                     wl.message = Some(Ok(importer::imported_message(r, None)));
                 }
                 Err(e) => wl.message = Some(Err(e)),
@@ -503,11 +502,15 @@ impl ShelfApp {
     /// "ClipCraft is still running": shown once, the first time the window is closed while
     /// "keep running" is on. "Got it" hides the window.
     pub(crate) fn close_hint_ui(&mut self, ctx: &egui::Context) {
-        if !self.close_hint {
+        if !self.dialogs.close_hint {
             return;
         }
         let hotkey = self.store.lock_or_recover().settings.hotkey_history.clone();
-        let text = close_hint_text(cfg!(target_os = "macos"), self.tray.is_some(), &hotkey);
+        let text = close_hint_text(
+            cfg!(target_os = "macos"),
+            self.window.tray.is_some(),
+            &hotkey,
+        );
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
         let mut quit = false;
@@ -536,20 +539,20 @@ impl ShelfApp {
             hide = true;
         }
         if quit {
-            self.close_hint = false;
-            self.quitting = true;
+            self.dialogs.close_hint = false;
+            self.window.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if hide {
-            self.close_hint = false;
+            self.dialogs.close_hint = false;
             self.hide_window(ctx);
         }
-        if !self.close_hint {
+        if !self.dialogs.close_hint {
             crate::views::forget_focus(ctx, modal_id);
         }
     }
 
     pub(crate) fn reset_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.reset_dialog.take() else {
+        let Some(mut d) = self.dialogs.reset.take() else {
             return;
         };
         let mut close = false;
@@ -605,8 +608,8 @@ impl ShelfApp {
                     && let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
                         let json = importer::backup_json(&self.store.lock_or_recover());
                         match std::fs::write(&path, json) {
-                            Ok(()) => self.toast(ctx, t("Backup saved")),
-                            Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
+                            Ok(()) => self.toasts.success(ctx, t("Backup saved")),
+                            Err(e) => self.toasts.error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
                         }
                     }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -634,7 +637,7 @@ impl ShelfApp {
         if go {
             self.factory_reset(ctx, d.level);
         } else if !close {
-            self.reset_dialog = Some(d);
+            self.dialogs.reset = Some(d);
             return;
         }
         crate::views::forget_focus(ctx, modal_id);
@@ -643,7 +646,7 @@ impl ShelfApp {
     /// Put things back as they were on first install, at the chosen level.
     pub(crate) fn factory_reset(&mut self, ctx: &egui::Context, level: ResetLevel) {
         // Nothing deleted before the reset comes back after it.
-        self.undo = None;
+        self.toasts.undo = None;
         let was_login;
         let mut vault_error = None;
         // Asks the system (Reduce motion), so it is done before taking the store's lock.
@@ -691,28 +694,35 @@ impl ShelfApp {
         // A failure is kept in `save_error` and shown like any other failed save.
         let _ = crate::save::save_now(&self.store);
         if let Some(e) = vault_error {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't delete the secret from the system vault."),
                 Some(e.to_string()),
             );
         }
         if was_login && let Err(e) = crate::platform::set_launch_at_login(false) {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't turn off “Start ClipCraft when I log in”."),
                 Some(e.to_string()),
             );
         }
         i18n::set_language(Language::System);
-        self.applied_theme = None;
-        self.applied_look = None;
-        self.apply_hotkeys();
-        self.settings_section = crate::settings_ui::Section::General;
-        self.toast(ctx, t("Factory settings restored"));
+        self.window.applied_theme = None;
+        self.window.applied_look = None;
+        self.hotkeys.apply(&self.store);
+        self.settings.section = crate::settings_ui::Section::General;
+        self.toasts.success(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {
-            self.open_welcome();
+            self.dialogs.open_welcome();
         }
+    }
+}
+
+impl Dialogs {
+    pub(crate) fn open_welcome(&mut self) {
+        let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
+        self.welcome = Some(Welcome::new(clipy));
     }
 }
 

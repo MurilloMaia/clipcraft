@@ -20,6 +20,19 @@ use eframe::egui::{
     Stroke, StrokeKind, UiBuilder, ViewportCommand, pos2, vec2,
 };
 
+/// The quick pop-up's state.
+#[derive(Default)]
+pub(crate) struct PopupState {
+    /// The quick pop-up, while the window is showing as one.
+    pub(crate) open: Option<Popup>,
+    /// Where the full window was before it turned into the pop-up.
+    pub(crate) saved_geom: Option<egui::Rect>,
+    /// Frames to wait before showing the pop-up (lets the resize land first).
+    pub(crate) show_in: u8,
+    /// The folder the pop-up should open on (set just before opening it).
+    pub(crate) folder: Option<u64>,
+}
+
 /// The list column (`POPUP_LIST_W`, spec §2.3) and the detail panel beside it (`DETAIL_W`).
 const LIST_W: f32 = 380.0;
 const PREVIEW_W: f32 = tok::DETAIL_W;
@@ -81,9 +94,9 @@ impl PopupKeys {
 /// before the box is drawn, so taking a key here keeps it from the text.
 pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
-    let (clear_mods, clear_key) = crate::app::clear_keys();
+    let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
-    let delete = crate::app::take_list_keys(
+    let delete = crate::history_ui::take_list_keys(
         ctx,
         popup_search_id(),
         search,
@@ -336,15 +349,17 @@ enum Ask {
 impl ShelfApp {
     /// Open the pop-up showing only one snippet folder (its own shortcut was pressed).
     pub(crate) fn open_popup_folder(&mut self, ctx: &egui::Context, folder: u64) {
-        self.popup_folder = Some(folder);
+        self.popup.folder = Some(folder);
         self.open_popup(ctx, PopupTab::Snippets);
     }
 
     /// Turn the window into the quick pop-up, placed as chosen in Settings.
     pub(crate) fn open_popup(&mut self, ctx: &egui::Context, tab: PopupTab) {
-        if self.popup.is_none() {
+        if self.popup.open.is_none() {
             // Remember where the full window was, to put it back later.
-            self.saved_geom = ctx.input(|i| i.viewport().outer_rect).or(self.saved_geom);
+            self.popup.saved_geom = ctx
+                .input(|i| i.viewport().outer_rect)
+                .or(self.popup.saved_geom);
         }
         let (preview, position, last) = {
             let s = self.store.lock_or_recover();
@@ -355,8 +370,8 @@ impl ShelfApp {
             )
         };
         let size = popup_size(preview && !crate::hooks::is_set("CLIPCRAFT_POPUP_DESC"));
-        let folder = self.popup_folder.take();
-        self.popup = Some(Popup {
+        let folder = self.popup.folder.take();
+        self.popup.open = Some(Popup {
             tab,
             search: String::new(),
             sel: 0,
@@ -392,6 +407,7 @@ impl ShelfApp {
                 .map(|(x, y)| pos2(x, y))
                 .or_else(|| screen.map(center_of)),
             PopupPosition::MenuIcon => self
+                .window
                 .tray
                 .as_ref()
                 .and_then(|t| t.icon_rect(ppp))
@@ -402,7 +418,7 @@ impl ShelfApp {
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at));
         }
         // Show it once the new size and place have been applied (no flash of the big window).
-        self.popup_show_in = 2;
+        self.popup.show_in = 2;
         ctx.request_repaint();
     }
 
@@ -412,21 +428,24 @@ impl ShelfApp {
     /// CLIPCRAFT_SEARCH types into the search field (screenshot runs only, like every hook).
     fn popup_check_picture_hooks(&mut self) {
         if crate::hooks::is_set("CLIPCRAFT_POPUP_DESC") {
-            if let Some(p) = self.popup.as_mut() {
+            if let Some(p) = self.popup.open.as_mut() {
                 p.tab = PopupTab::Snippets;
                 p.preview = false;
             }
             let at = self.popup_entries().iter().position(
                 |e| matches!(e, Entry::Snippet { description, .. } if !description.is_empty()),
             );
-            if let (Some(at), Some(p)) = (at, self.popup.as_mut()) {
+            if let (Some(at), Some(p)) = (at, self.popup.open.as_mut()) {
                 p.sel = at;
             }
         }
         if self.screenshot.is_none() {
             return;
         }
-        if let (Some(q), Some(p)) = (crate::hooks::var("CLIPCRAFT_SEARCH"), self.popup.as_mut()) {
+        if let (Some(q), Some(p)) = (
+            crate::hooks::var("CLIPCRAFT_SEARCH"),
+            self.popup.open.as_mut(),
+        ) {
             p.search = q;
         }
         // CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>: Settings → Pop-up → Pictures in
@@ -461,14 +480,14 @@ impl ShelfApp {
             },
             Entry::Snippet { lang, .. } => code && lang.is_some(),
         });
-        if let (Some(at), Some(p)) = (at, self.popup.as_mut()) {
+        if let (Some(at), Some(p)) = (at, self.popup.open.as_mut()) {
             p.sel = at;
         }
     }
 
     /// Put the full window's frame, size and place back (the pop-up is gone).
     pub(crate) fn restore_full_layout(&mut self, ctx: &egui::Context) {
-        let Some(closed) = self.popup.take() else {
+        let Some(closed) = self.popup.open.take() else {
             return;
         };
         th::set_hint_block(ctx, None);
@@ -491,8 +510,8 @@ impl ShelfApp {
         ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(FULL_MIN));
         // The window's own minimum (it grows with the interface size) is sent again next frame.
-        self.min_size_sent = None;
-        let rect = self.saved_geom.unwrap_or(egui::Rect::from_min_size(
+        self.window.min_size_sent = None;
+        let rect = self.popup.saved_geom.unwrap_or(egui::Rect::from_min_size(
             pos2(120.0, 120.0),
             vec2(900.0, 600.0),
         ));
@@ -513,11 +532,11 @@ impl ShelfApp {
     }
 
     fn popup_entries(&self) -> Vec<Entry> {
-        let Some(pp) = &self.popup else {
+        let Some(pp) = &self.popup.open else {
             return Vec::new();
         };
         let q = pp.search.trim().to_string();
-        let query = self.search_cache.get(&q, self.search_mode);
+        let query = self.queries.get(&q);
         let s = self.store.lock_or_recover();
         match pp.tab {
             PopupTab::History => {
@@ -576,7 +595,7 @@ impl ShelfApp {
 
     /// The name of the folder the pop-up was opened on (by that folder's shortcut).
     fn popup_folder_name(&self) -> Option<String> {
-        let id = self.popup.as_ref()?.folder?;
+        let id = self.popup.open.as_ref()?.folder?;
         self.store
             .lock_or_recover()
             .folders
@@ -589,7 +608,7 @@ impl ShelfApp {
     fn toggle_shown(&mut self, ctx: &egui::Context, c: &Clip) {
         match c.secret_id() {
             Some(sid) => self.toggle_secret_shown(ctx, sid),
-            None if c.sensitive.is_some() => self.toggle_reveal(ctx, c.id),
+            None if c.sensitive.is_some() => self.history.toggle_reveal(ctx, c.id),
             None => {}
         }
     }
@@ -607,7 +626,7 @@ impl ShelfApp {
         // The side panel may already be open on its own (showing a description).
         let now = ctx.input(|i| i.time);
         let mut was_wide = false;
-        if let Some(pp) = &mut self.popup {
+        if let Some(pp) = &mut self.popup.open {
             was_wide = pp.preview || pp.auto_side;
             pp.preview = on;
             pp.auto_side = false;
@@ -620,47 +639,28 @@ impl ShelfApp {
             s.touch();
         }
         if was_wide != on {
-            self.resize_popup_side(ctx, on);
+            self.popup.resize_side(ctx, on);
         }
     }
 
     /// Open or close the pop-up's side panel on its own (to show a snippet's description),
     /// without changing the "preview panel" setting.
     fn set_popup_auto_side(&mut self, ctx: &egui::Context, on: bool) {
-        let Some(pp) = &mut self.popup else { return };
+        let Some(pp) = &mut self.popup.open else {
+            return;
+        };
         if pp.preview || pp.auto_side == on {
             return;
         }
         pp.auto_side = on;
-        self.resize_popup_side(ctx, on);
-    }
-
-    /// Make room for the side panel, or take it away. The panel is on the right, as in the full
-    /// window (#33), so the window grows to the right and the list stays under the pointer;
-    /// only near the right edge of the screen does it move left (never off that screen), and
-    /// back when the panel closes.
-    fn resize_popup_side(&mut self, ctx: &egui::Context, on: bool) {
-        let size = popup_size(on);
-        let screen = platform::screen_under_cursor(ctx.pixels_per_point());
-        if let (Some(r), Some(pp)) = (ctx.input(|i| i.viewport().outer_rect), self.popup.as_mut()) {
-            let dx = if on {
-                side_shift(r, screen)
-            } else {
-                -pp.side_shift
-            };
-            pp.side_shift = if on { dx } else { 0.0 };
-            if dx != 0.0 {
-                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(r.min.x + dx, r.min.y)));
-            }
-        }
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        self.popup.resize_side(ctx, on);
     }
 
     /// Is the pop-up's strip shown? While ⌘ (Ctrl alone, outside the Mac) has been held past the
     /// hold delay, when the strip is on in Settings → Shortcuts. A click doesn't hide it, so its
     /// "All shortcuts…" can be pressed.
     fn popup_strip_wanted(&self, ctx: &egui::Context) -> bool {
-        if !th::hint_prefs(ctx).1 || self.dialog_open() || self.recording.is_some() {
+        if !th::hint_prefs(ctx).1 || self.dialog_open() || self.recorder.key.is_some() {
             return false;
         }
         if th::hints_forced() {
@@ -680,7 +680,7 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let st = {
             let s = self.store.lock_or_recover();
-            self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
             s.settings.clone()
         };
         let entries = self.popup_entries();
@@ -689,6 +689,7 @@ impl ShelfApp {
         // ---------------------------------------------------------------- keys
         let search_text = self
             .popup
+            .open
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
@@ -718,7 +719,7 @@ impl ShelfApp {
                     .collect()
             });
             let back = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace));
-            if let Some(pp) = &mut self.popup {
+            if let Some(pp) = &mut self.popup.open {
                 if !typed.is_empty() {
                     pp.search.push_str(&typed);
                     pp.sel = 0;
@@ -730,7 +731,7 @@ impl ShelfApp {
             }
         }
         let mut scroll_sel = false;
-        if let Some(pp) = &mut self.popup {
+        if let Some(pp) = &mut self.popup.open {
             scroll_sel = std::mem::take(&mut pp.reveal_sel);
             if down && n > 0 {
                 pp.sel = (pp.sel + 1).min(n - 1);
@@ -753,8 +754,13 @@ impl ShelfApp {
             pp.sel = pp.sel.min(n.saturating_sub(1));
         }
         if esc {
-            if self.popup.as_ref().is_some_and(|p| !p.search.is_empty()) {
-                if let Some(pp) = &mut self.popup {
+            if self
+                .popup
+                .open
+                .as_ref()
+                .is_some_and(|p| !p.search.is_empty())
+            {
+                if let Some(pp) = &mut self.popup.open {
                     pp.search.clear();
                 }
             } else {
@@ -771,6 +777,7 @@ impl ShelfApp {
         let n = entries.len();
         let sel = self
             .popup
+            .open
             .as_ref()
             .map(|p| p.sel)
             .unwrap_or(0)
@@ -792,7 +799,12 @@ impl ShelfApp {
             } else {
                 st.popup_desc_secs
             };
-            let mut rested = self.popup.as_mut().map(|p| p.rest(key, now)).unwrap_or(0.0);
+            let mut rested = self
+                .popup
+                .open
+                .as_mut()
+                .map(|p| p.rest(key, now))
+                .unwrap_or(0.0);
             if crate::hooks::var("CLIPCRAFT_POPUP_DESC").is_some_and(|v| v != "wait") {
                 rested += 60.0; // check pictures don't wait ("wait" keeps the real one-second wait)
             }
@@ -805,7 +817,7 @@ impl ShelfApp {
         }
         if keys.preview {
             // ⌃Space while a description is showing keeps the panel open for good; otherwise it toggles.
-            let on = !self.popup.as_ref().is_some_and(|p| p.preview);
+            let on = !self.popup.open.as_ref().is_some_and(|p| p.preview);
             self.set_popup_preview(ctx, on);
         }
         if let Some(Entry::Clip(c)) = &selected {
@@ -845,18 +857,21 @@ impl ShelfApp {
         }
 
         // ---------------------------------------------------------------- layout
-        let preview_on = self.popup.as_ref().is_some_and(|p| p.preview);
+        let preview_on = self.popup.open.as_ref().is_some_and(|p| p.preview);
         let side_on = self
             .popup
+            .open
             .as_ref()
             .is_some_and(|p| p.preview || p.auto_side);
         let query = self
             .popup
+            .open
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
         let tab = self
             .popup
+            .open
             .as_ref()
             .map(|p| p.tab)
             .unwrap_or(PopupTab::History);
@@ -899,9 +914,10 @@ impl ShelfApp {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
                 if st.popup_show_search {
-                    self.popup_header(ui, tab, folder_name.as_deref(), preview_on, &mut ask);
+                    self.popup
+                        .header(ui, tab, folder_name.as_deref(), preview_on, &mut ask);
                 } else if !query.is_empty() {
-                    self.popup_filter_chip(ui, &query);
+                    self.popup.filter_chip(ui, &query);
                 }
                 let mut sel_rect: Option<egui::Rect> = None;
                 let list = egui::ScrollArea::vertical()
@@ -912,9 +928,9 @@ impl ShelfApp {
                         egui::Frame::new()
                             .inner_margin(egui::Margin::same(2))
                             .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = crate::app::ROW_GAP;
+                                ui.spacing_mut().item_spacing.y = crate::history_ui::ROW_GAP;
                                 if entries.is_empty() {
-                                    self.popup_empty(ui, tab, &query, folder_name.is_some());
+                                    self.popup.empty(ui, tab, &query, folder_name.is_some());
                                 }
                                 for (i, e) in entries.iter().enumerate() {
                                     let resp = self.popup_row(ui, ctx, e, i, i == sel, &query, &st);
@@ -927,12 +943,12 @@ impl ShelfApp {
                                     }
                                     if resp.hovered()
                                         && ctx.input(|inp| inp.pointer.delta() != egui::Vec2::ZERO)
-                                        && let Some(pp) = &mut self.popup
+                                        && let Some(pp) = &mut self.popup.open
                                     {
                                         pp.sel = i;
                                     }
                                     if resp.gained_focus()
-                                        && let Some(pp) = &mut self.popup
+                                        && let Some(pp) = &mut self.popup.open
                                     {
                                         pp.sel = i;
                                     }
@@ -954,7 +970,7 @@ impl ShelfApp {
 
         if let Some(rect) = side {
             self.popup_side_panel(ui, ctx, rect, selected.as_ref(), &st);
-            if self.popup.is_none() {
+            if self.popup.open.is_none() {
                 return; // used, or handed over to the full window
             }
         }
@@ -976,7 +992,7 @@ impl ShelfApp {
             // The list ends with room for the strip, and the selection moves above it.
             let covered = (out.rect.height() - footer.map_or(0.0, |f| f.height())).max(0.0);
             if crate::shell::set_strip_reserve(ctx, covered)
-                && let Some(pp) = &mut self.popup
+                && let Some(pp) = &mut self.popup.open
             {
                 pp.reveal_sel = true;
             }
@@ -1013,7 +1029,7 @@ impl ShelfApp {
             }
             Some(Ask::AllShortcuts) => {
                 self.tab = crate::app::Tab::Settings;
-                self.settings_section = crate::settings_ui::Section::Shortcuts;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
                 self.show_full(ctx);
                 return;
             }
@@ -1027,179 +1043,6 @@ impl ShelfApp {
             && let Some(e) = entries.into_iter().nth(i)
         {
             self.popup_pick(ctx, e, how);
-        }
-    }
-
-    /// The header row (spec §6.7): the search field (its placeholder names the scope), History /
-    /// Snippets as two icon segments (Tab switches), Preview (⌃Space) and Window.
-    fn popup_header(
-        &mut self,
-        ui: &mut egui::Ui,
-        tab: PopupTab,
-        folder: Option<&str>,
-        preview_on: bool,
-        ask: &mut Option<Ask>,
-    ) {
-        let w = ui.available_width();
-        // Two 32-point segments in their track, two icon buttons, 8 apart.
-        let tools = (2.0 + 32.0 + 2.0 + 32.0 + 2.0) + GAP + tok::CONTROL_H + GAP + tok::CONTROL_H;
-        ui.allocate_ui_with_layout(
-            vec2(w, tok::CONTROL_H),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                let hint = search_hint(tab, folder);
-                let focus = self.popup.as_ref().is_some_and(|p| p.focus_search);
-                if let Some(pp) = &mut self.popup {
-                    let r = widgets::search_field_with_id(
-                        ui,
-                        &mut pp.search,
-                        &hint,
-                        None,
-                        (w - tools - GAP).max(120.0),
-                        Some(popup_search_id()),
-                    );
-                    if focus {
-                        r.request_focus();
-                        pp.focus_search = false;
-                    }
-                    if r.changed() {
-                        pp.sel = 0;
-                    }
-                }
-                let mut chosen = tab;
-                if widgets::segmented_icons(
-                    ui,
-                    &mut chosen,
-                    &[
-                        (PopupTab::History, Icon::History, "History"),
-                        (PopupTab::Snippets, Icon::Snippet, "Snippets"),
-                    ],
-                ) && let Some(pp) = &mut self.popup
-                {
-                    pp.tab = chosen;
-                    pp.folder = None;
-                    pp.sel = 0;
-                    pp.focus_search = true;
-                }
-                let tip = if cfg!(target_os = "macos") {
-                    crate::i18n::t("Preview (⌃Space)")
-                } else {
-                    crate::i18n::t("Preview (Ctrl+Space)")
-                };
-                if widgets::icon_button_with(ui, Icon::Panel, "Preview", preview_on, false)
-                    .hint("⌃", "Space")
-                    .on_hover_text(tip)
-                    .clicked()
-                {
-                    *ask = Some(Ask::Preview);
-                }
-                if widgets::icon_button(ui, Icon::Window, "Open the full ClipCraft window")
-                    .clicked()
-                {
-                    *ask = Some(Ask::Window);
-                }
-            },
-        );
-    }
-
-    /// With the search field switched off (`05-04`): what was typed, as a chip that clears it.
-    fn popup_filter_chip(&mut self, ui: &mut egui::Ui, query: &str) {
-        let pal = th::pal(ui.ctx());
-        let mut clear = false;
-        ui.allocate_ui_with_layout(
-            vec2(ui.available_width(), tok::CONTROL_H),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                ui.label(
-                    RichText::new(crate::i18n::t("Filter"))
-                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
-                        .color(pal.text_secondary),
-                );
-                let font = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
-                let g = ui
-                    .painter()
-                    .layout_no_wrap(query.to_string(), font, pal.text_primary);
-                let w = (8.0 + g.size().x + 6.0 + 12.0 + 8.0).min(ui.available_width());
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
-                let chip = rect.shrink2(vec2(0.0, 2.0));
-                let fill = if resp.hovered() {
-                    th::over(pal.hover, pal.selected)
-                } else {
-                    pal.hover
-                };
-                ui.painter()
-                    .rect_filled(chip, CornerRadius::same(tok::R_BADGE), fill);
-                let text_w = (chip.width() - 8.0 - 6.0 - 12.0 - 8.0).max(0.0);
-                th::text_elided(
-                    ui.painter(),
-                    pos2(chip.left() + 8.0, chip.center().y),
-                    Align2::LEFT_CENTER,
-                    query,
-                    th::font_at(ui.ctx(), Step::Body, Weight::Regular),
-                    pal.text_primary,
-                    text_w,
-                );
-                crate::icons::paint_at(
-                    ui.painter(),
-                    Icon::Close,
-                    pos2(chip.right() - 8.0 - 6.0, chip.center().y),
-                    12.0,
-                    pal.text_secondary,
-                );
-                th::accessible(
-                    ui,
-                    &resp,
-                    chip,
-                    tok::R_BADGE,
-                    egui::Role::Button,
-                    crate::i18n::t("Clear filter"),
-                    None,
-                );
-                clear = resp.clicked();
-            },
-        );
-        if clear && let Some(pp) = &mut self.popup {
-            pp.search.clear();
-            pp.sel = 0;
-        }
-    }
-
-    /// The empty and no-match states (`05-05`), centred in the list.
-    fn popup_empty(&mut self, ui: &mut egui::Ui, tab: PopupTab, query: &str, one_folder: bool) {
-        let t = crate::i18n::t;
-        let (icon, title, text) = match (query.trim().is_empty(), tab) {
-            (false, _) => (Icon::Search, t("No matches"), ""),
-            (true, PopupTab::History) => (
-                Icon::History,
-                t("Nothing copied yet"),
-                t("Copy anything in any app and it shows up here."),
-            ),
-            (true, PopupTab::Snippets) => {
-                let title = if one_folder {
-                    t("No snippets in this folder")
-                } else {
-                    t("No snippets here yet")
-                };
-                (
-                    Icon::Snippet,
-                    title,
-                    t("Make them on the Snippets screen of the full window."),
-                )
-            }
-        };
-        ui.add_space(((ui.available_height() - 120.0) / 2.0).max(16.0));
-        let mut clear = false;
-        widgets::empty_state(ui, icon, title, text, |ui| {
-            if !query.trim().is_empty() {
-                clear = widgets::button(ui, Kind::Secondary, "Clear search").clicked();
-            }
-        });
-        if clear && let Some(pp) = &mut self.popup {
-            pp.search.clear();
-            pp.sel = 0;
-            pp.focus_search = true;
         }
     }
 
@@ -1223,18 +1066,20 @@ impl ShelfApp {
     ) -> egui::Response {
         let pal = th::pal(ctx);
         let num = i + 1;
-        let one_folder = self.popup.as_ref().is_some_and(|p| p.folder.is_some());
+        let one_folder = self.popup.open.as_ref().is_some_and(|p| p.folder.is_some());
         let (title, spoken, tile, badge, time, pinned, temporary, masked, described, hidden) =
             match e {
                 Entry::Clip(c) => {
-                    let revealed = self.reveal.contains_key(&c.id);
-                    let title = crate::views::list_title(c, st, revealed, &self.secret_names);
-                    let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
+                    let revealed = self.history.reveal.contains_key(&c.id);
+                    let title = crate::views::list_title(c, st, revealed, &self.secrets.names);
+                    let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
                     let tile = match &c.data {
-                        ClipData::Image { .. } => match self.texture_for(ctx, c.id) {
-                            Some(tex) => TileFill::Picture(tex),
-                            None => TileFill::Icon(Icon::Image, TileKind::Neutral),
-                        },
+                        ClipData::Image { .. } => {
+                            match self.media.texture(ctx, &self.store, c.id) {
+                                Some(tex) => TileFill::Picture(tex),
+                                None => TileFill::Icon(Icon::Image, TileKind::Neutral),
+                            }
+                        }
                         ClipData::Secret { .. } => TileFill::Icon(Icon::Lock, TileKind::Secret),
                         ClipData::Text(_) => match crate::detail::text_tile(c) {
                             Tile::Swatch(col) if st.popup_color_swatch => TileFill::Swatch(col),
@@ -1278,7 +1123,7 @@ impl ShelfApp {
                     } else {
                         Icon::Snippet
                     };
-                    let tile = match (*image, self.texture_for(ctx, *id)) {
+                    let tile = match (*image, self.media.texture(ctx, &self.store, *id)) {
                         (true, Some(tex)) => TileFill::Picture(tex),
                         (true, None) => TileFill::Icon(Icon::Image, TileKind::Neutral),
                         _ => TileFill::Icon(icon, TileKind::Neutral),
@@ -1351,7 +1196,10 @@ impl ShelfApp {
         if let Entry::Clip(c) = e
             && st.popup_app_icons
             && c.secret_id().is_none()
-            && let Some(tex) = c.source.as_ref().and_then(|a| self.app_icon(ctx, &a.path))
+            && let Some(tex) = c
+                .source
+                .as_ref()
+                .and_then(|a| self.media.app_icon(ctx, &a.path))
         {
             let r =
                 Rect::from_center_size(tile_rect.right_bottom() - vec2(3.0, 3.0), vec2(12.0, 12.0));
@@ -1378,7 +1226,8 @@ impl ShelfApp {
         let left = left.max(tile_rect.right() + 8.0);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
         let q = self
-            .search_cache
+            .queries
+            .cache
             .get(if hidden { "" } else { query }, st.search_mode);
         let job = highlighted(
             &title,
@@ -1503,7 +1352,7 @@ impl ShelfApp {
                     });
             });
         // "Open in Secrets" and "Save to Secrets…" belong to the full window.
-        if self.popup.is_some() && (self.tab != tab || (!dialog && self.dialog_open())) {
+        if self.popup.open.is_some() && (self.tab != tab || (!dialog && self.dialog_open())) {
             self.show_full(ctx);
         }
     }
@@ -1531,7 +1380,7 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         ui.spacing_mut().item_spacing.y = 12.0;
         let texture = if image {
-            self.texture_for(ctx, id)
+            self.media.texture(ctx, &self.store, id)
         } else {
             None
         };
@@ -1670,6 +1519,202 @@ impl ShelfApp {
     }
 }
 
+impl PopupState {
+    /// The empty and no-match states (`05-05`), centred in the list.
+    fn empty(&mut self, ui: &mut egui::Ui, tab: PopupTab, query: &str, one_folder: bool) {
+        let t = crate::i18n::t;
+        let (icon, title, text) = match (query.trim().is_empty(), tab) {
+            (false, _) => (Icon::Search, t("No matches"), ""),
+            (true, PopupTab::History) => (
+                Icon::History,
+                t("Nothing copied yet"),
+                t("Copy anything in any app and it shows up here."),
+            ),
+            (true, PopupTab::Snippets) => {
+                let title = if one_folder {
+                    t("No snippets in this folder")
+                } else {
+                    t("No snippets here yet")
+                };
+                (
+                    Icon::Snippet,
+                    title,
+                    t("Make them on the Snippets screen of the full window."),
+                )
+            }
+        };
+        ui.add_space(((ui.available_height() - 120.0) / 2.0).max(16.0));
+        let mut clear = false;
+        widgets::empty_state(ui, icon, title, text, |ui| {
+            if !query.trim().is_empty() {
+                clear = widgets::button(ui, Kind::Secondary, "Clear search").clicked();
+            }
+        });
+        if clear && let Some(pp) = &mut self.open {
+            pp.search.clear();
+            pp.sel = 0;
+            pp.focus_search = true;
+        }
+    }
+
+    /// With the search field switched off (`05-04`): what was typed, as a chip that clears it.
+    fn filter_chip(&mut self, ui: &mut egui::Ui, query: &str) {
+        let pal = th::pal(ui.ctx());
+        let mut clear = false;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), tok::CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                ui.label(
+                    RichText::new(crate::i18n::t("Filter"))
+                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                        .color(pal.text_secondary),
+                );
+                let font = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(query.to_string(), font, pal.text_primary);
+                let w = (8.0 + g.size().x + 6.0 + 12.0 + 8.0).min(ui.available_width());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
+                let chip = rect.shrink2(vec2(0.0, 2.0));
+                let fill = if resp.hovered() {
+                    th::over(pal.hover, pal.selected)
+                } else {
+                    pal.hover
+                };
+                ui.painter()
+                    .rect_filled(chip, CornerRadius::same(tok::R_BADGE), fill);
+                let text_w = (chip.width() - 8.0 - 6.0 - 12.0 - 8.0).max(0.0);
+                th::text_elided(
+                    ui.painter(),
+                    pos2(chip.left() + 8.0, chip.center().y),
+                    Align2::LEFT_CENTER,
+                    query,
+                    th::font_at(ui.ctx(), Step::Body, Weight::Regular),
+                    pal.text_primary,
+                    text_w,
+                );
+                crate::icons::paint_at(
+                    ui.painter(),
+                    Icon::Close,
+                    pos2(chip.right() - 8.0 - 6.0, chip.center().y),
+                    12.0,
+                    pal.text_secondary,
+                );
+                th::accessible(
+                    ui,
+                    &resp,
+                    chip,
+                    tok::R_BADGE,
+                    egui::Role::Button,
+                    crate::i18n::t("Clear filter"),
+                    None,
+                );
+                clear = resp.clicked();
+            },
+        );
+        if clear && let Some(pp) = &mut self.open {
+            pp.search.clear();
+            pp.sel = 0;
+        }
+    }
+
+    /// The header row (spec §6.7): the search field (its placeholder names the scope), History /
+    /// Snippets as two icon segments (Tab switches), Preview (⌃Space) and Window.
+    fn header(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab: PopupTab,
+        folder: Option<&str>,
+        preview_on: bool,
+        ask: &mut Option<Ask>,
+    ) {
+        let w = ui.available_width();
+        // Two 32-point segments in their track, two icon buttons, 8 apart.
+        let tools = (2.0 + 32.0 + 2.0 + 32.0 + 2.0) + GAP + tok::CONTROL_H + GAP + tok::CONTROL_H;
+        ui.allocate_ui_with_layout(
+            vec2(w, tok::CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                let hint = search_hint(tab, folder);
+                let focus = self.open.as_ref().is_some_and(|p| p.focus_search);
+                if let Some(pp) = &mut self.open {
+                    let r = widgets::search_field_with_id(
+                        ui,
+                        &mut pp.search,
+                        &hint,
+                        None,
+                        (w - tools - GAP).max(120.0),
+                        Some(popup_search_id()),
+                    );
+                    if focus {
+                        r.request_focus();
+                        pp.focus_search = false;
+                    }
+                    if r.changed() {
+                        pp.sel = 0;
+                    }
+                }
+                let mut chosen = tab;
+                if widgets::segmented_icons(
+                    ui,
+                    &mut chosen,
+                    &[
+                        (PopupTab::History, Icon::History, "History"),
+                        (PopupTab::Snippets, Icon::Snippet, "Snippets"),
+                    ],
+                ) && let Some(pp) = &mut self.open
+                {
+                    pp.tab = chosen;
+                    pp.folder = None;
+                    pp.sel = 0;
+                    pp.focus_search = true;
+                }
+                let tip = if cfg!(target_os = "macos") {
+                    crate::i18n::t("Preview (⌃Space)")
+                } else {
+                    crate::i18n::t("Preview (Ctrl+Space)")
+                };
+                if widgets::icon_button_with(ui, Icon::Panel, "Preview", preview_on, false)
+                    .hint("⌃", "Space")
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    *ask = Some(Ask::Preview);
+                }
+                if widgets::icon_button(ui, Icon::Window, "Open the full ClipCraft window")
+                    .clicked()
+                {
+                    *ask = Some(Ask::Window);
+                }
+            },
+        );
+    }
+
+    /// Make room for the side panel, or take it away. The panel is on the right, as in the full
+    /// window (#33), so the window grows to the right and the list stays under the pointer;
+    /// only near the right edge of the screen does it move left (never off that screen), and
+    /// back when the panel closes.
+    fn resize_side(&mut self, ctx: &egui::Context, on: bool) {
+        let size = popup_size(on);
+        let screen = platform::screen_under_cursor(ctx.pixels_per_point());
+        if let (Some(r), Some(pp)) = (ctx.input(|i| i.viewport().outer_rect), self.open.as_mut()) {
+            let dx = if on {
+                side_shift(r, screen)
+            } else {
+                -pp.side_shift
+            };
+            pp.side_shift = if on { dx } else { 0.0 };
+            if dx != 0.0 {
+                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(r.min.x + dx, r.min.y)));
+            }
+        }
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+    }
+}
+
 /// What a row's tile shows.
 enum TileFill {
     Icon(Icon, TileKind),
@@ -1795,7 +1840,7 @@ mod tests {
 
     #[test]
     fn clear_history_keys_are_not_taken_for_delete() {
-        let (mods, key) = crate::app::clear_keys();
+        let (mods, key) = crate::keys::clear_keys();
         let (k, _) = keys_for("", key, mods);
         assert!(k.clear && !k.delete);
     }
@@ -2003,7 +2048,7 @@ mod tests {
             let mut out = ctx.run_ui(input, |ui| {
                 crate::theme::track_hold(&c);
                 app.undo_keys(&c);
-                if app.popup.is_some() {
+                if app.popup.open.is_some() {
                     app.popup_ui(ui, &c);
                 }
             });
@@ -2042,7 +2087,7 @@ mod tests {
         }
 
         fn sel(app: &ShelfApp) -> usize {
-            app.popup.as_ref().unwrap().sel
+            app.popup.open.as_ref().unwrap().sel
         }
 
         /// Where the first unpinned plain-text item is in the pop-up's list.
@@ -2091,12 +2136,12 @@ mod tests {
                 "↓ leaves the focus in the search field"
             );
             frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
-            assert_eq!(app.popup.as_ref().unwrap().tab, PopupTab::Snippets);
+            assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Snippets);
             frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
-            assert_eq!(app.popup.as_ref().unwrap().tab, PopupTab::History);
+            assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
 
             let (at, id) = first_text(&app);
-            app.popup.as_mut().unwrap().sel = at;
+            app.popup.open.as_mut().unwrap().sel = at;
             frame(&ctx, &mut app, 1.4, vec![press(Key::P, Modifiers::COMMAND)]);
             assert!(
                 app.store
@@ -2112,12 +2157,12 @@ mod tests {
                 .iter()
                 .position(|e| matches!(e, Entry::Clip(c) if c.id == id))
                 .unwrap();
-            app.popup.as_mut().unwrap().sel = at;
+            app.popup.open.as_mut().unwrap().sel = at;
 
             // With text in the search box ⌘⌫ edits the text (#60).
             frame(&ctx, &mut app, 1.55, vec![egui::Event::Text("e".into())]);
             assert_eq!(
-                app.popup.as_ref().unwrap().search,
+                app.popup.open.as_ref().unwrap().search,
                 "e",
                 "typing goes into the search field"
             );
@@ -2126,7 +2171,7 @@ mod tests {
                 .iter()
                 .position(|e| matches!(e, Entry::Clip(c) if c.id == id))
                 .unwrap();
-            app.popup.as_mut().unwrap().sel = at;
+            app.popup.open.as_mut().unwrap().sel = at;
             frame(
                 &ctx,
                 &mut app,
@@ -2135,19 +2180,19 @@ mod tests {
             );
             assert!(has_clip(&app, id), "⌘⌫ deleted an item while typing");
             assert_ne!(
-                app.popup.as_ref().unwrap().search,
+                app.popup.open.as_ref().unwrap().search,
                 "e",
                 "⌘⌫ never reached the search box"
             );
 
             // From the empty box it deletes, and ⌘Z brings it back (undo from the pop-up).
-            app.popup.as_mut().unwrap().search.clear();
+            app.popup.open.as_mut().unwrap().search.clear();
             let at = app
                 .popup_entries()
                 .iter()
                 .position(|e| matches!(e, Entry::Clip(c) if c.id == id))
                 .unwrap();
-            app.popup.as_mut().unwrap().sel = at;
+            app.popup.open.as_mut().unwrap().sel = at;
             frame(
                 &ctx,
                 &mut app,
@@ -2159,14 +2204,14 @@ mod tests {
             assert!(has_clip(&app, id), "⌘Z brings it back");
 
             // Escape: first the search, then the pop-up.
-            app.popup.as_mut().unwrap().search = "zz".into();
+            app.popup.open.as_mut().unwrap().search = "zz".into();
             frame(
                 &ctx,
                 &mut app,
                 1.9,
                 vec![press(Key::Escape, Modifiers::NONE)],
             );
-            assert_eq!(app.popup.as_ref().map(|p| p.search.as_str()), Some(""));
+            assert_eq!(app.popup.open.as_ref().map(|p| p.search.as_str()), Some(""));
             frame(
                 &ctx,
                 &mut app,
@@ -2174,7 +2219,7 @@ mod tests {
                 vec![press(Key::Escape, Modifiers::NONE)],
             );
             assert!(
-                app.popup.is_none(),
+                app.popup.open.is_none(),
                 "Escape on an empty search closes the pop-up"
             );
         }
@@ -2187,10 +2232,13 @@ mod tests {
             let mut app = opened(&ctx, PopupTab::History);
             let secrets = app.store.lock_or_recover().secrets.len();
             let (at, _) = first_text(&app);
-            app.popup.as_mut().unwrap().sel = at;
+            app.popup.open.as_mut().unwrap().sel = at;
             frame(&ctx, &mut app, 1.1, vec![press(Key::S, Modifiers::COMMAND)]);
-            assert!(app.popup.is_none(), "the dialog belongs to the full window");
-            assert!(app.secret_dialog.is_some(), "⌘S opens the Save dialog");
+            assert!(
+                app.popup.open.is_none(),
+                "the dialog belongs to the full window"
+            );
+            assert!(app.secrets.dialog.is_some(), "⌘S opens the Save dialog");
             assert_eq!(
                 app.store.lock_or_recover().secrets.len(),
                 secrets,
@@ -2205,7 +2253,7 @@ mod tests {
                 vec![press(Key::Enter, Modifiers::NONE)],
             );
             assert!(
-                app.popup.is_none(),
+                app.popup.open.is_none(),
                 "Enter uses the item and closes the pop-up"
             );
         }
@@ -2231,7 +2279,7 @@ mod tests {
                     })
                     .expect("a snippet with a word only in its text")
             };
-            app.popup.as_mut().unwrap().search = word.clone();
+            app.popup.open.as_mut().unwrap().search = word.clone();
             assert!(
                 app.popup_entries()
                     .iter()
@@ -2248,7 +2296,7 @@ mod tests {
                 .map(|f| (f.id, f.name.clone(), f.snippets.len()))
                 .unwrap();
             let mut app = app_on_folder(&ctx, folder.0);
-            let pp = app.popup.as_ref().unwrap();
+            let pp = app.popup.open.as_ref().unwrap();
             assert_eq!((pp.tab, pp.folder), (PopupTab::Snippets, Some(folder.0)));
             assert_eq!(
                 app.popup_entries().len(),
@@ -2261,7 +2309,7 @@ mod tests {
             );
             // Tab goes to History and back to that folder.
             frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
-            assert_eq!(app.popup.as_ref().unwrap().tab, PopupTab::History);
+            assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
             frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
             assert_eq!(app.popup_entries().len(), folder.2, "back on the folder");
         }
@@ -2279,13 +2327,13 @@ mod tests {
         fn popup_rows_are_named_and_secrets_never_spoken() {
             let ctx = crate::theme::a11y_check::context();
             let mut app = opened(&ctx, PopupTab::History);
-            app.popup.as_mut().unwrap().preview = true;
+            app.popup.open.as_mut().unwrap().preview = true;
             let secret_at = app
                 .popup_entries()
                 .iter()
                 .position(|e| matches!(e, Entry::Clip(c) if c.secret_id().is_some()))
                 .unwrap();
-            app.popup.as_mut().unwrap().sel = secret_at;
+            app.popup.open.as_mut().unwrap().sel = secret_at;
             let nodes = frame(&ctx, &mut app, 1.1, vec![]);
             let st = app.store.lock_or_recover().settings.clone();
             let names: std::collections::HashMap<u64, String> = app
@@ -2402,8 +2450,8 @@ mod tests {
                 "a taller picture row among the others: {heights:?}"
             );
             // Hold ⌘ past the delay: the strip shows and the selected row moves above it.
-            app.popup.as_mut().unwrap().sel = n - 1;
-            app.popup.as_mut().unwrap().reveal_sel = true;
+            app.popup.open.as_mut().unwrap().sel = n - 1;
+            app.popup.open.as_mut().unwrap().reveal_sel = true;
             let mut nodes = Vec::new();
             let until = t + 1.5;
             while t < until {

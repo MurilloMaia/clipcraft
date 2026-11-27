@@ -57,7 +57,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
             (sc("⌘", ","), t("Settings")),
             (sc("⌥⌘", "P"), t("Pause or resume saving")),
-            (crate::app::clear_keys_label(), t("Clear history…")),
+            (clear_keys_label(), t("Clear history…")),
             (sc("⌘", "Q"), t("Quit ClipCraft")),
         ],
         KeyScreen::History => vec![
@@ -112,7 +112,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "S"), t("Save to Secrets…")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌃", "Space"), t("Preview panel")),
-            (crate::app::clear_keys_label(), t("Clear history…")),
+            (clear_keys_label(), t("Clear history…")),
             (sc("⌘", ","), t("Settings")),
             ("esc".to_string(), t("Close")),
         ],
@@ -324,20 +324,16 @@ pub fn enter_for_list(ctx: &egui::Context) -> bool {
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
-pub fn take_list_keys(
-    ctx: &egui::Context,
-    search_id: Option<egui::Id>,
-    search: &str,
-) -> crate::app::ListKeys {
+pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> ListKeys {
     let text_focused = ctx.text_edit_focused();
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     if text_focused && !search_focused {
-        return crate::app::ListKeys::default();
+        return ListKeys::default();
     }
-    let delete = crate::app::list_may_take_edit_keys(text_focused, search_focused, search);
+    let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
     let keys = ctx.input_mut(|i| {
-        let mut k = crate::app::ListKeys {
+        let mut k = ListKeys {
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
@@ -382,6 +378,65 @@ pub fn keep_focus(ctx: &egui::Context) {
     ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
 }
 
+/// Keys pressed for list navigation this frame.
+#[derive(Default)]
+pub struct ListKeys {
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+    pub enter: bool,
+    /// ⌘/Ctrl+Enter: copy without pasting.
+    pub copy_only: bool,
+    /// ⌘/Ctrl+1–9.
+    pub quick: Option<usize>,
+    /// ⌘N new item, ⇧⌘N new folder, ⌘⌫ delete, ⌘I show, ⌘P pin.
+    pub new: bool,
+    pub new_folder: bool,
+    pub delete: bool,
+    pub show: bool,
+    pub pin: bool,
+}
+
+/// Move a selection one step through `ids` (clamped at the ends).
+pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
+    if ids.is_empty() {
+        return None;
+    }
+    let pos = current.and_then(|c| ids.iter().position(|x| *x == c));
+    let next = match pos {
+        None => 0,
+        Some(p) => (p as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize,
+    };
+    Some(ids[next])
+}
+
+/// The keys for "Clear history…" inside the window and the pop-up: ⌥⌘⌫ on a Mac. Elsewhere
+/// Ctrl+Shift+Delete, because Ctrl+Alt+Backspace ends the whole session on X11 setups where the
+/// server's "zap" option is on (and the X server takes it before any app sees it).
+pub fn clear_keys() -> (Modifiers, Key) {
+    if cfg!(target_os = "macos") {
+        (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
+    } else {
+        (Modifiers::SHIFT | Modifiers::COMMAND, Key::Delete)
+    }
+}
+
+/// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
+pub fn clear_keys_label() -> String {
+    if cfg!(target_os = "macos") {
+        crate::theme::sc("⌥⌘", "⌫")
+    } else {
+        crate::theme::sc("⇧⌘", "Delete")
+    }
+}
+
+/// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a
+/// text field: those keys edit text there. The search box with nothing in it is the exception,
+/// since it holds the focus whenever History is open and there is no text to edit.
+pub fn list_may_take_edit_keys(text_focused: bool, search_focused: bool, search: &str) -> bool {
+    !text_focused || (search_focused && search.is_empty())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,9 +462,9 @@ mod tests {
         search: &mut String,
         other: &mut String,
         focus_search: bool,
-    ) -> crate::app::ListKeys {
+    ) -> ListKeys {
         let id = egui::Id::unique("test-list-search");
-        let mut keys = crate::app::ListKeys::default();
+        let mut keys = ListKeys::default();
         let mut out = ctx.run_ui(input, |ui| {
             keys = take_list_keys(ui.ctx(), Some(id), search);
             let s = ui.add(egui::TextEdit::singleline(search).id(id));
@@ -585,7 +640,7 @@ mod tests {
     #[test]
     fn without_a_text_field_every_key_goes_to_the_list() {
         let ctx = egui::Context::default();
-        let mut k = crate::app::ListKeys::default();
+        let mut k = ListKeys::default();
         let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| {
             k = take_list_keys(ui.ctx(), None, "");
         });
@@ -687,5 +742,40 @@ mod tests {
         let h = strip_body_height(n, 600.0, 100.0);
         assert!(h <= 100.0 && h % STRIP_ROW_H == 0.0);
         assert_eq!(strip_body_height(n, 600.0, 10.0), 2.0 * STRIP_ROW_H);
+    }
+
+    #[test]
+    fn edit_keys_go_to_the_list_only_when_nothing_is_being_typed() {
+        assert!(list_may_take_edit_keys(false, false, ""));
+        assert!(list_may_take_edit_keys(true, true, ""));
+        assert!(!list_may_take_edit_keys(true, true, "abc"));
+        // Another field (a picture's name, say) is being edited.
+        assert!(!list_may_take_edit_keys(true, false, ""));
+    }
+
+    #[test]
+    fn clear_history_keys_avoid_the_x11_session_killer() {
+        let (m, k) = clear_keys();
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                (m, k),
+                (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
+            );
+            assert_eq!(clear_keys_label(), "⌥⌘⌫");
+        } else {
+            // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
+            assert!(!(m.alt && m.command && k == Key::Backspace));
+            assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
+        }
+    }
+    #[test]
+    fn arrow_steps_stay_in_the_list() {
+        let ids = [10, 20, 30];
+        assert_eq!(step(&ids, None, 1), Some(10));
+        assert_eq!(step(&ids, Some(10), 1), Some(20));
+        assert_eq!(step(&ids, Some(30), 1), Some(30));
+        assert_eq!(step(&ids, Some(10), -1), Some(10));
+        assert_eq!(step(&ids, Some(99), -1), Some(10));
+        assert_eq!(step(&[], Some(1), 1), None);
     }
 }
