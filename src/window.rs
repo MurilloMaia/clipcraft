@@ -104,7 +104,7 @@ impl ShelfApp {
                         Action::Settings => Tab::Settings,
                         _ => Tab::History,
                     };
-                    self.focus_search = true;
+                    self.history.focus_search = true;
                     self.show_full(ctx);
                 }
                 // Both open Settings → About, where the answer shows (never a pop-up).

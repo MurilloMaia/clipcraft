@@ -513,7 +513,7 @@ impl ShelfApp {
         let t = crate::i18n::t;
         let pal = th::pal(ctx);
         ui.spacing_mut().item_spacing.y = 12.0;
-        let revealed = self.reveal.contains_key(&c.id);
+        let revealed = self.history.reveal.contains_key(&c.id);
         let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
         let texture = if c.is_image() {
             self.texture_for(ctx, c.id)
@@ -821,7 +821,7 @@ impl ShelfApp {
                         {
                             self.toggle_reveal(ctx, c.id);
                         }
-                        if let Some(&shown_at) = self.reveal.get(&c.id) {
+                        if let Some(&shown_at) = self.history.reveal.get(&c.id) {
                             crate::views::reveal_ring(ui, shown_at);
                         }
                     });

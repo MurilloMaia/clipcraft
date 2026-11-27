@@ -87,7 +87,7 @@ impl ShelfApp {
             .as_deref()
             .and_then(Filter::from_name)
         {
-            self.filter = f;
+            self.history.filter = f;
         }
     }
 
@@ -109,7 +109,7 @@ impl ShelfApp {
         // "tray icon couldn't be created" banner.
         if self.screenshot.is_some() {
             if let Some(q) = crate::hooks::var("CLIPCRAFT_SEARCH") {
-                self.search = q;
+                self.history.search = q;
             }
             match crate::hooks::var("CLIPCRAFT_BANNER").as_deref() {
                 Some("shortcuts") => {
@@ -146,7 +146,7 @@ impl ShelfApp {
         // For check pictures: start on the first item shown as code.
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_SELECT_CODE") {
             if let Some(c) = s.clips.iter().find(|c| c.lang.is_some()) {
-                self.selected = Some(c.id);
+                self.history.selected = Some(c.id);
             }
             if let Some(sn) = s
                 .folders
@@ -178,7 +178,7 @@ impl ShelfApp {
             _ => false,
         });
         if let Some(c) = found {
-            self.selected = Some(c.id);
+            self.history.selected = Some(c.id);
         }
     }
 
@@ -212,7 +212,7 @@ impl ShelfApp {
                         confirm: String::new(),
                     });
                 }
-                Some("secret") => match self.selected {
+                Some("secret") => match self.history.selected {
                     Some(id)
                         if self
                             .store

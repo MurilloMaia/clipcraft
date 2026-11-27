@@ -1107,7 +1107,7 @@ impl ShelfApp {
     fn nav_sel(&self) -> NavSel {
         NavSel {
             tab: self.tab,
-            filter: self.filter,
+            filter: self.history.filter,
             snip_all: self.snip_all,
             sel_folder: self.sel_folder,
             section: self.settings_section,
@@ -1119,16 +1119,16 @@ impl ShelfApp {
         let mut sel = self.nav_sel();
         let fx = sel.apply(target);
         self.tab = sel.tab;
-        self.filter = sel.filter;
+        self.history.filter = sel.filter;
         self.snip_all = sel.snip_all;
         self.sel_folder = sel.sel_folder;
         self.settings_section = sel.section;
         if fx.focus_search {
-            self.focus_search = true;
+            self.history.focus_search = true;
         }
         if fx.reset_selection {
             match target {
-                NavTarget::Filter(_) => self.selected = None,
+                NavTarget::Filter(_) => self.history.selected = None,
                 _ => self.sel_snippet = None,
             }
         }
@@ -1161,7 +1161,7 @@ impl ShelfApp {
             .collect();
         NavModel {
             tab: self.tab,
-            filter: self.filter,
+            filter: self.history.filter,
             filter_counts,
             folders,
             all_hotkey: s.settings.hotkey_snippets.clone(),

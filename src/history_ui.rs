@@ -12,6 +12,38 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, RichText, Sense, pos2, vec2,
 };
 
+/// The History screen's state.
+pub(crate) struct HistoryState {
+    /// The search box's text.
+    pub(crate) search: String,
+    /// The filter chosen in the sidebar.
+    pub(crate) filter: Filter,
+    /// The selected item, shown in the detail panel.
+    pub(crate) selected: Option<u64>,
+    /// The items the list shows this frame, in its order (what the arrow keys walk through).
+    pub(crate) visible: Vec<u64>,
+    /// Hidden items shown for now, and when each was shown (masked again after `REVEAL_SECS`).
+    pub(crate) reveal: std::collections::HashMap<u64, f64>,
+    /// Give the search box the keyboard focus on the next frame.
+    pub(crate) focus_search: bool,
+    /// Row that was just copied, and when (for the copy flash).
+    pub(crate) flash: Option<(u64, f64)>,
+}
+
+impl Default for HistoryState {
+    fn default() -> Self {
+        Self {
+            search: String::new(),
+            filter: Filter::All,
+            selected: None,
+            visible: Vec::new(),
+            reveal: std::collections::HashMap::new(),
+            focus_search: true,
+            flash: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Filter {
     All,
@@ -301,7 +333,7 @@ fn row_icon_button(
 
 impl ShelfApp {
     fn matching(&self, c: &Clip, query: &str) -> bool {
-        self.filter.matches(c) && self.query_match(c, query)
+        self.history.filter.matches(c) && self.query_match(c, query)
     }
 
     /// Does the item match the search text? (Private items match only by kind, secrets by name.)
@@ -340,13 +372,13 @@ impl ShelfApp {
         };
         if alt && alt_on {
             self.delete_clip(ctx, id);
-            self.selected = None;
+            self.history.selected = None;
             return true;
         }
         if shift && shift_on {
             self.use_clip(ctx, id, true);
             self.delete_clip(ctx, id);
-            self.selected = None;
+            self.history.selected = None;
             return true;
         }
         false
@@ -361,7 +393,7 @@ impl ShelfApp {
                 i.consume_key(Modifiers::COMMAND, Key::E),
             )
         });
-        if let Some(id) = self.selected {
+        if let Some(id) = self.history.selected {
             if k_format {
                 self.format_clip(ctx, id);
             }
@@ -371,7 +403,7 @@ impl ShelfApp {
         }
         // Delete and ⌘⌫ are left to the search box while there is text in it (or to any other
         // text field being edited), so fixing a typo never deletes an item.
-        let del = take_delete_keys(ctx, history_search_id(), &self.search);
+        let del = take_delete_keys(ctx, history_search_id(), &self.history.search);
         let enter_ok = crate::keys::enter_for_list(ctx);
         let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
             (
@@ -395,7 +427,7 @@ impl ShelfApp {
                 i.consume_key(Modifiers::COMMAND, Key::Enter),
             )
         });
-        if let Some(id) = self.selected {
+        if let Some(id) = self.history.selected {
             let secret = self
                 .store
                 .lock_or_recover()
@@ -433,7 +465,7 @@ impl ShelfApp {
                 i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
-        if let Some(id) = self.selected
+        if let Some(id) = self.history.selected
             && (alt_enter || shift_enter)
             && self.modified_use(ctx, id, alt_enter, shift_enter)
         {
@@ -446,20 +478,21 @@ impl ShelfApp {
             }
         }
         let pos = self
+            .history
             .selected
-            .and_then(|s| self.visible.iter().position(|v| *v == s));
-        if down && !self.visible.is_empty() {
+            .and_then(|s| self.history.visible.iter().position(|v| *v == s));
+        if down && !self.history.visible.is_empty() {
             let p = pos
-                .map(|p| (p + 1).min(self.visible.len() - 1))
+                .map(|p| (p + 1).min(self.history.visible.len() - 1))
                 .unwrap_or(0);
-            self.selected = Some(self.visible[p]);
+            self.history.selected = Some(self.history.visible[p]);
         }
-        if up && !self.visible.is_empty() {
+        if up && !self.history.visible.is_empty() {
             let p = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
-            self.selected = Some(self.visible[p]);
+            self.history.selected = Some(self.history.visible[p]);
         }
         if enter {
-            use_sel = self.selected;
+            use_sel = self.history.selected;
         }
         let digits = [
             Key::Num1,
@@ -474,31 +507,32 @@ impl ShelfApp {
         ];
         for (n, k) in digits.iter().enumerate() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, *k)) {
-                use_sel = self.visible.get(n).copied();
+                use_sel = self.history.visible.get(n).copied();
             }
         }
         if let Some(id) = use_sel {
             self.pick(ctx, Pick::Clip(id), How::Use);
         }
-        if del && let Some(id) = self.selected {
+        if del && let Some(id) = self.history.selected {
             let next = pos.and_then(|p| {
-                self.visible
+                self.history
+                    .visible
                     .get(p + 1)
-                    .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
+                    .or_else(|| p.checked_sub(1).and_then(|q| self.history.visible.get(q)))
                     .copied()
             });
             self.delete_clip(ctx, id);
-            self.selected = next;
+            self.history.selected = next;
         }
-        if pin && let Some(id) = self.selected {
+        if pin && let Some(id) = self.history.selected {
             self.toggle_pin(id);
         }
         if find {
-            self.focus_search = true;
+            self.history.focus_search = true;
         }
         if esc {
-            if !self.search.is_empty() {
-                self.search.clear();
+            if !self.history.search.is_empty() {
+                self.history.search.clear();
             } else if self.screenshot.is_none() {
                 self.hide_window(ctx);
             }
@@ -518,21 +552,21 @@ impl ShelfApp {
                 s.paused,
             )
         };
-        if let Some(sel) = self.selected
+        if let Some(sel) = self.history.selected
             && !clips.iter().any(|c| c.id == sel)
         {
-            self.selected = None;
+            self.history.selected = None;
         }
         // What the list shows, pinned items first (as `visible`, which the keys walk).
-        let query = self.search.trim().to_string();
+        let query = self.history.search.trim().to_string();
         let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
         let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
         let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();
         let mut order: Vec<u64> = pinned.iter().map(|c| c.id).collect();
         order.extend(rest.iter().map(|c| c.id));
-        self.visible = order;
-        if self.selected.is_none() {
-            self.selected = rest.first().or(pinned.first()).map(|c| c.id);
+        self.history.visible = order;
+        if self.history.selected.is_none() {
+            self.history.selected = rest.first().or(pinned.first()).map(|c| c.id);
         }
 
         // The detail panel's place first (panels go before the list), its content after the
@@ -581,7 +615,7 @@ impl ShelfApp {
                     })
                     .inner;
                 if changed {
-                    self.selected = None;
+                    self.history.selected = None;
                     // The list above was filtered with the text from before this key.
                     ctx.request_repaint();
                 }
@@ -607,7 +641,7 @@ impl ShelfApp {
                 }
 
                 let mut clicked: Option<(u64, Option<How>)> = None;
-                let rows = history_rows(&self.visible, pinned.len());
+                let rows = history_rows(&self.history.visible, pinned.len());
                 // Same order as `visible` (pinned, then the rest), so row number n is
                 // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
                 let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
@@ -620,7 +654,7 @@ impl ShelfApp {
                     .map(|r| list_row_height(*r, false, density))
                     .collect();
                 let reveal = if std::mem::take(&mut self.scroll_to_sel) {
-                    self.selected.and_then(|sel| {
+                    self.history.selected.and_then(|sel| {
                         rows.iter()
                             .position(|r| matches!(r, ListRow::Item { id, .. } if *id == sel))
                     })
@@ -649,7 +683,7 @@ impl ShelfApp {
                     }
                 });
                 if let Some((id, how)) = clicked {
-                    self.selected = Some(id);
+                    self.history.selected = Some(id);
                     let m = ctx.input(|i| i.modifiers);
                     // Alt-click deletes and Shift-double-click pastes and deletes (when on);
                     // the right-click menu does just what it says.
@@ -667,6 +701,7 @@ impl ShelfApp {
 
         if let Some(rect) = detail {
             let sel = self
+                .history
                 .selected
                 .and_then(|id| clips.iter().find(|c| c.id == id).cloned());
             crate::detail::contents(ui, rect, "preview", |ui| match sel {
@@ -700,7 +735,7 @@ impl ShelfApp {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 crate::icons::show(ui, crate::icons::Icon::Search, 16.0, pal.text_tertiary);
-                let trail = if self.search.is_empty() {
+                let trail = if self.history.search.is_empty() {
                     ui.painter()
                         .layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary)
                         .size()
@@ -710,7 +745,7 @@ impl ShelfApp {
                     24.0 + 8.0
                 };
                 let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
+                    egui::TextEdit::singleline(&mut self.history.search)
                         .id(id)
                         .frame(egui::Frame::NONE)
                         .min_size(vec2(0.0, tok::CONTROL_H))
@@ -719,7 +754,7 @@ impl ShelfApp {
                         .desired_width((ui.available_width() - trail).max(40.0))
                         .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
                 );
-                if self.search.is_empty() {
+                if self.history.search.is_empty() {
                     ui.label(
                         RichText::new(&key)
                             .font(caption.clone())
@@ -755,12 +790,12 @@ impl ShelfApp {
         if th::shows_focus(&r) {
             th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
         }
-        if self.focus_search {
+        if self.history.focus_search {
             r.request_focus();
-            self.focus_search = false;
+            self.history.focus_search = false;
         }
         if cleared {
-            self.search.clear();
+            self.history.search.clear();
             r.request_focus();
         }
         r.changed() || cleared
@@ -905,7 +940,7 @@ impl ShelfApp {
             });
             return;
         }
-        let kind = (self.filter != Filter::All).then(|| t(self.filter.label()));
+        let kind = (self.history.filter != Filter::All).then(|| t(self.history.filter.label()));
         let text = match (query.is_empty(), kind) {
             (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
             (false, None) => tf("Nothing matches “{}”", &[&query]),
@@ -915,21 +950,21 @@ impl ShelfApp {
         let (mut clear, mut all) = (false, false);
         empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
             // One action: leave the filter, or else empty the search.
-            if self.filter != Filter::All {
+            if self.history.filter != Filter::All {
                 all = button(ui, Kind::Secondary, "Show all").clicked();
             } else if !query.is_empty() {
                 clear = button(ui, Kind::Secondary, "Clear search").clicked();
             }
         });
         if clear {
-            self.search.clear();
-            self.focus_search = true;
+            self.history.search.clear();
+            self.history.focus_search = true;
         }
         if all {
-            self.filter = Filter::All;
+            self.history.filter = Filter::All;
         }
         if clear || all {
-            self.selected = None;
+            self.history.selected = None;
         }
     }
 
@@ -951,7 +986,7 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let id = egui::Id::unique(("row", c.id));
         // (`virtual_list` scrolls the selected row into view, drawn or not.)
-        let selected = self.selected == Some(c.id);
+        let selected = self.history.selected == Some(c.id);
         let h = item_height(c.is_image(), th::density(ctx));
         let rect = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), h));
         // The whole row counts, also while the pointer is on its pin or bin button; from the
@@ -965,7 +1000,7 @@ impl ShelfApp {
         });
         let buttons = over || keyboard;
 
-        let revealed = self.reveal.contains_key(&c.id);
+        let revealed = self.history.reveal.contains_key(&c.id);
         let title = crate::views::list_title(c, st, revealed, &self.secret_names);
         let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
         let tile = match &c.data {
@@ -1019,7 +1054,7 @@ impl ShelfApp {
             );
         }
         // Copy flash: the row lights up and settles.
-        if let Some((fid, t0)) = self.flash {
+        if let Some((fid, t0)) = self.history.flash {
             let k = (ctx.input(|i| i.time) - t0) as f32 / 0.35;
             if fid == c.id && k < 1.0 {
                 painter.rect_filled(
@@ -1085,7 +1120,7 @@ impl ShelfApp {
 
         crate::keys::note_row_focus(ctx, &resp);
         if resp.gained_focus() {
-            self.selected = Some(c.id);
+            self.history.selected = Some(c.id);
         }
 
         let mut out = None;
@@ -1138,12 +1173,13 @@ impl ShelfApp {
     /// Delete a History item (undo is offered); when it was selected, the next one is.
     /// (Same as ⌘⌫ on the selected item.)
     pub(crate) fn delete_from_list(&mut self, ctx: &egui::Context, id: u64) {
-        if self.selected == Some(id) {
-            let pos = self.visible.iter().position(|v| *v == id);
-            self.selected = pos.and_then(|p| {
-                self.visible
+        if self.history.selected == Some(id) {
+            let pos = self.history.visible.iter().position(|v| *v == id);
+            self.history.selected = pos.and_then(|p| {
+                self.history
+                    .visible
                     .get(p + 1)
-                    .or_else(|| p.checked_sub(1).and_then(|q| self.visible.get(q)))
+                    .or_else(|| p.checked_sub(1).and_then(|q| self.history.visible.get(q)))
                     .copied()
             });
         }
@@ -1153,8 +1189,8 @@ impl ShelfApp {
     /// Show or hide a hidden item's text in the preview.
     /// (Masked again after `REVEAL_SECS`.)
     pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
-        if self.reveal.remove(&id).is_none() {
-            self.reveal.insert(id, ctx.input(|i| i.time));
+        if self.history.reveal.remove(&id).is_none() {
+            self.history.reveal.insert(id, ctx.input(|i| i.time));
         }
     }
 

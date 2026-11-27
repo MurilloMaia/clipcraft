@@ -1227,7 +1227,7 @@ impl ShelfApp {
         let (title, spoken, tile, badge, time, pinned, temporary, masked, described, hidden) =
             match e {
                 Entry::Clip(c) => {
-                    let revealed = self.reveal.contains_key(&c.id);
+                    let revealed = self.history.reveal.contains_key(&c.id);
                     let title = crate::views::list_title(c, st, revealed, &self.secret_names);
                     let spoken = crate::views::spoken_title(c, st, revealed, &self.secret_names);
                     let tile = match &c.data {

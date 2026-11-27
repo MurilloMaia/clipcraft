@@ -10,7 +10,7 @@
 //! commands, saving, and the review-only `CLIPCRAFT_*` hooks read by [`ShelfApp::new`] for
 //! `--screenshot` runs.
 
-use crate::history_ui::{Filter, history_search_id};
+use crate::history_ui::history_search_id;
 use crate::hotkeys::Hotkeys;
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
@@ -149,12 +149,6 @@ pub struct ShelfApp {
     pub(crate) store: Arc<Mutex<Store>>,
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
-    pub(crate) search: String,
-    pub(crate) filter: Filter,
-    pub(crate) selected: Option<u64>,
-    pub(crate) visible: Vec<u64>,
-    /// Hidden items shown for now, and when each was shown (masked again after `REVEAL_SECS`).
-    pub(crate) reveal: HashMap<u64, f64>,
     pub(crate) textures: HashMap<u64, TextureHandle>,
     pub(crate) sel_folder: Option<u64>,
     pub(crate) sel_snippet: Option<u64>,
@@ -173,7 +167,6 @@ pub struct ShelfApp {
     pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
     pub(crate) toast: Option<crate::toast::Toast>,
-    pub(crate) focus_search: bool,
     /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
     /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
@@ -195,8 +188,6 @@ pub struct ShelfApp {
     pub(crate) secret_dialog: Option<crate::secrets_ui::SecretDraft>,
     pub(crate) confirm_delete_secret: Option<u64>,
     pub(crate) paste_blocked: bool,
-    /// Row that was just copied, and when (for the copy flash).
-    pub(crate) flash: Option<(u64, f64)>,
     /// The selection moved with the keyboard: scroll it into view this frame.
     pub(crate) scroll_to_sel: bool,
     /// The "Choose apps" window for the Exclude list, when open.
@@ -265,6 +256,8 @@ pub struct ShelfApp {
     pub(crate) unreadable_note: bool,
     /// The store's `save_error` has been shown in a toast (once per run of failed saves).
     pub(crate) save_error_shown: bool,
+    /// The History screen's state.
+    pub(crate) history: crate::history_ui::HistoryState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -341,11 +334,6 @@ impl ShelfApp {
             store: store.clone(),
             clipboard: None,
             tab: Tab::History,
-            search: String::new(),
-            filter: Filter::All,
-            selected: None,
-            visible: Vec::new(),
-            reveal: HashMap::new(),
             textures: HashMap::new(),
             sel_folder: None,
             sel_snippet: None,
@@ -363,7 +351,6 @@ impl ShelfApp {
             shot_requested: false,
             last_save: 0.0,
             toast: None,
-            focus_search: true,
             applied_theme: None,
             confirm_clear: false,
             confirm_set_aside: None,
@@ -380,7 +367,6 @@ impl ShelfApp {
             secret_dialog: None,
             confirm_delete_secret: None,
             paste_blocked: false,
-            flash: None,
             scroll_to_sel: false,
             app_picker: None,
             app_icons: HashMap::new(),
@@ -419,6 +405,7 @@ impl ShelfApp {
             toast_column: None,
             unreadable_note: true,
             save_error_shown: false,
+            history: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -433,7 +420,7 @@ impl ShelfApp {
         app.state_hooks(&ctx);
         {
             let s = store.lock_or_recover();
-            app.selected = s.clips.first().map(|c| c.id);
+            app.history.selected = s.clips.first().map(|c| c.id);
             app.sel_folder = s.folders.first().map(|f| f.id);
             app.sel_snippet = s
                 .folders
@@ -523,7 +510,7 @@ impl ShelfApp {
     /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
     pub(crate) fn delete_clip(&mut self, ctx: &egui::Context, id: u64) {
         let taken = self.store.lock_or_recover().take_clip(id);
-        self.reveal.remove(&id);
+        self.history.reveal.remove(&id);
         if let Some(d) = taken {
             self.offer_undo(ctx, crate::undo::Deleted::Clip(d));
         }
@@ -576,7 +563,7 @@ impl ShelfApp {
                 let id = d.id();
                 let ok = self.store.lock_or_recover().restore_clip(d);
                 if ok {
-                    self.selected = Some(id);
+                    self.history.selected = Some(id);
                     self.scroll_to_sel = true;
                 }
                 ok
@@ -620,7 +607,7 @@ impl ShelfApp {
             ),
             (None, _) => (
                 ctx.memory(|m| m.has_focus(history_search_id())),
-                self.search.as_str(),
+                self.history.search.as_str(),
             ),
         };
         if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
@@ -654,12 +641,12 @@ impl ShelfApp {
     /// Mask every shown secret and hidden item again.
     pub(crate) fn mask_all(&mut self) {
         self.revealed_secret = None;
-        self.reveal.clear();
+        self.history.reveal.clear();
     }
 
     /// Mask what was shown once its time is up, or when the window loses the focus to another app.
     fn expire_reveals(&mut self, ctx: &egui::Context) {
-        if self.revealed_secret.is_none() && self.reveal.is_empty() {
+        if self.revealed_secret.is_none() && self.history.reveal.is_empty() {
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -670,9 +657,10 @@ impl ShelfApp {
         if self.revealed_secret.is_some() && reveal_over(self.secret_shown_at, now) {
             self.revealed_secret = None;
         }
-        self.reveal
+        self.history
+            .reveal
             .retain(|_, shown_at| !reveal_over(*shown_at, now));
-        if self.revealed_secret.is_some() || !self.reveal.is_empty() {
+        if self.revealed_secret.is_some() || !self.history.reveal.is_empty() {
             // Keep the countdown ring moving, and wake up to mask in time.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -692,7 +680,7 @@ impl ShelfApp {
 
     /// Put a history item back on the clipboard, and optionally paste it.
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
-        self.flash = Some((id, ctx.input(|i| i.time)));
+        self.history.flash = Some((id, ctx.input(|i| i.time)));
         let (data, img) = {
             let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
@@ -1193,7 +1181,7 @@ impl ShelfApp {
             settings,
         ) {
             self.tab = tab;
-            self.focus_search = true;
+            self.history.focus_search = true;
         }
         if (up || down) && self.tab == Tab::Settings {
             self.settings_section = self.settings_section.step(if up { -1 } else { 1 });

@@ -224,8 +224,8 @@ impl ShelfApp {
                 }
                 Some(HotAction::History) => {
                     self.tab = Tab::History;
-                    self.search.clear();
-                    self.selected = None;
+                    self.history.search.clear();
+                    self.history.selected = None;
                 }
                 Some(HotAction::Snippets) => self.tab = Tab::Snippets,
                 Some(HotAction::Secrets) => self.tab = Tab::Secrets,
@@ -236,7 +236,7 @@ impl ShelfApp {
                 }
                 None => continue,
             }
-            self.focus_search = true;
+            self.history.focus_search = true;
             self.show_full(ctx);
         }
     }
