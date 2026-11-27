@@ -1584,7 +1584,15 @@ impl ShelfApp {
         };
         let hotkey = (!sn.hotkey.is_empty()).then(|| crate::platform::pretty_hotkey(&sn.hotkey));
         let tag = sn.lang.map(super::code::Lang::tag);
-        let resp = w::list_row(
+        // Practice mode's sample snippets say so (docs/specs/tours.md §5.6).
+        let sample = self.is_sample(sn.id);
+        let tag = if sample { Some(t("Sample")) } else { tag };
+        let spoken = if sample {
+            tf("{}, sample", &[&title])
+        } else {
+            title.clone()
+        };
+        let resp = w::list_row_named(
             ui,
             &RowSpec {
                 index: Some(num),
@@ -1598,6 +1606,7 @@ impl ShelfApp {
                 temporary: false,
                 selected,
             },
+            &spoken,
         );
         let rect = resp.rect;
         let cy = rect.center().y;

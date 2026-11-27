@@ -89,7 +89,8 @@ pub(crate) struct Sandbox {
     /// the tray, an unrelated shortcut, the banner's Leave tour): where it can be resumed. The
     /// overlay keeps it at the current step (T2).
     pub(crate) progress: Progress,
-    /// The sample items' ids: they carry the Sample badge. Mirrored copies don't (§5.6).
+    /// The sample items' and sample snippets' ids: they carry the Sample badge. Mirrored copies
+    /// don't (§5.6).
     pub(crate) samples: HashSet<u64>,
     /// Practice id → the real id it was mirrored from (§4.4).
     pub(crate) mirrored: HashMap<u64, u64>,
@@ -134,7 +135,7 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
     let mut give = |id: u64, map: &mut HashMap<u64, u64>| {
         map.entry(id).or_insert_with(|| {
             let n = next;
-            next += 1;
+            next = next.saturating_add(1);
             n
         });
     };
@@ -171,9 +172,11 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
         .into_iter()
         .map(|(id, img)| (new(id), img))
         .collect();
+    // A hard check, like the data folder's in `enter_practice`: a practice store with the
+    // system's vault would write the person's Keychain.
     let rekeyed = s.vault.rekey(&map);
-    debug_assert!(rekeyed, "a practice store's vault is memory-only");
-    s.next_id = base + map.len() as u64;
+    assert!(rekeyed, "a practice store's vault is memory-only");
+    s.next_id = base.saturating_add(map.len() as u64);
     map
 }
 
@@ -181,7 +184,7 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
 /// sample secrets in a memory-only vault, and no data folder, so nothing in it is ever written.
 /// Its settings are a clone of `real`'s, with the four that act on the outside world or delete
 /// by age forced off. Every id is renumbered above `real`'s ([`PRACTICE_BASE`]). Returns it
-/// with the sample items' ids.
+/// with the sample items' and sample snippets' ids, which carry the Sample badge.
 pub(crate) fn tour_store(real: &Store) -> (Store, HashSet<u64>) {
     let mut s = crate::views::demo_store();
     s.settings = real.settings.clone();
@@ -203,9 +206,13 @@ pub(crate) fn tour_store(real: &Store) -> (Store, HashSet<u64>) {
                 };
         }
     }
-    renumber(&mut s, PRACTICE_BASE + largest_id(real));
+    renumber(&mut s, PRACTICE_BASE.saturating_add(largest_id(real)));
     s.dirty = false;
-    let samples = s.clips.iter().map(|c| c.id).collect();
+    let snippets = s
+        .folders
+        .iter()
+        .flat_map(|f| f.snippets.iter().map(|x| x.id));
+    let samples = s.clips.iter().map(|c| c.id).chain(snippets).collect();
     (s, samples)
 }
 
@@ -340,6 +347,62 @@ impl Sandbox {
     }
 }
 
+/// Drops egui's own clipboard output while practice mode is on (§4.3). A selectable label (a
+/// sample's text in the detail panel or the pop-up, a revealed sample secret) copies its
+/// selection with ⌘C / Ctrl+C through `PlatformOutput::commands`, which eframe then writes to
+/// the system clipboard, and the watcher would save it to the real history. egui's own label
+/// selection copies in its end-of-pass plugin, after `App::ui`, so the guard is a plugin too:
+/// `output_hook` runs on every pass's output just before the integration applies it.
+#[derive(Default)]
+pub(crate) struct CopyGuard {
+    /// Practice mode is on.
+    on: bool,
+    /// Practice mode was on at some point of this pass: left mid-pass (Leave tour), the copies
+    /// made earlier in the pass are still dropped.
+    this_pass: bool,
+}
+
+impl CopyGuard {
+    /// Turn the guard on or off for `ctx`, adding it the first time.
+    pub(crate) fn set(ctx: &egui::Context, on: bool) {
+        ctx.add_plugin(CopyGuard::default());
+        ctx.with_plugin(|g: &mut CopyGuard| {
+            g.on = on;
+            g.this_pass |= on;
+        });
+    }
+}
+
+/// Is this output command a write to the system clipboard (on X11 and Wayland, a settled
+/// selection goes to the PRIMARY selection)?
+pub(crate) fn writes_clipboard(c: &egui::OutputCommand) -> bool {
+    matches!(
+        c,
+        egui::OutputCommand::CopyText(_)
+            | egui::OutputCommand::CopyImage(_)
+            | egui::OutputCommand::TextSelectionSettled(_)
+    )
+}
+
+impl egui::Plugin for CopyGuard {
+    fn debug_name(&self) -> &'static str {
+        "practice-copy-guard"
+    }
+
+    fn on_begin_pass(&mut self, _ui: &mut egui::Ui) {
+        self.this_pass = self.on;
+    }
+
+    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        if self.on || self.this_pass {
+            output
+                .platform_output
+                .commands
+                .retain(|c| !writes_clipboard(c));
+        }
+    }
+}
+
 /// May this global shortcut act in practice mode, on the practice store? Only those a tour step
 /// can wait for: History and Snippets, which open the pop-up. Any other leaves the tour first
 /// (§4.3).
@@ -431,6 +494,7 @@ impl ShelfApp {
             ctx: ctx.clone(),
         });
         self.reset_item_state(ctx);
+        CopyGuard::set(ctx, true);
         ctx.send_viewport_cmd(ViewportCommand::Title(
             crate::i18n::t("ClipCraft — Practice").to_string(),
         ));
@@ -449,6 +513,7 @@ impl ShelfApp {
         };
         self.store = sandbox.real;
         self.reset_item_state(&ctx);
+        CopyGuard::set(&ctx, false);
         ctx.send_viewport_cmd(ViewportCommand::Title("ClipCraft".to_string()));
     }
 
@@ -550,9 +615,11 @@ impl ShelfApp {
         self.restore_full_layout(ctx);
     }
 
-    /// The practice banner at the top of the content, on every screen (§5.6), with Leave tour.
+    /// The practice banner at the top of the content, on every screen but Settings (§5.6), with
+    /// Leave tour. Settings shows its own ([`Self::practice_settings_banner`]) instead: one
+    /// banner, not two stacked.
     pub(crate) fn practice_banner(&mut self, ui: &mut egui::Ui) {
-        if !self.practising() {
+        if !self.practising() || self.tab == crate::app::Tab::Settings {
             return;
         }
         let mut leave = false;
@@ -586,7 +653,8 @@ impl ShelfApp {
         }
     }
 
-    /// Settings' own banner in practice mode (§4.3): it can't be changed, and why.
+    /// Settings' own banner in practice mode (§4.3), in place of the general one: it can't be
+    /// changed, and why.
     pub(crate) fn practice_settings_banner(&mut self, ui: &mut egui::Ui) {
         if !self.practising() {
             return;
@@ -1364,28 +1432,333 @@ mod tests {
             all.iter().any(|(_, n)| n == "Leave tour"),
             "the practice banner, with Leave tour"
         );
+        // Sample snippets too (#170), and the pop-up's rows.
+        app.tab = Tab::Snippets;
+        let mut all = Vec::new();
+        for _ in 0..2 {
+            all.extend(app_frame(&ctx, &mut app, vec2(1100.0, 680.0), Vec::new()).0);
+        }
+        assert!(
+            all.iter().any(|(_, n)| n.ends_with(", sample")),
+            "snippet rows are read as samples"
+        );
+        for tab in [
+            crate::popup::PopupTab::History,
+            crate::popup::PopupTab::Snippets,
+        ] {
+            app.open_popup(&ctx, tab);
+            let mut all = Vec::new();
+            for _ in 0..2 {
+                all.extend(app_frame(&ctx, &mut app, vec2(1100.0, 680.0), Vec::new()).0);
+            }
+            assert!(
+                all.iter().any(|(_, n)| n.ends_with(", sample")),
+                "the pop-up's {tab:?} rows are read as samples"
+            );
+            app.restore_full_layout(&ctx);
+        }
         app.tab = Tab::Settings;
         let mut all = Vec::new();
         for _ in 0..2 {
             all.extend(app_frame(&ctx, &mut app, vec2(1100.0, 680.0), Vec::new()).0);
         }
-        for text in [
-            "You're practising with sample items. Nothing here changes your real history.",
-            "You're practising, so settings can't be changed. Leave the tour to change them.",
-        ] {
-            assert!(
-                all.iter()
-                    .any(|(r, n)| *r == egui::accesskit::Role::Alert && n == text),
-                "the banner: {text}"
-            );
-        }
+        // One banner on Settings, its own: not the general one stacked over it.
+        let alerts: Vec<&str> = all
+            .iter()
+            .filter(|(r, _)| *r == egui::accesskit::Role::Alert)
+            .map(|(_, n)| n.as_str())
+            .collect();
+        assert!(
+            alerts.contains(
+                &"You're practising, so settings can't be changed. Leave the tour to change them."
+            ),
+            "{alerts:?}"
+        );
+        assert!(
+            !alerts.contains(
+                &"You're practising with sample items. Nothing here changes your real history."
+            ),
+            "only one practice banner on Settings: {alerts:?}"
+        );
+        assert_eq!(
+            all.iter().filter(|(_, n)| n == "Leave tour").count(),
+            2,
+            "one banner's Leave tour (each frame drawn twice)"
+        );
         let id = practice_ids(&app)[0];
         assert!(app.is_sample(id));
         app.leave_practice();
         assert!(!app.is_sample(id));
     }
 
+    /// What egui asked the integration to write to the system clipboard in `out` (eframe
+    /// writes these), and the texts it copied.
+    fn egui_clipboard_writes(out: &egui::FullOutput) -> (u32, Vec<String>) {
+        let cmds = &out.platform_output.commands;
+        let writes = cmds.iter().filter(|c| writes_clipboard(c)).count() as u32;
+        let copied = cmds
+            .iter()
+            .filter_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        (writes, copied)
+    }
+
+    /// A selectable label, as a sample's text in the detail panel or the pop-up and a revealed
+    /// secret are: drag across it to select it, then ⌘C / Ctrl+C. egui copies it itself, in its
+    /// end-of-pass plugin. Returns the clipboard writes egui asked for, and the texts.
+    fn copy_a_selected_label(ctx: &egui::Context, text: &str) -> (u32, Vec<String>) {
+        let size = vec2(600.0, 200.0);
+        let mut rect = egui::Rect::NOTHING;
+        let mut writes = 0;
+        let mut copied = Vec::new();
+        let mut run = |events: Vec<egui::Event>, rect: &mut egui::Rect| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                *rect = ui.add(egui::Label::new(text).selectable(true)).rect;
+            });
+            out.textures_delta.clear();
+            let (w, c) = egui_clipboard_writes(&out);
+            writes += w;
+            copied.extend(c);
+        };
+        run(Vec::new(), &mut rect);
+        let from = rect.left_center() + vec2(1.0, 0.0);
+        let to = rect.right_center() - vec2(1.0, 0.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(from)],
+            vec![button(from, true)],
+            vec![egui::Event::PointerMoved(to)],
+            vec![button(to, false)],
+            vec![egui::Event::Copy],
+            Vec::new(),
+        ] {
+            run(events, &mut rect);
+        }
+        (writes, copied)
+    }
+
+    /// #170: egui's own copy (a selected sample's text with ⌘C / Ctrl+C, or anything that
+    /// asks egui to copy) never reaches the system clipboard in practice mode, so the watcher
+    /// can't save a sample to the real history. Outside practice mode the same copies work.
+    #[test]
+    fn egui_copy_never_reaches_the_clipboard_in_practice() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let sample = "4111 1111 1111 1111";
+        for practising in [true, false, true] {
+            if practising {
+                app.enter_practice(&ctx, Some(&DELETE));
+            } else {
+                app.leave_practice();
+            }
+            let (label_writes, copied) = copy_a_selected_label(&ctx, sample);
+            // Anything that asks egui to copy during an app frame, a picture too.
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(1100.0, 680.0),
+                )),
+                ..Default::default()
+            };
+            let mut frame = eframe::Frame::_new_kittest();
+            let mut out = ctx.run_ui(input, |ui| {
+                eframe::App::ui(&mut app, ui, &mut frame);
+                ui.ctx().copy_text(sample.to_string());
+                ui.ctx()
+                    .copy_image(egui::ColorImage::new([1, 1], vec![egui::Color32::RED]));
+            });
+            out.textures_delta.clear();
+            let (frame_writes, _) = egui_clipboard_writes(&out);
+            let writes = app.clipboard.writes + label_writes + frame_writes;
+            if practising {
+                assert_eq!(writes, 0, "practice mode: no clipboard write at all");
+                assert!(copied.is_empty());
+            } else {
+                assert_eq!(copied, vec![sample.to_string()], "the label's copy works");
+                assert!(frame_writes >= 2, "and so do egui's other copies");
+            }
+        }
+        // Leave tour mid-pass: what was copied earlier in that pass is still dropped.
+        let input = egui::RawInput::default();
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.ctx().copy_text(sample.to_string());
+            app.leave_practice();
+        });
+        out.textures_delta.clear();
+        assert_eq!(egui_clipboard_writes(&out).0, 0);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.ctx().copy_text(sample.to_string());
+        });
+        out.textures_delta.clear();
+        assert_eq!(
+            egui_clipboard_writes(&out).0,
+            1,
+            "the next pass copies again"
+        );
+    }
+
     // ------------------------------------------------------------------ the source scan
+
+    /// The function a line opens, if it opens one: every `fn` form, with any visibility (`pub`,
+    /// `pub(crate)`, `pub(super)`, `pub(in …)`) and qualifiers (`const`, `async`, `unsafe`,
+    /// `extern "…"`, `default`). Returns its name and where the name ends in the line.
+    fn fn_header(line: &str) -> Option<(String, usize)> {
+        let mut t = line.trim_start();
+        loop {
+            if let Some(r) = t.strip_prefix("pub(") {
+                t = r.split_once(')')?.1.trim_start();
+            } else if let Some(r) = t.strip_prefix("extern ") {
+                t = r.trim_start();
+                if let Some(abi) = t.strip_prefix("\"") {
+                    t = abi.split_once("\"")?.1.trim_start();
+                }
+            } else if let Some(r) = ["pub ", "const ", "async ", "unsafe ", "default "]
+                .iter()
+                .find_map(|q| t.strip_prefix(q))
+            {
+                t = r.trim_start();
+            } else {
+                break;
+            }
+        }
+        let rest = t.strip_prefix("fn ")?.trim_start();
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            return None;
+        }
+        let end = line.len() - rest.len() + name.len();
+        Some((name, end))
+    }
+
+    // The bytes the splitter looks for, as numbers: as char literals, a quote or a brace would
+    // throw off `code_only`'s skipping of this test module, which skips strings but not chars.
+    const QUOTE: u8 = 0x22;
+    const BACKSLASH: u8 = 0x5c;
+    const OPEN: u8 = 0x7b;
+    const CLOSE: u8 = 0x7d;
+
+    /// Where a string literal is, carried from line to line.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Lit {
+        Code,
+        Str,
+        /// A raw string closed by `"` and this many `#`.
+        Raw(usize),
+    }
+
+    /// `code` (comments and char literals already blanked by `code_only`) one function at a
+    /// time: (name, body). Every `fn` form opens one, nested ones too: a nested function is
+    /// split out of the one around it, whose body goes on after it ends. Braces are counted
+    /// outside string literals; a function ends where its body's braces close, or at its `;` if
+    /// it has no body. Code outside any function is "(top)".
+    fn split_fns(code: &str) -> Vec<(String, String)> {
+        struct Open {
+            name: String,
+            /// The brace depth outside its body.
+            depth: usize,
+            started: bool,
+            body: String,
+        }
+        let top = |name: &str| Open {
+            name: name.to_string(),
+            depth: 0,
+            started: true,
+            body: String::new(),
+        };
+        let mut out = Vec::new();
+        let mut stack = vec![top("(top)")];
+        let mut depth = 0usize;
+        let mut lit = Lit::Code;
+        for line in code.lines() {
+            if lit == Lit::Code
+                && let Some((name, _)) = fn_header(line)
+            {
+                stack.push(Open {
+                    name,
+                    depth,
+                    started: false,
+                    body: String::new(),
+                });
+            }
+            if let Some(open) = stack.last_mut() {
+                open.body.push_str(line);
+                open.body.push('\n');
+            }
+            let b = line.as_bytes();
+            let mut i = 0;
+            while i < b.len() {
+                let c = b[i];
+                match lit {
+                    Lit::Str => match c {
+                        BACKSLASH => i += 1,
+                        QUOTE => lit = Lit::Code,
+                        _ => {}
+                    },
+                    Lit::Raw(h) => {
+                        if c == QUOTE
+                            && b[i + 1..].iter().take(h).filter(|x| **x == b'#').count() == h
+                        {
+                            lit = Lit::Code;
+                            i += h;
+                        }
+                    }
+                    Lit::Code => match c {
+                        QUOTE => {
+                            let hashes = b[..i].iter().rev().take_while(|x| **x == b'#').count();
+                            let raw = i > hashes && b[i - hashes - 1] == b'r';
+                            lit = if raw { Lit::Raw(hashes) } else { Lit::Str };
+                        }
+                        OPEN => {
+                            if let Some(o) = stack.last_mut()
+                                && !o.started
+                                && depth == o.depth
+                            {
+                                o.started = true;
+                            }
+                            depth += 1;
+                        }
+                        CLOSE => {
+                            depth = depth.saturating_sub(1);
+                            if stack.len() > 1
+                                && stack.last().is_some_and(|o| o.started && depth == o.depth)
+                                && let Some(o) = stack.pop()
+                            {
+                                out.push((o.name, o.body));
+                            }
+                        }
+                        b';' => {
+                            if stack.len() > 1
+                                && stack.last().is_some_and(|o| !o.started && depth == o.depth)
+                                && let Some(o) = stack.pop()
+                            {
+                                out.push((o.name, o.body));
+                            }
+                        }
+                        _ => {}
+                    },
+                }
+                i += 1;
+            }
+        }
+        out.extend(stack.into_iter().map(|o| (o.name, o.body)));
+        out
+    }
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
     fn functions() -> Vec<(String, String, String)> {
@@ -1399,137 +1772,338 @@ mod tests {
             let file = p.file_name().unwrap().to_string_lossy().to_string();
             // Without comments and `#[cfg(test)]` items.
             let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&p).unwrap());
-            let mut name = String::from("(top)");
-            let mut body = String::new();
-            for line in code.lines() {
-                let t = line.trim_start();
-                let header = ["fn ", "pub fn ", "pub(crate) fn ", "const fn "]
-                    .iter()
-                    .find_map(|h| t.strip_prefix(h));
-                if let Some(rest) = header {
-                    out.push((
-                        file.clone(),
-                        std::mem::take(&mut name),
-                        std::mem::take(&mut body),
-                    ));
-                    name = rest
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .next()
-                        .unwrap_or("")
-                        .to_string();
-                }
-                body.push_str(line);
-                body.push('\n');
-            }
-            out.push((file, name, body));
+            out.extend(
+                split_fns(&code)
+                    .into_iter()
+                    .map(|(name, body)| (file.clone(), name, body)),
+            );
         }
         out
     }
 
-    /// The functions that must check `practising()` themselves (§4.3, §9.3).
-    const GUARDED: &[(&str, &str)] = &[
-        ("app.rs", "pick"),
-        ("app.rs", "set_clipboard_text"),
-        ("app.rs", "set_clipboard_image"),
+    /// The functions that must check `practising()` themselves (§4.3, §9.3), with how many
+    /// calls that reach outside the window each makes. Each such call must come after a
+    /// `practising()` check in the function, and a new one changes the count: look at it, make
+    /// sure the guard covers it, and update the count.
+    const GUARDED: &[(&str, &str, usize)] = &[
+        ("app.rs", "pick", 0),
+        ("app.rs", "set_clipboard_text", 1),
+        ("app.rs", "set_clipboard_image", 1),
         // Its clipboard branch.
-        ("app.rs", "clear_history"),
+        ("app.rs", "clear_history", 1),
         // The paste key press.
-        ("app.rs", "after_use"),
-        ("app.rs", "before_quit"),
-        ("onboarding.rs", "factory_reset"),
-        ("onboarding.rs", "reset_ui"),
-        ("onboarding.rs", "clipy_block"),
-        ("views.rs", "ask_set_history_aside"),
-        ("snippets_ui.rs", "import_snippets"),
-        ("snippets_ui.rs", "export_snippets"),
+        ("app.rs", "after_use", 1),
+        ("app.rs", "before_quit", 0),
+        ("onboarding.rs", "factory_reset", 2),
+        ("onboarding.rs", "reset_ui", 3),
+        ("onboarding.rs", "clipy_block", 1),
+        ("views.rs", "ask_set_history_aside", 0),
+        ("snippets_ui.rs", "import_snippets", 1),
+        ("snippets_ui.rs", "export_snippets", 1),
         // Export history…
-        ("settings_ui.rs", "privacy"),
+        ("settings_ui.rs", "privacy", 1),
         // Start ClipCraft when I log in.
-        ("settings_ui.rs", "general"),
+        ("settings_ui.rs", "general", 1),
         // Read-only in practice mode.
-        ("settings_ui.rs", "settings_tab"),
-        ("app_picker.rs", "app_picker_ui"),
-        ("hotkeys.rs", "handle_global_hotkeys"),
-        ("window.rs", "handle_tray"),
+        ("settings_ui.rs", "settings_tab", 0),
+        ("app_picker.rs", "app_picker_ui", 0),
+        ("hotkeys.rs", "handle_global_hotkeys", 0),
+        ("window.rs", "handle_tray", 0),
     ];
 
-    /// Places that may make those calls without a check of their own, and why.
-    const ALLOWED: &[(&str, &str, &str)] = &[
-        ("app.rs", "use_clip", "reached only through `pick`"),
-        ("app.rs", "use_secret", "reached only through `pick`"),
-        ("app.rs", "use_snippet_id", "reached only through `pick`"),
-        ("app.rs", "use_snippet", "reached only through `pick`"),
+    /// Places that may make those calls without a check of their own, how many they make, and
+    /// why.
+    const ALLOWED: &[(&str, &str, usize, &str)] = &[
+        ("app.rs", "use_clip", 2, "reached only through `pick`"),
+        ("app.rs", "use_secret", 1, "reached only through `pick`"),
+        ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
+        ("app.rs", "use_snippet", 1, "reached only through `pick`"),
         (
             "about_ui.rs",
             "about",
-            "Settings → About: read-only in practice mode",
+            1,
+            "Settings → About opens a web page: no data, no clipboard",
+        ),
+        (
+            "about_ui.rs",
+            "about_updates",
+            1,
+            "Settings → About opens the release page: no data, no clipboard",
+        ),
+        (
+            "platform.rs",
+            "open_url",
+            1,
+            "the browser call itself; every caller is scanned",
+        ),
+        (
+            "platform.rs",
+            "open_paste_permission_settings",
+            1,
+            "opens the system's settings to allow pasting: no data, no clipboard",
         ),
         (
             "platform.rs",
             "pick_apps",
+            1,
             "only from the Exclude apps window (app_picker_ui)",
         ),
         (
             "monitor.rs",
             "pass",
+            1,
             "the watcher: the real store only, never a practice item",
+        ),
+        (
+            "practice.rs",
+            "writes_clipboard",
+            3,
+            "the copy guard's own test of egui's clipboard output",
+        ),
+        (
+            "save.rs",
+            "run",
+            1,
+            "the save thread writes a store's data folder; a practice store has none \
+             (asserted in enter_practice)",
+        ),
+        (
+            "save.rs",
+            "write_atomic",
+            2,
+            "the save thread writes a store's data folder; a practice store has none",
+        ),
+        (
+            "secrets.rs",
+            "(top)",
+            1,
+            "`keyring::Error` in the error type: no call",
+        ),
+        (
+            "secrets.rs",
+            "entry",
+            2,
+            "`Vault::System` only; a practice store's vault is memory-only (asserted in renumber)",
+        ),
+        (
+            "secrets.rs",
+            "set",
+            1,
+            "`Vault::System` only; a practice store's vault is memory-only (asserted in renumber)",
+        ),
+        (
+            "secrets.rs",
+            "get",
+            1,
+            "`Vault::System` only; a practice store's vault is memory-only (asserted in renumber)",
+        ),
+        (
+            "secrets.rs",
+            "delete",
+            2,
+            "`Vault::System` only; a practice store's vault is memory-only (asserted in renumber)",
+        ),
+        (
+            "secrets.rs",
+            "write_private",
+            4,
+            "the fingerprint key in the real data folder; a practice store has none",
+        ),
+        (
+            "settings_ui.rs",
+            "export_history",
+            1,
+            "only from Export history… in `privacy`, after its file dialog",
+        ),
+        (
+            "snippets_ui.rs",
+            "export_to",
+            1,
+            "only from `export_snippets`, after its file dialog",
+        ),
+        (
+            "store.rs",
+            "load_history",
+            1,
+            "loading the real data folder; a practice store is never loaded from one",
+        ),
+        (
+            "store.rs",
+            "read_or_set_aside",
+            1,
+            "loading the real data folder; a practice store is never loaded from one",
+        ),
+        (
+            "store.rs",
+            "set_history_aside",
+            2,
+            "only from `ask_set_history_aside`, which refuses in practice mode",
         ),
     ];
 
-    /// The calls that reach outside the window: the clipboard, the paste key, file dialogs,
-    /// the login item and Restore factory settings.
+    /// The calls that reach outside the window: the clipboard (also egui's own copy output),
+    /// the paste key, file dialogs and file writes, the browser, the system vault, the login
+    /// item and Restore factory settings.
     const OUTSIDE: &[&str] = &[
         "set_clipboard_text(",
         "set_clipboard_image(",
-        "cb.clear()",
         ".set_image(",
         ".set_text(",
-        "rfd::FileDialog::new()",
+        "copy_text(",
+        "copy_image(",
+        "OutputCommand::CopyText",
+        "OutputCommand::CopyImage",
+        "OutputCommand::TextSelectionSettled",
+        "paste_into_front_app(",
+        "FileDialog::new(",
+        "fs::write(",
+        "File::create(",
+        "OpenOptions::new(",
+        "fs::rename(",
+        "fs::copy(",
+        "fs::remove_file(",
+        "fs::remove_dir",
+        "open_url(",
+        "OpenUrl",
+        "keyring::",
+        ".set_password(",
+        ".get_password(",
+        ".delete_credential(",
         "set_launch_at_login(",
         "factory_reset(",
-        "paste_into_front_app(",
     ];
 
-    /// §9.3: every guarded function still checks `practising()`, and every call that reaches
-    /// outside the window sits in one of them, or in a place listed with its reason.
-    #[test]
-    fn guarded_calls_stay_guarded() {
-        let fns = functions();
-        for (file, name) in GUARDED {
-            let body: String = fns
+    /// `.clear()` on a clipboard handle: a receiver named `cb` or `…_cb`, `clipboard` or
+    /// `…_clipboard`, or `self.clipboard.system` (not `clipboard_wipes`, a list).
+    fn clears_a_clipboard(line: &str) -> Option<usize> {
+        let mut from = 0;
+        while let Some(at) = line[from..].find(".clear()").map(|x| x + from) {
+            let receiver: String = line[..at]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let last = receiver.rsplit('.').next().unwrap_or("");
+            let handle = last == "cb"
+                || last.ends_with("_cb")
+                || last == "clipboard"
+                || last.ends_with("_clipboard")
+                || (last == "system" && receiver.contains("clipboard"));
+            if handle {
+                return Some(at);
+            }
+            from = at + 1;
+        }
+        None
+    }
+
+    /// Every call in `body` that reaches outside the window: (byte offset in `body`, call).
+    /// The function's own name on its first line isn't a call.
+    fn outside_calls(body: &str) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for (n, line) in body.split_inclusive('\n').enumerate() {
+            let skip = if n == 0 {
+                fn_header(line).map_or(0, |(_, end)| end)
+            } else {
+                0
+            };
+            let rest = &line[skip..];
+            for call in OUTSIDE {
+                let mut from = 0;
+                while let Some(i) = rest[from..].find(call).map(|x| x + from) {
+                    out.push((at + skip + i, call.to_string()));
+                    from = i + call.len();
+                }
+            }
+            if let Some(i) = clears_a_clipboard(rest) {
+                out.push((at + skip + i, "clipboard .clear()".to_string()));
+            }
+            at += line.len();
+        }
+        out.sort();
+        out
+    }
+
+    /// The scan of `fns` against `guarded` and `allowed`: every problem found.
+    fn scan(
+        fns: &[(String, String, String)],
+        guarded: &[(&str, &str, usize)],
+        allowed: &[(&str, &str, usize, &str)],
+    ) -> Vec<String> {
+        let mut bad = Vec::new();
+        let body_of = |file: &str, name: &str| -> Option<String> {
+            let parts: Vec<&str> = fns
                 .iter()
                 .filter(|(f, n, _)| f == file && n == name)
                 .map(|(_, _, b)| b.as_str())
                 .collect();
-            assert!(!body.is_empty(), "{file}: no function {name}");
-            assert!(
-                body.contains("practising()"),
-                "{file}: {name} lost its practice-mode guard"
-            );
-        }
-        // No stale entry: each allowed place still makes such a call.
-        for (file, name, why) in ALLOWED {
-            let calls = fns.iter().any(|(f, n, b)| {
-                f == file
-                    && n == name
-                    && b.lines()
-                        .filter(|l| !l.contains("fn "))
-                        .any(|l| OUTSIDE.iter().any(|c| l.contains(c)))
-            });
-            assert!(calls, "{file}: {name} ({why}) makes no such call any more");
-        }
-        let mut bad = Vec::new();
-        for (file, name, body) in &fns {
-            let guarded = GUARDED.contains(&(file.as_str(), name.as_str()));
-            let allowed = ALLOWED.iter().any(|(f, n, _)| f == file && n == name);
-            for line in body.lines().filter(|l| !l.contains("fn ")) {
-                for call in OUTSIDE {
-                    if line.contains(call) && !guarded && !allowed {
-                        bad.push(format!("{file}: {name} calls {call}"));
-                    }
+            (!parts.is_empty()).then(|| parts.concat())
+        };
+        for (file, name, count) in guarded {
+            let Some(body) = body_of(file, name) else {
+                bad.push(format!("{file}: no function {name}"));
+                continue;
+            };
+            let Some(guard) = body.find("practising()") else {
+                bad.push(format!("{file}: {name} lost its practice-mode guard"));
+                continue;
+            };
+            let calls = outside_calls(&body);
+            for (at, call) in &calls {
+                if *at < guard {
+                    bad.push(format!(
+                        "{file}: {name} calls {call} before its practice-mode guard"
+                    ));
                 }
             }
+            if calls.len() != *count {
+                let list: Vec<&str> = calls.iter().map(|(_, c)| c.as_str()).collect();
+                bad.push(format!(
+                    "{file}: {name} makes {} such calls, not {count} ({}): guard each new one \
+                     and update the count",
+                    calls.len(),
+                    list.join(", ")
+                ));
+            }
         }
+        for (file, name, count, why) in allowed {
+            let n = body_of(file, name).map_or(0, |b| outside_calls(&b).len());
+            if n == 0 {
+                bad.push(format!(
+                    "{file}: {name} ({why}) makes no such call any more"
+                ));
+            } else if n != *count {
+                bad.push(format!(
+                    "{file}: {name} ({why}) makes {n} such calls, not {count}"
+                ));
+            }
+        }
+        for (file, name, body) in fns {
+            let listed = guarded.iter().any(|(f, n, _)| f == file && n == name)
+                || allowed.iter().any(|(f, n, _, _)| f == file && n == name);
+            if listed {
+                continue;
+            }
+            for (_, call) in outside_calls(body) {
+                bad.push(format!("{file}: {name} calls {call}"));
+            }
+        }
+        bad.sort();
+        bad.dedup();
+        bad
+    }
+
+    /// §9.3: every guarded function still checks `practising()`, before each call it makes that
+    /// reaches outside the window and with no new such call, and every such call sits in one of
+    /// them, or in a place listed with its reason.
+    #[test]
+    fn guarded_calls_stay_guarded() {
+        let fns = functions();
+        let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
         let only_pick = ["use_clip", "use_secret", "use_snippet_id", "use_snippet"];
         for (file, name, body) in &fns {
@@ -1546,5 +2120,140 @@ mod tests {
              list them with a reason):\n{}",
             bad.join("\n")
         );
+    }
+
+    /// Fake source for the scan's own tests: a guarded function with its one guarded call,
+    /// and every `fn` form.
+    const FIXTURE: &str = r##"
+impl ShelfApp {
+    pub(crate) fn settings_tab(&mut self, ui: &mut egui::Ui) {
+        let practising = self.practising();
+        if !practising && ui.button("Start at login").clicked() {
+            crate::platform::set_launch_at_login(true);
+        }
+        let label = "a CLOSE in a string OPEN";
+        let raw = r#"CLOSE and "OPEN"#;
+        let _ = (label, raw);
+    }
+    pub(super) async fn helper() -> bool {
+        true
+    }
+    unsafe extern "C" fn callback() {}
+    const fn limit() -> u32 {
+        fn nested() {}
+        3
+    }
+}
+"##;
+
+    /// `FIXTURE` with real braces in its strings (written as words here, so the stripping of
+    /// this test module in `code_only`, which counts braces in strings too, isn't thrown off).
+    fn fixture() -> String {
+        FIXTURE.replace("CLOSE", "}").replace("OPEN", "{")
+    }
+
+    /// `code` split as the scan does, as file "fixture.rs".
+    fn fixture_fns(code: &str) -> Vec<(String, String, String)> {
+        split_fns(&crate::i18n::coverage::code_only(code))
+            .into_iter()
+            .map(|(n, b)| ("fixture.rs".to_string(), n, b))
+            .collect()
+    }
+
+    /// `FIXTURE` with `extra` added as the last line of `settings_tab`.
+    fn fixture_with(extra: &str) -> Vec<(String, String, String)> {
+        let code = fixture().replace(
+            "        let _ = (label, raw);\n",
+            &format!("        let _ = (label, raw);\n        {extra}\n"),
+        );
+        fixture_fns(&code)
+    }
+
+    const FIXTURE_GUARDED: &[(&str, &str, usize)] = &[("fixture.rs", "settings_tab", 1)];
+
+    /// The splitter sees every `fn` form, nested ones too, and braces inside strings don't
+    /// end a function.
+    #[test]
+    fn the_scan_splits_every_fn_form() {
+        let fns = fixture_with("");
+        let names: Vec<&str> = fns.iter().map(|(_, n, _)| n.as_str()).collect();
+        for name in ["settings_tab", "helper", "callback", "limit", "nested"] {
+            assert!(names.contains(&name), "{name} in {names:?}");
+        }
+        let body = |name: &str| {
+            fns.iter()
+                .find(|(_, n, _)| n == name)
+                .map(|(_, _, b)| b.clone())
+                .unwrap()
+        };
+        assert!(body("settings_tab").contains("let _ = (label, raw);"));
+        assert!(body("limit").contains('3'), "after the nested function");
+        assert!(!body("limit").contains("fn nested"));
+        assert!(!body("helper").contains("set_launch_at_login"));
+        assert!(
+            scan(&fns, FIXTURE_GUARDED, &[]).is_empty(),
+            "the clean fixture passes"
+        );
+    }
+
+    /// The negative fixtures: an unguarded call added inside a guarded function fails the
+    /// scan, and so does a call before the guard, or in a function of any other `fn` form.
+    #[test]
+    fn the_scan_catches_an_unguarded_call_in_a_guarded_function() {
+        for extra in [
+            "crate::platform::open_url(\"https://example.com\");",
+            "let _ = self.clipboard.system.as_mut().map(|cb| cb.clear());",
+            "std::fs::write(\"notes.txt\", \"x\").ok();",
+            "ui.ctx().copy_text(\"sample\".into());",
+            "keyring::Entry::new(\"ClipCraft\", \"1\").ok();",
+        ] {
+            let bad = scan(&fixture_with(extra), FIXTURE_GUARDED, &[]);
+            assert!(
+                bad.iter()
+                    .any(|b| b.contains("settings_tab makes 2 such calls")),
+                "{extra}: {bad:?}"
+            );
+        }
+        // Before the guard, even with the count right.
+        let code = fixture().replace(
+            "        let practising = self.practising();\n",
+            "        crate::platform::open_url(\"https://example.com\");\n        let practising = self.practising();\n",
+        );
+        let bad = scan(
+            &fixture_fns(&code),
+            &[("fixture.rs", "settings_tab", 2)],
+            &[],
+        );
+        assert!(
+            bad.iter()
+                .any(|b| b.contains("settings_tab calls open_url( before its practice-mode guard")),
+            "{bad:?}"
+        );
+        // In a `pub(super) async fn`, an `unsafe extern` one or a nested one.
+        for (from, to, name) in [
+            (
+                "        true\n",
+                "        let _ = std::fs::write(\"x\", \"y\");\n        true\n",
+                "helper",
+            ),
+            (
+                "fn callback() {}",
+                "fn callback() { let _ = self.cb.clear(); }",
+                "callback",
+            ),
+            (
+                "fn nested() {}",
+                "fn nested() { crate::platform::open_url(\"x\"); }",
+                "nested",
+            ),
+        ] {
+            let code = fixture().replace(from, to);
+            let bad = scan(&fixture_fns(&code), FIXTURE_GUARDED, &[]);
+            assert!(
+                bad.iter()
+                    .any(|b| b.starts_with(&format!("fixture.rs: {name} calls"))),
+                "{name}: {bad:?}"
+            );
+        }
     }
 }
