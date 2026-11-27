@@ -10,6 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-11-27
+
+This release finishes the new look from 0.6.3. Nothing needs to be set up again, and your
+history, snippets, secrets and settings are untouched.
+
+### Changed
+- **The new app icon on the About page.** Settings → About now shows the same icon as your
+  Dock, taskbar and menus, in place of the old drawn badge. It stays sharp on Retina screens
+  and at every Windows display scale. (#149)
+
 ## [0.6.3] - 2026-11-27
 
 This release gives ClipCraft a new look in your Dock, taskbar and menus. Nothing needs to be
