@@ -11,7 +11,7 @@
 //! `--screenshot` runs.
 
 use crate::history_ui::{Filter, history_search_id};
-use crate::hotkeys::{HotAction, Hotkeys};
+use crate::hotkeys::Hotkeys;
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
 use crate::shortcuts::RecKey;
@@ -29,9 +29,6 @@ pub enum Tab {
     Secrets,
     Settings,
 }
-
-/// The error the CLIPCRAFT_BANNER check pictures show.
-const SAMPLE_ERROR: &str = "sample error";
 
 /// A shown secret, or the text of a hidden item, is masked again after this many seconds.
 pub const REVEAL_SECS: f64 = 10.0;
@@ -333,47 +330,7 @@ impl ShelfApp {
         ));
 
         let store = if screenshot.is_some() {
-            // Pictures for checks use sample data, never the person's real clipboard
-            // (CLIPCRAFT_EMPTY=1: no data at all, for the empty states).
-            let mut s = if crate::hooks::is_set("CLIPCRAFT_EMPTY") {
-                crate::views::empty_demo_store()
-            } else {
-                crate::views::demo_store()
-            };
-            // Review-only hooks for check pictures: theme, accent, effects, density and
-            // interface size.
-            crate::settings_ui::apply_look_hooks(&mut s.settings, crate::hooks::var);
-            if let Some(v) =
-                crate::hooks::var("CLIPCRAFT_SCALE").and_then(|v| v.parse::<f32>().ok())
-            {
-                s.settings.ui_scale = v;
-            }
-            // History as if history.db couldn't be read, or was saved by a newer ClipCraft: the
-            // banner, the toast, Settings → Advanced and "Set the old history aside…" (#137).
-            match crate::hooks::var("CLIPCRAFT_HISTORY").as_deref() {
-                Some("unreadable") => s
-                    .unreadable
-                    .push(("history.db", "file is not a database".into())),
-                Some("newer") => {
-                    s.newer_history = Some(format!(
-                        "history.db has schema version {}; this build knows up to {}",
-                        crate::db::MIGRATIONS.len() + 1,
-                        crate::db::MIGRATIONS.len()
-                    ));
-                }
-                _ => {}
-            }
-            // Saving paused, as the sidebar's Saving row (or ⌥⌘P) would leave it.
-            if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
-                s.paused = true;
-            }
-            // A long history, to check that History stays quick (#65).
-            if let Some(n) =
-                crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
-            {
-                crate::views::add_demo_items(&mut s, n.min(100_000));
-            }
-            s
+            crate::screenshot::check_store()
         } else {
             Store::load()
         };
@@ -463,30 +420,7 @@ impl ShelfApp {
             unreadable_note: true,
             save_error_shown: false,
         };
-        // Lets a check picture open on a given screen.
-        app.tab = match crate::hooks::var("CLIPCRAFT_START_TAB").as_deref() {
-            Some("snippets") => Tab::Snippets,
-            Some("secrets") => Tab::Secrets,
-            Some(t) if t.starts_with("settings") => Tab::Settings,
-            _ => Tab::History,
-        };
-        // Check pictures only: the Snippets and Secrets hooks open their screen (spec §8.2).
-        if let Some(tab) = screenshot
-            .as_ref()
-            .and_then(|_| crate::snippets_ui::hook_tab(crate::hooks::var))
-        {
-            app.tab = tab;
-        }
-        // Check pictures only: CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets opens
-        // History on that filter.
-        if let Some(f) = screenshot
-            .as_ref()
-            .and_then(|_| crate::hooks::var("CLIPCRAFT_FILTER"))
-            .as_deref()
-            .and_then(Filter::from_name)
-        {
-            app.filter = f;
-        }
+        app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
         if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
             crate::i18n::set_language(crate::i18n::Language::Portuguese);
@@ -496,51 +430,7 @@ impl ShelfApp {
         {
             app.open_welcome();
         }
-        if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
-            app.recording = Some(RecKey::Action(HotAction::Secrets));
-            app.rec_alive = true;
-        }
-        if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
-            app.open_popup(&ctx, crate::popup::PopupTab::History);
-        }
-        if crate::hooks::is_set("CLIPCRAFT_OPEN_PICKER") {
-            app.open_app_picker();
-        }
-        // Check pictures only: CLIPCRAFT_SEARCH=text types it into History's search field (for
-        // `01-08`); CLIPCRAFT_BANNER=shortcuts|tray shows the "global shortcuts unavailable" or
-        // "tray icon couldn't be created" banner.
-        if screenshot.is_some() {
-            if let Some(q) = crate::hooks::var("CLIPCRAFT_SEARCH") {
-                app.search = q;
-            }
-            match crate::hooks::var("CLIPCRAFT_BANNER").as_deref() {
-                Some("shortcuts") => {
-                    app.hotkey_error = Some(crate::i18n::tf(
-                        "Global shortcuts are unavailable here: {}",
-                        &[&SAMPLE_ERROR],
-                    ));
-                }
-                Some("tray") => {
-                    app.tray_error = Some(crate::i18n::tf(
-                        "The tray icon couldn't be created: {}",
-                        &[&SAMPLE_ERROR],
-                    ));
-                }
-                _ => {}
-            }
-        }
-        // Check pictures only: pasting blocked by macOS, as after choosing an item without the
-        // Accessibility permission (the History banner, Settings → General and About).
-        if screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
-            platform::force_paste_blocked();
-            app.paste_blocked = true;
-        }
-        app.settings_section = crate::settings_ui::Section::from_name(
-            crate::hooks::var("CLIPCRAFT_START_TAB")
-                .as_deref()
-                .and_then(|t| t.strip_prefix("settings:"))
-                .unwrap_or(""),
-        );
+        app.state_hooks(&ctx);
         {
             let s = store.lock_or_recover();
             app.selected = s.clips.first().map(|c| c.id);
@@ -550,96 +440,9 @@ impl ShelfApp {
                 .first()
                 .and_then(|f| f.snippets.first())
                 .map(|s| s.id);
-            // For check pictures: start on the first item shown as code.
-            if screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_SELECT_CODE") {
-                if let Some(c) = s.clips.iter().find(|c| c.lang.is_some()) {
-                    app.selected = Some(c.id);
-                }
-                if let Some(sn) = s
-                    .folders
-                    .iter()
-                    .flat_map(|f| f.snippets.iter())
-                    .find(|sn| sn.lang.is_some())
-                {
-                    app.sel_snippet = Some(sn.id);
-                }
-            }
-            // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link
-            // (check pictures only: read with --screenshot alone).
-            let kind = screenshot
-                .as_ref()
-                .and_then(|_| crate::hooks::var("CLIPCRAFT_SELECT"))
-                .unwrap_or_default();
-            let found = s.clips.iter().find(|c| match kind.as_str() {
-                "text" => c.text().is_some() && c.sensitive.is_none() && c.lang.is_none(),
-                "image" => c.is_image(),
-                "temp" => c.expires_at.is_some(),
-                "secret" => c.secret_id().is_some(),
-                "color" => {
-                    c.sensitive.is_none()
-                        && c.text()
-                            .is_some_and(|t| crate::detail::color_code(t).is_some())
-                }
-                "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
-                _ => false,
-            });
-            if let Some(c) = found {
-                app.selected = Some(c.id);
-            }
+            app.select_hooks(&s);
         }
-        // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
-        // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
-        if screenshot.is_some() {
-            match crate::hooks::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
-                Some("clear") => {
-                    app.tab = Tab::History;
-                    app.confirm_clear = true;
-                }
-                Some("reset") => {
-                    app.reset_dialog = Some(crate::onboarding::ResetDialog {
-                        level: crate::onboarding::ResetLevel::Settings,
-                        confirm: String::new(),
-                    });
-                }
-                // Slate P6: the settings and welcome dialogs.
-                Some(d @ ("lower" | "old-items")) => {
-                    app.tab = Tab::Settings;
-                    app.open_lowering_demo(&ctx, d == "old-items");
-                }
-                Some("still-running") => app.close_hint = true,
-                // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
-                Some("set-aside") => app.ask_set_history_aside(),
-                Some("reset-everything") => {
-                    app.reset_dialog = Some(crate::onboarding::ResetDialog {
-                        level: crate::onboarding::ResetLevel::Everything,
-                        confirm: String::new(),
-                    });
-                }
-                Some("secret") => match app.selected {
-                    Some(id)
-                        if store
-                            .lock_or_recover()
-                            .clips
-                            .iter()
-                            .any(|c| c.id == id && c.text().is_some()) =>
-                    {
-                        app.save_clip_to_secrets(id);
-                    }
-                    _ => app.open_secret_dialog(None, "", ""),
-                },
-                _ => {}
-            }
-            // Slate P6: CLIPCRAFT_WELCOME_PAGE=1|2|3 and CLIPCRAFT_OPEN_POPOVER=type-shortcut.
-            crate::onboarding::apply_welcome_hooks(&mut app, &ctx, crate::hooks::var);
-            // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
-            // that update-check state, with no network (#74).
-            if let Some(st) = crate::hooks::var("CLIPCRAFT_UPDATE")
-                .as_deref()
-                .and_then(crate::update::demo_state)
-            {
-                app.updates = Arc::new(Mutex::new(st));
-            }
-        }
+        app.dialog_hooks(&ctx);
 
         if screenshot.is_none() {
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
@@ -752,54 +555,6 @@ impl ShelfApp {
     }
 
     /// Is "Undo" still offered? Not after its 5 s, and never once the history was cleared.
-    /// Check pictures only (CLIPCRAFT_TOAST): keep a success, info or error toast, or the
-    /// "Deleted · Undo" toast of a real deletion of a sample item, on screen until the picture.
-    fn demo_toasts(&mut self, ctx: &egui::Context) {
-        let Some(which) = self.demo_toast.clone() else {
-            return;
-        };
-        let now = ctx.input(|i| i.time);
-        for kind in which.split(',') {
-            match kind {
-                "undo" if self.undo.is_none() && self.frames > 2 => {
-                    let id = self
-                        .store
-                        .lock_or_recover()
-                        .clips
-                        .iter()
-                        .find(|c| !c.pinned)
-                        .map(|c| c.id);
-                    if let Some(id) = id {
-                        self.delete_clip(ctx, id);
-                    }
-                    self.demo_toast = Some(which.replace("undo", "undone"));
-                }
-                "undone" => {
-                    if let Some(u) = &mut self.undo {
-                        u.until = now + 3600.0;
-                    }
-                }
-                "success" | "info" | "error" if self.toast.is_none() => {
-                    match kind {
-                        "success" => self.toast(ctx, crate::i18n::t("Copied")),
-                        "info" => {
-                            self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved"));
-                        }
-                        _ => self.toast_error(
-                            ctx,
-                            crate::i18n::t("Couldn't reach the clipboard"),
-                            Some("The operation couldn't be completed (os error 35)".into()),
-                        ),
-                    }
-                    if let Some(t) = &mut self.toast {
-                        t.until = now + 3600.0;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
     pub(crate) fn undo_open(&self, ctx: &egui::Context) -> bool {
         self.undo
             .as_ref()
@@ -1255,36 +1010,7 @@ impl eframe::App for ShelfApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(1000));
         }
 
-        if let Some(path) = self.screenshot.clone() {
-            self.frames += 1;
-            ctx.request_repaint();
-            if self.frames >= 120 && !self.shot_requested {
-                self.shot_requested = true;
-                ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
-                    let [w, h] = img.size;
-                    let mut bytes = Vec::with_capacity(w * h * 4);
-                    for p in &img.pixels {
-                        bytes.extend_from_slice(&p.to_srgba_unmultiplied());
-                    }
-                    if let Some(parent) = path.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    match image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
-                        Some(buf) => match buf.save(&path) {
-                            Ok(()) => {
-                                println!("saved screenshot to {}", path.display());
-                                std::process::exit(0);
-                            }
-                            Err(e) => {
-                                eprintln!("could not save screenshot: {e}");
-                                std::process::exit(1);
-                            }
-                        },
-                        None => std::process::exit(1),
-                    }
-                });
-            }
-        }
+        self.take_picture(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1299,22 +1025,7 @@ impl eframe::App for ShelfApp {
                 self.toast_error(&ctx, msg, Some(detail));
             }
         }
-        // Check pictures only: CLIPCRAFT_TAB=n presses Tab n times (from frame 60, every other
-        // frame), to show the keyboard focus ring (#41); CLIPCRAFT_TAB=-n presses Shift+Tab n
-        // times (from the search field that has the focus at start, back into the sidebar).
-        if self.screenshot.is_some() && self.frames >= 60 && self.frames.is_multiple_of(2) {
-            let presses = crate::hooks::var("CLIPCRAFT_TAB")
-                .and_then(|v| v.parse::<i32>().ok())
-                .unwrap_or(0);
-            if (self.frames - 60) / 2 < presses.unsigned_abs() {
-                let dir = if presses < 0 {
-                    egui::FocusDirection::Previous
-                } else {
-                    egui::FocusDirection::Next
-                };
-                ctx.memory_mut(|m| m.move_focus(dir));
-            }
-        }
+        self.tab_hook(&ctx);
         let (reduce, mode, prefs, emoji, scale) = {
             let s = self.store.lock_or_recover();
             let st = &s.settings;

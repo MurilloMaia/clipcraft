@@ -33,6 +33,7 @@ mod onboarding;
 mod platform;
 mod popup;
 mod save;
+mod screenshot;
 mod search;
 mod secrets;
 mod secrets_ui;
