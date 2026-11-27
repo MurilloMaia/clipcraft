@@ -7,6 +7,22 @@ use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_sec
 use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
 
+/// The dialogs drawn over the whole window, while open.
+#[derive(Default)]
+pub(crate) struct Dialogs {
+    /// "Clear history?" is open.
+    pub(crate) confirm_clear: bool,
+    /// "Set the old history aside and start fresh?" is open: the time (seconds) its new name
+    /// was made from.
+    pub(crate) confirm_set_aside: Option<u64>,
+    /// The welcome sheet, on its current page.
+    pub(crate) welcome: Option<crate::onboarding::Welcome>,
+    /// "Restore factory settings", at its current step.
+    pub(crate) reset: Option<crate::onboarding::ResetDialog>,
+    /// "ClipCraft is still running", shown the first time the window is closed.
+    pub(crate) close_hint: bool,
+}
+
 impl ShelfApp {
     /// "Deleted · Undo" for a few seconds after a history item or snippet was deleted, however
     /// it was deleted. ⌘Z (Ctrl+Z) does the same while it shows.
@@ -82,27 +98,27 @@ impl ShelfApp {
     /// Keep pinned, then Clear everything (never straight to the most destructive choice).
     pub(crate) fn clear_dialog(&mut self, ctx: &egui::Context) {
         let modal_id = egui::Id::unique("confirm-clear");
-        if !self.confirm_clear {
+        if !self.dialogs.confirm_clear {
             forget_focus(ctx, modal_id);
             return;
         }
         let wipes_clipboard = self.store.lock_or_recover().settings.clear_system_clipboard;
         let resp = crate::theme::dialog(ctx, modal_id).show(ctx, |ui| {
             match clear_dialog_body(ui, wipes_clipboard, modal_id) {
-                Some(ClearChoice::Cancel) => self.confirm_clear = false,
+                Some(ClearChoice::Cancel) => self.dialogs.confirm_clear = false,
                 Some(ClearChoice::KeepPinned) => {
                     self.clear_history(true);
-                    self.confirm_clear = false;
+                    self.dialogs.confirm_clear = false;
                 }
                 Some(ClearChoice::Everything) => {
                     self.clear_history(false);
-                    self.confirm_clear = false;
+                    self.dialogs.confirm_clear = false;
                 }
                 None => {}
             }
         });
         if resp.should_close() {
-            self.confirm_clear = false;
+            self.dialogs.confirm_clear = false;
         }
     }
 }
@@ -111,7 +127,7 @@ impl ShelfApp {
     /// Open "Set the old history aside and start fresh?" (only when it is offered).
     pub(crate) fn ask_set_history_aside(&mut self) {
         if self.store.lock_or_recover().history_can_be_set_aside() {
-            self.confirm_set_aside = Some(now_secs());
+            self.dialogs.confirm_set_aside = Some(now_secs());
         }
     }
 
@@ -121,7 +137,7 @@ impl ShelfApp {
     /// ClipCraft.
     pub(crate) fn set_aside_dialog(&mut self, ctx: &egui::Context) {
         let modal_id = egui::Id::unique("confirm-set-aside");
-        let Some(secs) = self.confirm_set_aside else {
+        let Some(secs) = self.dialogs.confirm_set_aside else {
             forget_focus(ctx, modal_id);
             return;
         };
@@ -129,7 +145,7 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             if !s.history_can_be_set_aside() {
                 drop(s);
-                self.confirm_set_aside = None;
+                self.dialogs.confirm_set_aside = None;
                 return;
             }
             s.newer_history.is_some()
@@ -141,7 +157,7 @@ impl ShelfApp {
         });
         match choice {
             Some(true) => {
-                self.confirm_set_aside = None;
+                self.dialogs.confirm_set_aside = None;
                 let done = self.store.lock_or_recover().set_history_aside(secs);
                 match done {
                     Ok(name) => self.toast(
@@ -158,8 +174,8 @@ impl ShelfApp {
                     ),
                 }
             }
-            Some(false) => self.confirm_set_aside = None,
-            None if resp.should_close() => self.confirm_set_aside = None,
+            Some(false) => self.dialogs.confirm_set_aside = None,
+            None if resp.should_close() => self.dialogs.confirm_set_aside = None,
             None => {}
         }
     }

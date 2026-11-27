@@ -2506,7 +2506,7 @@ impl ShelfApp {
                 self.history_exported(ui.ctx(), done);
             }
             if w::button(ui, Kind::Danger, "Clear history…").clicked() {
-                self.confirm_clear = true;
+                self.dialogs.confirm_clear = true;
             }
         });
         ui.add_space(16.0);
@@ -2535,7 +2535,7 @@ impl ShelfApp {
         )
         .clicked()
         {
-            self.reset_dialog = Some(crate::onboarding::ResetDialog {
+            self.dialogs.reset = Some(crate::onboarding::ResetDialog {
                 level: crate::onboarding::ResetLevel::Settings,
                 confirm: String::new(),
             });

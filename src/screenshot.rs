@@ -190,10 +190,10 @@ impl ShelfApp {
             match crate::hooks::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
                 Some("clear") => {
                     self.tab = Tab::History;
-                    self.confirm_clear = true;
+                    self.dialogs.confirm_clear = true;
                 }
                 Some("reset") => {
-                    self.reset_dialog = Some(crate::onboarding::ResetDialog {
+                    self.dialogs.reset = Some(crate::onboarding::ResetDialog {
                         level: crate::onboarding::ResetLevel::Settings,
                         confirm: String::new(),
                     });
@@ -203,11 +203,11 @@ impl ShelfApp {
                     self.tab = Tab::Settings;
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
-                Some("still-running") => self.close_hint = true,
+                Some("still-running") => self.dialogs.close_hint = true,
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),
                 Some("reset-everything") => {
-                    self.reset_dialog = Some(crate::onboarding::ResetDialog {
+                    self.dialogs.reset = Some(crate::onboarding::ResetDialog {
                         level: crate::onboarding::ResetLevel::Everything,
                         confirm: String::new(),
                     });

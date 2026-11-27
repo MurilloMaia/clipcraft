@@ -186,8 +186,8 @@ impl ShelfApp {
             };
             if first {
                 // Say where ClipCraft went before it goes; "Got it" hides the window.
-                self.close_hint = true;
-            } else if !self.close_hint {
+                self.dialogs.close_hint = true;
+            } else if !self.dialogs.close_hint {
                 self.hide_window(ctx);
             }
         }

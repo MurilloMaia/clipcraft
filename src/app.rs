@@ -155,10 +155,6 @@ pub struct ShelfApp {
     /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
     /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
-    pub(crate) confirm_clear: bool,
-    /// "Set the old history aside and start fresh?" is open: the time (seconds) its new name
-    /// was made from.
-    pub(crate) confirm_set_aside: Option<u64>,
     pub(crate) tray: Option<crate::tray::Tray>,
     pub(crate) tray_error: Option<String>,
     pub(crate) pending_tray: Arc<Mutex<Vec<String>>>,
@@ -176,12 +172,8 @@ pub struct ShelfApp {
     pub(crate) search_cache: crate::search::QueryCache,
     /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
-    pub(crate) welcome: Option<crate::onboarding::Welcome>,
-    pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
     /// The minimum window size last sent (points), see `min_inner_size`.
     pub(crate) min_size_sent: Option<egui::Vec2>,
-    /// "ClipCraft is still running", shown the first time the window is closed.
-    pub(crate) close_hint: bool,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
@@ -213,6 +205,8 @@ pub struct ShelfApp {
     pub(crate) recorder: crate::shortcuts::RecorderState,
     /// The message at the bottom of the window, and the "Undo" offered after a deletion.
     pub(crate) toasts: crate::toast::ToastState,
+    /// The dialogs drawn over the whole window, while open.
+    pub(crate) dialogs: crate::views::Dialogs,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -295,8 +289,6 @@ impl ShelfApp {
             shot_requested: false,
             last_save: 0.0,
             applied_theme: None,
-            confirm_clear: false,
-            confirm_set_aside: None,
             tray: None,
             tray_error: None,
             pending_tray: Arc::new(Mutex::new(Vec::new())),
@@ -309,10 +301,7 @@ impl ShelfApp {
             search_mode: store::SearchMode::Mixed,
             search_cache: crate::search::QueryCache::default(),
             applied_look: None,
-            welcome: None,
-            reset_dialog: None,
             min_size_sent: None,
-            close_hint: false,
             updates: Default::default(),
             gallery: screenshot.is_some()
                 && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
@@ -331,6 +320,7 @@ impl ShelfApp {
             hotkeys: Default::default(),
             recorder: Default::default(),
             toasts: Default::default(),
+            dialogs: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -378,7 +368,7 @@ impl ShelfApp {
     /// Clear the history now, or ask first when Settings says so.
     pub(crate) fn request_clear(&mut self, ctx: &egui::Context) {
         if self.store.lock_or_recover().settings.confirm_clear {
-            self.confirm_clear = true;
+            self.dialogs.confirm_clear = true;
             self.tab = Tab::History;
             self.show_full(ctx);
         } else {
@@ -1051,7 +1041,7 @@ impl ShelfApp {
     /// being edited; from the screen's search box the arrows and Enter still work (#34).
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
         if self.recorder.key.is_some()
-            || self.confirm_clear
+            || self.dialogs.confirm_clear
             || self.secrets.dialog.is_some()
             || self.settings.app_picker.is_some()
         {
@@ -1129,12 +1119,12 @@ impl ShelfApp {
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)
     pub(crate) fn dialog_open(&self) -> bool {
-        self.confirm_clear
+        self.dialogs.confirm_clear
             || self.secrets.dialog.is_some()
             || self.settings.app_picker.is_some()
-            || self.welcome.is_some()
-            || self.reset_dialog.is_some()
-            || self.close_hint
+            || self.dialogs.welcome.is_some()
+            || self.dialogs.reset.is_some()
+            || self.dialogs.close_hint
     }
 }
 

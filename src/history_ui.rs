@@ -540,7 +540,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn history_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if !self.confirm_clear {
+        if !self.dialogs.confirm_clear {
             self.history_keys(ctx);
         }
         let (clips, settings, paused) = {

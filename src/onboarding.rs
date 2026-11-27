@@ -124,7 +124,7 @@ pub(crate) fn apply_welcome_hooks(
     var: impl Fn(&str) -> Option<String>,
 ) {
     if let (Some(w), Some(n)) = (
-        app.welcome.as_mut(),
+        app.dialogs.welcome.as_mut(),
         var("CLIPCRAFT_WELCOME_PAGE").and_then(|v| v.trim().parse::<usize>().ok()),
     ) {
         w.go_to(n, cfg!(target_os = "macos"));
@@ -264,11 +264,11 @@ fn welcome_footer(
 impl ShelfApp {
     pub(crate) fn open_welcome(&mut self) {
         let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
-        self.welcome = Some(Welcome::new(clipy));
+        self.dialogs.welcome = Some(Welcome::new(clipy));
     }
 
     pub(crate) fn welcome_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut wl) = self.welcome.take() else {
+        let Some(mut wl) = self.dialogs.welcome.take() else {
             return;
         };
         let mut done = false;
@@ -329,7 +329,7 @@ impl ShelfApp {
             s.first_run = false;
             s.touch();
         } else {
-            self.welcome = Some(wl);
+            self.dialogs.welcome = Some(wl);
         }
     }
 
@@ -505,7 +505,7 @@ impl ShelfApp {
     /// "ClipCraft is still running": shown once, the first time the window is closed while
     /// "keep running" is on. "Got it" hides the window.
     pub(crate) fn close_hint_ui(&mut self, ctx: &egui::Context) {
-        if !self.close_hint {
+        if !self.dialogs.close_hint {
             return;
         }
         let hotkey = self.store.lock_or_recover().settings.hotkey_history.clone();
@@ -538,20 +538,20 @@ impl ShelfApp {
             hide = true;
         }
         if quit {
-            self.close_hint = false;
+            self.dialogs.close_hint = false;
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if hide {
-            self.close_hint = false;
+            self.dialogs.close_hint = false;
             self.hide_window(ctx);
         }
-        if !self.close_hint {
+        if !self.dialogs.close_hint {
             crate::views::forget_focus(ctx, modal_id);
         }
     }
 
     pub(crate) fn reset_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.reset_dialog.take() else {
+        let Some(mut d) = self.dialogs.reset.take() else {
             return;
         };
         let mut close = false;
@@ -636,7 +636,7 @@ impl ShelfApp {
         if go {
             self.factory_reset(ctx, d.level);
         } else if !close {
-            self.reset_dialog = Some(d);
+            self.dialogs.reset = Some(d);
             return;
         }
         crate::views::forget_focus(ctx, modal_id);
