@@ -113,6 +113,9 @@ hub's order (§3.7).
 | 19 | F19 Is everything working? (health) | `health` | When something seems broken |
 | 20 | F20 Restore factory settings | `reset` | Rare, risky, already guarded |
 | 21 | F21 "Start fresh" for an unreadable history | `start-fresh` | Only when `history.db` can't be read. Offered then, never otherwise |
+| 22 | F22 What gets saved (Settings → Types) | `types` | Explains why a copy wasn't saved, and turns on code detection. Most people never need to change it |
+| 23 | F23 Order and duplicates | `order` | Changes how the list behaves, so worth knowing, but the defaults suit most people |
+| 24 | F24 The menu-bar / tray menu's options | `menu` | Fine tuning of a menu people already use |
 
 "Favourites" in the brief means pins. The app has no separate favourites, and this spec adds
 none.
@@ -467,6 +470,70 @@ none.
 - **Code:** `history_ui.rs` (`history_banner`), `views.rs` (`ask_set_history_aside`,
   `set_aside_dialog`), `store.rs` (`history_can_be_set_aside`, `set_history_aside`).
 
+#### F22 What gets saved: Settings → Types (`types`)
+
+- **Goal:** choose which kinds of copies are saved, and how special ones are treated.
+- **Steps today** (Settings → Types, `settings_ui.rs`):
+  1. "Save text" and "Save pictures" (`save_text`, `save_images`). With either off, those copies
+     aren't saved at all.
+  2. "Marked confidential": what to do with copies an app marks as confidential, such as a
+     password manager's: keep as temporary (default), don't save, or save like anything else
+     (`confidential: ConfidentialAction`).
+  3. "Don't save what was copied on my other Apple devices" (`ignore_remote`): Universal
+     Clipboard copies arrive marked as remote.
+  4. The short-lived note: copies marked short-lived (transient) are never saved. That isn't a
+     setting.
+  5. Code: spot code (`code_auto_detect`, off by default), the default language for "Show as
+     code" (`code_default_lang`), the formatter's indent (`code_indent`), and "format
+     automatically" (`code_format_on_convert`).
+- **Platform differences:**
+  - Confidential, short-lived and remote marks are read on macOS only
+    (`platform::clipboard_marks`). Elsewhere those rows say so and have no effect.
+  - "Other Apple devices" is meaningful only on macOS.
+  - Code detection and the formatter work the same everywhere.
+- **Code:** `settings_ui.rs` (Types section), `platform.rs` (`clipboard_marks`, `Marks`),
+  `monitor.rs` (`decide`), `store.rs` (`add_text_marked`, `ConfidentialAction`), `code.rs`.
+
+#### F23 Order and duplicates (`order`)
+
+- **Goal:** decide which items come first, and what happens when the same thing is copied
+  again.
+- **Steps today** (Settings → General):
+  1. "Sort history by": last used (default; using an item moves it up), time copied, or most
+     used (`sort_by`, `Store::ordered`).
+  2. "Copying the same thing": two tick boxes. "Save it again" (`save_duplicates`): off, a
+     re-copy is ignored and the item stays where it is. "Replace the previous one"
+     (`replace_duplicate`, on): the item moves to the top with its count raised, instead of
+     being added twice (`Store::add_text_marked`). slate.md §11 explains why these stayed two
+     tick boxes.
+  3. The history limit (50 by default, up to 10,000), with "Lower the history limit?" when
+     lowering it would delete items.
+- **Platform differences:** none.
+- **Code:** `settings_ui.rs` (`general`, `lower_or_ask`), `store.rs` (`ordered`, `SortBy`,
+  `add_text_marked`, `trim`).
+
+#### F24 The menu-bar / tray menu's options (`menu`)
+
+- **Goal:** make the menu-bar (macOS) or tray menu show what they use.
+- **Steps today** (Settings → Menu bar, or Tray menu off the Mac; `Section::Menu`):
+  1. Show the icon (`show_tray`), and its style: Clipboard, Stack or Bookmark
+     (`tray_icon_style`).
+  2. Items at the top level (`tray_inline`), items per folder ("11 – 20", `group_size`), and
+     item text length (`title_length`).
+  3. Number the items (`show_numbers`), start at 0 (`numbers_from_zero`), and number keys as
+     shortcuts (`tray_number_shortcuts`).
+  4. Show snippet folders (`tray_show_snippets`) and put them above the history
+     (`snippets_above_history`).
+  5. The Clear history item (`tray_clear_item`) and "Ask before clearing" (`confirm_clear`).
+  6. Show icons (`tray_show_icons`), pictures with their width and height (`tray_show_images`,
+     `tray_image_w`, `tray_image_h`), and colour swatches (`tray_color_preview`).
+- **Platform differences:**
+  - The section is titled "Menu bar" on macOS and "Tray menu" elsewhere.
+  - The menu is drawn by the system: number shortcuts and pictures work in macOS menus, and
+    depend on the desktop on Linux (StatusNotifierItem menus may drop pictures).
+  - GNOME needs the AppIndicator extension for any of it.
+- **Code:** `settings_ui.rs` (`Section::Menu`), `tray.rs` (`Tray::refresh`).
+
 ---
 
 ## 3. Tour model
@@ -537,7 +604,8 @@ directly.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TourId { Welcome, Popup, History, Search, Pins, Temporary, Secrets, Snippets,
                   Delete, Detail, Pictures, Privacy, Appearance, Shortcuts, Tray,
-                  ImportExport, PopupOptions, Updates, Health, Reset, StartFresh }
+                  ImportExport, PopupOptions, Updates, Health, Reset, StartFresh,
+                  Types, Order, Menu }
 
 pub struct Tour {
     pub id: TourId,
@@ -641,6 +709,7 @@ choke point that already exists. Whether a key, a click or a menu did it doesn't
 | `PictureRenamed(id)` | The picture name field's commit | |
 | `SavingToggled(bool)` | `toggle_saving`, the tray's Pause | |
 | `ThemeChosen` / `AccentChosen` / `LanguageChosen` | The Appearance section's handlers | |
+| `SettingChanged(SettingKey)` | The Types and General rows the `types` and `order` tours point at | `SettingKey` is the same enum as the `SettingsRow` anchor |
 | `HintsShown` | `theme::track_hold`, when the badges' alpha first reaches 1 | |
 | `StripOpened` | The status bar's keyboard button | |
 | `WindowHidden` / `WindowShown(from)` | `hide_window`, `show_full` | `from`: Tray, Hotkey, Other |
@@ -720,7 +789,7 @@ Tours                                                        (Heading)
   📌 Pin what you reuse               30 s · 3 steps     Skipped        [Start]
   …
   KEEP THINGS SAFE   (temporary, secrets, privacy, delete)
-  MAKE IT YOURS      (appearance, shortcuts, popup-options, snippets)
+  MAKE IT YOURS      (appearance, shortcuts, popup-options, snippets, order, menu, types)
   MOVING AND MAINTENANCE (import-export, tray, updates, health, reset, start-fresh)
 
   [Reset tour progress…]   (asks in place: "Mark every tour as not started?" [Cancel] [Reset])
@@ -781,7 +850,7 @@ The card says so, and the tour offers to put them back (§4.5).
 | Tour | `sandbox` | Why |
 |---|---|---|
 | welcome, popup, history, search, pins, temporary, secrets, snippets, delete, detail, pictures | **Practice** | They act on items. Practising on sample items is safe and makes the steps repeatable |
-| privacy, appearance, shortcuts, popup-options, tray, updates, health | **Real** | They change preferences or point at system state. Their Do steps are settings changes or harmless real actions (closing the window, holding ⌘) |
+| privacy, appearance, shortcuts, popup-options, tray, updates, health, types, order, menu | **Real** | They change preferences or point at system state. Their Do steps are settings changes or harmless real actions (closing the window, holding ⌘) |
 | import-export, reset, start-fresh | **Real, Look only** | Every step is Look. The tour points at the buttons and explains them, never waits for them, and Show me never presses them |
 
 ### 4.2 Practice mode: a memory-only store swapped in
@@ -799,10 +868,35 @@ writes nothing (`Store::empty(None)`: `begin_save` returns None), and a memory-o
    - sample snippets folders (Replies, Stamps) and two sample secrets in a
      `Vault::memory`;
    - **a clone of the real `Settings`**, so the theme, language, density, shortcuts and search
-     mode look the same;
+     mode look the same. Four fields are then forced in the clone, because they act on the
+     outside world or delete samples by age: `clear_system_clipboard = false`,
+     `clear_clipboard_on_expire = false`, `clear_on_quit = false`, `max_age_days = 0`;
    - `paused`, `ignore_next` read through from the real store (below).
-2. `self.tours.sandbox = Some(Sandbox { real: std::mem::replace(&mut self.store, Arc::new(Mutex::new(tour_store))), start_top: <real store's newest clip id> })`.
-3. Clear History's selection, search and reveals. Pick the sample used by the first step.
+2. **Keep the ids apart.** `tour_store()` renumbers every id in the practice store (clips,
+   folders, snippets, secrets, and its `next_id`) once, before the swap. The new ids start at
+   `PRACTICE_BASE = 1 << 40` plus the real store's largest id of any kind. Real ids grow by one
+   per copy, so they can't reach the practice range during a tour. Mirrored real items get
+   fresh practice ids from the practice store's `next_id` (§4.4), and
+   `Sandbox::mirrored: HashMap<u64, u64>` maps each practice id to the real id it was copied
+   from. A test checks that the two id sets never overlap (§9.3).
+3. `self.tours.sandbox = Some(Sandbox { real: std::mem::replace(&mut self.store, Arc::new(Mutex::new(tour_store))), seen: CopyMark::of(&real), mirrored: HashMap::new(), samples, last_expire: 0 })`.
+4. `reset_item_state()` (below). Then pick the sample used by the first step.
+
+**`ShelfApp::reset_item_state`** runs on **every** switch, on entering and on leaving. All of
+this state holds ids or results from the store that was live:
+
+| State | Reset to |
+|---|---|
+| `toasts.undo` and the tour's toast `hold` flag | `None` / off. An Undo from before the switch would restore its item into the other store: a sample into the real history, or a real deletion into the practice store, where it would be lost |
+| `media.textures` | Cleared (pictures cached by item id). `media.app_icons` is keyed by path and stays |
+| `history`: `selected`, `search`, `reveal`, the ids in view, the copy flash, `focus_search` | Defaults |
+| `snippets`: `sel_folder`, `sel_snippet`, `all`, `search`, the delete confirmations, an open folder pop-over (`snippets_ui::set_popover_open(ctx, false)`) | Defaults |
+| `secrets`: selection, names by id, `search`, `revealed` and `shown_at`, an open dialog, the delete confirmation | Defaults |
+| `queries` (compiled searches and their results) | `Queries::default()`, keeping `mode` |
+| `dialogs`: `confirm_clear`, set aside, reset | Closed (the welcome and still-running dialogs aren't open while a tour runs) |
+| `settings`: the app picker, texts being typed | Closed / cleared |
+| `recorder.key` | `None` (ends any shortcut recording) |
+| The pop-up, if open | `restore_full_layout` before the swap |
 
 From here every screen draws, and every action writes, the practice store, because they all
 go through `self.store`. The background threads hold their own clones of the **real** `Arc`
@@ -819,31 +913,50 @@ world outside the window. Each goes through a new `ShelfApp::real_store(&self) -
 | `handle_tray` (`refresh` and every action) | The native menu must list the real items. A tray action during practice mode first leaves the tour (`Leave`), then acts (§4.6) |
 | The UI's save tick in `logic` (`save_in_background`) and `before_quit` | They save the real store. The practice store has nothing to save |
 | `toggle_saving`, the tray's Pause, Ignore next copy | Pause is a real privacy control. Pausing during a tour pauses real saving. The practice store mirrors `paused` for drawing |
+| `hide_window` (reads `hide_dock_in_tray`), `keep_running_when_closed`, `follow_theme` | Window and Dock behaviour follow the real settings. The clone is the same anyway, since Settings is read-only in practice mode (§4.3) |
 | `app::unreadable_note`, `history_can_be_set_aside`, the save-error toast | They are about real files |
 | `check_for_updates`, `update_available` | Real state |
 | `launch at login`, `factory_reset`, `ask_set_history_aside` | Disabled in practice mode (§4.3) |
 
 `ShelfApp::leave_practice` puts the real `Arc` back
-(`self.store = sandbox.real`) and drops the practice store, sample secrets and all. It runs on
+(`self.store = sandbox.real`), runs `reset_item_state()` again, and drops the practice store,
+sample secrets and all. It runs on
 every way out: Done, Skipped, Leave, quitting, a tray action, and a hidden window shown from
 outside the tour (a global shortcut the tour isn't waiting for). It is the first thing
 `before_quit` does.
+
+**Expiry in practice mode.** Temporary items expire through `Store::expire`, which only the
+watcher thread calls, on the real store (`monitor.rs`). So `tour_logic` calls it on the practice
+store itself, at most once a second (`Sandbox::last_expire`):
+
+1. Before the call, if the item the current step points at is temporary, its `expires_at` is
+   pushed 60 s ahead, so a step never loses its item (§6.5).
+2. `practice.expire(now)` removes the rest, as the watcher would.
+3. Right after, `practice.expired_hashes.clear()` and `practice.clipboard_wipes.clear()`. The UI
+   thread never acts on them, so no practice item can make the app wipe the system clipboard,
+   mirrored real items included. Since the clone has `clear_clipboard_on_expire = false` (step 1
+   above), both lists are empty anyway. Clearing them is the guard.
+
+`tour_store()` gives the samples short expiries (the card number 45 s, the password 90 s), so the
+`temporary` tour can show an item removing itself (T1, §7.3).
 
 ### 4.3 What is blocked or simulated in practice mode
 
 | Action | In practice mode | Where the guard sits |
 |---|---|---|
 | Paste / Copy / Copy only of any item, snippet or secret | **Simulated.** Nothing is written to the system clipboard and no key is pressed. The row flashes as today, `Picked` is emitted, and a success toast says "Practice: nothing was pasted" (info kind). In the pop-up, it closes and the full window comes back without hiding (`restore_full_layout`, no `hide_window`) | `ShelfApp::pick`, first line: `if self.tours.practising() { return self.practice_pick(ctx, item, how); }` |
-| `set_clipboard_text`, `set_clipboard_image`, `monitor::paste_into_front_app` | Never reached (above). Belt and braces: each returns early with a `debug_assert!` if practice mode is on | The three functions |
-| Clear history, delete, undo, pin, make temporary, keep, show as code, format, rename a picture, new snippet or folder, edit, save to Secrets, change value, delete a secret | **Real, on the practice store.** This is the point of practice mode: Undo, the Clear dialog and the in-place confirms all work as they will later | No guard needed: they act on `self.store` |
+| `set_clipboard_text`, the picture writes, `monitor::paste_into_front_app` | `pick` never reaches them (above). Belt and braces: each also returns early, quietly, if practice mode is on. There is no `debug_assert!`, because other callers exist: About → "Copy support details" calls `set_clipboard_text`, and Settings is read-only in practice mode anyway (below). Today pictures are written inline with `cb.set_image` in `use_clip` and `use_snippet_id`. T3 moves both into one new `ShelfApp::set_clipboard_image`, so the guard sits in one place | The three functions |
+| Clear history: its clipboard branch | `clear_history` clears the store, then calls `cb.clear()` on the **system clipboard** when `clear_system_clipboard` is on. In practice mode that branch is skipped (`if wipe && !self.tours.practising()`). The clone's `clear_system_clipboard = false` is a second guard | `ShelfApp::clear_history` |
+| Clear history (the list part), delete, undo, pin, make temporary, keep, show as code, format, rename a picture, new snippet or folder, edit, save to Secrets, change value, delete a secret | **Real, on the practice store.** This is the point of practice mode: Undo, the Clear dialog and the in-place confirms all work as they will later. Undo can't cross a switch (`reset_item_state`, §4.2) | No guard needed: they act on `self.store` |
 | Import…, Export…, Export history…, Save a backup first…, Open the data folder, Bring over from Clipy | **Disabled**, with the tooltip "Not available while you practise" | A shared `widgets::practice_guard(ui, resp)` that disables and adds the tooltip |
 | Restore factory settings…, Start fresh…, Start when I log in | **Disabled**, same tooltip | Same |
-| Settings changes | **Possible but discarded.** Settings live in the practice store's clone and vanish with it. Practice tours have no settings steps. If the person opens Settings mid-tour, a banner at the top of the pane says "You're practising. Changes here won't be kept. Leave the tour to change settings." with a Leave tour action | `settings_tab`, first line |
+| Settings | **Read-only.** Every section but Help draws inside `ui.add_enabled_ui(false, …)`, under a banner: "You're practising, so settings can't be changed. Leave the tour to change them." Leave tour is the banner's action. This covers every setting with effects outside the store: `show_tray` and `hide_dock_in_tray` (the tray icon and the Dock), shortcut recording (`hotkeys.apply`), "Start when I log in" (`platform::set_launch_at_login`), and About's buttons (Copy support details, Open the data folder, Check for updates). In Help the tour buttons stay enabled, and starting another tour leaves this one first. Practice tours have no settings steps | `settings_tab`, first line |
 | Global shortcuts the step waits for (`HotkeyPressed(History)`) | Handled in practice mode. The pop-up opens on the practice store | `handle_global_hotkeys` |
 | Any other global shortcut, and the tray | Leaves the tour first (`Leave`, so it can be resumed), then acts on the real store | `handle_global_hotkeys`, `handle_tray` |
 
 A source-scan test (§9.3) keeps the table true. It lists the guarded functions and fails if
-one loses its guard, or if a new caller of `set_clipboard_text`, `rfd::FileDialog`,
+one loses its guard, or if a new caller of `set_clipboard_text`, `set_clipboard_image`,
+`cb.clear()`, `cb.set_image`, `rfd::FileDialog`,
 `platform::set_launch_at_login` or `factory_reset` appears in code that has no guard.
 
 ### 4.4 Real copies during practice mode
@@ -852,13 +965,44 @@ The person may copy something during a tour, and the welcome tour even asks for 
 watcher saves that copy to the **real** history, as it always does. That's the product
 working, not the tour.
 
-So the practice list looks alive, `tour_logic` mirrors it. Each frame, if the real store's
-newest clip id is above `start_top`, the new clips are cloned into the top of the practice
-store (pictures share their `Arc`, temporary items keep their expiry), and `CopySeen` is
-emitted. Mirrored items carry no "Sample" badge, because they're the person's own. Deleting
-or pinning a mirrored item in practice mode affects only the practice copy. The final card of
-a practice tour says this once: "Things you copied during the tour are in your history as
-usual."
+So the practice list looks alive, `tour_logic` watches the real store. Each frame it compares a
+small `CopyMark` with the one from the frame before:
+
+```rust
+struct CopyMark {
+    last_seen: u64,          // Store::last_seen: the hash of the newest clipboard content seen
+    copy_at: u64,            // Store::last_copy.at
+    top: Option<(u64, u64)>, // the real top clip's (id, created)
+}
+```
+
+- **A copy was seen** when `last_seen` or `copy_at` changed. The watcher sets both for every new
+  clipboard content it reads, saved or not: `decide` records `last_copy` before the paused and
+  skip checks (`monitor.rs`). ClipCraft's own clipboard writes also set `last_seen`, but none
+  happen in practice mode (§4.3). `CopySeen` is emitted with `saved` and a reason.
+- **The copy was saved** when `top` changed, by id **or** by `created`. With `replace_duplicate`
+  on (the default), copying something already in the history moves that clip to the top with a
+  new `created` and the **same id** (`Store::add_text_marked`). That's the copy most people make
+  first, and a check on "newest id" would miss it. The check runs in the frame the copy is seen
+  and in the next one. The watcher adds the clip under the same lock that records `last_copy`.
+- **The copy was not saved.** The reason is the first of these that applies:
+  1. the real store is `paused`;
+  2. `ignore_next` was used;
+  3. `last_copy.saved` is false, and `last_copy.reason` says why: "excluded app", "marked
+     short-lived" or "from another device";
+  4. otherwise "didn't match your rules": an ignore pattern, sensitive text set to "don't
+     record", or "Save text" turned off.
+
+  W2 has copy for each (§7.3).
+- **Mirroring.** A saved copy is cloned into the top of the practice store with a **fresh
+  practice id** (§4.2), and `mirrored` maps it to the real id. A re-copy whose real id is
+  already mirrored moves that practice item to the top instead of adding another. Pictures share
+  their `Arc`. Temporary items keep their expiry, and expire through the practice store's own
+  `expire` (§4.2), with no clipboard wipe.
+
+Mirrored items carry no "Sample" badge, because they're the person's own. Deleting or pinning
+a mirrored item in practice mode affects only the practice copy. The final card of a practice
+tour says this once: "Things you copied during the tour are in your history as usual."
 
 ### 4.5 Real tours: putting settings back
 
@@ -888,8 +1032,9 @@ deleted data. Those go through their own confirm dialogs, and Real tours never a
 | A dialog the step didn't ask for opens (Clear history? from ⌥⌘⌫) | In practice mode it works on the practice store. The card hides while any modal that isn't the step's anchor is open, and comes back after |
 | `history.db` is unreadable | Practice tours still work (the practice store has no file). The real session keeps its in-memory history untouched behind the swap |
 | The app is in a `--screenshot` run | The store is already sample data. Practice mode builds a second sample store the same way, so check pictures of tours look like the real thing (§9.1) |
-| A temporary sample item would expire mid-step | The practice store doesn't run `expire` while a step points at that item. A step never depends on a countdown (§6.5) |
-| Saving is paused | Real copies aren't saved, so `CopySeen` never fires. The welcome tour's copy step changes its text and offers Resume (§7.2, W2) |
+| A temporary sample item would expire mid-step | The practice store's `expire` skips the item the step points at (§4.2). A step never depends on a countdown (§6.5) |
+| Saving is paused | `CopySeen` still fires, because the watcher records `last_copy` while paused. It comes with `saved: false` and the reason "paused". W2 says so and offers Resume (§7.3) |
+| The person deletes a real item, starts a tour within 5 s, and presses ⌘Z | Nothing happens: `reset_item_state` dropped the Undo when practice mode started. That's the cost of never letting an Undo cross stores. The same holds the other way |
 | Settings unreadable this session (`Store::unreadable` lists `settings.json`) | Tours work. Progress isn't saved this session, since settings aren't written. The hub says "Tour progress can't be saved right now." |
 
 ---
@@ -908,15 +1053,35 @@ self.tour_overlay(&ctx);   // tour_ui.rs: dim + ring + card, or the offer card
 
 | Part | Layer | Sense |
 |---|---|---|
-| Dim (the area outside the spotlight) | `LayerId::new(Order::Foreground, Id::unique("tour-dim"))`, painted only | none: clicks go through to the app |
-| Ring | same layer | none |
+| Dim (the area outside the spotlight) | `LayerId::new(Order::Middle, Id::unique("tour-dim"))`, painted only | none: clicks go through to the app |
+| Ring | One order above the anchor's own layer. For an anchor in the panels (`Order::Background`): `Order::Middle`, painted after the dim. For an anchor inside a menu, pop-over or dialog (`Order::Foreground`): `Order::Tooltip` | none |
 | Card | `egui::Area::new(Id::unique("tour-card")).order(Order::Tooltip)` | its buttons only |
 | Offer card | `egui::Area::new(Id::unique("tour-offer")).order(Order::Foreground)` | its buttons only |
 
+**Why the dim is on `Order::Middle`.** A painter layer made with `LayerId::new` is never an
+`Area`, so it isn't in egui's area order. `GraphicLayers::drain` draws such layers *after* every
+ordered layer of the same `Order` (egui 0.37 `layers.rs`, the "safety net" path at line 267).
+
+- On `Order::Foreground`, the dim would cover menus, pop-overs and `Modal`s, which are
+  `Foreground` areas. That would dim the More menu (detail step 2, secrets K1), the folder ···
+  pop-over and Clear history? (delete step 3).
+- On `Order::Middle`, it sits above the panels (`Background`) and below every menu and dialog,
+  which show undimmed.
+- One side effect: the shortcut strip is a `Middle` area, so it is drawn dimmed while ⌘ is held
+  during a tour. That's acceptable, since it only shows while the key is down.
+
+The ring follows its anchor's layer for the same reason:
+
+- For an anchor in the panels, a menu opened over it covers the ring too, instead of the ring
+  floating on top.
+- For an anchor inside a menu or dialog, the ring is drawn on `Tooltip`, so it shows above that
+  menu. No hole is cut for such an anchor, since the dim doesn't reach the menu.
+
 The coach mark is **non-modal**. Nothing blocks the app. The person can click anywhere,
 including the highlighted widget, which is the point of a Do step. The card sits on
-`Order::Tooltip`, so it stays above egui `Modal`s. A test (§9.3) checks that its buttons still
-take clicks while a modal is open, since egui only lets layers above the top modal interact.
+`Order::Tooltip`, so it stays above egui `Modal`s. egui lets layers above the top modal
+interact (`is_above_modal_layer`), and a test (§9.3) checks that the card's buttons still take
+clicks while a modal is open.
 
 ### 5.2 Anchors: the registry
 
@@ -1045,7 +1210,7 @@ interface sizes 1.0 and 1.3 (§9.4).
 |---|---|
 | Ring | 3 pt `accent_fill`, `StrokeKind::Outside`, at 4 pt outside the anchor's rect, radius `control_radius() + 4`. The keyboard focus ring sits at +0…+2 (slate.md §4.18), so the two never overlap, and `focus/ring` keeps meaning keyboard focus only (critique C1) |
 | Dim | A new derived colour, `theme::tour_dim(pal)`: the theme's `scrim` colour at the largest alpha, at most half of `scrim`'s, that keeps `text_tertiary` at ≥ 4.5 on dimmed `window`, `sidebar` and `surface`. It is computed once per palette (in 1/255 steps) and tested (§6.4). High contrast: alpha 0 (no dim, as High contrast draws no glow or grid) |
-| Hole | The ring's rect. The dim is painted as four rects around the hole's box plus four corner pieces (a `PathShape` per corner, the square minus the quarter circle), so the hole has the ring's rounded corners |
+| Hole | Only for anchors in the panels (`Order::Background`). The ring's rect. The dim is painted as four rects around the hole's box plus four corner pieces (a `PathShape` per corner, the square minus the quarter circle), so the hole has the ring's rounded corners |
 | Look steps only | Dim on. Do steps keep the dim too: the hole leaves the widget clear, and the rest stays readable and clickable by design |
 
 **Motion** (slate.md §2.4):
@@ -1264,7 +1429,8 @@ badges, keycaps, status lines). New checks join `theme::contrast_tests`, across 
   tour never asks the person to beat them: its Undo step accepts ⌘Z at any time while the step
   is shown. In practice mode, the Undo toast's 5 s is lengthened to stay up while that step
   waits (`ToastState` gets a `hold` flag the tour sets).
-- Temporary sample items don't expire while a step points at them (§4.6). The 10 s auto-hide
+- Temporary sample items expire in practice mode as they would for real (§4.2), but never the
+  one a step points at (§4.6). The 10 s auto-hide
   after Show is real behaviour. The `temporary` step about it is a Look step.
 - Leaving and resuming is always possible, and the hub keeps the step.
 
@@ -1333,7 +1499,10 @@ copy: |c| StepCopy::new(
 | badge.sample | Sample | Exemplo |
 | toast.practice_pick | Practice: nothing was pasted | Prática: nada foi colado |
 | tooltip.blocked | Not available while you practise | Indisponível enquanto você pratica |
-| settings.practice | You're practising. Changes here won't be kept. Leave the tour to change settings. | Você está praticando. As mudanças aqui não ficam salvas. Saia do tour para mudar as configurações. |
+| settings.practice | You're practising, so settings can't be changed. Leave the tour to change them. | Você está praticando, então as configurações não podem ser mudadas. Saia do tour para mudá-las. |
+| w2.not_saved | ClipCraft saw that copy but didn't save it, because {}. | O ClipCraft viu essa cópia, mas não a salvou, porque {}. |
+| w2.reasons | it came from an app you excluded / the app marked it as short-lived / it came from another device / Ignore next copy was on / it matched one of your rules | veio de um app que você excluiu / o app marcou como passageira / veio de outro dispositivo / "Ignorar a próxima cópia" estava ligado / bateu com uma das suas regras |
+| w2.recopied | Got it. It was already in your history, so it moved to the top. | Pronto. Já estava no seu histórico, então foi para o topo. |
 | end.copies_kept | Things you copied during the tour are in your history as usual. | O que você copiou durante o tour está no seu histórico, como sempre. |
 | offer.title | New here? | Primeira vez aqui? |
 | offer.body | Take a 1-minute tour of {}. | Faça um tour de 1 minuto por {}. |
@@ -1374,9 +1543,16 @@ The tables give the English copy for every step of the eight highest-ranked tour
 
 Platform and state variants:
 
-- W2 when saving is paused: body "Saving is paused, so new copies aren't saved." Try:
-  "Resume saving, then copy some text." The Resume button is inline, and the anchor is
-  `SavingSwitch`.
+- W2 when saving is paused (`CopySeen { saved: false }`, reason paused): body "Saving is
+  paused, so that copy wasn't saved." Try: "Resume saving, then copy some text again." The
+  Resume button is inline, the anchor is `SavingSwitch`, and the step keeps waiting.
+- W2 when a copy is seen but not saved for another reason: "ClipCraft saw that copy but didn't
+  save it, because {reason}." The reason is in plain words: "it came from an app you excluded",
+  "the app marked it as short-lived", "it came from another device", "Ignore next copy was on",
+  or "it matched one of your rules". Try: "Copy something else." The step keeps waiting, and
+  Show me still works.
+- W2 when the copy was already in the history: the existing item moves to the top, and the
+  success line reads "Got it. It was already in your history, so it moved to the top."
 - W2 on Linux under Wayland: same text. Copies are still seen (the watcher polls the
   clipboard).
 - W3 when global shortcuts are unavailable (`hotkeys.global.is_none()` or `hotkeys.error`):
@@ -1384,7 +1560,7 @@ Platform and state variants:
   me to open the pop-up." Show me calls `open_popup`.
 - W3 with no shortcut set (`hotkey_history` empty): body "You haven't set a shortcut yet. Set
   one in Settings → Shortcuts." It becomes a Look step.
-- W4 in full-window mode (`OpenMode::Full`): anchor `HistoryList`, same copy.
+- W4 in full-window mode (`OpenMode::Window`): anchor `HistoryList`, same copy.
 
 Portuguese draft:
 
@@ -1440,7 +1616,7 @@ skips P2 and P3 (`when` per step).
 
 | # | Kind / anchor / wait | Title | Body | Try / OK |
 |---|---|---|---|---|
-| T1 | L · `HistoryRow(sample card)` | Spotted and hidden | When you copy a card number, password or key, ClipCraft hides it and removes it after {} s. It's never saved to disk. | |
+| T1 | L · `HistoryRow(sample card)` | Spotted and hidden | When you copy a card number, password or key, ClipCraft hides it and removes it after {} s. It's never saved to disk. Watch the sample password below: it removes itself in a moment. | |
 | T2 | D · `DetailReveal` · `Revealed` | Peek at it | Show reveals it for a few seconds. | Try: press {⌘} I, or click Show. OK: It hides again by itself. |
 | T3 | D · `DetailKeep` · `Kept` | Keep it after all | If it isn't secret, Keep makes it a normal item. | Try: press {⌘} T, or click Keep. OK: Kept. It won't remove itself now. |
 | T4 | L · `SidebarSection(Privacy)` (Settings rail item) | You decide | Choose the time, or turn spotting off, in Settings → Privacy & secrets. | |
@@ -1499,6 +1675,10 @@ in the format string. G5 falls back like W3.
 | `reset` (real, look, 3) | L | 1 Start over, a little or a lot — "Choose to reset settings only, or more." · 2 Keep a copy first — "Save a backup first lets you bring things back later." · 3 Everything means everything — "To erase everything, you type RESET. It can't be undone." The tour never opens the dialog |
 | `start-fresh` (real, look, 4) | L | 1 Your history couldn't be read — "The file is damaged, locked, or from a newer ClipCraft. ClipCraft didn't change it." (`Banner`) · 2 What still works — "Everything works, but new copies are kept only until you quit." · 3 Start fresh — "Start fresh renames the old file and starts a new history with what you copied today. Nothing is deleted." (anchor: the banner's Start fresh…, never pressed by the tour) · 4 Getting it back — "To go back, rename the old file. The README explains how." |
 
+| `types` (real, 3) | R | 1 What's saved — "Choose whether text and pictures are saved." (L, `SettingsRow(SaveText)`) · 2 Copies marked private — "Password managers mark some copies as confidential. Choose what ClipCraft does with them." (L; macOS only, other systems skip it) · 3 Spot code — "Turn this on, and text that looks like code gets colours and a Format button." (`SettingChanged(CodeAutoDetect)`, optional: Next also goes on). Put-back: `save_text`, `save_images`, `confidential`, `ignore_remote`, the four `code_*` fields |
+| `order` (real, 2) | R | 1 What comes first — "Sort by last used, time copied, or most used." (`SettingChanged(SortBy)`, optional) · 2 Copying the same thing — "Copy something twice, and ClipCraft moves it to the top instead of saving it twice." (L). Put-back: `sort_by`, `save_duplicates`, `replace_duplicate`. The history limit is pointed at, never changed by the tour, because lowering it deletes items |
+| `menu` (real, 3) | R | 1 The icon — "Show or hide the {menu} icon, and pick its look." (L) · 2 How much it shows — "Choose how many items show at the top, and how many per folder." (L) · 3 Snippets in the menu — "Show your snippet folders, above or below the history." (L). Turning the icon off isn't a step: without the icon, closing the window leaves no way back except the shortcut. Put-back: the `tray_*` fields, `group_size`, `title_length`, `show_numbers`, `numbers_from_zero`, `snippets_above_history` |
+
 `{menu}` is "menu bar" on macOS and "tray" elsewhere (`theme::per_os`). The Portuguese for
 §7.4 is written with the code (issue T9), following §7.1 and the existing table's
 vocabulary: "fixar", "colar", "apenas copiar", "pop-up", "bandeja", "barra de menus".
@@ -1515,8 +1695,8 @@ saved by the existing JSON path, the "never write an unreadable file" rule, and 
 
 ```rust
 // store.rs, in Settings
-/// Tours (docs/specs/tours.md §8). Read leniently: a value this build can't read becomes the
-/// default instead of failing the whole settings file.
+/// Tours (docs/specs/tours.md §8). Read leniently, part by part: a part this build can't read
+/// keeps its default (or, for one record, its raw value) and never fails the settings file.
 #[serde(deserialize_with = "crate::tours::lenient_state")]
 pub tours: crate::tours::ToursState,
 ```
@@ -1527,15 +1707,39 @@ pub tours: crate::tours::ToursState,
 #[serde(default)]
 pub struct ToursState {
     /// Welcome, contextual and "new" offers. The hub always works. Default: true.
+    #[serde(deserialize_with = "lenient")]
     pub offers: bool,
     /// The catalogue revision this install started at: Some(0) for a new install (every tour
     /// is new to them), Some(CATALOGUE_REV) for an install that existed before tours. None
     /// until `Store::load_from` sets it once.
+    #[serde(deserialize_with = "lenient")]
     pub start_rev: Option<u32>,
     /// The highest revision whose new tours were already announced (the Help dot, §5.7).
+    #[serde(deserialize_with = "lenient")]
     pub announced_rev: u32,
-    /// Per tour, by its stable key ("welcome", "import-export", …).
-    pub records: std::collections::BTreeMap<String, TourRecord>,
+    /// Per tour, by its stable key ("welcome", "import-export", …). Each record is read on its
+    /// own (`Slot`), so one record this build can't read never costs the others.
+    #[serde(deserialize_with = "lenient")]
+    pub records: std::collections::BTreeMap<String, Slot>,
+}
+
+/// One record as read: understood, or kept exactly as written and written back unchanged
+/// (a record from a later build, such as a `state` this build doesn't know). The UI treats a
+/// `Raw` record as NotStarted for display, but never overwrites it unless the person starts,
+/// skips or finishes that tour here.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Slot {
+    Known(TourRecord),
+    Raw(serde_json::Value),
+}
+
+/// `deserialize_with` for each field: the field's value, or its default when it can't be read
+/// (through `serde_json::Value`, so the error stays inside this field).
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1582,15 +1786,29 @@ but a settings change must not stop loading):
 
 - The field is new and `Settings` is `#[serde(default)]`, so older files load with the default
   (`offers: true`, `start_rev: None`, nothing recorded).
-- `lenient_state` deserialises through `serde_json::Value`. Any error in `tours` (an unknown
-  `state` from a later build, a wrong type) gives `ToursState::default()` for that field only,
-  never `None` for the whole file. The precedent is `theme::lenient_color_theme`, for the same
-  reason: a failed `Settings` parse would set `settings.json` aside as unreadable.
+- **Leniency is per part, not for the whole field.** If the whole `tours` field were read with
+  one lenient call, a single record with a `state` from a later build would reset every record,
+  and the next save would write that loss back. Instead it is read in layers:
+  - **Each record:** `Slot` is `#[serde(untagged)]`, so a record that doesn't read as a
+    `TourRecord` is kept as `Slot::Raw(Value)` and saved again exactly as written. The other
+    records load normally.
+  - **Each other field** (`offers`, `start_rev`, `announced_rev`, and `records` as a whole
+    when it isn't even an object) uses `lenient`, so a bad value costs only that field.
+  - **The whole field:** `lenient_state` remains the outer net, for a `tours` that isn't an
+    object at all. It gives `ToursState::default()` for that field only, never `None` for the
+    whole file.
+
+  The precedent is `theme::lenient_color_theme`, for the same reason: a failed `Settings` parse
+  would set `settings.json` aside as unreadable.
 - `records` is keyed by string, so a record for a tour this build doesn't know is kept as
-  written (serde keeps unknown map keys) and ignored by the UI.
+  written and ignored by the UI.
 - No migration code and no `settings_rev` bump: there is nothing to convert.
-- Tests (§9.2): a 0.6.2 `settings.json` loads with default tours, and a file whose `tours`
-  holds `{"state": "from-the-future"}` loads with every other setting intact.
+- Tests (§9.2):
+  - a 0.6.2 `settings.json` loads with default tours;
+  - a file whose `tours` is a string, or a number, loads with every other setting intact;
+  - a file with three records, one of them `{"progress": {"state": "from-the-future"}}`, loads
+    the other two as `Known`, and after a save the third is in the file byte for byte (as JSON
+    value).
 
 **When it's written:** the record changes on start, leave, skip, done, and on offer ignores.
 Each change calls `Store::touch()` on the **real** store (`real_store()`), never the practice
@@ -1706,7 +1924,9 @@ The state machine is pure, so these tests need no egui:
   - `start_rev_is_zero_for_new_installs_and_current_for_existing`: two `Store::load_from` temp
     folders, one empty and one with a 0.6.2 `settings.json`.
   - `new_and_announced_follow_the_revisions`: the 0.8 example in §8.3, as a table.
-  - `a_tours_value_from_the_future_loads_as_default_and_keeps_every_other_setting`.
+  - `a_tours_value_that_is_not_an_object_loads_as_default_and_keeps_every_other_setting`.
+  - `one_unreadable_record_keeps_the_others_and_is_written_back_unchanged`.
+  - `a_bad_offers_value_keeps_the_records`.
   - `a_0_6_2_settings_file_loads_with_default_tours`.
   - `records_for_unknown_tours_survive_a_save`.
 - **Placement** (`place`):
@@ -1745,8 +1965,30 @@ These use `app::tests::test_app` and `theme::a11y_check::context()`, like
     me, including Clear everything, delete, new folder and Save to Secrets. Leave, and save the
     real store. Assert the files and the real store are unchanged. Separately, add a real copy
     mid-tour: it is in the real history afterwards, as expected.
+  - `undo_never_crosses_the_swap`: delete a sample, leave the tour, press ⌘Z: the real store is
+    unchanged and no toast says "Restored". Then delete a real item, start a tour, press ⌘Z:
+    the practice store is unchanged and, after leaving, the real deletion stands.
+  - `practice_ids_never_meet_real_ids`: a real store with ids 1…50, a practice store built from
+    it, and three mirrored copies (one a re-copy with `replace_duplicate` on): the practice
+    store's ids and the real ids are disjoint, the re-copy moves the existing practice item
+    instead of adding one, and `mirrored` maps each to the right real id.
+  - `every_switch_resets_item_state`: with a selection, a reveal, a search, an open Clear
+    dialog, an Undo and a cached picture set before each switch, all are reset after
+    `enter_practice` and after `leave_practice` (the table in §4.2).
+  - `practice_items_expire_without_touching_the_clipboard`: a temporary sample with a short
+    expiry is gone after `tour_logic` runs past it; the item the step points at stays; the
+    practice store's `expired_hashes` and `clipboard_wipes` are empty after each call; the
+    clipboard counter (below) stays 0.
+  - `copy_seen_follows_last_copy`: drive the real store as the watcher does (`decide` then
+    `add_text_marked`): a new text gives `CopySeen { saved: true }` and a mirror; a re-copy of an
+    existing text (same id, new `created`) also gives `saved: true`; a copy while paused, from an
+    excluded app, or matching an ignore pattern gives `saved: false` with the matching reason.
+  - `settings_are_read_only_in_practice`: in practice mode, clicking the "Show the icon" switch
+    and a shortcut field changes nothing in either store, and `hotkeys.apply` isn't called.
   - `practice_mode_never_writes_the_clipboard`: `ClipboardState` gets a test counter of
-    writes. Every pick in practice mode leaves it at 0, and outside practice mode it counts.
+    writes and clears (`set_text`, `set_image` and `clear` all count). In practice mode it stays
+    at 0 after every pick, and after Clear history with `clear_system_clipboard` on in the real
+    settings. Outside practice mode it counts.
   - `quitting_mid_tour_saves_the_real_store`: start `delete`, delete a sample, call
     `before_quit`. The real `history.db` is unchanged, and `tours.records["delete"]` is
     `in-progress`.
@@ -1754,7 +1996,8 @@ These use `app::tests::test_app` and `theme::a11y_check::context()`, like
     the real folders' shortcuts (checked through the `wanted` list it builds, factored out to be
     testable).
   - `guarded_calls_stay_guarded`: a source scan, like `hooks.rs`'s. Each function in a
-    `GUARDED` list (`pick`, `set_clipboard_text`, `set_clipboard_image`, `factory_reset`,
+    `GUARDED` list (`pick`, `set_clipboard_text`, `set_clipboard_image` (new in T3, §4.3),
+    `clear_history`'s clipboard branch, `factory_reset`,
     `ask_set_history_aside`, `import_snippets`, `export_snippets`, `export_history`, and the
     launch-at-login handler) must contain `practising()`. Any new `rfd::FileDialog::new()` or
     `set_clipboard_text(` call site outside them fails until it is guarded or listed.
@@ -1838,6 +2081,8 @@ Windows check, before-and-after pictures, no new warnings.
   - the placement and contrast tests pass for all 36 palettes;
   - `card_buttons_work_over_a_modal`, `esc_leaves_the_tour_instead_of_hiding`,
     `f6_moves_focus_into_the_card_and_back` and `card_is_named_and_live` pass;
+  - check pictures of `delete` step 3 (a ring inside Clear history?) and `detail` step 2 (the
+    More menu open over a dimmed window) show the dialog and the menu undimmed;
   - check pictures in Light, Dark and High contrast at 1100 × 680, 760 × 480 and the pop-up,
     with Reduce motion on and off, are reviewed;
   - no cost when no tour runs (`register` returns early).
@@ -1912,7 +2157,8 @@ Windows check, before-and-after pictures, no new warnings.
 - Acceptance: as T7, plus the byte-for-byte safety test covers Save to Secrets, new folder and
   Clear everything.
 
-**T9. Tours batch C: privacy, appearance, shortcuts, popup-options, tray, import-export,
+**T9. Tours batch C: privacy, appearance, shortcuts, popup-options, tray, types, order, menu,
+import-export,
 updates, health, reset, start-fresh** (`effort:M`)
 
 - Scope:
