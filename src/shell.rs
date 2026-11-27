@@ -607,7 +607,10 @@ pub fn sidebar_contents(
                     .inner
             }
         };
-        let resp = th::Hint::hint(resp, "⌥⌘", "P");
+        let resp = crate::tour_ui::TourAnchor::tour_anchor(
+            th::Hint::hint(resp, "⌥⌘", "P"),
+            crate::tour_ui::Anchor::SavingSwitch,
+        );
         if resp.clicked() {
             out.toggle_saving = true;
         }

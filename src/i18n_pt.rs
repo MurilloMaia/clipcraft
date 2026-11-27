@@ -1975,4 +1975,119 @@ pub const PT: &[(&str, &str)] = &[
         "Every part of ClipCraft will have a short tour like this one.",
         "Cada parte do ClipCraft vai ter um tour curto como este.",
     ),
+    // The welcome tour (docs/specs/tours.md §7.3) and the welcome sheet's "Show me around"
+    ("Show me around", "Mostre como funciona"),
+    (
+        "Everything you copy shows up here, newest first. For this tour you'll practise with sample items.",
+        "Tudo o que você copia aparece aqui, do mais novo para o mais antigo. Neste tour você vai praticar com itens de exemplo.",
+    ),
+    ("Copy something", "Copie alguma coisa"),
+    (
+        "Switch to any app and copy a few words, as you always do. Then come back.",
+        "Vá para qualquer app e copie algumas palavras, como sempre. Depois volte aqui.",
+    ),
+    (
+        "Try it: copy some text in another app.",
+        "Tente: copie um texto em outro app.",
+    ),
+    (
+        "Got it. Your copy is at the top.",
+        "Pronto. Sua cópia está no topo.",
+    ),
+    (
+        "Got it. It was already in your history, so it moved to the top.",
+        "Pronto. Já estava no seu histórico, então foi para o topo.",
+    ),
+    (
+        "Saving is paused, so that copy wasn't saved.",
+        "Salvar cópias está pausado, então essa não foi salva.",
+    ),
+    (
+        "Resume saving, then copy some text again.",
+        "Retome o salvamento e copie um texto de novo.",
+    ),
+    (
+        "ClipCraft saw that copy but didn't save it, because {}.",
+        "O ClipCraft viu essa cópia, mas não a salvou, porque {}.",
+    ),
+    (
+        "it came from an app you excluded",
+        "veio de um app que você excluiu",
+    ),
+    (
+        "the app marked it as short-lived",
+        "o app marcou como passageira",
+    ),
+    ("it came from another device", "veio de outro dispositivo"),
+    (
+        "Ignore next copy was on",
+        "\"Ignorar a próxima cópia\" estava ligado",
+    ),
+    (
+        "it matched one of your rules",
+        "bateu com uma das suas regras",
+    ),
+    ("Try it: copy something else.", "Tente: copie outra coisa."),
+    (
+        "A few words you copied in another app",
+        "Algumas palavras que você copiou em outro app",
+    ),
+    (
+        "This shortcut opens ClipCraft from any app. It works here too.",
+        "Este atalho abre o ClipCraft em qualquer app. Aqui também funciona.",
+    ),
+    (
+        "That's the pop-up. It opens wherever you are.",
+        "Esse é o pop-up. Ele abre onde você estiver.",
+    ),
+    (
+        "That's it. It brings ClipCraft up wherever you are.",
+        "É isso. Ele traz o ClipCraft onde você estiver.",
+    ),
+    (
+        "Shortcuts can't be set up in this session, so use the window instead.",
+        "Os atalhos não podem ser configurados nesta sessão, então use a janela.",
+    ),
+    (
+        "Try it: click Show me to open the pop-up.",
+        "Tente: clique em Mostre para mim para abrir o pop-up.",
+    ),
+    (
+        "You haven't set a shortcut yet. Set one in Settings → Shortcuts.",
+        "Você ainda não definiu um atalho. Defina um em Configurações → Atalhos.",
+    ),
+    ("Pick one", "Escolha um item"),
+    (
+        "Use ↑ ↓ and press ⏎, or click an item. Nothing is pasted while you practise.",
+        "Use ↑ ↓ e pressione ⏎, ou clique num item. Nada é colado enquanto você pratica.",
+    ),
+    (
+        "Done. Outside the tour, ClipCraft pastes it into the app you were in.",
+        "Pronto. Fora do tour, o ClipCraft cola no app em que você estava.",
+    ),
+    (
+        "Done. Outside the tour it's copied, and you press ⌘V. To let ClipCraft paste, allow it in Accessibility.",
+        "Pronto. Fora do tour ele é copiado e você pressiona ⌘V. Para o ClipCraft colar, permita em Acessibilidade.",
+    ),
+    (
+        "Done. Outside the tour it's copied, so you can paste it yourself.",
+        "Pronto. Fora do tour ele é copiado, e você mesmo cola.",
+    ),
+    (
+        "Try it: click the pin, or press",
+        "Tente: clique no alfinete ou pressione",
+    ),
+    ("Help is always here", "A ajuda está sempre aqui"),
+    (
+        "Every part of ClipCraft has a short tour like this one. Find them here, or press ⌘?.",
+        "Cada parte do ClipCraft tem um tour curto como este. Encontre todos aqui, ou pressione ⌘?.",
+    ),
+    (
+        "Every part of ClipCraft has a short tour like this one. Find them here, or press F1.",
+        "Cada parte do ClipCraft tem um tour curto como este. Encontre todos aqui, ou pressione F1.",
+    ),
+    (
+        "Things you copied during the tour are in your history as usual.",
+        "O que você copiou durante o tour está no seu histórico, como sempre.",
+    ),
 ];

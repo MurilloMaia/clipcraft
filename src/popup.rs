@@ -385,6 +385,8 @@ impl ShelfApp {
             side_shift: 0.0,
             reveal_sel: false,
         });
+        self.tours
+            .observe(crate::tours::TourEvent::PopupOpened(tab));
         self.popup_check_picture_hooks();
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(300.0, 260.0)));

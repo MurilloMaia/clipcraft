@@ -30,6 +30,12 @@ use std::collections::BTreeMap;
 /// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
 pub const CATALOGUE_REV: u32 = 1;
 
+/// The Help hub and the status bar's Help button exist (T5, #157). Until they do, the welcome
+/// sheet doesn't offer the welcome tour ("Show me around"), since its last step points at that
+/// button (spec §10: T4 ships to people only with T5). The tour itself is built and tested, and
+/// `CLIPCRAFT_OPEN_TOUR=welcome` shows it. T5 turns this on.
+pub const HELP_HUB: bool = false;
+
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
 #[allow(
@@ -262,13 +268,73 @@ impl Step {
     };
 }
 
-/// What a step's words may depend on (§7.1): the person's own keys.
+/// What a step's words may depend on (§7.1): the person's own keys, this system, and the state
+/// the step meets (§7.3's variants).
 #[derive(Clone, Debug, Default)]
 pub struct Ctx {
     /// ⌘ on a Mac, Ctrl elsewhere.
     pub cmd: &'static str,
     /// The person's "Open history" shortcut as keycaps ("⇧", "⌘", "V"); empty when none is set.
     pub hotkey: Vec<String>,
+    /// Running on macOS.
+    pub mac: bool,
+    /// Global shortcuts couldn't be set up in this session (`HotkeysState::error`).
+    pub shortcuts_off: bool,
+    /// The shortcut opens the full window, not the pop-up (Settings → General).
+    pub opens_window: bool,
+    /// What choosing an item does outside the tour.
+    pub pick: PickResult,
+    /// Saving is paused (the real store's Pause).
+    pub paused: bool,
+    /// The last copy the current step saw (`TourEvent::CopySeen`), for W2's words.
+    pub copy: Option<CopyNote>,
+    /// Practice mode put copies the person made during the tour into its list (§4.4).
+    pub copied_during_tour: bool,
+}
+
+/// What choosing an item does outside the tour, for the words after a practice pick (W4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PickResult {
+    /// It is pasted into the app the person was in.
+    #[default]
+    Pastes,
+    /// macOS doesn't let ClipCraft paste yet: it is only copied.
+    Blocked,
+    /// "Paste automatically" is off: it is only copied.
+    Copies,
+}
+
+/// A copy the watcher saw during a step (`TourEvent::CopySeen`), as the card words it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyNote {
+    pub saved: bool,
+    pub recopy: bool,
+    pub reason: Option<NotSaved>,
+}
+
+impl CopyNote {
+    /// The note for `e`, if it is a `CopySeen`.
+    pub fn of(e: &TourEvent) -> Option<CopyNote> {
+        match *e {
+            TourEvent::CopySeen {
+                saved,
+                recopy,
+                reason,
+            } => Some(CopyNote {
+                saved,
+                recopy,
+                reason,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A button the card can carry for one state of a step, beside its words (W2's Resume).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardAction {
+    /// Turn saving back on (the real store's Pause).
+    ResumeSaving,
 }
 
 /// A step's words, already translated.
@@ -280,6 +346,11 @@ pub struct StepCopy {
     pub try_it: Option<(String, Vec<String>)>,
     /// The success line, once the step is done or shown.
     pub success: Option<String>,
+    /// A button for this state of the step (its label, translated), drawn while it waits.
+    pub action: Option<(String, CardAction)>,
+    /// What this state of the step points at, in place of the step's own anchors (W2 points at
+    /// the saving switch while saving is paused).
+    pub anchor: Option<&'static [Anchor]>,
 }
 
 impl StepCopy {
@@ -298,6 +369,16 @@ impl StepCopy {
 
     pub fn success(mut self, text: &str) -> Self {
         self.success = Some(text.to_string());
+        self
+    }
+
+    pub fn action(mut self, label: &str, action: CardAction) -> Self {
+        self.action = Some((label.to_string(), action));
+        self
+    }
+
+    pub fn anchor(mut self, anchor: &'static [Anchor]) -> Self {
+        self.anchor = Some(anchor);
         self
     }
 }
@@ -1080,6 +1161,19 @@ impl ToursState {
         self.record(tour.id).is_some_and(|r| {
             matches!(r.progress, Progress::Done | Progress::Skipped) && tour.rev > r.rev
         })
+    }
+
+    /// Is the welcome tour, left unfinished, to be offered once more (§3.8)? At the start of a
+    /// run of the app, as an offer card (T6 draws it): only on a new install (§8.3: a rewritten
+    /// welcome is never pushed to existing users), with offers on, while it is in progress, and
+    /// only until an offer of it was turned down (Not now or ×). It never starts by itself
+    /// (Q1). The offer card that shows it comes with T6 (#158).
+    pub fn offer_welcome_again(&self) -> bool {
+        self.offers
+            && self.start_rev == Some(0)
+            && self.record(TourId::Welcome).is_some_and(|r| {
+                matches!(r.progress, Progress::InProgress { .. }) && r.offers_ignored == 0
+            })
     }
 
     /// The tours part after Restore factory settings (§8.1, Q8): kept for the lighter levels,
