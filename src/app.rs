@@ -285,17 +285,19 @@ impl ShelfApp {
             shell: Default::default(),
             media: Default::default(),
             queries: Default::default(),
-            shot: crate::screenshot::CheckRun {
-                frames: 0,
-                requested: false,
-                gallery: screenshot.is_some()
+            shot: crate::screenshot::CheckRun::new(
+                screenshot.is_some()
                     && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
-                demo_toast: screenshot
+                screenshot
                     .as_ref()
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
-            },
+            ),
             clipboard: Default::default(),
         };
+        // A --screenshot run fails instead of hanging if no frame is left to notice (#150).
+        if screenshot.is_some() {
+            crate::screenshot::start_watchdog(std::sync::Arc::clone(&app.shot.finish));
+        }
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
         if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
