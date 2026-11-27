@@ -19,6 +19,13 @@ pub(crate) struct Queries {
     pub(crate) cache: QueryCache,
 }
 
+impl Queries {
+    /// The query for `text` in the mode from Settings, compiled only the first time.
+    pub(crate) fn get(&self, text: &str) -> Rc<Query> {
+        self.cache.get(text, self.mode)
+    }
+}
+
 impl Default for Queries {
     fn default() -> Self {
         Self {

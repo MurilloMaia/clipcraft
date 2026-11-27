@@ -536,7 +536,7 @@ impl ShelfApp {
             return Vec::new();
         };
         let q = pp.search.trim().to_string();
-        let query = self.queries.cache.get(&q, self.queries.mode);
+        let query = self.queries.get(&q);
         let s = self.store.lock_or_recover();
         match pp.tab {
             PopupTab::History => {

@@ -425,7 +425,7 @@ impl ShelfApp {
 
         // The snippets in view: one folder, or all of them; filtered by the search.
         let q = self.snippets.search.trim().to_string();
-        let query = self.queries.cache.get(&q, self.queries.mode);
+        let query = self.queries.get(&q);
         let shown: Vec<(&Folder, &Snippet)> = folders
             .iter()
             .filter(|f| self.snippets.all || Some(f.id) == self.snippets.sel_folder)

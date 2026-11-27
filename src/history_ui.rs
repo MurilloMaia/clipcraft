@@ -341,7 +341,7 @@ impl ShelfApp {
         if query.is_empty() {
             return true;
         }
-        let q = self.queries.cache.get(query, self.queries.mode);
+        let q = self.queries.get(query);
         let m = |hay: &str| q.matches(hay);
         let ql = query.to_lowercase();
         match (&c.data, c.sensitive) {
