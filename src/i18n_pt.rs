@@ -1158,6 +1158,10 @@ pub const PT: &[(&str, &str)] = &[
         "Couldn't read {}. It is left as it is, and changes to it aren't saved until ClipCraft restarts.",
         "Não deu para ler {}. O arquivo fica como está, e as mudanças nele não são salvas até o ClipCraft reiniciar.",
     ),
+    (
+        "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it.",
+        "Este histórico foi salvo por um ClipCraft mais novo. Ele fica como está, e o histórico desta sessão não é salvo. Atualize o ClipCraft para usá-lo.",
+    ),
     // 0.2: welcome in three steps
     ("Copy as you always do", "Copie como sempre"),
     (

@@ -15,8 +15,9 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// The scheme of the content hashes saved in `Clip.hash` (#127), written to `history.db`'s
-/// `meta` table (`hash_scheme`) and to `history.json`. Scheme 1 (0.6.0 and earlier, no marker)
+/// The scheme of the content hashes saved in `Clip.hash` (#127). In `history.db` it is schema
+/// version 2 (migration `rehash_rows` in `db.rs`); an old `history.json` has a `hash_scheme`
+/// field. Scheme 1 (0.6.0 and earlier, no marker)
 /// was `std`'s `DefaultHasher`, whose algorithm may change between Rust releases. Scheme 2 is
 /// SipHash-1-3 with zero keys from the `siphasher` crate, over the byte layout spelled out in
 /// [`content_hasher`]'s callers: a fixed algorithm, and the one `DefaultHasher` has used so far,
@@ -705,6 +706,9 @@ pub struct Store {
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
     pub unreadable: Vec<(&'static str, String)>,
+    /// history.db was saved by a newer ClipCraft (the reason, in the system's words): this
+    /// session keeps history in memory and never writes it (said in the start-up toast).
+    pub newer_history: Option<String>,
 }
 
 impl Store {
@@ -736,6 +740,7 @@ impl Store {
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
             unreadable: Vec::new(),
+            newer_history: None,
         }
     }
 
@@ -826,7 +831,9 @@ impl Store {
     /// or can't be read to the end (an I/O error, a corrupt page, a bad row) is listed in
     /// `unreadable` and left exactly as it is: `db` stays None, so this session keeps its
     /// history in memory only and writes nothing, neither to the database nor a `history.json`
-    /// in its place. A database that isn't there is made new, as on a first start.
+    /// in its place. A database that isn't there is made new, as on a first start. One saved
+    /// by a newer ClipCraft (a schema version this build doesn't know) is treated the same way,
+    /// with its own sentence in the toast (`newer_history`).
     fn load_history(&mut self, dir: &std::path::Path) {
         let path = dir.join("history.db");
         let old_json = dir.join("history.json");
@@ -834,6 +841,12 @@ impl Store {
         let existed = path.try_exists().unwrap_or(true);
         let mut db = match crate::db::HistoryDb::open(&path) {
             Ok(db) => db,
+            Err(e @ crate::db::OpenError::Newer { .. }) => {
+                // Saved by a newer ClipCraft: never migrated down nor written by this one.
+                eprintln!("{e}; history is kept in memory only");
+                self.newer_history = Some(e.to_string());
+                return;
+            }
             Err(e) if existed => return self.note_unreadable("history.db", &e),
             Err(e) => {
                 // Not there and can't be made (a read-only folder): nothing on disk to lose.
@@ -855,13 +868,12 @@ impl Store {
                 if v.hash_scheme < HASH_SCHEME {
                     rehash_clips(&mut self.clips);
                 }
-                if db.sync(&self.clips, self.next_id).is_ok()
-                    && db.set_hash_scheme(HASH_SCHEME).is_ok()
-                {
+                if db.sync(&self.clips, self.next_id).is_ok() {
                     let _ = std::fs::rename(&old_json, dir.join("history.json.migrated"));
                 }
             }
         } else {
+            // The schema (and the rows' hashes) were brought up to date by `open`.
             match db.load() {
                 Ok((clips, next_id)) => {
                     self.clips = clips;
@@ -869,19 +881,6 @@ impl Store {
                 }
                 // Part read: what is in the file isn't all known, so nothing is written to it.
                 Err(e) => return self.note_unreadable("history.db", &e),
-            }
-            if db.hash_scheme() < HASH_SCHEME {
-                // Written by 0.6.0 or earlier: make the hashes again in the fixed scheme,
-                // rewrite the rows that changed, then mark the database.
-                rehash_clips(&mut self.clips);
-                match db.sync(&self.clips, self.next_id) {
-                    Ok(_) => {
-                        if let Err(e) = db.set_hash_scheme(HASH_SCHEME) {
-                            eprintln!("could not mark the history's hashes: {e}");
-                        }
-                    }
-                    Err(e) => eprintln!("could not update the history's hashes: {e}"),
-                }
             }
         }
         self.db = Some(db);
@@ -2507,7 +2506,7 @@ mod tests {
         assert_eq!(saved[1]["fp"], serde_json::json!(893591495573735227u64));
         assert!(saved[1].get("fp_mac").is_none());
         let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
-        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         drop(db);
         drop(s);
 
@@ -2546,7 +2545,7 @@ mod tests {
         s.add_secret("PIN", "1234").unwrap();
         s.save();
         let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
-        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.join("secrets.json")).unwrap()).unwrap();
         assert!(
@@ -2674,7 +2673,8 @@ mod tests {
                 );
             }
             assert!(
-                crate::app::unreadable_note(&s.unreadable).is_some_and(|(m, _)| m.contains(file))
+                crate::app::unreadable_note(&s.unreadable, None)
+                    .is_some_and(|(m, _)| m.contains(file))
             );
             if file == "secrets.json" {
                 assert!(
@@ -2751,7 +2751,7 @@ mod tests {
         );
         assert!(s.db.is_none(), "{what}: no database to write to");
         assert!(
-            crate::app::unreadable_note(&s.unreadable)
+            crate::app::unreadable_note(&s.unreadable, None)
                 .is_some_and(|(m, _)| m.contains("history.db")),
             "{what}: the toast names history.db"
         );
@@ -2969,6 +2969,40 @@ mod tests {
             .unwrap();
         assert_eq!(n, 3 + 5);
         drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A history.db saved by a newer ClipCraft (a higher schema version) is neither migrated
+    /// down nor written: history is kept in memory, the toast says why, in both languages.
+    #[test]
+    fn a_history_db_from_a_newer_clipcraft_is_never_written() {
+        let dir = history_db_with("history-db-newer", 4, 0);
+        let path = dir.join("history.db");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", crate::db::SCHEMA_VERSION + 1)
+            .unwrap();
+        let content = std::fs::read(&path).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        assert!(s.db.is_none());
+        assert!(s.clips.is_empty());
+        assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
+        let why = s.newer_history.clone().expect("noted");
+        let (msg, detail) = crate::app::unreadable_note(&s.unreadable, Some(&why)).unwrap();
+        assert!(msg.contains("newer ClipCraft"), "{msg}");
+        assert!(detail.contains("schema version"), "{detail}");
+        crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        let (pt, _) = crate::app::unreadable_note(&s.unreadable, Some(&why)).unwrap();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert!(pt.contains("ClipCraft mais novo"), "{pt}");
+        s.add_text("a new copy".into());
+        s.touch();
+        s.save();
+        s.save();
+        drop(s);
+        assert_eq!(std::fs::read(&path).unwrap(), content, "untouched");
+        assert!(!dir.join("history.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

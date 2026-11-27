@@ -710,18 +710,33 @@ pub struct ShelfApp {
     pub(crate) unreadable_note: Option<(String, String)>,
 }
 
-/// The error toast for data files that couldn't be read at start: the sentence, and the
-/// system's words for the first problem.
-pub(crate) fn unreadable_note(unreadable: &[(&'static str, String)]) -> Option<(String, String)> {
-    let (_, first) = unreadable.first()?;
-    let files: Vec<&str> = unreadable.iter().map(|(f, _)| *f).collect();
-    Some((
-        crate::i18n::tf(
+/// The error toast for data files that couldn't be read at start, and for a history saved by a
+/// newer ClipCraft (`newer_history`): the sentences, and the system's words for the first
+/// problem.
+pub(crate) fn unreadable_note(
+    unreadable: &[(&'static str, String)],
+    newer_history: Option<&str>,
+) -> Option<(String, String)> {
+    let mut msg = Vec::new();
+    let mut detail = None;
+    if let Some(why) = newer_history {
+        msg.push(
+            crate::i18n::t(
+                "This history was saved by a newer ClipCraft. It is left as it is, and this session's history isn't saved. Update ClipCraft to use it.",
+            )
+            .to_string(),
+        );
+        detail = Some(why.to_string());
+    }
+    if let Some((_, first)) = unreadable.first() {
+        let files: Vec<&str> = unreadable.iter().map(|(f, _)| *f).collect();
+        msg.push(crate::i18n::tf(
             "Couldn't read {}. It is left as it is, and changes to it aren't saved until ClipCraft restarts.",
             &[&files.join(", ")],
-        ),
-        first.clone(),
-    ))
+        ));
+        detail.get_or_insert_with(|| first.clone());
+    }
+    Some((msg.join(" "), detail?))
 }
 
 impl ShelfApp {
@@ -852,7 +867,10 @@ impl ShelfApp {
             rail: false,
             reveal_folder: false,
             toast_column: None,
-            unreadable_note: unreadable_note(&store.lock().unwrap().unreadable),
+            unreadable_note: {
+                let s = store.lock().unwrap();
+                unreadable_note(&s.unreadable, s.newer_history.as_deref())
+            },
         };
         // Lets a check picture open on a given screen.
         app.tab = match crate::hooks::var("CLIPCRAFT_START_TAB").as_deref() {
