@@ -181,6 +181,7 @@ pub(crate) fn action_row(
         ui.spacing_mut().item_spacing.x = GAP;
         if widgets::button(ui, Kind::Primary, enter_label(auto_paste))
             .hint("", "⏎")
+            .tour_anchor(Anchor::DetailPaste)
             .clicked()
         {
             press.how = Some(How::Use);
@@ -666,6 +667,7 @@ impl ShelfApp {
                 ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                 if widgets::button(ui, Kind::Secondary, "Keep")
                     .hint("⌘", "T")
+                    .tour_anchor(Anchor::DetailKeep)
                     .on_hover_text(t("Keep it (not temporary)"))
                     .clicked()
                 {
@@ -819,10 +821,11 @@ impl ShelfApp {
                         let icon = if revealed { Icon::EyeOff } else { Icon::Eye };
                         if widgets::button_icon(ui, Kind::Secondary, Some(icon), label)
                             .hint("⌘", "I")
+                            .tour_anchor(Anchor::DetailReveal)
                             .on_hover_text(t(label))
                             .clicked()
                         {
-                            self.history.toggle_reveal(ctx, c.id);
+                            self.toggle_reveal(ctx, c.id);
                         }
                         if let Some(&shown_at) = self.history.reveal.get(&c.id) {
                             crate::views::reveal_ring(ui, shown_at);

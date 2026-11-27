@@ -28,12 +28,19 @@ use std::collections::BTreeMap;
 
 /// The catalogue's revision (§8.3). Bumped when a release adds a tour or rewrites one, and that
 /// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
-pub const CATALOGUE_REV: u32 = 1;
+pub const CATALOGUE_REV: u32 = 2;
 
 /// After this many offers turned down, a tour is never offered again (§3.6, Q7). Not now, ×,
 /// and a card closed without an answer (its screen left, the app quit) all count. It stays in
 /// the hub.
 pub const OFFER_IGNORES: u8 = 2;
+
+/// The highest catalogue revision of tours that already existed for someone who used
+/// ClipCraft before tours (Q12): the welcome tour (1, shipped alone in 0.6.5) and batch A
+/// (2). Their offer cards go to new installs only (`start_rev == 0`). An install from before
+/// tours that ran 0.6.5 has `start_rev == 1`: it sees batch A as New (the badge and the Help
+/// dot) but gets no card for it. Tours above this revision are offered to everyone.
+pub const PRE_TOURS_REV: u32 = 2;
 
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
@@ -292,6 +299,10 @@ pub struct Step {
     pub setup: fn(&mut ShelfApp, &egui::Context),
     /// Does the action for them (Show me, §3.3). None: Show me only marks the step shown.
     pub show_me: Option<fn(&mut ShelfApp, &egui::Context)>,
+    /// Is the step shown at all, in the state it meets (§7.3: `popup` skips its pop-up steps
+    /// when the shortcut opens the full window)? A step that isn't is passed over, forward or
+    /// back, as if it weren't in the tour.
+    pub when: fn(&Ctx) -> bool,
 }
 
 impl Step {
@@ -306,6 +317,7 @@ impl Step {
         copy: |_| StepCopy::default(),
         setup: |_, _| {},
         show_me: None,
+        when: |_| true,
     };
 }
 
@@ -331,6 +343,14 @@ pub struct Ctx {
     pub copy: Option<CopyNote>,
     /// Practice mode put copies the person made during the tour into its list (§4.4).
     pub copied_during_tour: bool,
+    /// How the item the current step saw being used was used (Copy only, or a paste), for
+    /// the words after a practice pick (P4, H2).
+    pub picked: Option<How>,
+    /// The time a temporary item lasts (Settings → Privacy & secrets), in seconds.
+    pub ttl_secs: u32,
+    /// What sensitive text becomes when it isn't the default "removed after a time" (spotting
+    /// off, never saved, or kept hidden): the welcome's privacy line for it (T1).
+    pub privacy_note: Option<String>,
 }
 
 /// What choosing an item does outside the tour, for the words after a practice pick (W4).
@@ -1307,8 +1327,12 @@ impl ToursState {
                     && r.offers_ignored.max(r.offers_shown) < OFFER_IGNORES
             }
         };
+        let start = self.start_rev();
         fresh
-            && tour.rev > self.start_rev()
+            && tour.rev > start
+            // Q12: tours that existed before this install used tours are never offered to
+            // it, only announced (New, the Help dot).
+            && (start == 0 || tour.rev > PRE_TOURS_REV)
             && (trigger != Trigger::FirstPopup || self.progress(TourId::Welcome) != Progress::Done)
     }
 
@@ -1758,8 +1782,9 @@ mod tests {
         assert!(!run.was_done(64) && !run.was_done(usize::MAX));
     }
 
-    /// §8.3's example, as a table: 0.8 adds a "Sync" tour with `rev: 2` (played here by
-    /// `secrets`, so the example needs no tour this build lacks) and CATALOGUE_REV becomes 2.
+    /// §8.3's example, as a table: a later release adds a "Sync" tour one revision above
+    /// today's catalogue (played here by `secrets`, so the example needs no tour this build
+    /// lacks), over an old tour of revision 1.
     #[test]
     fn new_and_announced_follow_the_revisions() {
         let old = Tour {
@@ -1769,7 +1794,7 @@ mod tests {
         };
         let sync = Tour {
             id: TourId::Secrets,
-            rev: 2,
+            rev: CATALOGUE_REV + 1,
             ..TOUR
         };
         let state = |start_rev, announced_rev| ToursState {
@@ -1819,11 +1844,11 @@ mod tests {
             assert_eq!(s.to_announce(&old), old_ann, "{who}: old tour announced");
             assert_eq!(s.to_announce(&sync), sync_ann, "{who}: Sync announced");
             // The Help dot shows once: opening the hub announces everything.
-            s.mark_announced(2);
+            s.mark_announced(CATALOGUE_REV + 1);
             assert!(!s.to_announce(&old) && !s.to_announce(&sync), "{who}");
             assert_eq!(s.is_new(&sync), sync_new, "{who}: still New until started");
             s.mark_announced(1);
-            assert_eq!(s.announced_rev, 2, "{who}: never goes back");
+            assert_eq!(s.announced_rev, CATALOGUE_REV + 1, "{who}: never goes back");
             // Starting it ends New. Offers off: nothing is announced.
             s.started(&sync, 1);
             assert!(!s.is_new(&sync), "{who}");
@@ -1858,7 +1883,7 @@ mod tests {
         };
         let sync = Tour {
             id: TourId::Secrets,
-            rev: 2,
+            rev: CATALOGUE_REV + 1,
             offer_on: Some(Trigger::TabOpened(Tab::Secrets)),
             ..TOUR
         };

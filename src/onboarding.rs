@@ -828,7 +828,7 @@ impl Dialogs {
 }
 
 /// The welcome's line on privacy, true to the current settings.
-fn privacy_line(st: &Settings) -> String {
+pub(crate) fn privacy_line(st: &Settings) -> String {
     if !st.detect_sensitive {
         return t("Spotting passwords and card numbers is off. Switch it on in Settings → Privacy & secrets.").to_string();
     }

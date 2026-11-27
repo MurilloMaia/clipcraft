@@ -113,6 +113,8 @@ impl ShelfApp {
             .as_ref()
             .is_some_and(|t| t.kind == crate::toast::ToastKind::Error && t.until > now);
         self.tours.run.is_none()
+            // Never over practice mode, even for a moment without a run.
+            && !self.practising()
             && !self.dialog_open()
             && self.dialogs.confirm_set_aside.is_none()
             && !crate::settings_ui::lowering_open(ctx)
@@ -736,8 +738,24 @@ mod tests {
         }
     }
 
-    /// A new install's app (every tour is new to it), in English.
+    /// A new install's app (every tour is new to it), in English. The catalogue's own offered
+    /// tours are marked done, so only the tours a test adds are offered (the sample history
+    /// has temporary items, which would offer `temporary` on History).
     fn new_install() -> (egui::Context, ShelfApp) {
+        let (ctx, app) = new_install_with_catalogue();
+        {
+            let mut s = app.store.lock_or_recover();
+            for tour in crate::tour_catalogue::TOURS {
+                if tour.offer_on.is_some() {
+                    s.settings.tours.set_progress(tour, Progress::Done, 1);
+                }
+            }
+        }
+        (ctx, app)
+    }
+
+    /// A new install's app, in English, with every tour of the catalogue still to offer.
+    fn new_install_with_catalogue() -> (egui::Context, ShelfApp) {
         crate::i18n::set_language(crate::i18n::Language::English);
         let ctx = crate::theme::a11y_check::context();
         let app = test_app(&ctx);
@@ -1200,5 +1218,136 @@ mod tests {
             &frames(&ctx, &mut app, 3),
             "You left it at step 2 of 6. The rest takes about a minute."
         ));
+    }
+
+    const TEMPORARY_OFFER: &str = "Tour offer: Passwords that clean up after themselves";
+    const POPUP_OFFER: &str = "Tour offer: Open from any app";
+
+    /// The catalogue's own triggers (T7): `temporary` is offered the first time History shows
+    /// a temporary item, and Start tour runs it in practice mode; the run's one offer is then
+    /// used (Q7).
+    #[test]
+    fn a_temporary_item_offers_the_temporary_tour() {
+        let (ctx, mut app) = new_install_with_catalogue();
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.expires_at.is_some()),
+            "the sample history has a temporary item"
+        );
+        let nodes = frames(&ctx, &mut app, 3);
+        assert!(has(&nodes, TEMPORARY_OFFER));
+        assert!(has(
+            &nodes,
+            "Take a 1-minute tour of Passwords that clean up after themselves."
+        ));
+        assert_eq!(record(&app, TourId::Temporary).offers_shown, 1);
+        click(&ctx, &mut app, "Start tour");
+        assert_eq!(
+            app.tours.run.as_ref().map(crate::tours::Run::tour),
+            Some(TourId::Temporary)
+        );
+        assert!(app.practising(), "a practice tour");
+        // Without a temporary item there is nothing to offer.
+        let (ctx, mut app) = new_install_with_catalogue();
+        app.store
+            .lock_or_recover()
+            .clips
+            .retain(|c| c.expires_at.is_none());
+        assert!(!has(&frames(&ctx, &mut app, 3), TEMPORARY_OFFER));
+        // Not on another screen, and never in an install from before this revision.
+        let (ctx, mut app) = new_install_with_catalogue();
+        app.tab = Tab::Snippets;
+        assert!(!has(&frames(&ctx, &mut app, 3), TEMPORARY_OFFER));
+        let (ctx, mut app) = new_install_with_catalogue();
+        app.store.lock_or_recover().settings.tours.start_rev = Some(CATALOGUE_REV);
+        assert!(!has(&frames(&ctx, &mut app, 3), TEMPORARY_OFFER));
+    }
+
+    /// `popup` is offered once the pop-up was opened and the full window is back (never over
+    /// the pop-up), while the welcome tour isn't done (§3.6).
+    #[test]
+    fn the_first_popup_offers_the_popup_tour_until_the_welcome_is_done() {
+        for welcome_done in [false, true] {
+            let (ctx, mut app) = new_install_with_catalogue();
+            {
+                let mut s = app.store.lock_or_recover();
+                let st = &mut s.settings.tours;
+                // Its own offer out of the way: the sample history has temporary items.
+                st.set_progress(&crate::tour_catalogue::TEMPORARY, Progress::Done, 1);
+                if welcome_done {
+                    st.set_progress(&WELCOME, Progress::Done, 1);
+                }
+            }
+            assert!(!has(&frames(&ctx, &mut app, 3), POPUP_OFFER), "not yet");
+            app.open_popup(&ctx, crate::popup::PopupTab::History);
+            frames(&ctx, &mut app, 2);
+            assert!(app.tours.offers.showing.is_none(), "never over the pop-up");
+            app.restore_full_layout(&ctx);
+            let nodes = frames(&ctx, &mut app, 3);
+            assert_eq!(
+                has(&nodes, POPUP_OFFER),
+                !welcome_done,
+                "welcome done {welcome_done}"
+            );
+        }
+    }
+
+    /// Q12: an install from before tours that ran 0.6.5 (start_rev 1) gets no card for batch
+    /// A, neither on History with a temporary item nor after the first pop-up; the Help button
+    /// still shows its dot.
+    #[test]
+    fn an_install_from_before_tours_gets_no_batch_a_card() {
+        let (ctx, mut app) = new_install_with_catalogue();
+        {
+            let mut s = app.store.lock_or_recover();
+            s.settings.tours.start_rev = Some(1);
+            s.settings.tours.announced_rev = 1;
+        }
+        assert!(!has(&frames(&ctx, &mut app, 3), TEMPORARY_OFFER));
+        app.open_popup(&ctx, crate::popup::PopupTab::History);
+        frames(&ctx, &mut app, 2);
+        app.restore_full_layout(&ctx);
+        let nodes = frames(&ctx, &mut app, 3);
+        assert!(!has(&nodes, POPUP_OFFER));
+        assert!(app.tours.offers.showing.is_none() && !app.tours.offers.run.shown);
+        assert!(app.help_dot(), "New tours: the Help dot");
+    }
+
+    /// Only `popup` and `temporary` of batch A are offered: `history`, `search` and `pins`
+    /// have no trigger, so they are found in the hub only.
+    #[test]
+    fn history_search_and_pins_are_never_offered() {
+        let (ctx, mut app) = new_install_with_catalogue();
+        {
+            let mut s = app.store.lock_or_recover();
+            for tour in crate::tour_catalogue::TOURS {
+                if tour.offer_on.is_some() {
+                    s.settings.tours.set_progress(tour, Progress::Done, 1);
+                }
+            }
+        }
+        for tab in [Tab::History, Tab::Snippets, Tab::Secrets, Tab::Settings] {
+            app.tab = tab;
+            frames(&ctx, &mut app, 3);
+            assert!(app.tours.offers.showing.is_none(), "{tab:?}");
+        }
+        for tour in [
+            &crate::tour_catalogue::HISTORY,
+            &crate::tour_catalogue::SEARCH,
+            &crate::tour_catalogue::PINS,
+        ] {
+            assert!(
+                !app.real_store()
+                    .lock_or_recover()
+                    .settings
+                    .tours
+                    .may_offer(tour),
+                "{}",
+                tour.key()
+            );
+        }
     }
 }

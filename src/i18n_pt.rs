@@ -2159,4 +2159,176 @@ pub const PT: &[(&str, &str)] = &[
     ("Resume tour", "Retomar o tour"),
     ("Show me how it works", "Mostre como funciona"),
     ("What happened?", "O que aconteceu?"),
+    // Tours batch A: popup, history, search, pins, temporary (docs/specs/tours.md §7.3)
+    ("Type to find", "Digite para achar"),
+    (
+        "Just start typing. You don't need to click the search field.",
+        "É só começar a digitar. Não precisa clicar no campo de busca.",
+    ),
+    ("Try it: type “meet”.", "Tente: digite “meet”."),
+    (
+        "Only matching items are left.",
+        "Só sobraram os itens que combinam.",
+    ),
+    ("Snippets are one key away", "Os Snippets estão a uma tecla"),
+    (
+        "Press ⇥ to switch between History and Snippets.",
+        "Pressione ⇥ para alternar entre o Histórico e os Snippets.",
+    ),
+    (
+        "These are your Snippets. Press ⇥ to go back.",
+        "Estes são os seus Snippets. Pressione ⇥ para voltar.",
+    ),
+    ("Open the pop-up", "Abra o pop-up"),
+    ("Here it is.", "Aqui está."),
+    (
+        "Your shortcut opens the full window. You can change that in Settings → General.",
+        "O seu atalho abre a janela inteira. Você pode mudar isso em Configurações → Geral.",
+    ),
+    (
+        "Press the shortcut in any app. The pop-up opens where your pointer is.",
+        "Pressione o atalho em qualquer app. O pop-up abre onde está o seu ponteiro.",
+    ),
+    (
+        "⏎ copies it, so you can paste it yourself.",
+        "⏎ copia, e você mesmo cola.",
+    ),
+    (
+        "⏎ pastes into the app you were in. {} only copies it, so you can paste it yourself.",
+        "⏎ cola no app em que você estava. {} apenas copia, e você mesmo cola.",
+    ),
+    ("Paste, or just copy", "Colar, ou apenas copiar"),
+    (
+        "Copied only (practice: nothing was copied).",
+        "Apenas copiado (prática: nada foi copiado).",
+    ),
+    (
+        "Done (practice: nothing was pasted).",
+        "Pronto (prática: nada foi colado).",
+    ),
+    ("Use an item", "Use um item"),
+    ("Choose an item", "Escolha um item"),
+    (
+        "Click an item, or move with ↑ ↓. Its details show on the right.",
+        "Clique num item, ou mova com ↑ ↓. Os detalhes aparecem à direita.",
+    ),
+    ("That's the detail panel.", "Esse é o painel de detalhes."),
+    (
+        "Press ⏎, double-click, or click Copy. ClipCraft copies it, so you can paste it yourself.",
+        "Pressione ⏎, clique duas vezes, ou clique em Copiar. O ClipCraft copia, e você mesmo cola.",
+    ),
+    (
+        "Press ⏎, double-click, or click Paste. ClipCraft steps aside and pastes it into the app you were in.",
+        "Pressione ⏎, clique duas vezes, ou clique em Colar. O ClipCraft sai da frente e cola no app em que você estava.",
+    ),
+    ("Use it", "Use o item"),
+    ("Quick numbers", "Números rápidos"),
+    (
+        "The first nine items have numbers. {} uses one straight away.",
+        "Os nove primeiros itens têm números. {} usa um na hora.",
+    ),
+    ("Item 3, used.", "Item 3, usado."),
+    (
+        "Hold {} on any screen to see the keys for its buttons.",
+        "Segure {} em qualquer tela para ver as teclas dos botões.",
+    ),
+    ("Every key, on screen", "Todas as teclas, na tela"),
+    ("Search and filters", "Busca e filtros"),
+    (
+        "Type a few letters. The list keeps only what matches.",
+        "Digite algumas letras. A lista fica só com o que combina.",
+    ),
+    (
+        "Try it: press {} and type “order”.",
+        "Tente: pressione {} e digite “order”.",
+    ),
+    ("Found it.", "Achou."),
+    (
+        "Letters in order work too",
+        "Letras em ordem também funcionam",
+    ),
+    (
+        "Smart search also finds “meeting” when you type “mtng”. You can change how search works in Settings → General.",
+        "A busca inteligente também acha “meeting” quando você digita “mtng”. Você pode mudar como a busca funciona em Configurações → Geral.",
+    ),
+    ("Show one kind", "Mostre um tipo só"),
+    (
+        "Choose Pinned, Images or another kind to see only those items.",
+        "Escolha Fixados, Imagens ou outro tipo para ver só esses itens.",
+    ),
+    (
+        "Now you only see one kind. Choose All to see everything.",
+        "Agora você só vê um tipo. Escolha Tudo para ver tudo.",
+    ),
+    ("Clear it", "Limpe a busca"),
+    (
+        "Press Esc, or click ×, to see everything again.",
+        "Pressione Esc, ou clique em ×, para ver tudo de novo.",
+    ),
+    ("Back to the whole list.", "De volta à lista inteira."),
+    ("Pin what you reuse", "Fixe o que você reutiliza"),
+    (
+        "Pick something you reuse",
+        "Escolha algo que você reutiliza",
+    ),
+    ("Choose the meeting notes.", "Escolha as notas da reunião."),
+    ("Selected.", "Selecionado."),
+    ("Pin it", "Fixe o item"),
+    (
+        "Pinned items stay at the top, and Clear history can keep them.",
+        "Itens fixados ficam no topo, e Limpar histórico pode mantê-los.",
+    ),
+    (
+        "Pinned. It moved to the top.",
+        "Fixado. Ele foi para o topo.",
+    ),
+    (
+        "The Pinned list shows only pinned items. Press {} again to unpin.",
+        "A lista Fixados mostra só os itens fixados. Pressione {} de novo para desafixar.",
+    ),
+    ("All your pins", "Todos os seus fixados"),
+    (
+        "These are your pinned items.",
+        "Estes são os seus itens fixados.",
+    ),
+    (
+        "Passwords that clean up after themselves",
+        "Senhas que se apagam sozinhas",
+    ),
+    (
+        "When you copy a card number, password or key, ClipCraft hides it and removes it after {} s. It's never saved to disk. Watch the sample password: it removes itself in a moment.",
+        "Quando você copia um número de cartão, uma senha ou uma chave, o ClipCraft esconde e remove depois de {} s. Nunca é salvo no disco. Veja a senha de exemplo: ela se remove daqui a pouco.",
+    ),
+    ("Spotted and hidden", "Detectado e escondido"),
+    ("Peek at it", "Dê uma espiada"),
+    (
+        "Show reveals it for a few seconds.",
+        "Mostrar revela o item por alguns segundos.",
+    ),
+    (
+        "Try it: click Show, or press",
+        "Tente: clique em Mostrar ou pressione",
+    ),
+    (
+        "It hides again by itself.",
+        "Ele se esconde de novo sozinho.",
+    ),
+    ("Keep it after all", "Mantenha, afinal"),
+    (
+        "If it isn't secret, Keep makes it a normal item.",
+        "Se não for segredo, Manter o torna um item normal.",
+    ),
+    (
+        "Try it: click Keep, or press",
+        "Tente: clique em Manter ou pressione",
+    ),
+    (
+        "Kept. It won't remove itself now.",
+        "Mantido. Agora ele não se remove mais.",
+    ),
+    ("You decide", "Você decide"),
+    (
+        "Choose the time, or turn spotting off, in Settings → Privacy & secrets.",
+        "Escolha o tempo, ou desligue a detecção, em Configurações → Privacidade e secrets.",
+    ),
 ];

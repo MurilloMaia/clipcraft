@@ -1902,6 +1902,22 @@ They can still start any tour from the hub.
 - **Removing a tour:** its key goes on the `RETIRED` list in `tours.rs` (§9.4). Its record stays
   in the file and is ignored. A key is never reused for a different tour.
 
+As built (T7): the welcome tour shipped alone in 0.6.5 at revision 1, so the batch A tours
+(`popup`, `history`, `search`, `pins`, `temporary`) are revision 2 and `CATALOGUE_REV` is 2.
+Q12 still holds for people who used ClipCraft before tours: `PRE_TOURS_REV = 2` in `tours.rs`
+marks every tour up to revision 2 as one that existed for them, and its offer card goes to new
+installs only (`start_rev: 0`). So:
+
+- a new install (`start_rev: 0`) sees all five as New and gets the `popup` and `temporary`
+  offers;
+- an install from before tours that ran 0.6.5 (`start_rev: 1`, the owner's own) sees them as
+  New, with the Help dot once, and gets no offer card;
+- an install from before tours that skips 0.6.5 starts at 2: nothing is New and nothing is
+  offered.
+
+A tour above `PRE_TOURS_REV` is offered to everyone, as in the example below. T8 and T9 share
+revision 2 if they ship in the same release as T7.
+
 Example: 0.8 adds a "Sync" tour with `rev: 2`, and `CATALOGUE_REV` becomes 2.
 
 - A person who installed at 0.7 (`start_rev: 0`) sees the Help dot once, and the Sync offer

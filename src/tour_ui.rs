@@ -477,6 +477,7 @@ static DEMO_STEPS: [tours::Step; 7] = [
                 app.toggle_pin(id);
             }
         }),
+        ..tours::Step::BLANK
     },
     tours::Step {
         key: "more-menu",
@@ -625,6 +626,15 @@ pub(crate) struct ToursUi {
     /// The last copy the current step saw, for its words (W2: why it wasn't saved, or that it
     /// was already in the history). Cleared when the step changes.
     pub(crate) last_copy: Option<CopyNote>,
+    /// How the last item the current step saw being used was used (P4: Copy only, or a
+    /// paste). Cleared when the step changes.
+    pub(crate) last_pick: Option<crate::app::How>,
+    /// The last input moved the run back (Back): a step passed over by its `when` is passed
+    /// over backwards too.
+    going_back: bool,
+    /// The current step's setup put the keyboard somewhere in the app (S4: the search field),
+    /// so the card doesn't take it.
+    pub(crate) keep_app_focus: bool,
     /// May ClipCraft paste (`platform::can_paste`), as last asked, and when (at most once a
     /// second: it is an FFI call). For the words after a practice pick (W4).
     can_paste: Option<(f64, bool)>,
@@ -667,12 +677,17 @@ impl ToursUi {
 
 /// The card's words for the person's own keys, this system and the state the step meets.
 pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
-    let (hotkey, opens_window, auto_paste) = {
+    let (hotkey, opens_window, auto_paste, ttl_secs, privacy_note) = {
         let s = app.store.lock_or_recover();
+        let st = &s.settings;
+        let default_privacy =
+            st.detect_sensitive && st.sensitive_action == crate::store::SensitiveAction::Expire;
         (
-            s.settings.hotkey_history.clone(),
-            s.settings.open_mode == crate::store::OpenMode::Window,
-            s.settings.auto_paste,
+            st.hotkey_history.clone(),
+            st.open_mode == crate::store::OpenMode::Window,
+            st.auto_paste,
+            st.sensitive_ttl_secs,
+            (!default_privacy).then(|| crate::onboarding::privacy_line(st)),
         )
     };
     let mac = th::os() == th::Os::Mac;
@@ -700,6 +715,9 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
         },
         paused: app.real_store().lock_or_recover().paused,
         copy: app.tours.last_copy,
+        picked: app.tours.last_pick,
+        ttl_secs,
+        privacy_note,
         copied_during_tour: app.practice.as_ref().is_some_and(|p| {
             let s = app.store.lock_or_recover();
             p.mirrored
@@ -835,6 +853,9 @@ impl ShelfApp {
             return;
         };
         let effect = run.apply(tour, input);
+        if matches!(effect, Effect::RunSetup(_)) {
+            self.tours.going_back = input == Input::Back;
+        }
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
             let mut s = self.real_store().lock_or_recover();
@@ -855,7 +876,22 @@ impl ShelfApp {
                 self.tours.menu_open = false;
                 self.tours.open_menu = None;
                 self.tours.last_copy = None;
+                self.tours.last_pick = None;
+                self.tours.keep_app_focus = false;
                 if let Some(step) = tour.steps.get(i) {
+                    // A step this state doesn't show is passed over, the way the run was going
+                    // (never back past the first step).
+                    let back = self.tours.going_back;
+                    if !(step.when)(&copy_ctx(self)) && !(back && i == 0) {
+                        let phase = self.tours.run.as_ref().map(Run::phase);
+                        let over = match (back, phase) {
+                            (true, _) => Input::Back,
+                            (false, Some(Phase::Waiting)) => Input::SkipStep,
+                            (false, _) => Input::Next,
+                        };
+                        self.tour_input(ctx, over, from_card);
+                        return;
+                    }
                     (step.setup)(self, ctx);
                 }
                 let target = self.tours.run.as_ref().and_then(Run::target);
@@ -868,7 +904,11 @@ impl ShelfApp {
                     };
                     p.target = target;
                 }
-                self.tours.focus_primary = from_card && self.popup.open.is_none();
+                // A step whose setup keeps the keyboard in the app keeps it there (S4: Esc
+                // clears the search, where from the card it would leave the tour). F6 still
+                // reaches the card.
+                self.tours.focus_primary =
+                    from_card && self.popup.open.is_none() && !self.tours.keep_app_focus;
             }
             Effect::RunShowMe(i) => {
                 if let Some(f) = tour.steps.get(i).and_then(|s| s.show_me) {
@@ -946,11 +986,19 @@ impl ShelfApp {
             self.tours.events.append(&mut p.events);
         }
         for e in std::mem::take(&mut self.tours.events) {
-            // The step's words follow the last copy it saw (W2), whatever it came to.
+            // The step's words follow the last copy it saw (W2), and the last pick (P4),
+            // whatever they came to.
             let note = CopyNote::of(&e);
+            let pick = match e {
+                TourEvent::Picked { how, .. } => Some(how),
+                _ => None,
+            };
             self.tour_input(ctx, Input::Event(e), false);
             if note.is_some() && self.tours.run.is_some() {
                 self.tours.last_copy = note;
+            }
+            if pick.is_some() && self.tours.run.is_some() {
+                self.tours.last_pick = pick;
             }
         }
         let Some(run) = &self.tours.run else {
@@ -2411,10 +2459,11 @@ pub(crate) mod tests {
         },
     ];
 
-    /// A practice tour for the overlay's tests (the catalogue's come with T4 and T7–T9).
+    /// A practice tour for the overlay's tests. It stands in for a catalogue tour, so it takes
+    /// the id of one not built yet (the menu tour is T9's), never one the catalogue has.
     pub(super) static PRACTICE: Tour = Tour {
-        id: TourId::Pins,
-        title: || "Pin what you reuse",
+        id: TourId::Menu,
+        title: || "The menu",
         rev: 1,
         sandbox: SandboxKind::Practice,
         offer_on: None,

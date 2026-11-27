@@ -3,24 +3,28 @@
 //!
 //! The types are `tours.rs`, the overlay that shows a step is `tour_ui.rs`, and a practice tour
 //! runs in practice mode (`practice.rs`), so every setup and Show me here acts on the practice
-//! store. Only the welcome tour exists so far (T4); T7–T9 add the others.
+//! store. The welcome tour (T4) and batch A (T7: popup, history, search, pins, temporary)
+//! exist so far; T8–T9 add the others.
 //!
 //! Every visible word goes through `t` or `tf` at the call, so `i18n_check` sees it (§7.1).
 
 use crate::app::{How, Pick, ShelfApp, Tab};
+use crate::history_ui::Filter;
 use crate::hotkeys::HotAction;
 use crate::i18n::{t, tf};
 use crate::popup::PopupTab;
+use crate::settings_ui::Section;
+use crate::shell::NavTarget;
 use crate::sync::LockExt;
 use crate::tour_ui::{Anchor, Side, TARGET};
 use crate::tours::{
     CardAction, Ctx, EventMatch, IdMatch, NotSaved, PickResult, Run, SandboxKind, Step, StepCopy,
-    StepKind, Tour, TourId, Wait,
+    StepKind, Tour, TourId, Trigger, Wait,
 };
 use eframe::egui;
 
 /// Every tour of the catalogue, in the §2.1 rank.
-pub static TOURS: [&Tour; 1] = [&WELCOME];
+pub static TOURS: [&Tour; 6] = [&WELCOME, &POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY];
 
 /// Every tour the app can offer or open, in the §2.1 rank: the catalogue's and, in tests, the
 /// ones a test added (`tests::add_test_tour`), which stand in for a catalogue tour of the
@@ -91,6 +95,7 @@ static WELCOME_STEPS: [Step; 6] = [
         copy: copy_something,
         setup: |app, ctx| app.welcome_base(ctx, false),
         show_me: Some(|app, _| app.welcome_sample_copy()),
+        ..Step::BLANK
     },
     // W3
     Step {
@@ -124,6 +129,7 @@ static WELCOME_STEPS: [Step; 6] = [
                 app.open_popup(ctx, PopupTab::History);
             }
         }),
+        ..Step::BLANK
     },
     // W4
     Step {
@@ -147,6 +153,7 @@ static WELCOME_STEPS: [Step; 6] = [
                 app.pick(ctx, Pick::Clip(id), How::Use);
             }
         }),
+        ..Step::BLANK
     },
     // W5
     Step {
@@ -185,6 +192,7 @@ static WELCOME_STEPS: [Step; 6] = [
                 app.toggle_pin(id);
             }
         }),
+        ..Step::BLANK
     },
     // W6
     Step {
@@ -357,6 +365,783 @@ impl ShelfApp {
     }
 }
 
+// ------------------------------------------------------------------ batch A (§7.3, T7)
+
+/// The final card of a practice tour says once that real copies are kept (§4.4).
+fn last_body(c: &Ctx, body: &str) -> String {
+    if c.copied_during_tour {
+        format!(
+            "{body} {}",
+            t("Things you copied during the tour are in your history as usual.")
+        )
+    } else {
+        body.to_string()
+    }
+}
+
+/// The pop-up steps are shown only when the shortcut opens the pop-up (§7.3: in full-window
+/// mode `popup` skips P2 and P3).
+fn opens_popup(c: &Ctx) -> bool {
+    !c.opens_window
+}
+
+// ------------------------------------------------------------------ popup
+
+/// `popup`: Open from any app (practice, 4 steps). Offered the first time the pop-up opens
+/// while the welcome tour isn't done (§3.6).
+pub static POPUP: Tour = Tour {
+    id: TourId::Popup,
+    title: || t("Open from any app"),
+    rev: 2,
+    sandbox: SandboxKind::Practice,
+    offer_on: Some(Trigger::FirstPopup),
+    steps: &POPUP_STEPS,
+};
+
+/// P1 waits for the shortcut, or for the pop-up on History however it opened.
+const POPUP_OPENED: &[EventMatch] = &[
+    EventMatch::HotkeyPressed(Some(HotAction::History)),
+    EventMatch::PopupOpened(Some(PopupTab::History)),
+];
+
+static POPUP_STEPS: [Step; 4] = [
+    // P1
+    Step {
+        key: "open-popup",
+        kind: StepKind::Do,
+        wait: Wait::Any(POPUP_OPENED),
+        anchor: &[Anchor::StatusHotkey],
+        place: Side::Above,
+        copy: open_popup_copy,
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            // With no shortcut set there is nothing to press: the step only says where to set
+            // one, as in the welcome tour (W3).
+            let no_shortcut = app
+                .store
+                .lock_or_recover()
+                .settings
+                .hotkey_history
+                .is_empty();
+            if no_shortcut && let Some(run) = &mut app.tours.run {
+                run.show_done();
+            }
+        },
+        show_me: Some(|app, ctx| {
+            let c = crate::tour_ui::copy_ctx(app);
+            if c.opens_window && !c.shortcuts_off {
+                app.tab = Tab::History;
+                app.history.focus_search = true;
+            } else {
+                app.open_popup(ctx, PopupTab::History);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // P2
+    Step {
+        key: "type-to-find",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::SearchTyped { min_len: 2 }),
+        // The search field, or the list when the field is hidden (typing still filters it).
+        anchor: &[Anchor::PopupSearch, Anchor::PopupList],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Type to find"),
+                t("Just start typing. You don't need to click the search field."),
+            )
+            .try_it(t("Try it: type “meet”."), &[])
+            .success(t("Only matching items are left."))
+        },
+        setup: |app, ctx| app.popup_step_base(ctx),
+        show_me: Some(|app, _| {
+            if let Some(p) = &mut app.popup.open {
+                p.search = "meet".into();
+                p.sel = 0;
+            }
+        }),
+        when: opens_popup,
+    },
+    // P3
+    Step {
+        key: "snippets-tab",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::PopupTabChanged(Some(PopupTab::Snippets))),
+        anchor: &[Anchor::PopupTabs],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Snippets are one key away"),
+                t("Press ⇥ to switch between History and Snippets."),
+            )
+            .try_it(t("Try it: press"), &["⇥".to_string()])
+            .success(t("These are your Snippets. Press ⇥ to go back."))
+        },
+        setup: |app, ctx| app.popup_step_base(ctx),
+        show_me: Some(|app, _| {
+            if let Some(p) = &mut app.popup.open {
+                p.tab = PopupTab::Snippets;
+                p.folder = None;
+                p.sel = 0;
+            }
+        }),
+        when: opens_popup,
+    },
+    // P4
+    Step {
+        key: "paste-or-copy",
+        kind: StepKind::Do,
+        // Copy only is what the step asks for, but any pick counts (§3.3).
+        wait: Wait::Event(EventMatch::Picked {
+            how: None,
+            kind: None,
+        }),
+        anchor: &[Anchor::PopupList, Anchor::HistoryList],
+        place: Side::Right,
+        copy: paste_or_copy,
+        setup: |app, ctx| {
+            if crate::tour_ui::copy_ctx(app).opens_window {
+                app.welcome_base(ctx, false);
+                app.whole_list();
+            } else {
+                app.popup_step_base(ctx);
+            }
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.welcome_plain_item(|_| true) {
+                app.pick(ctx, Pick::Clip(id), How::CopyOnly);
+            }
+        }),
+        ..Step::BLANK
+    },
+];
+
+/// P1's words: as W3's, for the pop-up.
+fn open_popup_copy(c: &Ctx) -> StepCopy {
+    let title = t("Open the pop-up");
+    if c.hotkey.is_empty() {
+        return StepCopy::new(
+            title,
+            t("You haven't set a shortcut yet. Set one in Settings → Shortcuts."),
+        );
+    }
+    if c.shortcuts_off {
+        return StepCopy::new(
+            title,
+            t("Shortcuts can't be set up in this session, so use the window instead."),
+        )
+        .try_it(t("Try it: click Show me to open the pop-up."), &[])
+        .success(t("Here it is."));
+    }
+    if c.opens_window {
+        return StepCopy::new(
+            title,
+            t("Your shortcut opens the full window. You can change that in Settings → General."),
+        )
+        .try_it(t("Try it: press"), &c.hotkey)
+        .success(t("That's it. It brings ClipCraft up wherever you are."));
+    }
+    StepCopy::new(
+        title,
+        t("Press the shortcut in any app. The pop-up opens where your pointer is."),
+    )
+    .try_it(t("Try it: press"), &c.hotkey)
+    .success(t("Here it is."))
+}
+
+/// P4's words: what ⏎ and Copy only do, and what the pick was.
+fn paste_or_copy(c: &Ctx) -> StepCopy {
+    let (body, keys) = if c.pick == PickResult::Copies {
+        (
+            t("⏎ copies it, so you can paste it yourself.").to_string(),
+            vec!["⏎".to_string()],
+        )
+    } else {
+        (
+            tf(
+                "⏎ pastes into the app you were in. {} only copies it, so you can paste it yourself.",
+                &[&crate::theme::sc("⌘", "⏎")],
+            ),
+            vec![c.cmd.to_string(), "⏎".to_string()],
+        )
+    };
+    StepCopy::new(t("Paste, or just copy"), &last_body(c, &body))
+        .try_it(t("Try it: press"), &keys)
+        .success(match c.picked {
+            Some(How::CopyOnly) => t("Copied only (practice: nothing was copied)."),
+            _ => t("Done (practice: nothing was pasted)."),
+        })
+}
+
+// ------------------------------------------------------------------ history
+
+/// `history`: Use an item (practice, 4 steps).
+pub static HISTORY: Tour = Tour {
+    id: TourId::History,
+    title: || t("Use an item"),
+    rev: 2,
+    sandbox: SandboxKind::Practice,
+    offer_on: None,
+    steps: &HISTORY_STEPS,
+};
+
+static HISTORY_STEPS: [Step; 4] = [
+    // H1
+    Step {
+        key: "choose-item",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Selected(IdMatch::Any)),
+        anchor: &[Anchor::HistoryList],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Choose an item"),
+                t("Click an item, or move with ↑ ↓. Its details show on the right."),
+            )
+            .success(t("That's the detail panel."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+        },
+        show_me: Some(|app, _| {
+            let id = app.list_order().get(1).copied();
+            app.tour_select(id);
+        }),
+        ..Step::BLANK
+    },
+    // H2
+    Step {
+        key: "use-it",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Picked {
+            how: Some(How::Use),
+            kind: None,
+        }),
+        anchor: &[Anchor::DetailPaste],
+        place: Side::Left,
+        copy: |c| {
+            let body = if c.pick == PickResult::Copies {
+                t(
+                    "Press ⏎, double-click, or click Copy. ClipCraft copies it, so you can paste it yourself.",
+                )
+            } else {
+                t(
+                    "Press ⏎, double-click, or click Paste. ClipCraft steps aside and pastes it into the app you were in.",
+                )
+            };
+            StepCopy::new(t("Use it"), body).success(t("Done (practice: nothing was pasted)."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            // The item chosen in H1, if it is plain text, or else the first that is.
+            let chosen = app.history.selected;
+            let id = app
+                .welcome_plain_item(|c| Some(c.id) == chosen)
+                .or_else(|| app.welcome_plain_item(|_| true));
+            app.tour_select(id);
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.pick(ctx, Pick::Clip(id), How::Use);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // H3
+    Step {
+        key: "quick-numbers",
+        kind: StepKind::Do,
+        // ⌘3 is what the step asks for; any use counts (§3.3).
+        wait: Wait::Event(EventMatch::Picked {
+            how: None,
+            kind: None,
+        }),
+        anchor: &[Anchor::HistoryRow(TARGET)],
+        place: Side::Right,
+        copy: |c| {
+            StepCopy::new(
+                t("Quick numbers"),
+                &tf(
+                    "The first nine items have numbers. {} uses one straight away.",
+                    &[&crate::theme::sc("⌘", "1–9")],
+                ),
+            )
+            .try_it(t("Try it: press"), &[c.cmd.to_string(), "3".into()])
+            .success(t("Item 3, used."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            let id = app.list_order().get(2).copied();
+            app.tour_select(id);
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.pick(ctx, Pick::Clip(id), How::Use);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // H4
+    Step {
+        key: "every-key",
+        anchor: &[Anchor::StatusKeysButton],
+        place: Side::Above,
+        copy: |c| {
+            let body = tf(
+                "Hold {} on any screen to see the keys for its buttons.",
+                &[&c.cmd],
+            );
+            StepCopy::new(t("Every key, on screen"), &last_body(c, &body))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+        },
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ search
+
+/// `search`: Search and filters (practice, 4 steps).
+pub static SEARCH: Tour = Tour {
+    id: TourId::Search,
+    title: || t("Search and filters"),
+    rev: 2,
+    sandbox: SandboxKind::Practice,
+    offer_on: None,
+    steps: &SEARCH_STEPS,
+};
+
+/// S3 and N3: the sidebar's filter, or in the narrow layout the filter button beside the
+/// search field.
+const PINNED_FILTER: &[Anchor] = &[
+    Anchor::SidebarFilter(Filter::Pinned),
+    Anchor::NarrowFilterButton,
+];
+
+static SEARCH_STEPS: [Step; 4] = [
+    // S1
+    Step {
+        key: "search",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::SearchTyped { min_len: 2 }),
+        anchor: &[Anchor::HistorySearch],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Search"),
+                t("Type a few letters. The list keeps only what matches."),
+            )
+            .try_it(
+                &tf(
+                    "Try it: press {} and type “order”.",
+                    &[&crate::theme::sc("⌘", "F")],
+                ),
+                &[],
+            )
+            .success(t("Found it."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+        },
+        show_me: Some(|app, _| {
+            app.history.search = "order".into();
+            app.history.selected = None;
+        }),
+        ..Step::BLANK
+    },
+    // S2
+    Step {
+        key: "letters-in-order",
+        anchor: &[Anchor::HistorySearch],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Letters in order work too"),
+                t(
+                    "Smart search also finds “meeting” when you type “mtng”. You can change how search works in Settings → General.",
+                ),
+            )
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            // Shown in the list, where the person's search mode finds it that way.
+            let mode = app.store.lock_or_recover().settings.search_mode;
+            if matches!(
+                mode,
+                crate::store::SearchMode::Mixed | crate::store::SearchMode::Fuzzy
+            ) {
+                app.history.search = "mtng".into();
+            }
+        },
+        ..Step::BLANK
+    },
+    // S3
+    Step {
+        key: "one-kind",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::FilterChosen(None)),
+        anchor: PINNED_FILTER,
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Show one kind"),
+                t("Choose Pinned, Images or another kind to see only those items."),
+            )
+            .success(t(
+                "Now you only see one kind. Choose All to see everything.",
+            ))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+        },
+        show_me: Some(|app, _| app.choose(NavTarget::Filter(Filter::Pinned))),
+        ..Step::BLANK
+    },
+    // S4
+    Step {
+        key: "clear-it",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::SearchCleared),
+        anchor: &[Anchor::HistorySearch],
+        place: Side::Right,
+        copy: |c| {
+            StepCopy::new(
+                t("Clear it"),
+                &last_body(c, t("Press Esc, or click ×, to see everything again.")),
+            )
+            .success(t("Back to the whole list."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.history.filter = Filter::All;
+            // Something to clear, with the keyboard in the field: Esc clears it there.
+            if app.history.search.trim().is_empty() {
+                app.history.search = "order".into();
+            }
+            app.history.focus_search = true;
+            app.tours.keep_app_focus = true;
+        },
+        show_me: Some(|app, _| {
+            app.history.search.clear();
+            app.history.selected = None;
+        }),
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ pins
+
+/// `pins`: Pin what you reuse (practice, 3 steps).
+pub static PINS: Tour = Tour {
+    id: TourId::Pins,
+    title: || t("Pin what you reuse"),
+    rev: 2,
+    sandbox: SandboxKind::Practice,
+    offer_on: None,
+    steps: &PINS_STEPS,
+};
+
+static PINS_STEPS: [Step; 3] = [
+    // N1
+    Step {
+        key: "pick-reused",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Selected(IdMatch::Target)),
+        anchor: &[Anchor::HistoryRow(TARGET)],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Pick something you reuse"),
+                t("Choose the meeting notes."),
+            )
+            .success(t("Selected."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            // The meeting notes, pinned or not (choosing is the step), else the first plain
+            // item. Pointed at, not chosen: something else is selected.
+            let id = app
+                .welcome_plain_item(|c| c.text().is_some_and(|t| t.starts_with("Meeting notes")))
+                .or_else(|| app.welcome_plain_item(|_| true));
+            app.history.selected = app.welcome_plain_item(|c| Some(c.id) != id);
+            app.shell.scroll_to_sel = true;
+            if let Some(run) = &mut app.tours.run {
+                run.set_target(id);
+            }
+        },
+        show_me: Some(|app, _| {
+            let id = app.tours.run.as_ref().and_then(Run::target);
+            app.tour_select(id);
+        }),
+        ..Step::BLANK
+    },
+    // N2
+    Step {
+        key: "pin-it",
+        kind: StepKind::Do,
+        // Any pin of any item counts (§3.3).
+        wait: Wait::Event(EventMatch::Pinned(IdMatch::Any)),
+        anchor: &[Anchor::DetailPin, Anchor::RowPin(TARGET)],
+        place: Side::Left,
+        copy: |c| {
+            StepCopy::new(
+                t("Pin it"),
+                t("Pinned items stay at the top, and Clear history can keep them."),
+            )
+            .try_it(
+                t("Try it: click the pin, or press"),
+                &[c.cmd.to_string(), "P".into()],
+            )
+            .success(t("Pinned. It moved to the top."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+            let id = app.reused_sample();
+            app.tour_select(id);
+        },
+        show_me: Some(|app, _| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.toggle_pin(id);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // N3
+    Step {
+        key: "all-pins",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::FilterChosen(Some(Filter::Pinned))),
+        anchor: PINNED_FILTER,
+        place: Side::Right,
+        copy: |c| {
+            let body = tf(
+                "The Pinned list shows only pinned items. Press {} again to unpin.",
+                &[&crate::theme::sc("⌘", "P")],
+            );
+            StepCopy::new(t("All your pins"), &last_body(c, &body))
+                .success(t("These are your pinned items."))
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.whole_list();
+        },
+        show_me: Some(|app, _| app.choose(NavTarget::Filter(Filter::Pinned))),
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ temporary
+
+/// `temporary`: Passwords that clean up after themselves (practice, 4 steps). Offered the
+/// first time History shows a temporary item (§3.6).
+pub static TEMPORARY: Tour = Tour {
+    id: TourId::Temporary,
+    title: || t("Passwords that clean up after themselves"),
+    rev: 2,
+    sandbox: SandboxKind::Practice,
+    offer_on: Some(Trigger::FirstTemporary),
+    steps: &TEMPORARY_STEPS,
+};
+
+static TEMPORARY_STEPS: [Step; 4] = [
+    // T1
+    Step {
+        key: "spotted",
+        anchor: &[Anchor::HistoryRow(TARGET)],
+        place: Side::Right,
+        copy: |c| {
+            let body = match &c.privacy_note {
+                // Spotting off, or sensitive text kept or never saved: the welcome's words
+                // for that setting (§7.3).
+                Some(note) => note.clone(),
+                None => tf(
+                    "When you copy a card number, password or key, ClipCraft hides it and removes it after {} s. It's never saved to disk. Watch the sample password: it removes itself in a moment.",
+                    &[&c.ttl_secs],
+                ),
+            };
+            StepCopy::new(t("Spotted and hidden"), &body)
+        },
+        setup: |app, ctx| app.temporary_base(ctx),
+        ..Step::BLANK
+    },
+    // T2
+    Step {
+        key: "peek",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Revealed(IdMatch::Any)),
+        anchor: &[Anchor::DetailReveal],
+        place: Side::Left,
+        copy: |c| {
+            StepCopy::new(t("Peek at it"), t("Show reveals it for a few seconds."))
+                .try_it(
+                    t("Try it: click Show, or press"),
+                    &[c.cmd.to_string(), "I".into()],
+                )
+                .success(t("It hides again by itself."))
+        },
+        setup: |app, ctx| {
+            app.temporary_base(ctx);
+            // Hidden again, so there is something to show.
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.history.reveal.remove(&id);
+            }
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.history.reveal.remove(&id);
+                app.toggle_reveal(ctx, id);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // T3
+    Step {
+        key: "keep",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Kept(IdMatch::Any)),
+        anchor: &[Anchor::DetailKeep],
+        place: Side::Left,
+        copy: |c| {
+            StepCopy::new(
+                t("Keep it after all"),
+                t("If it isn't secret, Keep makes it a normal item."),
+            )
+            .try_it(
+                t("Try it: click Keep, or press"),
+                &[c.cmd.to_string(), "T".into()],
+            )
+            .success(t("Kept. It won't remove itself now."))
+        },
+        setup: |app, ctx| {
+            app.temporary_base(ctx);
+            // Nothing temporary left to keep (kept already, then Back): the step is done.
+            if app.tours.run.as_ref().and_then(Run::target).is_none()
+                && let Some(run) = &mut app.tours.run
+            {
+                run.show_done();
+            }
+        },
+        show_me: Some(|app, _| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.toggle_temporary(id);
+            }
+        }),
+        ..Step::BLANK
+    },
+    // T4
+    Step {
+        key: "you-decide",
+        // Settings → Privacy & secrets in the sidebar; in the narrow layout, Settings itself.
+        anchor: &[
+            Anchor::SidebarSection(Section::Privacy),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Right,
+        copy: |c| {
+            StepCopy::new(
+                t("You decide"),
+                &last_body(
+                    c,
+                    t("Choose the time, or turn spotting off, in Settings → Privacy & secrets."),
+                ),
+            )
+        },
+        setup: |app, ctx| {
+            app.welcome_base(ctx, false);
+            app.tab = Tab::Settings;
+            app.settings.section = Section::Privacy;
+        },
+        ..Step::BLANK
+    },
+];
+
+impl ShelfApp {
+    /// The whole history list: no search, no filter.
+    fn whole_list(&mut self) {
+        self.history.search.clear();
+        self.history.filter = Filter::All;
+    }
+
+    /// The pop-up open on History with an empty search field.
+    fn popup_step_base(&mut self, ctx: &egui::Context) {
+        self.welcome_base(ctx, true);
+        if let Some(p) = &mut self.popup.open {
+            p.tab = PopupTab::History;
+            p.folder = None;
+            p.search.clear();
+            p.sel = 0;
+            p.focus_search = true;
+        }
+    }
+
+    /// The items in the order History lists them with no search or filter: pinned first,
+    /// then the rest (`history_tab`'s `visible`), so the n-th is the one ⌘n uses.
+    fn list_order(&self) -> Vec<u64> {
+        let s = self.store.lock_or_recover();
+        let all = s.ordered();
+        let pinned = all.iter().filter(|c| c.pinned);
+        let rest = all.iter().filter(|c| !c.pinned);
+        pinned.chain(rest).map(|c| c.id).collect()
+    }
+
+    /// Select `id` as the step's target, scrolled into view.
+    fn tour_select(&mut self, id: Option<u64>) {
+        if let Some(id) = id {
+            self.history.selected = Some(id);
+            self.shell.scroll_to_sel = true;
+        }
+        if let Some(run) = &mut self.tours.run {
+            run.set_target(id);
+        }
+    }
+
+    /// The `pins` tour's item: the sample meeting notes while they aren't pinned, else the
+    /// first plain item that isn't.
+    fn reused_sample(&self) -> Option<u64> {
+        self.welcome_plain_item(|c| {
+            !c.pinned && c.text().is_some_and(|t| t.starts_with("Meeting notes"))
+        })
+        .or_else(|| self.welcome_plain_item(|c| !c.pinned))
+    }
+
+    /// Where the `temporary` steps start: History, with the sample card number (or else any
+    /// temporary text) selected as the step's target. Practice mode keeps the target from
+    /// expiring under the step (§4.2).
+    fn temporary_base(&mut self, ctx: &egui::Context) {
+        self.welcome_base(ctx, false);
+        self.whole_list();
+        let id = {
+            let s = self.store.lock_or_recover();
+            let temporary: Vec<&crate::store::Clip> = s
+                .ordered()
+                .into_iter()
+                .filter(|c| c.expires_at.is_some() && c.text().is_some())
+                .collect();
+            temporary
+                .iter()
+                .find(|c| c.sensitive == Some(crate::store::Sensitive::Card))
+                .or(temporary.first())
+                .map(|c| c.id)
+        };
+        self.tour_select(id);
+        if let Some(p) = &mut self.practice {
+            p.target = id;
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -443,81 +1228,173 @@ pub(crate) mod tests {
         );
     }
 
-    /// §9.4 test 1, for `welcome`: every step's anchor is drawn at 1100 × 680 and 760 × 480 (the
-    /// pop-up step in the pop-up, with and without its preview), in English and Portuguese, at
-    /// interface sizes 1.0 and 1.3; the card is inside the window and off the anchor (unless
-    /// docked and compact). W6 points at the status bar's Help button.
-    #[test]
-    fn every_welcome_step_anchor_is_drawn() {
+    /// Steps with no anchor (the card centred, §5.2): none so far. Leaving one out of here is
+    /// a decision, not an accident.
+    const UNANCHORED: &[(&str, &str)] = &[];
+
+    /// One step of `tour` drawn on its own: is its anchor drawn inside the window, and is the
+    /// card inside the window and off it (unless docked and compact)? Returns the problems,
+    /// and whether the step showed the pop-up.
+    fn check_step(
+        tour: &'static Tour,
+        i: usize,
+        lang: Language,
+        scale: f32,
+        window: Vec2,
+        preview: bool,
+    ) -> (Vec<String>, bool) {
+        let s = &tour.steps[i];
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        {
+            let mut st = app.store.lock_or_recover();
+            st.settings.language = lang;
+            st.settings.ui_scale = scale;
+            st.settings.popup_preview = preview;
+        }
+        app.open_tour_at(&ctx, tour, i, None);
+        // Five frames, and more while a row the step scrolled to is still on its way (the list
+        // scrolls smoothly, and a test's frames are 1/60 s apart).
+        for n in 0..40 {
+            tick(&ctx, &mut app, window);
+            let copy = (s.copy)(&crate::tour_ui::copy_ctx(&app));
+            let target = app.tours.run.as_ref().and_then(Run::target);
+            let drawn = crate::tour_ui::step_anchors(s, &copy)
+                .iter()
+                .any(|a| last_hit(&ctx, a.resolve(target)).is_some());
+            if n >= 4 && drawn {
+                // Settled: the card follows its anchor a frame later.
+                tick(&ctx, &mut app, window);
+                break;
+            }
+        }
+        let popup = app.popup.open.is_some();
+        let mut bad = Vec::new();
+        // In points: the interface size zooms the window's content.
+        let bounds = ctx.content_rect();
+        let tag = format!(
+            "{} {lang:?} ×{scale} {:?} preview {preview}: {}",
+            tour.key(),
+            bounds.size(),
+            s.key
+        );
+        if (ctx.zoom_factor() - scale).abs() >= 0.01 {
+            bad.push(format!("{tag}: not zoomed"));
+        }
+        if app.tours.run.as_ref().map(Run::step) != Some(i) {
+            bad.push(format!("{tag}: not at its step"));
+            return (bad, popup);
+        }
+        let Some(card) = ctx.memory(|m| m.area_rect(crate::tour_ui::card_id())) else {
+            bad.push(format!("{tag}: no card"));
+            return (bad, popup);
+        };
+        if !bounds.expand(0.5).contains_rect(card) {
+            bad.push(format!("{tag}: card {card:?} leaves {bounds:?}"));
+        }
+        let (placement, measured) = app.tours.card_placement();
+        if !measured {
+            bad.push(format!("{tag}: the card was never shown"));
+        }
+        let copy = (s.copy)(&crate::tour_ui::copy_ctx(&app));
+        let anchors = crate::tour_ui::step_anchors(s, &copy);
+        if anchors.is_empty() {
+            if !UNANCHORED.contains(&(tour.key(), s.key)) {
+                bad.push(format!("{tag}: no anchor, and not in UNANCHORED"));
+            }
+            return (bad, popup);
+        }
+        let target = app.tours.run.as_ref().and_then(Run::target);
+        let Some(h) = anchors
+            .iter()
+            .find_map(|a| last_hit(&ctx, a.resolve(target)))
+        else {
+            bad.push(format!(
+                "{tag}: none of {anchors:?} drawn (target {target:?})"
+            ));
+            return (bad, popup);
+        };
+        if !bounds.expand(0.5).contains_rect(h.visible) {
+            bad.push(format!("{tag}: anchor {:?} outside", h.visible));
+        }
+        let compact = placement.is_some_and(|p| p.compact);
+        if card.intersects(h.visible) && !compact {
+            bad.push(format!("{tag}: card {card:?} covers {:?}", h.visible));
+        }
+        (bad, popup)
+    }
+
+    /// §9.4 test 1 (`every_step_anchor_is_drawn`), for one tour: each step's anchor is drawn at
+    /// 1100 × 680 and 760 × 480 (a step in the pop-up, with and without its preview), in
+    /// English and Portuguese, at interface sizes 1.0 and 1.3; the card is inside the window
+    /// and off the anchor (unless docked and compact). One test per tour, so they run side by
+    /// side.
+    fn every_step_anchor_is_drawn(tour: &'static Tour) {
         let mut bad = Vec::new();
         let mut checked = 0;
-        for lang in [Language::English, Language::Portuguese] {
-            for scale in [1.0, 1.3] {
-                for window in [WIDE, NARROW] {
-                    for preview in [true, false] {
-                        for (i, s) in WELCOME.steps.iter().enumerate() {
-                            // Only the pop-up step depends on the preview.
-                            if !preview && s.key != "pick-one" {
-                                continue;
-                            }
-                            let ctx = crate::theme::a11y_check::context();
-                            let mut app = test_app(&ctx);
-                            {
-                                let mut st = app.store.lock_or_recover();
-                                st.settings.language = lang;
-                                st.settings.ui_scale = scale;
-                                st.settings.popup_preview = preview;
-                            }
-                            app.open_tour_at(&ctx, &WELCOME, i, None);
-                            for _ in 0..5 {
-                                tick(&ctx, &mut app, window);
-                            }
+        for i in 0..tour.steps.len() {
+            for lang in [Language::English, Language::Portuguese] {
+                for scale in [1.0, 1.3] {
+                    for window in [WIDE, NARROW] {
+                        let (b, popup) = check_step(tour, i, lang, scale, window, true);
+                        bad.extend(b);
+                        checked += 1;
+                        // A step in the pop-up: the pop-up without its preview too (the
+                        // window's size doesn't matter there).
+                        if popup && window == WIDE {
+                            bad.extend(check_step(tour, i, lang, scale, window, false).0);
                             checked += 1;
-                            // In points: the interface size zooms the window's content.
-                            let bounds = ctx.content_rect();
-                            let tag = format!(
-                                "{lang:?} ×{scale} {:?} preview {preview}: {}",
-                                bounds.size(),
-                                s.key
-                            );
-                            assert!((ctx.zoom_factor() - scale).abs() < 0.01, "{tag}: zoomed");
-                            let Some(card) = ctx.memory(|m| m.area_rect(crate::tour_ui::card_id()))
-                            else {
-                                bad.push(format!("{tag}: no card"));
-                                continue;
-                            };
-                            if !bounds.expand(0.5).contains_rect(card) {
-                                bad.push(format!("{tag}: card {card:?} leaves {bounds:?}"));
-                            }
-                            let (placement, measured) = app.tours.card_placement();
-                            if !measured {
-                                bad.push(format!("{tag}: the card was never shown"));
-                            }
-                            let copy = (s.copy)(&crate::tour_ui::copy_ctx(&app));
-                            let anchors = crate::tour_ui::step_anchors(s, &copy);
-                            let target = app.tours.run.as_ref().and_then(Run::target);
-                            let hit = anchors
-                                .iter()
-                                .find_map(|a| last_hit(&ctx, a.resolve(target)));
-                            let Some(h) = hit else {
-                                bad.push(format!("{tag}: none of {anchors:?} drawn"));
-                                continue;
-                            };
-                            if !bounds.expand(0.5).contains_rect(h.visible) {
-                                bad.push(format!("{tag}: anchor {:?} outside", h.visible));
-                            }
-                            let compact = placement.is_some_and(|p| p.compact);
-                            if card.intersects(h.visible) && !compact {
-                                bad.push(format!("{tag}: card {card:?} covers {:?}", h.visible));
-                            }
                         }
                     }
                 }
             }
         }
         crate::i18n::set_language(Language::English);
-        assert!(checked >= 48, "{checked}");
+        assert!(checked >= tour.steps.len() * 8, "{checked}");
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn every_welcome_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&WELCOME);
+    }
+
+    #[test]
+    fn every_popup_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&POPUP);
+    }
+
+    #[test]
+    fn every_history_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&HISTORY);
+    }
+
+    #[test]
+    fn every_search_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&SEARCH);
+    }
+
+    #[test]
+    fn every_pins_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&PINS);
+    }
+
+    #[test]
+    fn every_temporary_step_anchor_is_drawn() {
+        every_step_anchor_is_drawn(&TEMPORARY);
+    }
+
+    /// Every tour of the catalogue has its anchor test above.
+    #[test]
+    fn every_tour_has_an_anchor_test() {
+        let tested = [&WELCOME, &POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY];
+        for tour in TOURS {
+            assert!(
+                tested.iter().any(|t| t.id == tour.id),
+                "{}: add an every_…_step_anchor_is_drawn test",
+                tour.key()
+            );
+        }
     }
 
     /// Does the action of the Do step `key` the way the app does it (the real action
@@ -1035,5 +1912,685 @@ pub(crate) mod tests {
         let mut app = test_app(&ctx);
         app.dialogs.open_welcome();
         assert!(app.dialogs.welcome.as_ref().unwrap().offer_tour);
+    }
+
+    // -------------------------------------------------------------- batch A (T7)
+
+    /// Q12 with batch A at revision 2 (§8.3, `PRE_TOURS_REV`): a new install (start_rev 0)
+    /// gets the `popup` and `temporary` offers; an install from before tours that ran 0.6.5
+    /// (start_rev 1, the welcome announced there) gets no card, but sees all five as New with
+    /// the Help dot; one that skipped 0.6.5 (start_rev 2) gets no card and nothing New, and
+    /// finds them in the hub (the dot shows once, as for every install from before tours).
+    #[test]
+    fn batch_a_is_offered_to_new_installs_and_announced_to_older_ones() {
+        let batch = [&POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY];
+        let offered = [&POPUP, &TEMPORARY];
+        for (start, announced, offers, new) in [
+            (0, 0, true, true),
+            (1, 1, false, true),
+            (2, 0, false, false),
+        ] {
+            let st = crate::tours::ToursState {
+                start_rev: Some(start),
+                announced_rev: announced,
+                ..Default::default()
+            };
+            for t in offered {
+                assert_eq!(
+                    st.may_offer(t),
+                    offers,
+                    "start_rev {start}: {} offered",
+                    t.key()
+                );
+            }
+            for t in batch {
+                assert_eq!(st.is_new(t), new, "start_rev {start}: {} New", t.key());
+                assert!(
+                    st.to_announce(t),
+                    "start_rev {start}: {} announced",
+                    t.key()
+                );
+            }
+            let listed: Vec<&Tour> = batch.to_vec();
+            assert!(
+                st.help_news(&listed, None),
+                "start_rev {start}: the Help dot"
+            );
+            // Opening the hub clears the dot.
+            let mut seen = st.clone();
+            seen.mark_announced(crate::tours::CATALOGUE_REV);
+            assert!(!seen.help_news(&listed, None), "start_rev {start}");
+        }
+        // A tour above PRE_TOURS_REV is offered to everyone, as §8.3's example says.
+        let later = Tour {
+            rev: crate::tours::PRE_TOURS_REV + 1,
+            ..TEMPORARY
+        };
+        for start in [0, 1, 2] {
+            let st = crate::tours::ToursState {
+                start_rev: Some(start),
+                ..Default::default()
+            };
+            assert!(st.may_offer(&later), "start_rev {start}: a later tour");
+        }
+    }
+
+    /// The batch A tours (§7.3): practice tours of the spec's lengths, at the catalogue's
+    /// revision, each Do step with its Show me; and only `popup` and `temporary` are offered,
+    /// by their triggers (§3.6).
+    #[test]
+    fn the_batch_a_tours_are_the_specs() {
+        for (tour, key, steps, offer) in [
+            (&POPUP, "popup", 4, Some(Trigger::FirstPopup)),
+            (&HISTORY, "history", 4, None),
+            (&SEARCH, "search", 4, None),
+            (&PINS, "pins", 3, None),
+            (&TEMPORARY, "temporary", 4, Some(Trigger::FirstTemporary)),
+        ] {
+            assert_eq!(tour.key(), key);
+            assert_eq!(tour.sandbox, SandboxKind::Practice, "{key}");
+            assert_eq!(tour.steps.len(), steps, "{key}");
+            assert_eq!(tour.offer_on, offer, "{key}");
+            assert_eq!(
+                tour.rev,
+                crate::tours::CATALOGUE_REV,
+                "{key}: new in this revision"
+            );
+            for s in tour.steps {
+                if s.kind == StepKind::Do {
+                    assert!(s.show_me.is_some(), "{key}/{}: Show me", s.key);
+                } else {
+                    assert_eq!(s.wait, Wait::Next, "{key}/{}", s.key);
+                }
+            }
+            assert!(crate::tour_ui::catalogue(key).is_some_and(|t| t.id == tour.id));
+        }
+    }
+
+    /// §9.4 test 3, `tour_keys_are_stable`: the tour keys and step keys are stored for Resume,
+    /// so they are pinned here. Renaming one loses saved progress: add the old key to RETIRED
+    /// and pick a new one, or keep the key. Adding a tour means adding its keys here and
+    /// bumping CATALOGUE_REV (the highest `rev` is the catalogue's).
+    #[test]
+    fn tour_keys_are_stable() {
+        let want: &[(&str, &[&str])] = &[
+            (
+                "welcome",
+                &[
+                    "history",
+                    "copy-something",
+                    "open-anywhere",
+                    "pick-one",
+                    "pin",
+                    "help",
+                ],
+            ),
+            (
+                "popup",
+                &[
+                    "open-popup",
+                    "type-to-find",
+                    "snippets-tab",
+                    "paste-or-copy",
+                ],
+            ),
+            (
+                "history",
+                &["choose-item", "use-it", "quick-numbers", "every-key"],
+            ),
+            (
+                "search",
+                &["search", "letters-in-order", "one-kind", "clear-it"],
+            ),
+            ("pins", &["pick-reused", "pin-it", "all-pins"]),
+            ("temporary", &["spotted", "peek", "keep", "you-decide"]),
+        ];
+        let got: Vec<(&str, Vec<&str>)> = TOURS
+            .iter()
+            .map(|t| (t.key(), t.steps.iter().map(|s| s.key).collect()))
+            .collect();
+        let want: Vec<(&str, Vec<&str>)> = want.iter().map(|(k, s)| (*k, s.to_vec())).collect();
+        assert_eq!(
+            got, want,
+            "renaming a key loses saved progress: add the old key to RETIRED and pick a new one, or keep the key"
+        );
+        for t in TOURS {
+            assert!(
+                !crate::tours::RETIRED.contains(&t.key()),
+                "{}: retired",
+                t.key()
+            );
+        }
+        assert_eq!(
+            TOURS.iter().map(|t| t.rev).max(),
+            Some(crate::tours::CATALOGUE_REV),
+            "a new or rewritten tour bumps CATALOGUE_REV"
+        );
+    }
+
+    /// The source files outside the tours' own modules, without their tests: where widgets
+    /// register anchors and the app reports events.
+    fn app_sources() -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let p = e.unwrap().path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".rs")
+                || ["tours.rs", "tour_catalogue.rs", "tour_ui.rs"].contains(&name.as_str())
+            {
+                continue;
+            }
+            let code = std::fs::read_to_string(&p).unwrap();
+            let code = code.split("#[cfg(test)]\nmod tests").next().unwrap();
+            let code = code
+                .split("#[cfg(test)]\npub(crate) mod tests")
+                .next()
+                .unwrap();
+            out.push((name, code.to_string()));
+        }
+        out
+    }
+
+    /// The variant's name: `SidebarFilter(Pinned)` is `SidebarFilter`.
+    fn variant(debug: String) -> String {
+        debug
+            .split(['(', ' ', '{'])
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// §9.4 test 2, `every_anchor_is_registered_somewhere`, for the anchors the catalogue
+    /// uses: each is registered by a widget (`.tour_anchor(Anchor::…)` or `register_rect`) in
+    /// the app's own code, so a widget removed with its anchor fails here (and its step fails
+    /// test 1). The step's words can point elsewhere (W2's saving switch); those count too.
+    #[test]
+    fn every_anchor_a_tour_uses_is_registered() {
+        let sources = app_sources();
+        let mut used: Vec<(String, Anchor)> = Vec::new();
+        for tour in TOURS {
+            for s in tour.steps {
+                for a in s.anchor {
+                    used.push((format!("{}/{}", tour.key(), s.key), *a));
+                }
+            }
+        }
+        // The anchors a step's words switch to (W2 while saving is paused).
+        used.push(("welcome/copy-something".into(), Anchor::SavingSwitch));
+        let mut missing = Vec::new();
+        for (step, a) in used {
+            let name = format!("Anchor::{}", variant(format!("{a:?}")));
+            if !sources.iter().any(|(_, code)| code.contains(&name)) {
+                missing.push(format!("{step}: {name} is registered nowhere"));
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// §9.3 `every_wait_has_an_emitter`, for the catalogue: every event a step waits for is
+    /// reported by the app's own code (`observe(TourEvent::…)`, or practice mode's own events).
+    #[test]
+    fn every_wait_has_an_emitter() {
+        let sources = app_sources();
+        let mut waits: Vec<(String, EventMatch)> = Vec::new();
+        for tour in TOURS {
+            for s in tour.steps {
+                let ms: Vec<EventMatch> = match s.wait {
+                    Wait::Event(m) => vec![m],
+                    Wait::Any(ms) => ms.to_vec(),
+                    Wait::Next | Wait::Poll(_) => Vec::new(),
+                };
+                for m in ms {
+                    waits.push((format!("{}/{}", tour.key(), s.key), m));
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        for (step, m) in waits {
+            // The event each match reads.
+            let event = match variant(format!("{m:?}")).as_str() {
+                "CopySaved" => "CopySeen".to_string(),
+                "SearchCleared" => "SearchTyped".to_string(),
+                other => other.to_string(),
+            };
+            let name = format!("TourEvent::{event}");
+            if !sources.iter().any(|(_, code)| code.contains(&name)) {
+                missing.push(format!("{step}: nothing reports {name}"));
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// Press `key` with `modifiers`, then settle.
+    fn press(ctx: &egui::Context, app: &mut ShelfApp, key: egui::Key, modifiers: egui::Modifiers) {
+        let size = size_for(app, WIDE);
+        app.practice_logic();
+        app_frame(ctx, app, size, vec![key_event(key, modifiers)]);
+        for _ in 0..2 {
+            tick(ctx, app, WIDE);
+        }
+    }
+
+    /// Type `text` into whatever has the keyboard focus, then settle.
+    fn type_text(ctx: &egui::Context, app: &mut ShelfApp, text: &str) {
+        let size = size_for(app, WIDE);
+        app.practice_logic();
+        app_frame(ctx, app, size, vec![egui::Event::Text(text.into())]);
+        for _ in 0..2 {
+            tick(ctx, app, WIDE);
+        }
+    }
+
+    /// Click the middle of anchor `a` once it is drawn (a row the list scrolls to may take a
+    /// few frames), then settle.
+    fn click_anchor(ctx: &egui::Context, app: &mut ShelfApp, a: Anchor) {
+        let target = app.tours.run.as_ref().and_then(Run::target);
+        let a = a.resolve(target);
+        for _ in 0..40 {
+            if last_hit(ctx, a).is_some() {
+                break;
+            }
+            tick(ctx, app, WIDE);
+        }
+        tick(ctx, app, WIDE);
+        let at = last_hit(ctx, a)
+            .unwrap_or_else(|| panic!("{a:?} isn't drawn"))
+            .visible
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let size = size_for(app, WIDE);
+        app_frame(
+            ctx,
+            app,
+            size,
+            vec![egui::Event::PointerMoved(at), button(true)],
+        );
+        app_frame(ctx, app, size, vec![button(false)]);
+        for _ in 0..2 {
+            tick(ctx, app, WIDE);
+        }
+    }
+
+    /// Does the batch A Do step `key` the way the person would: its key, a click on what the
+    /// step points at, or typing (and for the shortcut, what it does once pressed).
+    fn do_batch_a_step(ctx: &egui::Context, app: &mut ShelfApp, key: &str) {
+        use egui::{Key, Modifiers};
+        match key {
+            // The global shortcut, as `handle_global_hotkeys` reports it, then what it does.
+            "open-popup" => {
+                app.tours
+                    .observe(TourEvent::HotkeyPressed(HotAction::History));
+                app.open_popup(ctx, PopupTab::History);
+                tick(ctx, app, WIDE);
+            }
+            "type-to-find" => type_text(ctx, app, "meet"),
+            "snippets-tab" => press(ctx, app, Key::Tab, Modifiers::NONE),
+            "paste-or-copy" => {
+                if app.popup.open.is_some() {
+                    press(ctx, app, Key::Enter, Modifiers::COMMAND);
+                } else {
+                    let id = app.welcome_plain_item(|_| true).expect("an item");
+                    app.pick(ctx, Pick::Clip(id), How::CopyOnly);
+                }
+            }
+            "choose-item" => press(ctx, app, Key::ArrowDown, Modifiers::NONE),
+            "use-it" => click_anchor(ctx, app, Anchor::DetailPaste),
+            "quick-numbers" => press(ctx, app, Key::Num3, Modifiers::COMMAND),
+            "search" => {
+                press(ctx, app, Key::F, Modifiers::COMMAND);
+                type_text(ctx, app, "or");
+            }
+            "one-kind" => click_anchor(ctx, app, Anchor::SidebarFilter(Filter::Images)),
+            "clear-it" => press(ctx, app, Key::Escape, Modifiers::NONE),
+            "pick-reused" => click_anchor(ctx, app, Anchor::HistoryRow(TARGET)),
+            "pin-it" => press(ctx, app, Key::P, Modifiers::COMMAND),
+            "all-pins" => click_anchor(ctx, app, Anchor::SidebarFilter(Filter::Pinned)),
+            "peek" => click_anchor(ctx, app, Anchor::DetailReveal),
+            "keep" => press(ctx, app, Key::T, Modifiers::COMMAND),
+            other => panic!("{other} isn't a batch A Do step"),
+        }
+    }
+
+    const BATCH_A: [&Tour; 5] = [&POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY];
+
+    /// `tour` at step `key`, after a few frames, in practice mode.
+    fn tour_at(tour: &'static Tour, key: &str) -> (egui::Context, ShelfApp) {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        let i = tour.steps.iter().position(|s| s.key == key).unwrap();
+        app.open_tour_at(&ctx, tour, i, None);
+        for _ in 0..4 {
+            tick(&ctx, &mut app, WIDE);
+        }
+        (ctx, app)
+    }
+
+    /// §9.3 `every_step_can_be_completed`, for batch A: each Do step, started on its own, is
+    /// done by the person's own key, click or typing (Done), and by Show me (Shown), in
+    /// practice mode.
+    #[test]
+    fn every_batch_a_step_can_be_completed() {
+        for tour in BATCH_A {
+            for s in tour.steps.iter().filter(|s| s.kind == StepKind::Do) {
+                let tag = format!("{}/{}", tour.key(), s.key);
+                let (ctx, mut app) = tour_at(tour, s.key);
+                assert!(app.practising(), "{tag}: in practice mode");
+                assert_eq!(phase(&app), Phase::Waiting, "{tag}: waiting");
+                do_batch_a_step(&ctx, &mut app, s.key);
+                for _ in 0..2 {
+                    tick(&ctx, &mut app, WIDE);
+                }
+                assert_eq!(phase(&app), Phase::Done, "{tag}: done by its action");
+
+                let (ctx, mut app) = tour_at(tour, s.key);
+                app.tour_input(&ctx, Input::ShowMe, true);
+                for _ in 0..3 {
+                    tick(&ctx, &mut app, WIDE);
+                }
+                assert_eq!(phase(&app), Phase::Shown, "{tag}: done by Show me");
+            }
+        }
+    }
+
+    /// A step waits only for its own action: what another step waits for leaves it waiting
+    /// (N1 waits for its own item, H2 for a use rather than Copy only).
+    #[test]
+    fn batch_a_steps_ignore_other_actions() {
+        // N1: choosing another item isn't choosing the meeting notes.
+        let (ctx, mut app) = tour_at(&PINS, "pick-reused");
+        let target = app.tours.run.as_ref().and_then(Run::target).unwrap();
+        let other = app.welcome_plain_item(|c| c.id != target).unwrap();
+        app.select_clip(other);
+        tick(&ctx, &mut app, WIDE);
+        assert_eq!(phase(&app), Phase::Waiting);
+        app.select_clip(target);
+        tick(&ctx, &mut app, WIDE);
+        assert_eq!(phase(&app), Phase::Done);
+        // H2: Copy only isn't using it; S1: one letter isn't a search yet.
+        let (ctx, mut app) = tour_at(&HISTORY, "use-it");
+        let id = app.tours.run.as_ref().and_then(Run::target).unwrap();
+        app.pick(&ctx, Pick::Clip(id), How::CopyOnly);
+        tick(&ctx, &mut app, WIDE);
+        assert_eq!(phase(&app), Phase::Waiting);
+        let (ctx, mut app) = tour_at(&SEARCH, "search");
+        press(&ctx, &mut app, egui::Key::F, egui::Modifiers::COMMAND);
+        type_text(&ctx, &mut app, "o");
+        assert_eq!(phase(&app), Phase::Waiting, "one letter");
+        type_text(&ctx, &mut app, "r");
+        assert_eq!(phase(&app), Phase::Done, "two");
+        // P3: switching to History isn't switching to Snippets.
+        let (ctx, mut app) = tour_at(&POPUP, "snippets-tab");
+        app.tours
+            .observe(TourEvent::PopupTabChanged(PopupTab::History));
+        tick(&ctx, &mut app, WIDE);
+        assert_eq!(phase(&app), Phase::Waiting);
+    }
+
+    /// The success lines follow what was done: P4 says "Copied only" after Copy only, and
+    /// what a paste does otherwise.
+    #[test]
+    fn p4_says_how_it_was_used() {
+        let (ctx, mut app) = tour_at(&POPUP, "paste-or-copy");
+        press(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::COMMAND);
+        let copy = paste_or_copy(&crate::tour_ui::copy_ctx(&app));
+        assert_eq!(
+            copy.success.as_deref(),
+            Some("Copied only (practice: nothing was copied).")
+        );
+        let (ctx, mut app) = tour_at(&POPUP, "paste-or-copy");
+        press(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(phase(&app), Phase::Done);
+        let copy = paste_or_copy(&crate::tour_ui::copy_ctx(&app));
+        assert_eq!(
+            copy.success.as_deref(),
+            Some("Done (practice: nothing was pasted).")
+        );
+        assert!(app.popup.open.is_none(), "the pick closed the pop-up");
+    }
+
+    /// `popup` in full-window mode (§7.3): P1 says the shortcut opens the window, P2 and P3
+    /// are passed over (forward and back), and P4 points at History's list.
+    #[test]
+    fn the_popup_tour_skips_its_popup_steps_in_full_window_mode() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.open_mode = crate::store::OpenMode::Window;
+        app.start_tour(&ctx, &POPUP, None);
+        let copy = open_popup_copy(&crate::tour_ui::copy_ctx(&app));
+        assert!(
+            copy.body
+                .starts_with("Your shortcut opens the full window.")
+        );
+        app.tour_input(&ctx, Input::ShowMe, true);
+        app.tour_input(&ctx, Input::Next, true);
+        let step = |app: &ShelfApp| app.tours.run.as_ref().unwrap().step();
+        assert_eq!(step(&app), 3, "P2 and P3 passed over");
+        for _ in 0..3 {
+            tick(&ctx, &mut app, WIDE);
+        }
+        assert!(app.popup.open.is_none());
+        assert!(last_hit(&ctx, Anchor::HistoryList).is_some());
+        app.tour_input(&ctx, Input::Back, true);
+        assert_eq!(step(&app), 0, "and passed over going back");
+        // The hook opens a passed-over step at the next one shown.
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.open_mode = crate::store::OpenMode::Window;
+        app.open_tour_at(&ctx, &POPUP, 1, None);
+        assert_eq!(step(&app), 3);
+        // In pop-up mode nothing is passed over.
+        let mut app = test_app(&ctx);
+        app.start_tour(&ctx, &POPUP, None);
+        app.tour_input(&ctx, Input::ShowMe, true);
+        app.tour_input(&ctx, Input::Next, true);
+        assert_eq!(step(&app), 1);
+    }
+
+    /// P1 as W3 (§7.3): with no shortcut set it only says where to set one (done as it
+    /// starts); with shortcuts unavailable Show me opens the pop-up.
+    #[test]
+    fn p1_follows_the_shortcut() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hotkey_history.clear();
+        app.start_tour(&ctx, &POPUP, None);
+        assert_eq!(phase(&app), Phase::Done, "nothing to press");
+        let copy = open_popup_copy(&crate::tour_ui::copy_ctx(&app));
+        assert!(copy.body.starts_with("You haven't set a shortcut yet."));
+        let (ctx, mut app) = tour_at(&POPUP, "open-popup");
+        app.hotkeys.error = Some("sample error".into());
+        let copy = open_popup_copy(&crate::tour_ui::copy_ctx(&app));
+        assert!(copy.body.starts_with("Shortcuts can't be set up"));
+        app.tour_input(&ctx, Input::ShowMe, true);
+        assert!(app.popup.open.is_some(), "Show me opened the pop-up");
+    }
+
+    /// T1's words follow Settings → Privacy & secrets (§7.3): the time, or the welcome's line
+    /// for spotting off, kept hidden or never saved.
+    #[test]
+    fn t1_follows_the_privacy_settings() {
+        let words = |app: &ShelfApp| (TEMPORARY.steps[0].copy)(&crate::tour_ui::copy_ctx(app)).body;
+        let ctx = crate::theme::a11y_check::context();
+        let app = test_app(&ctx);
+        app.store.lock_or_recover().settings.sensitive_ttl_secs = 45;
+        assert!(words(&app).contains("removes it after 45 s"));
+        app.store.lock_or_recover().settings.sensitive_action =
+            crate::store::SensitiveAction::Ignore;
+        assert_eq!(
+            words(&app),
+            "Passwords and card numbers you copy are spotted and never saved."
+        );
+        app.store.lock_or_recover().settings.detect_sensitive = false;
+        assert!(words(&app).starts_with("Spotting passwords and card numbers is off."));
+    }
+
+    /// The `temporary` steps point at the sample card number and keep it: practice mode's
+    /// expiry removes the other temporary samples without touching the clipboard, never the
+    /// step's own item (§4.2, §6.5).
+    #[test]
+    fn the_temporary_tour_keeps_its_item_and_lets_the_rest_expire() {
+        let (ctx, mut app) = tour_at(&TEMPORARY, "peek");
+        let target = app.tours.run.as_ref().and_then(Run::target).unwrap();
+        let now = crate::store::now_secs();
+        {
+            let s = app.store.lock_or_recover();
+            let c = s.clips.iter().find(|c| c.id == target).unwrap();
+            assert_eq!(c.sensitive, Some(crate::store::Sensitive::Card));
+        }
+        assert_eq!(app.practice.as_ref().unwrap().target, Some(target));
+        // Every temporary item's time is up.
+        for c in &mut app.store.lock_or_recover().clips {
+            if c.expires_at.is_some() {
+                c.expires_at = Some(now - 1);
+            }
+        }
+        app.practice.as_mut().unwrap().last_expire = 0;
+        for _ in 0..3 {
+            tick(&ctx, &mut app, WIDE);
+        }
+        let s = app.store.lock_or_recover();
+        let temporary: Vec<u64> = s
+            .clips
+            .iter()
+            .filter(|c| c.expires_at.is_some())
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(temporary, vec![target], "only the step's own item is left");
+        assert!(s.expired_hashes.is_empty() && s.clipboard_wipes.is_empty());
+        drop(s);
+        assert_eq!(app.clipboard.writes, 0, "no clipboard wipe");
+        assert_eq!(phase(&app), Phase::Waiting, "the step still waits");
+        assert!(last_hit(&ctx, Anchor::DetailReveal).is_some());
+    }
+
+    /// §9.3's data-safety rule, for each batch A tour: the whole tour, through the state
+    /// machine (Next, Back, Show me, and the person's own keys and clicks), once doing every
+    /// step and once with Show me, leaves the person's files byte for byte and their data in
+    /// memory as they were, and never writes the clipboard. Only the tour's own progress is
+    /// recorded, in the real settings.
+    fn the_whole_tour_leaves_real_data_and_the_clipboard_alone(tour: &'static Tour) {
+        let (dir, real) = real_store(&format!("{}-tour-safety", tour.key()));
+        let before_files = files(&dir);
+        let before = data(&real);
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store = Arc::new(Mutex::new(real));
+        app.history.selected = None;
+        let real = Arc::clone(&app.store);
+        for show_me in [false, true] {
+            app.start_tour(&ctx, tour, None);
+            let mut went_back = false;
+            for _ in 0..60 {
+                let Some(run) = app.tours.run.clone() else {
+                    break;
+                };
+                assert!(
+                    app.practising(),
+                    "{}: the whole tour runs in practice mode",
+                    tour.key()
+                );
+                assert!(!Arc::ptr_eq(&app.store, &real));
+                let key = tour.steps[run.step()].key;
+                if run.phase() == Phase::Waiting {
+                    if show_me {
+                        app.tour_input(&ctx, Input::ShowMe, true);
+                    } else {
+                        do_batch_a_step(&ctx, &mut app, key);
+                    }
+                } else if run.step() == 1 && !went_back {
+                    // Back reruns the previous step's setup, then on.
+                    went_back = true;
+                    app.tour_input(&ctx, Input::Back, true);
+                } else {
+                    app.tour_input(&ctx, Input::Next, true);
+                }
+                for _ in 0..2 {
+                    tick(&ctx, &mut app, WIDE);
+                }
+            }
+            assert!(
+                app.tours.run.is_none(),
+                "{} show me {show_me}: finished",
+                tour.key()
+            );
+            assert!(!app.practising(), "and out of practice mode");
+            assert!(Arc::ptr_eq(&app.store, &real), "the real store is back");
+            assert_eq!(
+                real.lock_or_recover().settings.tours.progress(tour.id),
+                Progress::Done
+            );
+        }
+        assert_eq!(app.clipboard.writes, 0, "the clipboard was never written");
+        assert_eq!(
+            data(&real.lock_or_recover()),
+            before,
+            "the real data in memory"
+        );
+        assert_eq!(
+            files(&dir),
+            before_files,
+            "the files on disk, byte for byte"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_whole_popup_tour_leaves_real_data_and_the_clipboard_alone() {
+        the_whole_tour_leaves_real_data_and_the_clipboard_alone(&POPUP);
+    }
+
+    #[test]
+    fn the_whole_history_tour_leaves_real_data_and_the_clipboard_alone() {
+        the_whole_tour_leaves_real_data_and_the_clipboard_alone(&HISTORY);
+    }
+
+    #[test]
+    fn the_whole_search_tour_leaves_real_data_and_the_clipboard_alone() {
+        the_whole_tour_leaves_real_data_and_the_clipboard_alone(&SEARCH);
+    }
+
+    #[test]
+    fn the_whole_pins_tour_leaves_real_data_and_the_clipboard_alone() {
+        the_whole_tour_leaves_real_data_and_the_clipboard_alone(&PINS);
+    }
+
+    #[test]
+    fn the_whole_temporary_tour_leaves_real_data_and_the_clipboard_alone() {
+        the_whole_tour_leaves_real_data_and_the_clipboard_alone(&TEMPORARY);
+    }
+
+    /// The `CLIPCRAFT_OPEN_TOUR` hook (§9.1) replays every earlier step's setup inside practice
+    /// mode: opening any batch A step leaves the real store as it was.
+    #[test]
+    fn the_hook_replays_batch_a_setups_in_practice_mode() {
+        for tour in BATCH_A {
+            for i in 0..tour.steps.len() {
+                let ctx = crate::theme::a11y_check::context();
+                let mut app = test_app(&ctx);
+                let real = Arc::clone(&app.store);
+                let before = data(&real.lock_or_recover());
+                app.open_tour_at(&ctx, tour, i, None);
+                assert!(app.practising(), "{}:{i}", tour.key());
+                for _ in 0..2 {
+                    tick(&ctx, &mut app, WIDE);
+                }
+                assert_eq!(data(&real.lock_or_recover()), before, "{}:{i}", tour.key());
+                assert_eq!(app.clipboard.writes, 0);
+            }
+        }
     }
 }
