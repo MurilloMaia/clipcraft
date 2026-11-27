@@ -322,15 +322,24 @@ pub fn enter_for_list(ctx: &egui::Context) -> bool {
     ctx.text_edit_focused() || ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(focused)
 }
 
+/// Is a text field other than the screen's own search box (`search_id`) being edited? A list
+/// then leaves every key of its own to that field (#182): Enter ends the editing there (a
+/// picture's name is saved as it is typed), ↑ ↓ and ⌫ edit the text, and nothing uses, moves
+/// or deletes the selected item. From the search box ↑ ↓, Enter and the ⌘ keys still reach the
+/// list, so typing a few letters and pressing Enter uses the match.
+pub fn other_text_focused(ctx: &egui::Context, search_id: Option<egui::Id>) -> bool {
+    ctx.text_edit_focused() && !search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+}
+
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
 pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> ListKeys {
-    let text_focused = ctx.text_edit_focused();
-    let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
-    if text_focused && !search_focused {
+    if other_text_focused(ctx, search_id) {
         return ListKeys::default();
     }
+    let text_focused = ctx.text_edit_focused();
+    let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
     let keys = ctx.input_mut(|i| {
@@ -628,6 +637,59 @@ mod tests {
         assert_ne!(search, "gh", "⌘⌫ never reached the search box");
         // Enter left the focus in the box.
         assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("test-list-search"))));
+    }
+
+    /// #182, for Snippets and Secrets: while another text field (a snippet's title, a secret's
+    /// name) is being edited, none of the list's keys are taken, so Enter never uses the item.
+    #[test]
+    fn another_text_field_keeps_every_list_key() {
+        let ctx = egui::Context::default();
+        let (mut search, mut other) = (String::new(), "Title".to_string());
+        list_frame(
+            &ctx,
+            egui::RawInput::default(),
+            &mut search,
+            &mut other,
+            false,
+        );
+        assert!(other_text_focused(
+            &ctx,
+            Some(egui::Id::unique("test-list-search"))
+        ));
+        for (k, m) in [
+            (Key::Enter, Modifiers::NONE),
+            (Key::Enter, Modifiers::COMMAND),
+            (Key::Enter, Modifiers::ALT),
+            (Key::ArrowDown, Modifiers::NONE),
+            (Key::ArrowUp, Modifiers::NONE),
+            (Key::Backspace, Modifiers::COMMAND),
+            (Key::Num1, Modifiers::COMMAND),
+            (Key::P, Modifiers::COMMAND),
+            (Key::I, Modifiers::COMMAND),
+        ] {
+            // The field takes the focus back (Enter ended its editing, ↑ ↓ moved it on).
+            list_frame(
+                &ctx,
+                egui::RawInput::default(),
+                &mut search,
+                &mut other,
+                false,
+            );
+            let keys = list_frame(&ctx, press(k, m), &mut search, &mut other, false);
+            let any = keys.up
+                || keys.down
+                || keys.left
+                || keys.right
+                || keys.enter
+                || keys.copy_only
+                || keys.quick.is_some()
+                || keys.new
+                || keys.new_folder
+                || keys.delete
+                || keys.show
+                || keys.pin;
+            assert!(!any, "{m:?} {k:?} reached the list from another text field");
+        }
     }
 
     #[test]

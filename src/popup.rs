@@ -97,6 +97,15 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
     let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
+    // Any other text field keeps the list's keys (#182); Esc still closes the pop-up.
+    if crate::keys::other_text_focused(ctx, Some(popup_search_id())) {
+        let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        return PopupKeys {
+            clear,
+            esc,
+            ..PopupKeys::default()
+        };
+    }
     let delete = crate::history_ui::take_list_keys(
         ctx,
         popup_search_id(),
@@ -1899,6 +1908,43 @@ mod tests {
         frame(egui::RawInput::default(), &mut text, true);
         assert!(frame(press(Key::ArrowDown, Modifiers::NONE), &mut text, false).down);
         assert!(ctx.memory(|m| m.has_focus(popup_search_id())));
+    }
+
+    /// #182: while a text field other than the pop-up's search box has the focus, the pop-up
+    /// takes none of the list's keys (Enter would use the item, ⌥⌫ delete it); Esc still closes.
+    #[test]
+    fn another_text_field_keeps_the_list_keys() {
+        let ctx = egui::Context::default();
+        let (mut search, mut other) = (String::new(), "name".to_string());
+        let mut frame = |input: egui::RawInput| {
+            let mut keys = PopupKeys::default();
+            let mut out = ctx.run_ui(input, |ui| {
+                keys = take_popup_keys(ui.ctx(), &search);
+                ui.add(egui::TextEdit::singleline(&mut search).id(popup_search_id()));
+                ui.add(egui::TextEdit::singleline(&mut other))
+                    .request_focus();
+            });
+            out.textures_delta.clear();
+            keys
+        };
+        frame(egui::RawInput::default());
+        for (k, m) in [
+            (Key::Enter, Modifiers::NONE),
+            (Key::Enter, Modifiers::COMMAND),
+            (Key::ArrowDown, Modifiers::NONE),
+            (Key::Delete, Modifiers::NONE),
+            (Key::Backspace, Modifiers::ALT),
+            (Key::Num1, Modifiers::COMMAND),
+            (Key::P, Modifiers::COMMAND),
+        ] {
+            frame(egui::RawInput::default()); // the field takes the focus back
+            let keys = frame(press(k, m));
+            assert_eq!(keys.count(), 0, "{m:?} {k:?} reached the list: {keys:?}");
+        }
+        frame(egui::RawInput::default());
+        assert!(frame(press(Key::Escape, Modifiers::NONE)).esc);
+        // From the search box itself Enter still uses the item.
+        assert!(keys_for("tok", Key::Enter, Modifiers::NONE).0.enter);
     }
 
     #[test]
