@@ -1295,6 +1295,27 @@ mod tests {
         }
     }
 
+    /// Q12: an install from before tours that ran 0.6.5 (start_rev 1) gets no card for batch
+    /// A, neither on History with a temporary item nor after the first pop-up; the Help button
+    /// still shows its dot.
+    #[test]
+    fn an_install_from_before_tours_gets_no_batch_a_card() {
+        let (ctx, mut app) = new_install_with_catalogue();
+        {
+            let mut s = app.store.lock_or_recover();
+            s.settings.tours.start_rev = Some(1);
+            s.settings.tours.announced_rev = 1;
+        }
+        assert!(!has(&frames(&ctx, &mut app, 3), TEMPORARY_OFFER));
+        app.open_popup(&ctx, crate::popup::PopupTab::History);
+        frames(&ctx, &mut app, 2);
+        app.restore_full_layout(&ctx);
+        let nodes = frames(&ctx, &mut app, 3);
+        assert!(!has(&nodes, POPUP_OFFER));
+        assert!(app.tours.offers.showing.is_none() && !app.tours.offers.run.shown);
+        assert!(app.help_dot(), "New tours: the Help dot");
+    }
+
     /// Only `popup` and `temporary` of batch A are offered: `history`, `search` and `pins`
     /// have no trigger, so they are found in the hub only.
     #[test]

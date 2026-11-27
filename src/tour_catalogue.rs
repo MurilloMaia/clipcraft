@@ -1916,6 +1916,65 @@ pub(crate) mod tests {
 
     // -------------------------------------------------------------- batch A (T7)
 
+    /// Q12 with batch A at revision 2 (§8.3, `PRE_TOURS_REV`): a new install (start_rev 0)
+    /// gets the `popup` and `temporary` offers; an install from before tours that ran 0.6.5
+    /// (start_rev 1, the welcome announced there) gets no card, but sees all five as New with
+    /// the Help dot; one that skipped 0.6.5 (start_rev 2) gets no card and nothing New, and
+    /// finds them in the hub (the dot shows once, as for every install from before tours).
+    #[test]
+    fn batch_a_is_offered_to_new_installs_and_announced_to_older_ones() {
+        let batch = [&POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY];
+        let offered = [&POPUP, &TEMPORARY];
+        for (start, announced, offers, new) in [
+            (0, 0, true, true),
+            (1, 1, false, true),
+            (2, 0, false, false),
+        ] {
+            let st = crate::tours::ToursState {
+                start_rev: Some(start),
+                announced_rev: announced,
+                ..Default::default()
+            };
+            for t in offered {
+                assert_eq!(
+                    st.may_offer(t),
+                    offers,
+                    "start_rev {start}: {} offered",
+                    t.key()
+                );
+            }
+            for t in batch {
+                assert_eq!(st.is_new(t), new, "start_rev {start}: {} New", t.key());
+                assert!(
+                    st.to_announce(t),
+                    "start_rev {start}: {} announced",
+                    t.key()
+                );
+            }
+            let listed: Vec<&Tour> = batch.to_vec();
+            assert!(
+                st.help_news(&listed, None),
+                "start_rev {start}: the Help dot"
+            );
+            // Opening the hub clears the dot.
+            let mut seen = st.clone();
+            seen.mark_announced(crate::tours::CATALOGUE_REV);
+            assert!(!seen.help_news(&listed, None), "start_rev {start}");
+        }
+        // A tour above PRE_TOURS_REV is offered to everyone, as §8.3's example says.
+        let later = Tour {
+            rev: crate::tours::PRE_TOURS_REV + 1,
+            ..TEMPORARY
+        };
+        for start in [0, 1, 2] {
+            let st = crate::tours::ToursState {
+                start_rev: Some(start),
+                ..Default::default()
+            };
+            assert!(st.may_offer(&later), "start_rev {start}: a later tour");
+        }
+    }
+
     /// The batch A tours (§7.3): practice tours of the spec's lengths, at the catalogue's
     /// revision, each Do step with its Show me; and only `popup` and `temporary` are offered,
     /// by their triggers (§3.6).

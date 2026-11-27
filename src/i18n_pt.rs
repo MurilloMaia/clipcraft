@@ -2303,7 +2303,7 @@ pub const PT: &[(&str, &str)] = &[
     ("Peek at it", "Dê uma espiada"),
     (
         "Show reveals it for a few seconds.",
-        "Mostrar revela por alguns segundos.",
+        "Mostrar revela o item por alguns segundos.",
     ),
     (
         "Try it: click Show, or press",
@@ -2313,7 +2313,7 @@ pub const PT: &[(&str, &str)] = &[
         "It hides again by itself.",
         "Ele se esconde de novo sozinho.",
     ),
-    ("Keep it after all", "Manter, afinal"),
+    ("Keep it after all", "Mantenha, afinal"),
     (
         "If it isn't secret, Keep makes it a normal item.",
         "Se não for segredo, Manter o torna um item normal.",

@@ -35,6 +35,13 @@ pub const CATALOGUE_REV: u32 = 2;
 /// the hub.
 pub const OFFER_IGNORES: u8 = 2;
 
+/// The highest catalogue revision of tours that already existed for someone who used
+/// ClipCraft before tours (Q12): the welcome tour (1, shipped alone in 0.6.5) and batch A
+/// (2). Their offer cards go to new installs only (`start_rev == 0`). An install from before
+/// tours that ran 0.6.5 has `start_rev == 1`: it sees batch A as New (the badge and the Help
+/// dot) but gets no card for it. Tours above this revision are offered to everyone.
+pub const PRE_TOURS_REV: u32 = 2;
+
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
 #[allow(
@@ -1320,8 +1327,12 @@ impl ToursState {
                     && r.offers_ignored.max(r.offers_shown) < OFFER_IGNORES
             }
         };
+        let start = self.start_rev();
         fresh
-            && tour.rev > self.start_rev()
+            && tour.rev > start
+            // Q12: tours that existed before this install used tours are never offered to
+            // it, only announced (New, the Help dot).
+            && (start == 0 || tour.rev > PRE_TOURS_REV)
             && (trigger != Trigger::FirstPopup || self.progress(TourId::Welcome) != Progress::Done)
     }
 
