@@ -1028,6 +1028,8 @@ impl ShelfApp {
                 pal.danger,
                 tip,
             );
+            let dr =
+                crate::tour_ui::TourAnchor::tour_anchor(dr, crate::tour_ui::Anchor::RowBin(c.id));
             if dr.on_hover_text(tip).clicked() {
                 delete = true;
             }
@@ -1130,28 +1132,31 @@ impl ShelfApp {
 
     /// Open "Save to Secrets" for a text item, with a suggested name.
     pub(crate) fn save_clip_to_secrets(&mut self, id: u64) {
-        let found = {
-            let s = self.store.lock_or_recover();
-            s.clips.iter().find(|c| c.id == id).and_then(|c| {
-                c.text().map(|t| {
-                    let name = match c.sensitive {
-                        Some(k) => crate::i18n::t(k.label()).to_string(),
-                        None => t
-                            .trim()
-                            .lines()
-                            .next()
-                            .unwrap_or("")
-                            .chars()
-                            .take(24)
-                            .collect(),
-                    };
-                    (name, t.to_string())
-                })
-            })
-        };
-        if let Some((name, text)) = found {
+        if let Some((name, text)) = self.secret_draft(id) {
             self.secrets.open_dialog(Some(id), &name, &text);
         }
+    }
+
+    /// What "Save to Secrets" suggests for the text item `id`: a name (its kind for hidden
+    /// text, else the start of its first line) and the value.
+    pub(crate) fn secret_draft(&self, id: u64) -> Option<(String, String)> {
+        let s = self.store.lock_or_recover();
+        s.clips.iter().find(|c| c.id == id).and_then(|c| {
+            c.text().map(|t| {
+                let name = match c.sensitive {
+                    Some(k) => crate::i18n::t(k.label()).to_string(),
+                    None => t
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(24)
+                        .collect(),
+                };
+                (name, t.to_string())
+            })
+        })
     }
 
     /// Add a history item to the snippet folder that is selected (or the first one).
@@ -1174,6 +1179,7 @@ impl ShelfApp {
         };
         match added {
             Some((sid, fid, name)) => {
+                self.tours.observe(crate::tours::TourEvent::SnippetCreated);
                 self.snippets.sel_folder = Some(fid);
                 self.snippets.all = false;
                 self.snippets.sel_snippet = Some(sid);
@@ -1216,6 +1222,9 @@ impl ShelfApp {
         lang: Option<crate::code::Lang>,
     ) {
         self.store.lock_or_recover().set_clip_lang(id, lang);
+        if lang.is_some() {
+            self.tours.observe(crate::tours::TourEvent::ShownAsCode(id));
+        }
         match lang {
             Some(l) => self
                 .toasts
@@ -1249,6 +1258,10 @@ impl ShelfApp {
             let is_code = s.clips.iter().any(|c| c.id == id && c.lang.is_some());
             (is_code, s.format_clip(id))
         };
+        // Formatted or already tidy: either way Format ran (the `detail` tour, step 4).
+        if is_code && result.is_ok() {
+            self.tours.observe(crate::tours::TourEvent::Formatted(id));
+        }
         match (is_code, result) {
             (false, _) => self.toasts.info(
                 ctx,

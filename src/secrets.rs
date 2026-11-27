@@ -299,6 +299,13 @@ pub enum VaultError {
     NotFound,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this test's thread reached the system's vault (every call goes through
+    /// `Vault::entry`). The tours' data-safety tests check it stays 0 (docs/specs/tours.md §4).
+    pub(crate) static SYSTEM_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Where secret values are kept. Cheap to clone, and every call takes `&self`, so a copy can
 /// be asked with the store unlocked (the system's store may block on a password prompt, #126).
 #[derive(Clone)]
@@ -316,6 +323,8 @@ impl Vault {
     }
 
     fn entry(id: u64) -> Result<keyring::Entry, VaultError> {
+        #[cfg(test)]
+        SYSTEM_CALLS.with(|n| n.set(n.get() + 1));
         Ok(keyring::Entry::new(SERVICE, &account(id))?)
     }
 

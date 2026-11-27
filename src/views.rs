@@ -118,7 +118,7 @@ impl ShelfApp {
         let left = (until - now) as f32;
         let mut undo = false;
         let column = self.toast_rect(ctx);
-        egui::Area::new(egui::Id::unique("undo-toast"))
+        let area = egui::Area::new(egui::Id::unique("undo-toast"))
             // The bottom centre of the list column, like every toast (spec §4.13).
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(crate::toast::toast_anchor(
@@ -158,6 +158,7 @@ impl ShelfApp {
                     });
                 });
             });
+        crate::tour_ui::TourAnchor::tour_anchor(area.response, crate::tour_ui::Anchor::UndoToast);
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         if undo {
             self.undo_delete(ctx);

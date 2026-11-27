@@ -638,6 +638,12 @@ pub(crate) struct ToursUi {
     /// May ClipCraft paste (`platform::can_paste`), as last asked, and when (at most once a
     /// second: it is an FFI call). For the words after a practice pick (W4).
     can_paste: Option<(f64, bool)>,
+    /// How the last Clear history the current step saw went (keep pinned or not), for the
+    /// words after it (`delete`, step 3). Cleared when the step changes.
+    pub(crate) last_cleared: Option<bool>,
+    /// The screen as of the last frame, or after the last step's setup: a change from it is a
+    /// screen opened (`TourEvent::TabOpened`, reported in `app.rs`).
+    pub(crate) seen_tab: Option<Tab>,
     /// Where the card went this frame.
     placement: Option<Placement>,
     /// `theme::tour_dim` for the palette it was worked out for (§5.4: once per palette).
@@ -690,6 +696,7 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
             (!default_privacy).then(|| crate::onboarding::privacy_line(st)),
         )
     };
+    let snippets_hotkey = app.store.lock_or_recover().settings.hotkey_snippets.clone();
     let mac = th::os() == th::Os::Mac;
     // A check picture says what the CLIPCRAFT_PASTE_BLOCKED hook says, not what this build
     // happens to be allowed.
@@ -705,7 +712,15 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
         } else {
             crate::views::hotkey_keys(&hotkey)
         },
+        snippets_hotkey: if snippets_hotkey.is_empty() {
+            Vec::new()
+        } else {
+            crate::views::hotkey_keys(&snippets_hotkey)
+        },
         mac,
+        windows: th::os() == th::Os::Windows,
+        vault: th::os_word(th::Word::Vault),
+        cleared: app.tours.last_cleared,
         shortcuts_off: app.hotkeys.error.is_some(),
         opens_window,
         pick: match (auto_paste, can_paste) {
@@ -877,7 +892,10 @@ impl ShelfApp {
                 self.tours.open_menu = None;
                 self.tours.last_copy = None;
                 self.tours.last_pick = None;
+                self.tours.last_cleared = None;
                 self.tours.keep_app_focus = false;
+                // A held Undo (§6.5) belongs to the step that asked for it.
+                self.toasts.hold = false;
                 if let Some(step) = tour.steps.get(i) {
                     // A step this state doesn't show is passed over, the way the run was going
                     // (never back past the first step).
@@ -894,6 +912,9 @@ impl ShelfApp {
                     }
                     (step.setup)(self, ctx);
                 }
+                // The screen the setup brought is where the step starts: only a screen the
+                // person opens from here is `TabOpened`.
+                self.tours.seen_tab = Some(self.tab);
                 let target = self.tours.run.as_ref().and_then(Run::target);
                 if let Some(p) = &mut self.practice {
                     p.progress = tours::Progress::InProgress {
@@ -926,6 +947,7 @@ impl ShelfApp {
         let had_focus = self.tours.card_focus || self.card_has_focus(ctx);
         let back = self.tours.back_focus.take();
         self.tours.clear_run();
+        self.toasts.hold = false;
         // The run's own buttons recorded the outcome; practice mode only has to end.
         if self.practising() {
             self.leave_practice();
@@ -985,6 +1007,14 @@ impl ShelfApp {
         if let Some(p) = &mut self.practice {
             self.tours.events.append(&mut p.events);
         }
+        // A step that asks for the Undo keeps "Deleted · Undo" up while it shows (§6.5), in
+        // practice mode only: the 5 s start again every frame.
+        if self.toasts.hold && self.practising() {
+            let now = ctx.input(|i| i.time);
+            if let Some(u) = &mut self.toasts.undo {
+                u.until = u.until.max(now + crate::undo::UNDO_SECS);
+            }
+        }
         for e in std::mem::take(&mut self.tours.events) {
             // The step's words follow the last copy it saw (W2), and the last pick (P4),
             // whatever they came to.
@@ -993,12 +1023,19 @@ impl ShelfApp {
                 TourEvent::Picked { how, .. } => Some(how),
                 _ => None,
             };
+            let cleared = match e {
+                TourEvent::Cleared { keep_pinned } => Some(keep_pinned),
+                _ => None,
+            };
             self.tour_input(ctx, Input::Event(e), false);
             if note.is_some() && self.tours.run.is_some() {
                 self.tours.last_copy = note;
             }
             if pick.is_some() && self.tours.run.is_some() {
                 self.tours.last_pick = pick;
+            }
+            if cleared.is_some() && self.tours.run.is_some() {
+                self.tours.last_cleared = cleared;
             }
         }
         let Some(run) = &self.tours.run else {
@@ -2540,7 +2577,7 @@ pub(crate) mod tests {
         assert_eq!(tour_step_index(&DEMO, "0"), None);
         assert_eq!(tour_step_index(&DEMO, "99"), None);
         assert_eq!(tour_step_index(&DEMO, "nope"), None);
-        assert!(catalogue("demo").is_some() && catalogue("delete").is_none());
+        assert!(catalogue("demo").is_some() && catalogue("privacy").is_none());
     }
 
     #[test]

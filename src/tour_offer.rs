@@ -738,15 +738,21 @@ mod tests {
         }
     }
 
-    /// A new install's app (every tour is new to it), in English. The catalogue's own offered
-    /// tours are marked done, so only the tours a test adds are offered (the sample history
-    /// has temporary items, which would offer `temporary` on History).
+    /// A new install's app (every tour is new to it), in English. The catalogue's tours offered
+    /// by an item or the pop-up are marked done, so only the tours a test adds are offered (the
+    /// sample history has temporary items and a picture, which would offer `temporary` and
+    /// `pictures` on History). A screen's catalogue tour stays: the test's own tour of that
+    /// screen stands in for it (`add_test_tour`), under the same key.
     fn new_install() -> (egui::Context, ShelfApp) {
         let (ctx, app) = new_install_with_catalogue();
         {
             let mut s = app.store.lock_or_recover();
             for tour in crate::tour_catalogue::TOURS {
-                if tour.offer_on.is_some() {
+                let screen = matches!(
+                    tour.offer_on,
+                    Some(Trigger::TabOpened(_) | Trigger::SectionOpened(_))
+                );
+                if tour.offer_on.is_some() && !screen {
                     s.settings.tours.set_progress(tour, Progress::Done, 1);
                 }
             }
@@ -1275,8 +1281,10 @@ mod tests {
             {
                 let mut s = app.store.lock_or_recover();
                 let st = &mut s.settings.tours;
-                // Its own offer out of the way: the sample history has temporary items.
+                // Their offers out of the way: the sample history has temporary items and a
+                // picture.
                 st.set_progress(&crate::tour_catalogue::TEMPORARY, Progress::Done, 1);
+                st.set_progress(&crate::tour_catalogue::PICTURES, Progress::Done, 1);
                 if welcome_done {
                     st.set_progress(&WELCOME, Progress::Done, 1);
                 }

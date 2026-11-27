@@ -538,6 +538,7 @@ impl ShelfApp {
     /// the other store; a selection, a reveal or a cached picture would point into it.
     pub(crate) fn reset_item_state(&mut self, ctx: &egui::Context) {
         self.toasts.undo = None;
+        self.toasts.hold = false;
         self.media.textures.clear();
         let filter = self.history.filter;
         self.history = Default::default();

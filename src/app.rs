@@ -99,10 +99,12 @@ pub fn enter_label(auto_paste: bool) -> &'static str {
 /// "Copy only" (⌘⏎), or "Paste" when Enter only copies (Secondary).
 pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     use crate::theme::Hint;
+    use crate::tour_ui::TourAnchor;
     use crate::widgets::{Kind, button};
     let mut how = None;
     if button(ui, Kind::Primary, enter_label(auto_paste))
         .hint("", "⏎")
+        .tour_anchor(crate::tour_ui::Anchor::DetailPaste)
         .clicked()
     {
         how = Some(How::Use);
@@ -387,6 +389,8 @@ impl ShelfApp {
             s.clear(keep_pinned);
             s.settings.clear_system_clipboard
         };
+        self.tours
+            .observe(crate::tours::TourEvent::Cleared { keep_pinned });
         if wipe && !self.practising() {
             self.clipboard.writes += 1;
             if let Some(cb) = &mut self.clipboard.system {
@@ -425,6 +429,9 @@ impl ShelfApp {
         self.history.reveal.remove(&id);
         if let Some(d) = taken {
             self.offer_undo(ctx, crate::undo::Deleted::Clip(d));
+            self.tours.observe(crate::tours::TourEvent::Deleted(
+                crate::tours::ItemKind::Clip,
+            ));
         }
     }
 
@@ -435,6 +442,9 @@ impl ShelfApp {
         if let Some(d) = taken {
             let hotkey = d.has_hotkey();
             self.offer_undo(ctx, crate::undo::Deleted::Snippet(d));
+            self.tours.observe(crate::tours::TourEvent::Deleted(
+                crate::tours::ItemKind::Snippet,
+            ));
             if hotkey {
                 self.apply_hotkeys();
             }
@@ -500,6 +510,7 @@ impl ShelfApp {
             }
         };
         if back {
+            self.tours.observe(crate::tours::TourEvent::Undone);
             self.toasts.success(ctx, crate::i18n::t("Restored"));
         } else {
             self.toasts
@@ -550,6 +561,7 @@ impl ShelfApp {
             Ok(v) => {
                 self.secrets.revealed = Some((id, v));
                 self.secrets.shown_at = ctx.input(|i| i.time);
+                self.tours.observe(crate::tours::TourEvent::Revealed(id));
             }
             Err(e) => self.toasts.error(
                 ctx,
@@ -963,6 +975,7 @@ impl eframe::App for ShelfApp {
         crate::theme::track_hold(&ctx);
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
+        self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
         if self.popup.open.is_some() {
@@ -1103,6 +1116,19 @@ impl ShelfApp {
     }
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)
+    /// A screen was opened since the last frame, however it was (the sidebar, a key, the tray,
+    /// a button): the tours hear of it (`TabOpened`, docs/specs/tours.md §3.5). A tour step's own
+    /// setup moving the screen doesn't count (`tour_ui` notes the screen after each setup).
+    fn note_tab_change(&mut self) {
+        if self.tours.seen_tab != Some(self.tab) {
+            if self.tours.seen_tab.is_some() {
+                self.tours
+                    .observe(crate::tours::TourEvent::TabOpened(self.tab));
+            }
+            self.tours.seen_tab = Some(self.tab);
+        }
+    }
+
     pub(crate) fn dialog_open(&self) -> bool {
         self.dialogs.confirm_clear
             || self.secrets.dialog.is_some()

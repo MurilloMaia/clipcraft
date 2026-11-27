@@ -159,6 +159,8 @@ pub(crate) struct RowPress {
     pub how: Option<How>,
     pub pin: bool,
     pub delete: bool,
+    /// More actions opened this frame (it wasn't open the frame before).
+    pub more_opened: bool,
 }
 
 /// The action row (#28, spec §6.1), the same for every item: Paste (Primary; "Copy" when pasting
@@ -208,7 +210,7 @@ pub(crate) fn action_row(
         }
         let button =
             widgets::icon_button(ui, Icon::More, "More actions").tour_anchor(Anchor::DetailMore);
-        egui::Popup::menu(&button)
+        let menu = egui::Popup::menu(&button)
             .frame(widgets::menu_frame(&pal))
             .info(egui::UiStackInfo::new(egui::UiKind::Menu))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -253,10 +255,19 @@ pub(crate) fn action_row(
                     }
                 }
             });
+        // The first frame the menu is open (the `detail` tour waits for it).
+        let open_key = button.id.with("tour-more-open");
+        let open = menu.is_some();
+        let was = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(open_key).unwrap_or(false));
+        ui.ctx().data_mut(|d| d.insert_temp(open_key, open));
+        press.more_opened = open && !was;
         if fit == RowFit::All {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button_with(ui, Icon::Trash, delete, false, true)
                     .hint("⌘", "⌫")
+                    .tour_anchor(Anchor::DetailBin)
                     .clicked()
                 {
                     press.delete = true;
@@ -561,6 +572,9 @@ impl ShelfApp {
 
         // One row, the same for every item: the buttons never move.
         let press = self.history_actions(ui, ctx, c, st.auto_paste);
+        if press.more_opened {
+            self.tours.observe(crate::tours::TourEvent::MoreMenuOpened);
+        }
         if let Some(how) = press.how {
             self.pick(ctx, Pick::Clip(c.id), how);
         }
@@ -600,7 +614,7 @@ impl ShelfApp {
                                 120.0,
                                 |ui| choice = self.lang_menu(ui, Some(lang)),
                             );
-                            r.hint("⌘", "E");
+                            r.hint("⌘", "E").tour_anchor(Anchor::DetailLangMenu);
                             if let Some(how) = choice {
                                 self.apply_lang_choice(ctx, c.id, how);
                             }
@@ -614,6 +628,7 @@ impl ShelfApp {
                                         "Format",
                                     )
                                     .hint("⇧⌘", "F")
+                                    .tour_anchor(Anchor::DetailFormat)
                                     .on_hover_text(t(lang.formatter_note()))
                                     .clicked();
                                 });
@@ -627,6 +642,7 @@ impl ShelfApp {
                         format =
                             widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format")
                                 .hint("⇧⌘", "F")
+                                .tour_anchor(Anchor::DetailFormat)
                                 .on_hover_text(t(lang.formatter_note()))
                                 .clicked();
                     });
@@ -675,6 +691,7 @@ impl ShelfApp {
                 }
                 if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Lock), "Save to Secrets…")
                     .hint("⌘", "S")
+                    .tour_anchor(Anchor::DetailSaveToSecrets)
                     .on_hover_text(t("Keep it in your system's secure vault under a name"))
                     .clicked()
                 {
@@ -683,7 +700,7 @@ impl ShelfApp {
             });
         }
 
-        ui.vertical(|ui| {
+        let meta = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             if let ClipData::Image { width, height } = &c.data {
                 // Pictures can be renamed; the default name is "Picture W × H".
@@ -697,8 +714,14 @@ impl ShelfApp {
                                 .desired_width(ui.available_width()),
                         )
                     });
-                    if r.inner.changed() {
+                    let field = r.inner.tour_anchor(Anchor::PictureName);
+                    if field.changed() {
                         self.store.lock_or_recover().rename_clip(c.id, &name);
+                        // Saved as it is typed, so a name typed is a name given.
+                        if !name.trim().is_empty() {
+                            self.tours
+                                .observe(crate::tours::TourEvent::PictureRenamed(c.id));
+                        }
                     }
                 });
             }
@@ -729,6 +752,7 @@ impl ShelfApp {
                 meta_text(ui, t("From"), &app.name);
             }
         });
+        meta.response.tour_anchor(Anchor::DetailMeta);
         if c.sensitive.is_some() {
             note(
                 ui,

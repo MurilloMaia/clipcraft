@@ -635,10 +635,15 @@ mod tests {
 
     const SIZE: Vec2 = vec2(1100.0, 680.0);
 
+    thread_local! {
+        /// The window size this test's `frames` and `click` run at.
+        static WINDOW: std::cell::Cell<Vec2> = const { std::cell::Cell::new(SIZE) };
+    }
+
     fn frames(ctx: &egui::Context, app: &mut ShelfApp, n: usize) -> Vec<Node> {
         let mut nodes = Vec::new();
         for _ in 0..n {
-            nodes = frame(ctx, app, SIZE, Vec::new()).0;
+            nodes = frame(ctx, app, WINDOW.get(), Vec::new()).0;
         }
         nodes
     }
@@ -662,9 +667,9 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(ctx, app, SIZE, vec![egui::Event::PointerMoved(p)]);
-        frame(ctx, app, SIZE, vec![button(true)]);
-        frame(ctx, app, SIZE, vec![button(false)]);
+        frame(ctx, app, WINDOW.get(), vec![egui::Event::PointerMoved(p)]);
+        frame(ctx, app, WINDOW.get(), vec![button(true)]);
+        frame(ctx, app, WINDOW.get(), vec![button(false)]);
         frames(ctx, app, 2);
     }
 
@@ -1053,6 +1058,8 @@ mod tests {
     #[test]
     fn reset_tour_progress_asks_in_place() {
         english();
+        // Tall enough for the whole list of tours, with the button under it.
+        WINDOW.set(vec2(1100.0, 1600.0));
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
         app.store
