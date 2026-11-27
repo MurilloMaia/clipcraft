@@ -343,7 +343,8 @@ impl ShelfApp {
             self.show_full(ctx);
         } else {
             self.clear_history(true);
-            self.toast(ctx, crate::i18n::t("History cleared (pinned items kept)"));
+            self.toasts
+                .success(ctx, crate::i18n::t("History cleared (pinned items kept)"));
         }
     }
 
@@ -385,7 +386,7 @@ impl ShelfApp {
 
     /// The clipboard couldn't be read or written (another app may be holding it).
     pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
-        self.toast_error(
+        self.toasts.error(
             ctx,
             crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."),
             None,
@@ -473,9 +474,10 @@ impl ShelfApp {
             }
         };
         if back {
-            self.toast(ctx, crate::i18n::t("Restored"));
+            self.toasts.success(ctx, crate::i18n::t("Restored"));
         } else {
-            self.toast_error(ctx, crate::i18n::t("Couldn't bring it back."), None);
+            self.toasts
+                .error(ctx, crate::i18n::t("Couldn't bring it back."), None);
         }
     }
 
@@ -523,7 +525,7 @@ impl ShelfApp {
                 self.secrets.revealed = Some((id, v));
                 self.secrets.shown_at = ctx.input(|i| i.time);
             }
-            Err(e) => self.toast_error(
+            Err(e) => self.toasts.error(
                 ctx,
                 crate::i18n::t("Couldn't read this secret from the system vault."),
                 Some(e.to_string()),
@@ -640,7 +642,7 @@ impl ShelfApp {
                     self.clipboard_error(ctx);
                 }
             }
-            Err(e) => self.toast_error(
+            Err(e) => self.toasts.error(
                 ctx,
                 crate::i18n::t("Couldn't read this secret from the system vault."),
                 Some(e.to_string()),
@@ -720,7 +722,7 @@ impl ShelfApp {
                 }
             }
             Some((false, _)) => self.use_snippet(ctx, &content, paste),
-            None => self.toast_error(
+            None => self.toasts.error(
                 ctx,
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
                 None,
@@ -751,7 +753,7 @@ impl ShelfApp {
                 platform::ask_paste_permission();
             }
             self.clipboard.paste_blocked = true;
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 crate::i18n::tf(
                     "Copied. To paste for you, allow “{}” under Accessibility",
@@ -764,12 +766,13 @@ impl ShelfApp {
             self.clipboard.paste_blocked = false;
             self.hide_window(ctx);
             crate::monitor::paste_into_front_app();
-            self.toast(ctx, crate::i18n::t("Pasted"));
+            self.toasts.success(ctx, crate::i18n::t("Pasted"));
         } else if hide && self.screenshot.is_none() {
-            self.toast(ctx, crate::i18n::t("Copied"));
+            self.toasts.success(ctx, crate::i18n::t("Copied"));
             self.hide_window(ctx);
         } else {
-            self.toast(ctx, crate::i18n::t("Copied to clipboard"));
+            self.toasts
+                .success(ctx, crate::i18n::t("Copied to clipboard"));
         }
     }
 
@@ -907,7 +910,7 @@ impl eframe::App for ShelfApp {
                 unreadable_note(&s.unreadable, s.newer_history.as_deref())
             };
             if let Some((msg, detail)) = note {
-                self.toast_error(&ctx, msg, Some(detail));
+                self.toasts.error(&ctx, msg, Some(detail));
             }
         }
         self.tab_hook(&ctx);

@@ -281,11 +281,12 @@ impl ShelfApp {
                 }
                 "success" | "info" | "error" if self.toasts.current.is_none() => {
                     match kind {
-                        "success" => self.toast(ctx, crate::i18n::t("Copied")),
+                        "success" => self.toasts.success(ctx, crate::i18n::t("Copied")),
                         "info" => {
-                            self.toast_info(ctx, crate::i18n::t("Paused: new copies aren't saved"));
+                            self.toasts
+                                .info(ctx, crate::i18n::t("Paused: new copies aren't saved"));
                         }
-                        _ => self.toast_error(
+                        _ => self.toasts.error(
                             ctx,
                             crate::i18n::t("Couldn't reach the clipboard"),
                             Some("The operation couldn't be completed (os error 35)".into()),

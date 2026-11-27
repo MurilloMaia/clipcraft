@@ -555,7 +555,7 @@ impl ShelfApp {
                 self.new_folder();
             }
             if let Some((kind, msg, detail)) = toast {
-                self.toast_kind(ctx, kind, msg, detail);
+                self.toasts.show(ctx, kind, msg, detail);
             }
             return;
         }
@@ -873,7 +873,7 @@ impl ShelfApp {
             });
         }
         if let Some((kind, msg, detail)) = toast {
-            self.toast_kind(ctx, kind, msg, detail);
+            self.toasts.show(ctx, kind, msg, detail);
         }
         if let Some((id, how)) = use_now {
             self.pick(ctx, Pick::Snippet(id), how);

@@ -324,7 +324,7 @@ impl ShelfApp {
                     .clicked()
                     && !crate::platform::open_url(&r.url)
                 {
-                    self.toast_error(
+                    self.toasts.error(
                         ctx,
                         t("Couldn't open the release page in your browser."),
                         None,
@@ -530,7 +530,8 @@ impl ShelfApp {
                         .clicked()
                             && !crate::platform::open_paste_permission_settings()
                         {
-                            self.toast_error(ctx, crate::toast::settings_open_failed(), None);
+                            self.toasts
+                                .error(ctx, crate::toast::settings_open_failed(), None);
                         }
                     });
                     crate::views::paste_permission_hints(ui, &who);
@@ -710,7 +711,7 @@ impl ShelfApp {
             if let Some(dir) = &data_dir
                 && w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Open the data folder").clicked()
                     && !crate::platform::open_folder(dir) {
-                        self.toast_error(ctx, t("Couldn't open the data folder."), None);
+                        self.toasts.error(ctx, t("Couldn't open the data folder."), None);
                     }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details").clicked() {
                 let details = format!(
@@ -736,7 +737,7 @@ impl ShelfApp {
                     human_size(disk),
                 );
                 if self.set_clipboard_text(&details) {
-                    self.toast(ctx, t("Support details copied"));
+                    self.toasts.success(ctx, t("Support details copied"));
                 } else {
                     self.clipboard_error(ctx);
                 }

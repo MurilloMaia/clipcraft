@@ -1538,7 +1538,7 @@ impl ShelfApp {
     /// and the snippets export).
     pub(crate) fn history_exported(&mut self, ctx: &egui::Context, done: std::io::Result<()>) {
         if let Err(e) = done {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't export the history. Try another folder."),
                 Some(e.to_string()),

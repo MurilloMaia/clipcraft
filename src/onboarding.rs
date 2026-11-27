@@ -323,7 +323,8 @@ impl ShelfApp {
                 imported
             };
             if imported {
-                self.toast(ctx, t("Settings brought over from Clipy"));
+                self.toasts
+                    .success(ctx, t("Settings brought over from Clipy"));
             }
             let mut s = self.store.lock_or_recover();
             s.first_run = false;
@@ -611,8 +612,8 @@ impl ShelfApp {
                     && let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
                         let json = importer::backup_json(&self.store.lock_or_recover());
                         match std::fs::write(&path, json) {
-                            Ok(()) => self.toast(ctx, t("Backup saved")),
-                            Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
+                            Ok(()) => self.toasts.success(ctx, t("Backup saved")),
+                            Err(e) => self.toasts.error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
                         }
                     }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -697,14 +698,14 @@ impl ShelfApp {
         // A failure is kept in `save_error` and shown like any other failed save.
         let _ = crate::save::save_now(&self.store);
         if let Some(e) = vault_error {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't delete the secret from the system vault."),
                 Some(e.to_string()),
             );
         }
         if was_login && let Err(e) = crate::platform::set_launch_at_login(false) {
-            self.toast_error(
+            self.toasts.error(
                 ctx,
                 t("Couldn't turn off “Start ClipCraft when I log in”."),
                 Some(e.to_string()),
@@ -715,7 +716,7 @@ impl ShelfApp {
         self.window.applied_look = None;
         self.apply_hotkeys();
         self.settings.section = crate::settings_ui::Section::General;
-        self.toast(ctx, t("Factory settings restored"));
+        self.toasts.success(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {
             self.open_welcome();
         }

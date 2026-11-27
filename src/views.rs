@@ -49,7 +49,7 @@ impl ShelfApp {
             return;
         }
         // A newer message toast is showing in its place (⌘Z still undoes).
-        if self.toast_front(ctx) != Some(crate::toast::Front::Undo) {
+        if self.toasts.front(ctx) != Some(crate::toast::Front::Undo) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
@@ -171,14 +171,14 @@ impl ShelfApp {
                 self.dialogs.confirm_set_aside = None;
                 let done = self.store.lock_or_recover().set_history_aside(secs);
                 match done {
-                    Ok(name) => self.toast(
+                    Ok(name) => self.toasts.success(
                         ctx,
                         crate::i18n::tf(
                             "Started a new history. The old one is kept as {}.",
                             &[&name],
                         ),
                     ),
-                    Err(e) => self.toast_error(
+                    Err(e) => self.toasts.error(
                         ctx,
                         crate::i18n::t("Couldn't set the old history aside and start fresh."),
                         Some(e.to_string()),

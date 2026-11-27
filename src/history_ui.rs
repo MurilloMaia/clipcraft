@@ -1263,9 +1263,10 @@ impl ShelfApp {
                 self.snippets.sel_folder = Some(fid);
                 self.snippets.all = false;
                 self.snippets.sel_snippet = Some(sid);
-                self.toast(ctx, crate::i18n::tf("Added to “{}”", &[&name]));
+                self.toasts
+                    .success(ctx, crate::i18n::tf("Added to “{}”", &[&name]));
             }
-            None => self.toast_error(
+            None => self.toasts.error(
                 ctx,
                 crate::i18n::t("This item can't be a snippet: only text and pictures can."),
                 None,
@@ -1285,7 +1286,7 @@ impl ShelfApp {
         match found {
             Some((Some(_), _)) => self.set_clip_lang(ctx, id, None),
             Some((None, Some(lang))) => self.set_clip_lang(ctx, id, Some(lang)),
-            Some((None, None)) => self.toast_info(
+            Some((None, None)) => self.toasts.info(
                 ctx,
                 crate::i18n::t("Couldn't tell the language — choose one in “Show as code”"),
             ),
@@ -1302,8 +1303,10 @@ impl ShelfApp {
     ) {
         self.store.lock_or_recover().set_clip_lang(id, lang);
         match lang {
-            Some(l) => self.toast(ctx, crate::i18n::tf("Shown as {} code", &[&l.name()])),
-            None => self.toast_info(ctx, crate::i18n::t("Shown as plain text")),
+            Some(l) => self
+                .toasts
+                .success(ctx, crate::i18n::tf("Shown as {} code", &[&l.name()])),
+            None => self.toasts.info(ctx, crate::i18n::t("Shown as plain text")),
         }
     }
 
@@ -1318,7 +1321,7 @@ impl ShelfApp {
             .and_then(|c| c.text().and_then(crate::code::detect));
         match guess {
             Some(l) => self.set_clip_lang(ctx, id, Some(l)),
-            None => self.toast_info(
+            None => self.toasts.info(
                 ctx,
                 crate::i18n::t("Couldn't tell the language — choose one in “Show as code”"),
             ),
@@ -1333,13 +1336,13 @@ impl ShelfApp {
             (is_code, s.format_clip(id))
         };
         match (is_code, result) {
-            (false, _) => self.toast_info(
+            (false, _) => self.toasts.info(
                 ctx,
                 crate::i18n::t("Turn it into code first (Show as code)"),
             ),
-            (_, Ok(true)) => self.toast(ctx, crate::i18n::t("Formatted")),
-            (_, Ok(false)) => self.toast_info(ctx, crate::i18n::t("Already tidy")),
-            (_, Err(e)) => self.toast_error(
+            (_, Ok(true)) => self.toasts.success(ctx, crate::i18n::t("Formatted")),
+            (_, Ok(false)) => self.toasts.info(ctx, crate::i18n::t("Already tidy")),
+            (_, Err(e)) => self.toasts.error(
                 ctx,
                 crate::i18n::t("Couldn't format it: the code may have a mistake."),
                 Some(e.to_string()),

@@ -1262,7 +1262,7 @@ impl ShelfApp {
             } else {
                 "Saving copies again"
             };
-            self.toast_info(ctx, t(msg));
+            self.toasts.info(ctx, t(msg));
         }
     }
 

@@ -228,11 +228,12 @@ impl ShelfApp {
             match res {
                 Ok(()) => {
                     self.secrets.revealed = None;
-                    self.toast(ctx, tf("Changed the value of “{}”", &[&d.name]));
+                    self.toasts
+                        .success(ctx, tf("Changed the value of “{}”", &[&d.name]));
                     keep_open = false;
                 }
                 Err(e) => {
-                    self.toast_error(
+                    self.toasts.error(
                         ctx,
                         t("Couldn't save the new value in the system vault."),
                         Some(e.to_string()),
@@ -345,7 +346,8 @@ impl ShelfApp {
             }
             self.secrets.selected = Some(id);
             self.secrets.revealed = None;
-            self.toast(ctx, tf("Saved “{}” to Secrets", &[&d.name.trim()]));
+            self.toasts
+                .success(ctx, tf("Saved “{}” to Secrets", &[&d.name.trim()]));
             keep_open = false;
         }
         if keep_open {
@@ -400,8 +402,8 @@ impl ShelfApp {
     fn delete_secret_now(&mut self, ctx: &egui::Context, id: u64) {
         let res = crate::store::delete_secret_in(&self.store, id);
         match res {
-            Ok(()) => self.toast(ctx, t("Secret deleted")),
-            Err(e) => self.toast_error(
+            Ok(()) => self.toasts.success(ctx, t("Secret deleted")),
+            Err(e) => self.toasts.error(
                 ctx,
                 t("Couldn't delete the secret from the system vault."),
                 Some(e.to_string()),
