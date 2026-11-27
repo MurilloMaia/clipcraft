@@ -25,7 +25,7 @@ body:
       label: Steps to reproduce
       description: The smallest set of steps that shows the problem.
       placeholder: |
-        1. Open Settings → Snippets
+        1. Open Snippets
         2. Click "New snippet"
         3. ...
     validations:

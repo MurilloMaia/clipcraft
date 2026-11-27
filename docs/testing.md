@@ -19,7 +19,8 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
   in the system keychain) and never checks for updates.
 
-The README pictures in [docs/images/](images/) were made this way at `CLIPCRAFT_SIZE=1100x680`.
+The README pictures in [docs/images/](images/) were made this way: the window at
+`CLIPCRAFT_SIZE=1100x680`, and `popup.png` (the quick pop-up on its own) at 720x480.
 
 The variables below are read only together with `--screenshot`.
 

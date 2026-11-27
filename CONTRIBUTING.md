@@ -140,10 +140,16 @@ The interface is written in English and translated to Portuguese (Brazil).
 
 ## Design system
 
-ClipCraft's interface is the "Slate" design.
+ClipCraft's interface is the "Slate" design: a sidebar on the left (History and its filters,
+Snippets and its folders, Secrets, the Settings sections), the list in the middle, a detail
+panel on the right and a status bar at the bottom. Below 860 points wide, the sidebar becomes
+an icon rail.
 
-- The design, every frame, and the contrast tables: [docs/wireframes/](docs/wireframes/README.md).
-- The implementation spec: [docs/specs/slate.md](docs/specs/slate.md).
+- The design, every frame, and the contrast tables: [docs/wireframes/](docs/wireframes/README.md);
+  for example [History](docs/wireframes/png/01-history/01-01-history-text.png) and
+  [the six themes](docs/wireframes/png/11-themes/11-07-popups-all-themes.png).
+- The implementation spec: [docs/specs/slate.md](docs/specs/slate.md), and the check that
+  nothing was lost in the redesign: [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
 - Colours, type, sizes and themes live in `src/theme.rs`; the shared controls in
   `src/widgets.rs`. `CLIPCRAFT_GALLERY=1` draws every control in every state.
 - Use the theme's tokens, never hard-coded colours. Every text and control colour pair must

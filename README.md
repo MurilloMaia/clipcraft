@@ -65,14 +65,13 @@ account and no server.
   plus one that follows your system, six accent colours, three densities and four interface
   sizes. Every colour pair meets WCAG AA contrast, and a test checks it.
 - **Accessible.** Screen-reader names and a visible focus ring on every hand-drawn control,
-  and a
-  reduce-motion setting that starts from your system's choice.
+  and a reduce-motion setting that starts from your system's choice.
 - **English and Portuguese (Brazil).** It follows your system language, or you can pick one.
 
 <table>
   <tr>
     <td width="50%"><img src="docs/images/popup.png" alt="The quick pop-up, with a temporary card number selected and masked"></td>
-    <td width="50%"><img src="docs/images/snippets.png" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with its own shortcut"></td>
+    <td width="50%"><img src="docs/images/snippets.png" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with a field to record its own shortcut"></td>
   </tr>
   <tr>
     <td align="center"><sub>The quick pop-up opens at the mouse pointer, in any app.</sub></td>
@@ -247,7 +246,8 @@ systems are especially welcome.
   signed builds for macOS and Windows.
 - The design: the "Slate" interface, its 104 frames and contrast tables are in
   [docs/wireframes/](docs/wireframes/README.md); the implementation spec is
-  [docs/specs/slate.md](docs/specs/slate.md).
+  [docs/specs/slate.md](docs/specs/slate.md), and the check that nothing was lost in the
+  redesign is [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
 
 ## Contributing
 
