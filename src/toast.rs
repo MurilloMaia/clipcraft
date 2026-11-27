@@ -56,7 +56,11 @@ pub fn toast_motion(age: f32, left: f32, reduce: bool) -> (f32, f32) {
     let rise = th::move_secs(reduce, th::tok::MOTION_BASE);
     let fade_out = th::fade_secs(reduce, th::tok::MOTION_FAST);
     let opacity = (age / fade_in).min(left / fade_out).clamp(0.0, 1.0);
-    let dy = if rise > 0.0 { 8.0 * (1.0 - (age / rise).clamp(0.0, 1.0)) } else { 0.0 };
+    let dy = if rise > 0.0 {
+        8.0 * (1.0 - (age / rise).clamp(0.0, 1.0))
+    } else {
+        0.0
+    };
     (opacity, dy)
 }
 
@@ -104,9 +108,17 @@ pub struct Toast {
 
 impl Toast {
     pub fn new(kind: ToastKind, msg: String, detail: Option<String>, now: f64) -> Self {
-        let detail = detail.map(|d| d.trim().to_string()).filter(|d| !d.is_empty() && *d != msg);
+        let detail = detail
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty() && *d != msg);
         let secs = hold_secs(kind, &format!("{msg}{}", detail.as_deref().unwrap_or("")));
-        Toast { kind, msg, detail, shown_at: now, until: now + secs }
+        Toast {
+            kind,
+            msg,
+            detail,
+            shown_at: now,
+            until: now + secs,
+        }
     }
 }
 
@@ -123,7 +135,9 @@ pub fn queue_error(ctx: &egui::Context, msg: impl Into<String>) {
 
 /// The error shown when System Settings would not open on the Accessibility page.
 pub fn settings_open_failed() -> &'static str {
-    crate::i18n::t("Couldn't open System Settings. Open it yourself and go to Privacy & Security → Accessibility.")
+    crate::i18n::t(
+        "Couldn't open System Settings. Open it yourself and go to Privacy & Security → Accessibility.",
+    )
 }
 
 impl ShelfApp {
@@ -138,33 +152,60 @@ impl ShelfApp {
     }
 
     /// Something failed. `msg` is a plain sentence; `detail` the system's own words, if any.
-    pub(crate) fn toast_error(&mut self, ctx: &egui::Context, msg: impl Into<String>, detail: Option<String>) {
+    pub(crate) fn toast_error(
+        &mut self,
+        ctx: &egui::Context,
+        msg: impl Into<String>,
+        detail: Option<String>,
+    ) {
         self.toast_kind(ctx, ToastKind::Error, msg, detail);
     }
 
-    pub(crate) fn toast_kind(&mut self, ctx: &egui::Context, kind: ToastKind, msg: impl Into<String>, detail: Option<String>) {
+    pub(crate) fn toast_kind(
+        &mut self,
+        ctx: &egui::Context,
+        kind: ToastKind,
+        msg: impl Into<String>,
+        detail: Option<String>,
+    ) {
         self.toast = Some(Toast::new(kind, msg.into(), detail, ctx.input(|i| i.time)));
     }
 
     /// Where toasts go this frame: History's list column, else the content right of the sidebar.
     pub(crate) fn toast_rect(&self, ctx: &egui::Context) -> Rect {
         let window = ctx.content_rect();
-        self.toast_column.unwrap_or_else(|| Rect::from_min_max(pos2(window.left() + self.content_left, window.top()), window.max))
+        self.toast_column.unwrap_or_else(|| {
+            Rect::from_min_max(
+                pos2(window.left() + self.content_left, window.top()),
+                window.max,
+            )
+        })
     }
 
     /// Which toast shows this frame (`front`).
     pub(crate) fn toast_front(&self, ctx: &egui::Context) -> Option<Front> {
         let now = ctx.input(|i| i.time);
-        let message = self.toast.as_ref().filter(|t| now <= t.until).map(|t| t.shown_at);
-        let undo = self.undo.as_ref().filter(|u| now <= u.until).map(|u| u.until - crate::undo::UNDO_SECS);
+        let message = self
+            .toast
+            .as_ref()
+            .filter(|t| now <= t.until)
+            .map(|t| t.shown_at);
+        let undo = self
+            .undo
+            .as_ref()
+            .filter(|u| now <= u.until)
+            .map(|u| u.until - crate::undo::UNDO_SECS);
         front(message, undo)
     }
 
     pub(crate) fn draw_toast(&mut self, ctx: &egui::Context) {
-        if let Some(msg) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(QUEUED_ERROR))) {
+        if let Some(msg) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(QUEUED_ERROR)))
+        {
             self.toast_error(ctx, msg, None);
         }
-        let Some(toast) = self.toast.clone() else { return };
+        let Some(toast) = self.toast.clone() else {
+            return;
+        };
         let now = ctx.input(|i| i.time);
         if now > toast.until {
             self.toast = None;
@@ -234,8 +275,16 @@ mod tests {
         assert_eq!(front(None, None), None);
         assert_eq!(front(Some(1.0), None), Some(Front::Message));
         assert_eq!(front(None, Some(1.0)), Some(Front::Undo));
-        assert_eq!(front(Some(2.0), Some(1.0)), Some(Front::Message), "an error after a deletion");
-        assert_eq!(front(Some(1.0), Some(2.0)), Some(Front::Undo), "a deletion after a message");
+        assert_eq!(
+            front(Some(2.0), Some(1.0)),
+            Some(Front::Message),
+            "an error after a deletion"
+        );
+        assert_eq!(
+            front(Some(1.0), Some(2.0)),
+            Some(Front::Undo),
+            "a deletion after a message"
+        );
         assert_eq!(front(Some(1.0), Some(1.0)), Some(Front::Undo));
     }
 
@@ -247,7 +296,10 @@ mod tests {
         let column = Rect::from_min_max(pos2(224.0, 0.0), pos2(560.0, 568.0));
         let at = toast_anchor(column, 600.0);
         assert_eq!(at, pos2(392.0, 600.0 - 32.0 - 12.0));
-        assert!(at.x < 900.0 / 2.0 + 224.0 / 2.0, "left of the content's middle: the detail panel is not under it");
+        assert!(
+            at.x < 900.0 / 2.0 + 224.0 / 2.0,
+            "left of the content's middle: the detail panel is not under it"
+        );
         assert_eq!(toast_max_width(column), 312.0);
         // Narrow 760 × 480 with the rail: list 760 - 52 - 300.
         let narrow = Rect::from_min_max(pos2(52.0, 0.0), pos2(460.0, 448.0));
@@ -259,14 +311,22 @@ mod tests {
     fn errors_stay_at_least_six_seconds() {
         assert!(hold_secs(ToastKind::Error, "Oops") >= ERROR_MIN_SECS);
         assert!(hold_secs(ToastKind::Success, "Copied") < ERROR_MIN_SECS);
-        let t = Toast::new(ToastKind::Error, "Couldn't reach the clipboard".into(), None, 100.0);
+        let t = Toast::new(
+            ToastKind::Error,
+            "Couldn't reach the clipboard".into(),
+            None,
+            100.0,
+        );
         assert!(t.until - t.shown_at >= ERROR_MIN_SECS);
     }
 
     #[test]
     fn longer_text_stays_longer() {
         let short = hold_secs(ToastKind::Success, "Copied");
-        let long = hold_secs(ToastKind::Success, "Copied. To paste for you, allow “ClipCraft” under Accessibility");
+        let long = hold_secs(
+            ToastKind::Success,
+            "Copied. To paste for you, allow “ClipCraft” under Accessibility",
+        );
         assert_eq!(short, MIN_SECS);
         assert!(long > short + 2.0, "{long}");
         assert!(hold_secs(ToastKind::Info, &"x".repeat(10_000)) <= 8.0);
@@ -295,10 +355,28 @@ mod tests {
 
     #[test]
     fn detail_counts_and_is_dropped_when_empty_or_repeated() {
-        let plain = Toast::new(ToastKind::Error, "Couldn't save the backup.".into(), None, 0.0);
-        let with = Toast::new(ToastKind::Error, "Couldn't save the backup.".into(), Some("Permission denied (os error 13), a long reason".into()), 0.0);
+        let plain = Toast::new(
+            ToastKind::Error,
+            "Couldn't save the backup.".into(),
+            None,
+            0.0,
+        );
+        let with = Toast::new(
+            ToastKind::Error,
+            "Couldn't save the backup.".into(),
+            Some("Permission denied (os error 13), a long reason".into()),
+            0.0,
+        );
         assert!(with.until > plain.until);
-        assert!(Toast::new(ToastKind::Error, "A".into(), Some("  ".into()), 0.0).detail.is_none());
-        assert!(Toast::new(ToastKind::Error, "A".into(), Some("A".into()), 0.0).detail.is_none());
+        assert!(
+            Toast::new(ToastKind::Error, "A".into(), Some("  ".into()), 0.0)
+                .detail
+                .is_none()
+        );
+        assert!(
+            Toast::new(ToastKind::Error, "A".into(), Some("A".into()), 0.0)
+                .detail
+                .is_none()
+        );
     }
 }

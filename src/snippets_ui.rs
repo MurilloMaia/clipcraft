@@ -11,7 +11,10 @@ use crate::store::{Folder, Snippet};
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
-use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense, Stroke, pos2, vec2};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense,
+    Stroke, pos2, vec2,
+};
 
 /// The Snippets search box.
 pub(crate) fn snippet_search_id() -> egui::Id {
@@ -35,7 +38,8 @@ fn hooks_key() -> egui::Id {
 }
 
 pub(crate) fn popover_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(popover_key())).unwrap_or(false)
+    ctx.data(|d| d.get_temp::<bool>(popover_key()))
+        .unwrap_or(false)
 }
 
 pub(crate) fn set_popover_open(ctx: &egui::Context, open: bool) {
@@ -47,16 +51,29 @@ pub(crate) fn set_popover_open(ctx: &egui::Context, open: bool) {
 /// `CLIPCRAFT_CONFIRM=delete-secret` and `CLIPCRAFT_OPEN_DIALOG=change-value|replace-value` open
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
-    match (var("CLIPCRAFT_OPEN_POPOVER").as_deref(), var("CLIPCRAFT_CONFIRM").as_deref(), var("CLIPCRAFT_OPEN_DIALOG").as_deref()) {
-        (Some("folder" | "folder-recording"), _, _) | (_, Some("delete-folder" | "delete-snippet"), _) => Some(Tab::Snippets),
-        (_, Some("delete-secret"), _) | (_, _, Some("change-value" | "replace-value")) => Some(Tab::Secrets),
+    match (
+        var("CLIPCRAFT_OPEN_POPOVER").as_deref(),
+        var("CLIPCRAFT_CONFIRM").as_deref(),
+        var("CLIPCRAFT_OPEN_DIALOG").as_deref(),
+    ) {
+        (Some("folder" | "folder-recording"), _, _)
+        | (_, Some("delete-folder" | "delete-snippet"), _) => Some(Tab::Snippets),
+        (_, Some("delete-secret"), _) | (_, _, Some("change-value" | "replace-value")) => {
+            Some(Tab::Secrets)
+        }
         _ => None,
     }
 }
 
 /// A search field (spec §4.5) with its own id, so the list keys still work from it (#34): a
 /// leading search icon in `text_tertiary`, the text, `hint` (shown as given) while it is empty.
-pub(crate) fn search_box(ui: &mut egui::Ui, text: &mut String, id: egui::Id, hint: &str, width: f32) -> egui::Response {
+pub(crate) fn search_box(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    id: egui::Id,
+    hint: &str,
+    width: f32,
+) -> egui::Response {
     let pal = th::pal(ui.ctx());
     let inner = w::field_frame(&pal, false).show(ui, |ui| {
         ui.set_width(width - 16.0);
@@ -87,31 +104,69 @@ pub(crate) fn search_box(ui: &mut egui::Ui, text: &mut String, id: egui::Id, hin
 pub(crate) fn wrapped_checkbox(ui: &mut egui::Ui, on: &mut bool, text: &str) -> egui::Response {
     let pal = th::pal(ui.ctx());
     let width = ui.available_width();
-    let g = ui.painter().layout(text.to_string(), th::font_at(ui.ctx(), Step::Body, Weight::Regular), pal.text_primary, (width - 26.0).max(60.0));
+    let g = ui.painter().layout(
+        text.to_string(),
+        th::font_at(ui.ctx(), Step::Body, Weight::Regular),
+        pal.text_primary,
+        (width - 26.0).max(60.0),
+    );
     let height = (g.size().y + 8.0).max(tok::CONTROL_H);
     let (rect, mut resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
     }
-    let hover = th::fade(ui.ctx(), resp.id.with("hover"), resp.hovered(), tok::MOTION_FAST);
+    let hover = th::fade(
+        ui.ctx(),
+        resp.id.with("hover"),
+        resp.hovered(),
+        tok::MOTION_FAST,
+    );
     let top = rect.center().y - g.size().y / 2.0;
     let first_line = g.rows.first().map_or(g.size().y, |r| r.rect().height());
-    let check = Rect::from_center_size(pos2(rect.left() + 9.0, top + first_line / 2.0), vec2(tok::CHECK, tok::CHECK));
+    let check = Rect::from_center_size(
+        pos2(rect.left() + 9.0, top + first_line / 2.0),
+        vec2(tok::CHECK, tok::CHECK),
+    );
     let p = ui.painter();
     if *on {
         p.rect_filled(check, CornerRadius::same(tok::R_BADGE), pal.accent_fill);
         let at = |x: f32, y: f32| check.center() + vec2(x, y);
-        p.line(vec![at(-4.5, 0.2), at(-1.4, 3.3), at(4.6, -3.3)], Stroke::new(tok::STROKE_CHECK, pal.accent_on_fill));
+        p.line(
+            vec![at(-4.5, 0.2), at(-1.4, 3.3), at(4.6, -3.3)],
+            Stroke::new(tok::STROKE_CHECK, pal.accent_on_fill),
+        );
     } else {
-        p.rect_filled(check, CornerRadius::same(tok::R_BADGE), th::lerp(pal.surface, pal.hover, hover));
-        p.rect_stroke(check, CornerRadius::same(tok::R_BADGE), Stroke::new(tok::STROKE_CHECK_OFF, pal.border_control), egui::StrokeKind::Inside);
+        p.rect_filled(
+            check,
+            CornerRadius::same(tok::R_BADGE),
+            th::lerp(pal.surface, pal.hover, hover),
+        );
+        p.rect_stroke(
+            check,
+            CornerRadius::same(tok::R_BADGE),
+            Stroke::new(tok::STROKE_CHECK_OFF, pal.border_control),
+            egui::StrokeKind::Inside,
+        );
     }
     if pal.theme == th::ColorTheme::HighContrast && *on {
-        p.rect_stroke(check, CornerRadius::same(tok::R_BADGE), Stroke::new(1.0, pal.border_control), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            check,
+            CornerRadius::same(tok::R_BADGE),
+            Stroke::new(1.0, pal.border_control),
+            egui::StrokeKind::Inside,
+        );
     }
     p.galley(pos2(rect.left() + 26.0, top), g, pal.text_primary);
-    th::accessible(ui, &resp, check, tok::R_BADGE, egui::Role::CheckBox, text, Some(*on));
+    th::accessible(
+        ui,
+        &resp,
+        check,
+        tok::R_BADGE,
+        egui::Role::CheckBox,
+        text,
+        Some(*on),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -123,8 +178,19 @@ pub(crate) fn delete_button(ui: &mut egui::Ui, name: &str, asking: bool) -> egui
         let pal = th::pal(ui.ctx());
         let r = CornerRadius::same(th::control_radius());
         ui.painter().rect_filled(resp.rect, r, pal.surface);
-        ui.painter().rect_stroke(resp.rect, r, Stroke::new(tok::STROKE_CONTROL, pal.danger), egui::StrokeKind::Inside);
-        crate::icons::paint_at(ui.painter(), Icon::Trash, resp.rect.center(), 16.0, pal.danger);
+        ui.painter().rect_stroke(
+            resp.rect,
+            r,
+            Stroke::new(tok::STROKE_CONTROL, pal.danger),
+            egui::StrokeKind::Inside,
+        );
+        crate::icons::paint_at(
+            ui.painter(),
+            Icon::Trash,
+            resp.rect.center(),
+            16.0,
+            pal.danger,
+        );
         if th::shows_focus(&resp) {
             th::paint_focus_ring(ui.painter(), resp.rect, th::control_radius());
         }
@@ -141,20 +207,35 @@ pub(crate) fn name_field(r: &egui::Response, name: &str) {
 /// A field's label above it: `Label` in `text_secondary`. Shown as given.
 pub(crate) fn field_label(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.label(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary));
+    ui.label(
+        RichText::new(text)
+            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+            .color(pal.text_secondary),
+    );
 }
 
 /// A help line under a field: `Label` in `text_secondary`, wrapped. Shown as given.
 pub(crate) fn help_line(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
 }
 
 /// A hairline across the column.
 pub(crate) fn hairline(ui: &mut egui::Ui) {
     let pal = th::pal(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, pal.border_subtle));
+    ui.painter().hline(
+        r.x_range(),
+        r.center().y,
+        Stroke::new(1.0, pal.border_subtle),
+    );
 }
 
 /// What an in-place confirmation answered this frame.
@@ -169,13 +250,22 @@ pub(crate) enum Answer {
 /// the warning icon and the question on its own line, then Cancel and the Danger-fill confirm in
 /// this system's order. Cancel is the safe default and takes the focus; Esc cancels. `question`
 /// and `confirm` are shown as given (pass them through `t`).
-pub(crate) fn confirm_in_place(ui: &mut egui::Ui, id: egui::Id, question: &str, confirm: &str) -> Answer {
+pub(crate) fn confirm_in_place(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    question: &str,
+    confirm: &str,
+) -> Answer {
     let pal = th::pal(ui.ctx());
     let mut answer = Answer::Waiting;
     let hc = pal.theme == th::ColorTheme::HighContrast;
     egui::Frame::new()
         .fill(pal.danger_bg)
-        .stroke(if hc { Stroke::new(1.0, pal.danger) } else { Stroke::NONE })
+        .stroke(if hc {
+            Stroke::new(1.0, pal.danger)
+        } else {
+            Stroke::NONE
+        })
         .corner_radius(CornerRadius::same(tok::R_CARD))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
@@ -183,7 +273,14 @@ pub(crate) fn confirm_in_place(ui: &mut egui::Ui, id: egui::Id, question: &str, 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 crate::icons::show(ui, Icon::Warning, 16.0, pal.danger);
-                let q = ui.add(egui::Label::new(RichText::new(question).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_primary)).wrap());
+                let q = ui.add(
+                    egui::Label::new(
+                        RichText::new(question)
+                            .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                            .color(pal.text_primary),
+                    )
+                    .wrap(),
+                );
                 q.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, question));
             });
             ui.add_space(4.0);
@@ -207,21 +304,42 @@ pub(crate) fn confirm_in_place(ui: &mut egui::Ui, id: egui::Id, question: &str, 
 
 /// The question asked before a folder is deleted.
 fn delete_folder_question(empty: bool) -> &'static str {
-    if empty { t("Delete this folder? You can't undo this.") } else { t("Delete this folder and its snippets? You can't undo this.") }
+    if empty {
+        t("Delete this folder? You can't undo this.")
+    } else {
+        t("Delete this folder and its snippets? You can't undo this.")
+    }
 }
 
 /// Write `folders` to `path` as ClipCraft's JSON export (read back by `importer`), each picture
 /// snippet with its picture (#120).
-pub(crate) fn export_to(path: &std::path::Path, store: &crate::store::Store, folders: &[Folder]) -> Result<(), String> {
+pub(crate) fn export_to(
+    path: &std::path::Path,
+    store: &crate::store::Store,
+    folders: &[Folder],
+) -> Result<(), String> {
     let bytes = crate::importer::export_json(store, folders)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// A file name for exporting `name` ("Replies.json"), without characters a file system refuses.
 fn export_file_name(name: &str) -> String {
-    let clean: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c }).collect();
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
     let clean = clean.trim().trim_matches('.');
-    if clean.is_empty() { "snippets.json".into() } else { format!("{clean}.json") }
+    if clean.is_empty() {
+        "snippets.json".into()
+    } else {
+        format!("{clean}.json")
+    }
 }
 
 /// Which list the header and the pop-over are about.
@@ -243,9 +361,17 @@ impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (folders, general_hotkey, auto_paste) = {
             let s = self.store.lock().unwrap();
-            (s.folders.clone(), s.settings.hotkey_snippets.clone(), s.settings.auto_paste)
+            (
+                s.folders.clone(),
+                s.settings.hotkey_snippets.clone(),
+                s.settings.auto_paste,
+            )
         };
-        if !self.snip_all && self.sel_folder.is_none_or(|f| !folders.iter().any(|x| x.id == f)) {
+        if !self.snip_all
+            && self
+                .sel_folder
+                .is_none_or(|f| !folders.iter().any(|x| x.id == f))
+        {
             self.sel_folder = folders.first().map(|f| f.id);
             self.snip_all = folders.is_empty();
         }
@@ -257,13 +383,20 @@ impl ShelfApp {
         } else {
             ctx.input_mut(|i| {
                 (
-                    i.consume_key(egui::Modifiers::SHIFT | egui::Modifiers::COMMAND, egui::Key::F),
+                    i.consume_key(
+                        egui::Modifiers::SHIFT | egui::Modifiers::COMMAND,
+                        egui::Key::F,
+                    ),
                     i.consume_key(egui::Modifiers::COMMAND, egui::Key::E),
                 )
             })
         };
         // The list keys rest while the pop-over is open (← → would change the folder under it).
-        let keys = if pop_open { ListKeys::default() } else { self.list_keys(ctx) };
+        let keys = if pop_open {
+            ListKeys::default()
+        } else {
+            self.list_keys(ctx)
+        };
         let pal = th::pal(ctx);
 
         // The snippets in view: one folder, or all of them; filtered by the search.
@@ -279,12 +412,19 @@ impl ShelfApp {
             self.sel_snippet = ids.first().copied();
         }
         // A pending "Delete snippet?" belongs to the snippet it was asked for.
-        if self.confirm_delete_snippet.is_some() && self.confirm_delete_snippet != self.sel_snippet {
+        if self.confirm_delete_snippet.is_some() && self.confirm_delete_snippet != self.sel_snippet
+        {
             self.confirm_delete_snippet = None;
         }
-        let view = if self.snip_all { View::All } else { self.sel_folder.map_or(View::All, View::Folder) };
+        let view = if self.snip_all {
+            View::All
+        } else {
+            self.sel_folder.map_or(View::All, View::Folder)
+        };
         // A pending "Delete folder?" belongs to the folder in view, while its pop-over is open.
-        if self.confirm_delete_folder.is_some() && (!pop_open || view != View::Folder(self.confirm_delete_folder.unwrap_or(0))) {
+        if self.confirm_delete_folder.is_some()
+            && (!pop_open || view != View::Folder(self.confirm_delete_folder.unwrap_or(0)))
+        {
             self.confirm_delete_folder = None;
         }
 
@@ -296,7 +436,8 @@ impl ShelfApp {
             order.extend(folders.iter().map(|f| Some(f.id)));
             let cur = if self.snip_all { None } else { self.sel_folder };
             let pos = order.iter().position(|x| *x == cur).unwrap_or(0) as i32;
-            let next = (pos + if keys.left { -1 } else { 1 }).clamp(0, order.len() as i32 - 1) as usize;
+            let next =
+                (pos + if keys.left { -1 } else { 1 }).clamp(0, order.len() as i32 - 1) as usize;
             self.snip_all = order[next].is_none();
             if let Some(id) = order[next] {
                 self.sel_folder = Some(id);
@@ -306,20 +447,21 @@ impl ShelfApp {
             self.reveal_folder = true;
         }
         if keys.up || keys.down {
-            self.sel_snippet = crate::app::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
+            self.sel_snippet =
+                crate::app::step(&ids, self.sel_snippet, if keys.up { -1 } else { 1 });
             self.scroll_to_sel = true;
         }
         let mut use_now: Option<(u64, How)> = None;
-        if let Some(n) = keys.quick {
-            if let Some(id) = ids.get(n) {
-                self.sel_snippet = Some(*id);
-                use_now = Some((*id, How::Use));
-            }
+        if let Some(n) = keys.quick
+            && let Some(id) = ids.get(n)
+        {
+            self.sel_snippet = Some(*id);
+            use_now = Some((*id, How::Use));
         }
-        if keys.enter || keys.copy_only {
-            if let Some(id) = self.sel_snippet {
-                use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
-            }
+        if (keys.enter || keys.copy_only)
+            && let Some(id) = self.sel_snippet
+        {
+            use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
         }
         let mut new_snippet = keys.new;
         let mut new_folder = keys.new_folder;
@@ -340,14 +482,13 @@ impl ShelfApp {
         let mut set_lang: Option<(u64, Option<crate::code::Lang>)> = None;
         let mut detect_lang: Option<u64> = None;
         let mut format_now: Option<u64> = if k_format { self.sel_snippet } else { None };
-        if k_code {
-            if let Some((_, sn)) = shown.iter().find(|(_, sn)| Some(sn.id) == self.sel_snippet) {
-                if sn.image.is_none() {
-                    match sn.lang {
-                        Some(_) => set_lang = Some((sn.id, None)),
-                        None => detect_lang = Some(sn.id),
-                    }
-                }
+        if k_code
+            && let Some((_, sn)) = shown.iter().find(|(_, sn)| Some(sn.id) == self.sel_snippet)
+            && sn.image.is_none()
+        {
+            match sn.lang {
+                Some(_) => set_lang = Some((sn.id, None)),
+                None => detect_lang = Some(sn.id),
             }
         }
 
@@ -375,12 +516,16 @@ impl ShelfApp {
         }
 
         // The editor gives way so the list keeps at least 320 points (spec §5.3).
-        let (details_default, details_min, details_max) = crate::shell::detail_size(ctx.content_rect().width());
+        let (details_default, details_min, details_max) =
+            crate::shell::detail_size(ctx.content_rect().width());
 
         // ---------------------------------------------------------------- editor (right)
-        let selected: Option<(Folder, Snippet)> = self
-            .sel_snippet
-            .and_then(|id| shown.iter().find(|(_, sn)| sn.id == id).map(|(f, sn)| ((*f).clone(), (*sn).clone())));
+        let selected: Option<(Folder, Snippet)> = self.sel_snippet.and_then(|id| {
+            shown
+                .iter()
+                .find(|(_, sn)| sn.id == id)
+                .map(|(f, sn)| ((*f).clone(), (*sn).clone()))
+        });
         // The editor is hidden while the list is empty (spec §4.15).
         if let Some((folder, sn)) = &selected {
             Panel::right("snippet-details")
@@ -388,9 +533,23 @@ impl ShelfApp {
                 .default_size(details_default)
                 .min_size(details_min)
                 .max_size(details_max)
-                .frame(egui::Frame::new().fill(th::surface_fill(ctx)).inner_margin(Margin::same(16)))
+                .frame(
+                    egui::Frame::new()
+                        .fill(th::surface_fill(ctx))
+                        .inner_margin(Margin::same(16)),
+                )
                 .show(ui, |ui| {
-                    let out = self.snippet_editor(ui, ctx, folder, sn, &folders, auto_paste, &mut set_lang, &mut detect_lang, &mut format_now);
+                    let out = self.snippet_editor(
+                        ui,
+                        ctx,
+                        folder,
+                        sn,
+                        &folders,
+                        auto_paste,
+                        &mut set_lang,
+                        &mut detect_lang,
+                        &mut format_now,
+                    );
                     use_now = use_now.or(out.use_now);
                     delete_snippet = delete_snippet.or(out.delete);
                     hotkeys_changed |= out.hotkeys_changed;
@@ -399,7 +558,11 @@ impl ShelfApp {
 
         // ---------------------------------------------------------------- list (middle)
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(16, 12)))
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin::symmetric(16, 12)),
+            )
             .show(ui, |ui| {
                 // One wide widget must not widen the column under the editor (#16).
                 let col_w = ui.available_width();
@@ -416,7 +579,11 @@ impl ShelfApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         if self.rail {
                             let room = (ui.available_width() - tok::CONTROL_H - 8.0).max(80.0);
-                            ui.allocate_ui_with_layout(vec2(room, tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| self.folder_button(ui));
+                            ui.allocate_ui_with_layout(
+                                vec2(room, tok::CONTROL_H),
+                                Layout::left_to_right(Align::Center),
+                                |ui| self.folder_button(ui),
+                            );
                             return self.more_button(ui);
                         }
                         let (icon, name) = match cur_folder {
@@ -425,10 +592,24 @@ impl ShelfApp {
                         };
                         crate::icons::show(ui, icon, 16.0, pal.text_secondary);
                         let hk = cur_folder.map_or(general_hotkey.as_str(), |f| f.hotkey.as_str());
-                        let keys_w = if hk.is_empty() { 0.0 } else { crate::views::hotkey_keys(hk).len() as f32 * 24.0 + 4.0 };
-                        let name_w = (ui.available_width() - keys_w - tok::CONTROL_H - 16.0).max(40.0);
-                        let (r, _) = ui.allocate_exact_size(vec2(name_w, tok::CONTROL_H), Sense::hover());
-                        th::text_elided(ui.painter(), pos2(r.left(), r.center().y), Align2::LEFT_CENTER, name, th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold), pal.text_primary, name_w);
+                        let keys_w = if hk.is_empty() {
+                            0.0
+                        } else {
+                            crate::views::hotkey_keys(hk).len() as f32 * 24.0 + 4.0
+                        };
+                        let name_w =
+                            (ui.available_width() - keys_w - tok::CONTROL_H - 16.0).max(40.0);
+                        let (r, _) =
+                            ui.allocate_exact_size(vec2(name_w, tok::CONTROL_H), Sense::hover());
+                        th::text_elided(
+                            ui.painter(),
+                            pos2(r.left(), r.center().y),
+                            Align2::LEFT_CENTER,
+                            name,
+                            th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold),
+                            pal.text_primary,
+                            name_w,
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let more = self.more_button(ui);
                             if !hk.is_empty() {
@@ -458,9 +639,22 @@ impl ShelfApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let new_w = new_snippet_width(ui);
-                    let hint = if cur_folder.is_some() { t("Search snippets") } else { t("Search all folders") };
-                    search_box(ui, &mut self.snip_search, snippet_search_id(), hint, (ui.available_width() - new_w - 8.0).max(120.0));
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet").hint("⌘", "N").clicked() {
+                    let hint = if cur_folder.is_some() {
+                        t("Search snippets")
+                    } else {
+                        t("Search all folders")
+                    };
+                    search_box(
+                        ui,
+                        &mut self.snip_search,
+                        snippet_search_id(),
+                        hint,
+                        (ui.available_width() - new_w - 8.0).max(120.0),
+                    );
+                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet")
+                        .hint("⌘", "N")
+                        .clicked()
+                    {
                         new_snippet = true;
                     }
                 });
@@ -469,11 +663,24 @@ impl ShelfApp {
                     ui.add_space((ui.available_height() / 2.0 - 110.0).max(24.0));
                     if q.is_empty() {
                         let text = t("Make one, or use “Add to snippets” on a history item.");
-                        w::empty_state(ui, Icon::Snippet, t("No snippets in this folder"), text, |ui| {
-                            if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet").clicked() {
-                                new_snippet = true;
-                            }
-                        });
+                        w::empty_state(
+                            ui,
+                            Icon::Snippet,
+                            t("No snippets in this folder"),
+                            text,
+                            |ui| {
+                                if w::button_icon(
+                                    ui,
+                                    Kind::Secondary,
+                                    Some(Icon::Plus),
+                                    "New snippet",
+                                )
+                                .clicked()
+                                {
+                                    new_snippet = true;
+                                }
+                            },
+                        );
                     } else {
                         let text = match cur_folder {
                             Some(f) => tf("Nothing matches “{}” in {}", &[&q, &f.name]),
@@ -483,7 +690,9 @@ impl ShelfApp {
                             if w::button(ui, Kind::Secondary, "Clear search").clicked() {
                                 self.snip_search.clear();
                             }
-                            if cur_folder.is_some() && w::text_button(ui, "Search all folders", None).clicked() {
+                            if cur_folder.is_some()
+                                && w::text_button(ui, "Search all folders", None).clicked()
+                            {
                                 self.snip_all = true;
                                 self.sel_snippet = None;
                             }
@@ -491,35 +700,51 @@ impl ShelfApp {
                     }
                     return;
                 }
-                egui::ScrollArea::vertical().id_salt("snips").auto_shrink([false, false]).show(ui, |ui| {
-                    // A 2-point inset inside the clip, so focus rings are whole (spec §7.1).
-                    egui::Frame::new().inner_margin(Margin::same(2)).show(ui, |ui| {
-                        ui.set_max_width(col_w - 4.0);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        for (n, (f, sn)) in shown.iter().enumerate() {
-                            let on = self.sel_snippet == Some(sn.id);
-                            let resp = self.snippet_row(ui, ctx, sn, n + 1, on, if self.snip_all { Some(f.name.as_str()) } else { None });
-                            if on && self.scroll_to_sel {
-                                crate::shell::reveal_above_strip(ui, resp.rect);
-                            }
-                            crate::keys::note_row_focus(ctx, &resp);
-                            if resp.clicked() || resp.gained_focus() {
-                                self.sel_snippet = Some(sn.id);
-                            }
-                            if resp.double_clicked() {
-                                use_now = Some((sn.id, How::Use));
-                            }
-                            // Right-click: "Paste" and "Copy only", as in History (#27).
-                            resp.context_menu(|ui| {
-                                if let Some(how) = crate::app::use_menu(ui) {
-                                    self.sel_snippet = Some(sn.id);
-                                    use_now = Some((sn.id, how));
+                egui::ScrollArea::vertical()
+                    .id_salt("snips")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // A 2-point inset inside the clip, so focus rings are whole (spec §7.1).
+                        egui::Frame::new()
+                            .inner_margin(Margin::same(2))
+                            .show(ui, |ui| {
+                                ui.set_max_width(col_w - 4.0);
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                for (n, (f, sn)) in shown.iter().enumerate() {
+                                    let on = self.sel_snippet == Some(sn.id);
+                                    let resp = self.snippet_row(
+                                        ui,
+                                        ctx,
+                                        sn,
+                                        n + 1,
+                                        on,
+                                        if self.snip_all {
+                                            Some(f.name.as_str())
+                                        } else {
+                                            None
+                                        },
+                                    );
+                                    if on && self.scroll_to_sel {
+                                        crate::shell::reveal_above_strip(ui, resp.rect);
+                                    }
+                                    crate::keys::note_row_focus(ctx, &resp);
+                                    if resp.clicked() || resp.gained_focus() {
+                                        self.sel_snippet = Some(sn.id);
+                                    }
+                                    if resp.double_clicked() {
+                                        use_now = Some((sn.id, How::Use));
+                                    }
+                                    // Right-click: "Paste" and "Copy only", as in History (#27).
+                                    resp.context_menu(|ui| {
+                                        if let Some(how) = crate::app::use_menu(ui) {
+                                            self.sel_snippet = Some(sn.id);
+                                            use_now = Some((sn.id, how));
+                                        }
+                                    });
                                 }
                             });
-                        }
+                        crate::shell::pad_for_strip(ui);
                     });
-                    crate::shell::pad_for_strip(ui);
-                });
             });
 
         // ---------------------------------------------------------------- apply
@@ -540,7 +765,9 @@ impl ShelfApp {
             }
         }
         if let Some(id) = delete_snippet {
-            let next = crate::app::step(&ids, Some(id), 1).filter(|x| *x != id).or_else(|| crate::app::step(&ids, Some(id), -1).filter(|x| *x != id));
+            let next = crate::app::step(&ids, Some(id), 1)
+                .filter(|x| *x != id)
+                .or_else(|| crate::app::step(&ids, Some(id), -1).filter(|x| *x != id));
             self.delete_snippet(ctx, id);
             self.sel_snippet = next;
         }
@@ -548,16 +775,31 @@ impl ShelfApp {
             self.apply_hotkeys();
         }
         if let Some(id) = detect_lang {
-            let guess = self.store.lock().unwrap().snippet(id).and_then(|(_, sn)| crate::code::detect(&sn.content));
+            let guess = self
+                .store
+                .lock()
+                .unwrap()
+                .snippet(id)
+                .and_then(|(_, sn)| crate::code::detect(&sn.content));
             match guess {
                 Some(l) => set_lang = Some((id, Some(l))),
-                None => toast = Some((ToastKind::Info, t("Couldn't tell the language — choose one in “Show as”").to_string(), None)),
+                None => {
+                    toast = Some((
+                        ToastKind::Info,
+                        t("Couldn't tell the language — choose one in “Show as”").to_string(),
+                        None,
+                    ));
+                }
             }
         }
         if let Some((id, lang)) = set_lang {
             self.store.lock().unwrap().set_snippet_lang(id, lang);
             toast = Some(match lang {
-                Some(l) => (ToastKind::Success, tf("Shown as {} code", &[&l.name()]), None),
+                Some(l) => (
+                    ToastKind::Success,
+                    tf("Shown as {} code", &[&l.name()]),
+                    None,
+                ),
                 None => (ToastKind::Info, t("Shown as plain text").to_string(), None),
             });
         }
@@ -568,10 +810,18 @@ impl ShelfApp {
                 (is_code, s.format_snippet(id))
             };
             toast = Some(match (is_code, result) {
-                (false, _) => (ToastKind::Info, t("Turn it into code first (Show as code)").to_string(), None),
+                (false, _) => (
+                    ToastKind::Info,
+                    t("Turn it into code first (Show as code)").to_string(),
+                    None,
+                ),
                 (_, Ok(true)) => (ToastKind::Success, t("Formatted").to_string(), None),
                 (_, Ok(false)) => (ToastKind::Info, t("Already tidy").to_string(), None),
-                (_, Err(e)) => (ToastKind::Error, t("Couldn't format it: the code may have a mistake.").to_string(), Some(e)),
+                (_, Err(e)) => (
+                    ToastKind::Error,
+                    t("Couldn't format it: the code may have a mistake.").to_string(),
+                    Some(e),
+                ),
             });
         }
         if let Some((kind, msg, detail)) = toast {
@@ -586,17 +836,25 @@ impl ShelfApp {
     /// `folder-recording` with its recorder listening) or an in-place confirmation
     /// (`CLIPCRAFT_CONFIRM=delete-folder|delete-snippet`), once.
     fn snippet_hooks(&mut self, ctx: &egui::Context, folders: &[Folder]) {
-        if self.screenshot.is_none() || ctx.data(|d| d.get_temp::<bool>(hooks_key()).unwrap_or(false)) {
+        if self.screenshot.is_none()
+            || ctx.data(|d| d.get_temp::<bool>(hooks_key()).unwrap_or(false))
+        {
             return;
         }
         ctx.data_mut(|d| d.insert_temp(hooks_key(), true));
         let var = |k: &str| std::env::var(k).ok();
-        let folder = if self.snip_all { None } else { self.sel_folder.filter(|id| folders.iter().any(|f| f.id == *id)) };
+        let folder = if self.snip_all {
+            None
+        } else {
+            self.sel_folder
+                .filter(|id| folders.iter().any(|f| f.id == *id))
+        };
         match var("CLIPCRAFT_OPEN_POPOVER").as_deref() {
             Some("folder") => set_popover_open(ctx, true),
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
-                self.recording = Some(folder.map_or(RecKey::Action(HotAction::Snippets), RecKey::Folder));
+                self.recording =
+                    Some(folder.map_or(RecKey::Action(HotAction::Snippets), RecKey::Folder));
                 self.rec_alive = true;
             }
             _ => {}
@@ -620,36 +878,66 @@ impl ShelfApp {
     /// Import a ClipCraft .json or a Clipy .xml export. From a folder's pop-over (`into`) the
     /// snippets go into that folder; otherwise folders merge by name. Snippets already there are
     /// skipped and a shortcut already in use is left empty (`importer::merge_folders`).
-    fn import_snippets(&mut self, into: Option<&Folder>) -> Option<(ToastKind, String, Option<String>)> {
-        let path = rfd::FileDialog::new().add_filter("Snippets", &["json", "xml"]).pick_file()?;
+    fn import_snippets(
+        &mut self,
+        into: Option<&Folder>,
+    ) -> Option<(ToastKind, String, Option<String>)> {
+        let path = rfd::FileDialog::new()
+            .add_filter("Snippets", &["json", "xml"])
+            .pick_file()?;
         // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
         Some(match crate::importer::read_snippets_file(&path) {
             Ok(found) => {
-                let r = crate::importer::merge_folders(&mut self.store.lock().unwrap(), found, into.map(|f| f.id));
+                let r = crate::importer::merge_folders(
+                    &mut self.store.lock().unwrap(),
+                    found,
+                    into.map(|f| f.id),
+                );
                 // The shortcuts that came with the file work at once (none of them is taken).
                 if r.snippets > 0 || r.new_folders > 0 {
                     self.apply_hotkeys();
                 }
-                (ToastKind::Success, crate::importer::imported_message(r, into.map(|f| f.name.as_str())), None)
+                (
+                    ToastKind::Success,
+                    crate::importer::imported_message(r, into.map(|f| f.name.as_str())),
+                    None,
+                )
             }
-            Err(e) => (ToastKind::Error, t("Couldn't import that file.").to_string(), Some(e)),
+            Err(e) => (
+                ToastKind::Error,
+                t("Couldn't import that file.").to_string(),
+                Some(e),
+            ),
         })
     }
 
     /// Export `folders` to a file the person chooses.
-    fn export_snippets(&mut self, folders: &[Folder], file_name: &str) -> Option<(ToastKind, String, Option<String>)> {
-        let path = rfd::FileDialog::new().set_file_name(file_name).save_file()?;
+    fn export_snippets(
+        &mut self,
+        folders: &[Folder],
+        file_name: &str,
+    ) -> Option<(ToastKind, String, Option<String>)> {
+        let path = rfd::FileDialog::new()
+            .set_file_name(file_name)
+            .save_file()?;
         let done = export_to(&path, &self.store.lock().unwrap(), folders);
         Some(match done {
             Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
-            Err(e) => (ToastKind::Error, t("Couldn't export the snippets. Try another folder.").to_string(), Some(e)),
+            Err(e) => (
+                ToastKind::Error,
+                t("Couldn't export the snippets. Try another folder.").to_string(),
+                Some(e),
+            ),
         })
     }
 
     /// Commit the folder name typed in the pop-over to the folder it was typed for (an empty
     /// name keeps the old one). With `cancel` (Esc), the typed name is dropped instead.
     fn commit_folder_name(&mut self, ctx: &egui::Context, cancel: bool) {
-        let Some((id, name)) = ctx.data_mut(|d| d.remove_temp::<(u64, String)>(rename_key())) else { return };
+        let Some((id, name)) = ctx.data_mut(|d| d.remove_temp::<(u64, String)>(rename_key()))
+        else {
+            return;
+        };
         let name = name.trim().to_string();
         if !cancel && !name.is_empty() {
             self.edit_folder(id, |f| f.name = name);
@@ -662,7 +950,14 @@ impl ShelfApp {
     /// shortcut, Import… and Export…. It closes on Esc and on a click outside, except while its
     /// shortcut is being recorded or a menu inside it is open; the global shortcuts come back
     /// when it closes (`capture_recording` resumes them once the recorder is gone).
-    fn folder_popover(&mut self, ui: &mut egui::Ui, anchor: &egui::Response, view: View, folder: Option<&Folder>, general_hotkey: &str) -> PopoverOut {
+    fn folder_popover(
+        &mut self,
+        ui: &mut egui::Ui,
+        anchor: &egui::Response,
+        view: View,
+        folder: Option<&Folder>,
+        general_hotkey: &str,
+    ) -> PopoverOut {
         let ctx = ui.ctx().clone();
         let mut out = PopoverOut::default();
         let mut open = popover_open(&ctx);
@@ -697,13 +992,25 @@ impl ShelfApp {
             .show(|ui| {
                 ui.set_width(tok::POPOVER_W - 32.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
-                let title = if folder.is_some() { t("Folder") } else { t("All snippets") };
-                ui.label(RichText::new(title).font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold)).color(pal.text_primary));
+                let title = if folder.is_some() {
+                    t("Folder")
+                } else {
+                    t("All snippets")
+                };
+                ui.label(
+                    RichText::new(title)
+                        .font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold))
+                        .color(pal.text_primary),
+                );
                 if let Some(f) = folder {
                     field_label(ui, t("Folder name"));
-                    let typed = ui.data(|d| d.get_temp::<(u64, String)>(rename_key())).filter(|(id, _)| *id == f.id);
+                    let typed = ui
+                        .data(|d| d.get_temp::<(u64, String)>(rename_key()))
+                        .filter(|(id, _)| *id == f.id);
                     let mut name = typed.map_or_else(|| f.name.clone(), |(_, n)| n);
-                    let r = ui.add(th::field(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
+                    let r = ui.add(th::field(
+                        egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY),
+                    ));
                     name_field(&r, t("Folder name"));
                     if r.changed() {
                         ui.data_mut(|d| d.insert_temp(rename_key(), (f.id, name)));
@@ -714,7 +1021,14 @@ impl ShelfApp {
                         self.commit_folder_name(ui.ctx(), esc);
                     }
                 }
-                field_label(ui, if folder.is_some() { t("Shortcut to open this folder") } else { t("Shortcut to open them") });
+                field_label(
+                    ui,
+                    if folder.is_some() {
+                        t("Shortcut to open this folder")
+                    } else {
+                        t("Shortcut to open them")
+                    },
+                );
                 let mut hk = folder.map_or(general_hotkey.to_string(), |f| f.hotkey.clone());
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).max(140.0);
                 if self.record_field(ui, rec_key, &mut hk, rec_w) {
@@ -734,7 +1048,11 @@ impl ShelfApp {
                 }
                 if let Some(f) = folder {
                     let mut on = f.enabled;
-                    let text = if cfg!(target_os = "macos") { t("Show in the menu-bar menu and the snippets pop-up") } else { t("Show in the tray menu and the snippets pop-up") };
+                    let text = if cfg!(target_os = "macos") {
+                        t("Show in the menu-bar menu and the snippets pop-up")
+                    } else {
+                        t("Show in the tray menu and the snippets pop-up")
+                    };
                     if wrapped_checkbox(ui, &mut on, text).changed() {
                         self.edit_folder(f.id, |x| x.enabled = on);
                     }
@@ -742,14 +1060,19 @@ impl ShelfApp {
                 hairline(ui);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…").on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
+                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…")
+                        .on_hover_text(t("ClipCraft .json or Clipy's exported .xml"))
+                        .clicked()
+                    {
                         out.toast = self.import_snippets(folder);
                     }
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…").clicked() {
+                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…").clicked()
+                    {
                         let all = self.store.lock().unwrap().folders.clone();
                         out.toast = match folder {
                             Some(f) => {
-                                let one: Vec<Folder> = all.into_iter().filter(|x| x.id == f.id).collect();
+                                let one: Vec<Folder> =
+                                    all.into_iter().filter(|x| x.id == f.id).collect();
                                 self.export_snippets(&one, &export_file_name(&f.name))
                             }
                             None => self.export_snippets(&all, "snippets.json"),
@@ -765,7 +1088,12 @@ impl ShelfApp {
                     }
                 });
                 if let Some(f) = folder.filter(|f| self.confirm_delete_folder == Some(f.id)) {
-                    match confirm_in_place(ui, popup_id.with("delete"), delete_folder_question(f.snippets.is_empty()), t("Delete folder")) {
+                    match confirm_in_place(
+                        ui,
+                        popup_id.with("delete"),
+                        delete_folder_question(f.snippets.is_empty()),
+                        t("Delete folder"),
+                    ) {
                         Answer::Confirm => {
                             self.delete_folder(f.id);
                             out.deleted = true;
@@ -779,7 +1107,9 @@ impl ShelfApp {
         let recording = recording_before || self.recording == Some(rec_key);
         let rect = shown.as_ref().map(|r| r.response.rect);
         let (clicked, pointer) = ctx.input(|i| (i.pointer.any_click(), i.pointer.interact_pos()));
-        let outside = clicked && pointer.is_some_and(|p| !anchor.rect.contains(p) && !rect.is_some_and(|r| r.contains(p)));
+        let outside = clicked
+            && pointer
+                .is_some_and(|p| !anchor.rect.contains(p) && !rect.is_some_and(|r| r.contains(p)));
         // Esc first cancels the in-place question (handled inside), then closes the pop-over.
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !asking_before;
         let close = out.deleted || (!recording && !nested_before && (outside || esc));
@@ -798,7 +1128,12 @@ impl ShelfApp {
     /// Delete a folder and its snippets (after it was confirmed in place).
     pub(crate) fn delete_folder(&mut self, id: u64) {
         let mut s = self.store.lock().unwrap();
-        let ids: Vec<u64> = s.folders.iter().filter(|f| f.id == id).flat_map(|f| f.snippets.iter().map(|x| x.id)).collect();
+        let ids: Vec<u64> = s
+            .folders
+            .iter()
+            .filter(|f| f.id == id)
+            .flat_map(|f| f.snippets.iter().map(|x| x.id))
+            .collect();
         for sid in ids {
             s.remove_snippet(sid);
         }
@@ -813,7 +1148,10 @@ impl ShelfApp {
 
     /// The editor panel (`02-01`, `02-02`, `02-10`): header, the action row (Paste · Copy only ·
     /// Delete, which asks in place), then the fields.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
     fn snippet_editor(
         &mut self,
         ui: &mut egui::Ui,
@@ -841,11 +1179,32 @@ impl ShelfApp {
                 Icon::Snippet
             };
             w::kind_tile(ui.painter(), tile, icon, TileKind::Neutral);
-            let badge_w = ui.painter().layout_no_wrap(folder.name.clone(), th::font_at(ctx, Step::Caption, Weight::Medium), Color32::PLACEHOLDER).size().x + 16.0;
-            let title = if sn.title.trim().is_empty() { t("Untitled") } else { sn.title.as_str() };
+            let badge_w = ui
+                .painter()
+                .layout_no_wrap(
+                    folder.name.clone(),
+                    th::font_at(ctx, Step::Caption, Weight::Medium),
+                    Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+                + 16.0;
+            let title = if sn.title.trim().is_empty() {
+                t("Untitled")
+            } else {
+                sn.title.as_str()
+            };
             let room = (ui.available_width() - badge_w.min(120.0) - 8.0).max(40.0);
             let (r, _) = ui.allocate_exact_size(vec2(room, tok::CONTROL_H), Sense::hover());
-            th::text_elided(ui.painter(), pos2(r.left(), r.center().y), Align2::LEFT_CENTER, title, th::font_at(ctx, Step::Heading, Weight::SemiBold), pal.text_primary, room);
+            th::text_elided(
+                ui.painter(),
+                pos2(r.left(), r.center().y),
+                Align2::LEFT_CENTER,
+                title,
+                th::font_at(ctx, Step::Heading, Weight::SemiBold),
+                pal.text_primary,
+                room,
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 w::badge(ui, &folder.name, w::BadgeKind::Neutral);
             });
@@ -859,7 +1218,10 @@ impl ShelfApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = self.confirm_delete_snippet == Some(sn.id);
-                if delete_button(ui, "Delete snippet", asking).hint("⌘", "⌫").clicked() {
+                if delete_button(ui, "Delete snippet", asking)
+                    .hint("⌘", "⌫")
+                    .clicked()
+                {
                     self.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
                 }
             });
@@ -867,7 +1229,12 @@ impl ShelfApp {
         if self.confirm_delete_snippet == Some(sn.id) {
             ui.add_space(8.0);
             // Deleting a snippet can be undone for a few seconds (the toast's Undo).
-            match confirm_in_place(ui, egui::Id::unique(("delete-snippet", sn.id)), t("Delete this snippet? You can undo it for a few seconds."), t("Delete snippet")) {
+            match confirm_in_place(
+                ui,
+                egui::Id::unique(("delete-snippet", sn.id)),
+                t("Delete this snippet? You can undo it for a few seconds."),
+                t("Delete snippet"),
+            ) {
                 Answer::Confirm => out.delete = Some(sn.id),
                 Answer::Cancel => self.confirm_delete_snippet = None,
                 Answer::Waiting => {}
@@ -1069,7 +1436,12 @@ impl ShelfApp {
     pub(crate) fn new_folder(&mut self) {
         let mut s = self.store.lock().unwrap();
         let id = s.new_id();
-        s.folders.push(Folder { id, name: t("New folder").into(), enabled: true, ..Default::default() });
+        s.folders.push(Folder {
+            id,
+            name: t("New folder").into(),
+            enabled: true,
+            ..Default::default()
+        });
         s.touch();
         drop(s);
         self.tab = crate::app::Tab::Snippets;
@@ -1080,7 +1452,12 @@ impl ShelfApp {
 
     fn edit_snippet(&mut self, id: u64, f: impl FnOnce(&mut Snippet)) {
         let mut s = self.store.lock().unwrap();
-        if let Some(sn) = s.folders.iter_mut().flat_map(|x| x.snippets.iter_mut()).find(|x| x.id == id) {
+        if let Some(sn) = s
+            .folders
+            .iter_mut()
+            .flat_map(|x| x.snippets.iter_mut())
+            .find(|x| x.id == id)
+        {
             f(sn);
         }
         s.touch();
@@ -1097,7 +1474,7 @@ impl ShelfApp {
     fn move_snippet(&mut self, id: u64, to_folder: u64) {
         let mut s = self.store.lock().unwrap();
         let mut taken = None;
-        for f in s.folders.iter_mut() {
+        for f in &mut s.folders {
             if let Some(pos) = f.snippets.iter().position(|x| x.id == id) {
                 taken = Some(f.snippets.remove(pos));
             }
@@ -1112,9 +1489,21 @@ impl ShelfApp {
     /// itself for a picture snippet), the title ("Folder › Title" in All snippets), the first
     /// line of its text in `text_tertiary` where there is room, its language badge, and its own
     /// shortcut in the time slot. Read by its title.
-    fn snippet_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, sn: &Snippet, num: usize, selected: bool, folder: Option<&str>) -> egui::Response {
+    fn snippet_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        sn: &Snippet,
+        num: usize,
+        selected: bool,
+        folder: Option<&str>,
+    ) -> egui::Response {
         let pal = th::pal(ctx);
-        let title = if sn.title.trim().is_empty() { t("Untitled") } else { sn.title.as_str() };
+        let title = if sn.title.trim().is_empty() {
+            t("Untitled")
+        } else {
+            sn.title.as_str()
+        };
         let title = match folder {
             Some(f) => format!("{f} › {title}"),
             None => title.to_string(),
@@ -1127,46 +1516,106 @@ impl ShelfApp {
             Icon::Snippet
         };
         let hotkey = (!sn.hotkey.is_empty()).then(|| crate::platform::pretty_hotkey(&sn.hotkey));
-        let tag = sn.lang.map(|l| l.tag());
+        let tag = sn.lang.map(super::code::Lang::tag);
         let resp = w::list_row(
             ui,
-            &RowSpec { index: Some(num), icon, tile: TileKind::Neutral, title: &title, masked: false, badge: tag, pinned: false, time: hotkey.as_deref(), temporary: false, selected },
+            &RowSpec {
+                index: Some(num),
+                icon,
+                tile: TileKind::Neutral,
+                title: &title,
+                masked: false,
+                badge: tag,
+                pinned: false,
+                time: hotkey.as_deref(),
+                temporary: false,
+                selected,
+            },
         );
         let rect = resp.rect;
         let cy = rect.center().y;
-        let tile = Rect::from_min_size(pos2(rect.left() + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W + 8.0, cy - tok::TILE / 2.0), vec2(tok::TILE, tok::TILE));
+        let tile = Rect::from_min_size(
+            pos2(
+                rect.left() + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W + 8.0,
+                cy - tok::TILE / 2.0,
+            ),
+            vec2(tok::TILE, tok::TILE),
+        );
         let p = ui.painter_at(rect);
         // A picture snippet shows the picture in its tile.
-        if sn.image.is_some() {
-            if let Some(tex) = self.texture_for(ctx, sn.id) {
-                let sz = tex.size_vec2();
-                let s = (tile.width() / sz.x).max(tile.height() / sz.y);
-                let full = Rect::from_center_size(tile.center(), sz * s);
-                ui.painter_at(tile).image(tex.id(), full, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                p.rect_stroke(tile, CornerRadius::same(th::control_radius()), Stroke::new(1.0, pal.border_subtle), egui::StrokeKind::Inside);
-            }
+        if sn.image.is_some()
+            && let Some(tex) = self.texture_for(ctx, sn.id)
+        {
+            let sz = tex.size_vec2();
+            let s = (tile.width() / sz.x).max(tile.height() / sz.y);
+            let full = Rect::from_center_size(tile.center(), sz * s);
+            ui.painter_at(tile).image(
+                tex.id(),
+                full,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            p.rect_stroke(
+                tile,
+                CornerRadius::same(th::control_radius()),
+                Stroke::new(1.0, pal.border_subtle),
+                egui::StrokeKind::Inside,
+            );
         }
         // Then the first line of the text after the title, where there is room.
-        let line = sn.content.trim().lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        let line = sn
+            .content
+            .trim()
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("");
         if sn.image.is_none() && !line.is_empty() && line != title {
             let body = th::font_at(ctx, Step::Body, Weight::Regular);
             let title_x = tile.right() + 8.0;
             let mut right = rect.right() - 8.0 - tok::ROW_TIME_W - 8.0 - tok::ROW_PIN_W - 8.0;
             if let Some(tag) = tag {
-                right -= p.layout_no_wrap(tag.to_string(), th::font_at(ctx, Step::Caption, Weight::Medium), Color32::PLACEHOLDER).size().x + 16.0 + 8.0;
+                right -=
+                    p.layout_no_wrap(
+                        tag.to_string(),
+                        th::font_at(ctx, Step::Caption, Weight::Medium),
+                        Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x + 16.0
+                        + 8.0;
             }
-            let title_w = p.layout_no_wrap(title.clone(), body, Color32::PLACEHOLDER).size().x;
+            let title_w = p
+                .layout_no_wrap(title.clone(), body, Color32::PLACEHOLDER)
+                .size()
+                .x;
             let x = title_x + title_w + 8.0;
             if right - x > 24.0 {
-                th::text_elided(&p, pos2(x, cy), Align2::LEFT_CENTER, line, th::font_at(ctx, Step::Label, Weight::Regular), pal.text_tertiary, right - x);
+                th::text_elided(
+                    &p,
+                    pos2(x, cy),
+                    Align2::LEFT_CENTER,
+                    line,
+                    th::font_at(ctx, Step::Label, Weight::Regular),
+                    pal.text_tertiary,
+                    right - x,
+                );
             }
         }
         if num <= 9 {
-            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &th::sc("⌘", &num.to_string()));
+            th::paint_hint_in(
+                ui,
+                rect.shrink2(vec2(4.0, 6.0)),
+                &th::sc("⌘", &num.to_string()),
+            );
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // Resting the pointer on a row shows its description here too.
-        if sn.description.trim().is_empty() { resp } else { resp.on_hover_text(sn.description.trim()) }
+        if sn.description.trim().is_empty() {
+            resp
+        } else {
+            resp.on_hover_text(sn.description.trim())
+        }
     }
 }
 
@@ -1192,7 +1641,11 @@ pub(crate) fn snippet_matches(sn: &Snippet, q: &str, mode: crate::store::SearchM
 
 /// The width of the "New snippet" button.
 fn new_snippet_width(ui: &egui::Ui) -> f32 {
-    let g = ui.painter().layout_no_wrap(t("New snippet").to_string(), th::font_at(ui.ctx(), Step::Body, Weight::Medium), Color32::PLACEHOLDER);
+    let g = ui.painter().layout_no_wrap(
+        t("New snippet").to_string(),
+        th::font_at(ui.ctx(), Step::Body, Weight::Medium),
+        Color32::PLACEHOLDER,
+    );
     12.0 + 24.0 + g.size().x + 12.0
 }
 
@@ -1200,7 +1653,11 @@ fn new_snippet_width(ui: &egui::Ui) -> f32 {
 /// character index just after it, where the cursor goes.
 fn insert_placeholder(text: &mut String, at: usize, placeholder: &str) -> usize {
     let at = at.min(text.chars().count());
-    let byte = text.char_indices().nth(at).map(|(b, _)| b).unwrap_or(text.len());
+    let byte = text
+        .char_indices()
+        .nth(at)
+        .map(|(b, _)| b)
+        .unwrap_or(text.len());
     text.insert_str(byte, placeholder);
     at + placeholder.chars().count()
 }
@@ -1234,8 +1691,18 @@ pub(crate) mod screen_tests {
     /// person's Keychain or files (screenshot mode skips the clipboard, monitor and shortcuts).
     pub fn app(ctx: &egui::Context, tab: Tab) -> ShelfApp {
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = ShelfApp::new(&cc, Some(std::path::PathBuf::from("unused-test-picture.png")), false);
-        assert!(matches!(app.store.lock().unwrap().vault, crate::secrets::Vault::Memory(_)), "tests never use the system vault");
+        let mut app = ShelfApp::new(
+            &cc,
+            Some(std::path::PathBuf::from("unused-test-picture.png")),
+            false,
+        );
+        assert!(
+            matches!(
+                app.store.lock().unwrap().vault,
+                crate::secrets::Vault::Memory(_)
+            ),
+            "tests never use the system vault"
+        );
         app.tab = tab;
         app
     }
@@ -1243,7 +1710,13 @@ pub(crate) mod screen_tests {
     pub type Nodes = Vec<(accesskit::NodeId, accesskit::Node)>;
 
     /// Run one frame of `draw` at `time` seconds with `events`; returns the AccessKit nodes.
-    pub fn frame(ctx: &egui::Context, app: &mut ShelfApp, time: f64, events: Vec<egui::Event>, mut draw: impl FnMut(&mut ShelfApp, &mut egui::Ui, &egui::Context)) -> Nodes {
+    pub fn frame(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        time: f64,
+        events: Vec<egui::Event>,
+        mut draw: impl FnMut(&mut ShelfApp, &mut egui::Ui, &egui::Context),
+    ) -> Nodes {
         let mut input = crate::theme::a11y_check::input(events);
         input.time = Some(time);
         let c = ctx.clone();
@@ -1253,48 +1726,89 @@ pub(crate) mod screen_tests {
             draw(app, ui, &c);
         });
         out.textures_delta.clear();
-        out.platform_output.accesskit_update.take().map(|u| u.nodes).unwrap_or_default()
+        out.platform_output
+            .accesskit_update
+            .take()
+            .map(|u| u.nodes)
+            .unwrap_or_default()
     }
 
     /// The nodes named `label`, top to bottom.
     pub fn all_named(nodes: &Nodes, label: &str) -> Vec<(accesskit::NodeId, accesskit::Node)> {
-        let mut v: Vec<_> = nodes.iter().filter(|(_, n)| n.label() == Some(label)).cloned().collect();
-        v.sort_by(|a, b| a.1.bounds().map_or(0.0, |r| r.y0).total_cmp(&b.1.bounds().map_or(0.0, |r| r.y0)));
+        let mut v: Vec<_> = nodes
+            .iter()
+            .filter(|(_, n)| n.label() == Some(label))
+            .cloned()
+            .collect();
+        v.sort_by(|a, b| {
+            a.1.bounds()
+                .map_or(0.0, |r| r.y0)
+                .total_cmp(&b.1.bounds().map_or(0.0, |r| r.y0))
+        });
         v
     }
 
     /// The node named `label` (the top one); fails with every name when there is none.
     pub fn named(nodes: &Nodes, label: &str) -> accesskit::NodeId {
-        all_named(nodes, label).first().map(|(id, _)| *id).unwrap_or_else(|| {
-            let names: Vec<_> = nodes.iter().filter_map(|(_, n)| n.label().map(str::to_string)).collect();
-            panic!("nothing is named {label:?} in {names:#?}")
-        })
+        all_named(nodes, label)
+            .first()
+            .map(|(id, _)| *id)
+            .unwrap_or_else(|| {
+                let names: Vec<_> = nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().map(str::to_string))
+                    .collect();
+                panic!("nothing is named {label:?} in {names:#?}")
+            })
     }
 
     /// Is `text` in the tree, as a control's name or a label's text (egui gives a label its
     /// text as the value)?
     pub fn has(nodes: &Nodes, text: &str) -> bool {
-        nodes.iter().any(|(_, n)| n.label() == Some(text) || n.value() == Some(text))
+        nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some(text) || n.value() == Some(text))
     }
 
     /// A screen reader pressing the control `id`.
     pub fn click(id: accesskit::NodeId) -> egui::Event {
-        egui::Event::AccessKitActionRequest(accesskit::ActionRequest { action: accesskit::Action::Click, target_tree: accesskit::TreeId::ROOT, target_node: id, data: None })
+        egui::Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: id,
+            data: None,
+        })
     }
 
     /// A pointer click at `pos` (pressed and released).
     pub fn pointer_click(pos: egui::Pos2) -> Vec<egui::Event> {
-        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
         vec![egui::Event::PointerMoved(pos), button(true), button(false)]
     }
 
     pub fn key(key: egui::Key) -> egui::Event {
-        egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
     }
 
     /// Every text a screen reader can get from the tree: names, values, descriptions.
     pub fn spoken(nodes: &Nodes) -> String {
-        nodes.iter().flat_map(|(_, n)| [n.label(), n.value(), n.description()]).flatten().collect::<Vec<_>>().join("\n")
+        nodes
+            .iter()
+            .flat_map(|(_, n)| [n.label(), n.value(), n.description()])
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -1311,11 +1825,25 @@ mod tests {
     /// The selected folder (the sample data starts on "Replies", which has a shortcut).
     fn folder(app: &ShelfApp) -> crate::store::Folder {
         let id = app.sel_folder.unwrap();
-        app.store.lock().unwrap().folders.iter().find(|f| f.id == id).cloned().unwrap()
+        app.store
+            .lock()
+            .unwrap()
+            .folders
+            .iter()
+            .find(|f| f.id == id)
+            .cloned()
+            .unwrap()
     }
 
     fn folder_named(app: &ShelfApp, id: u64) -> String {
-        app.store.lock().unwrap().folders.iter().find(|f| f.id == id).map(|f| f.name.clone()).unwrap()
+        app.store
+            .lock()
+            .unwrap()
+            .folders
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| f.name.clone())
+            .unwrap()
     }
 
     /// Open the Folder pop-over with its "···" button, and let it lay itself out.
@@ -1326,7 +1854,10 @@ mod tests {
         frame(ctx, app, *t, vec![click(more)], draw);
         *t += 0.1;
         let nodes = frame(ctx, app, *t, vec![], draw);
-        assert!(super::popover_open(ctx), "the ··· button opens the Folder pop-over");
+        assert!(
+            super::popover_open(ctx),
+            "the ··· button opens the Folder pop-over"
+        );
         nodes
     }
 
@@ -1344,33 +1875,74 @@ mod tests {
         for name in ["Import…", "Export…", "Delete folder", "Folder name"] {
             assert!(has(&nodes, crate::i18n::t(name)), "the pop-over has {name}");
         }
-        let switch = if cfg!(target_os = "macos") { "Show in the menu-bar menu and the snippets pop-up" } else { "Show in the tray menu and the snippets pop-up" };
+        let switch = if cfg!(target_os = "macos") {
+            "Show in the menu-bar menu and the snippets pop-up"
+        } else {
+            "Show in the tray menu and the snippets pop-up"
+        };
         t += 0.1;
-        frame(&ctx, &mut app, t, vec![click(named(&nodes, crate::i18n::t(switch)))], draw);
-        assert!(!folder(&app).enabled, "the checkbox hides the folder from the menus");
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            vec![click(named(&nodes, crate::i18n::t(switch)))],
+            draw,
+        );
+        assert!(
+            !folder(&app).enabled,
+            "the checkbox hides the folder from the menus"
+        );
         assert!(super::popover_open(&ctx), "and the pop-over stays open");
 
         // Type a new name into the field (select all, then type).
         let type_name = |app: &mut ShelfApp, t: &mut f64, nodes: &Nodes, text: &str| {
             let field = named(nodes, crate::i18n::t("Folder name"));
-            let focus = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: field, data: None });
+            let focus = egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: field,
+                data: None,
+            });
             *t += 0.1;
             frame(&ctx, app, *t, vec![focus], draw);
-            let select_all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+            let select_all = egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            };
             *t += 0.1;
-            frame(&ctx, app, *t, vec![select_all, egui::Event::Text(text.to_string())], draw);
+            frame(
+                &ctx,
+                app,
+                *t,
+                vec![select_all, egui::Event::Text(text.to_string())],
+                draw,
+            );
         };
         // Esc cancels a rename: the typed name is dropped and the pop-over closes.
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         type_name(&mut app, &mut t, &nodes, "Typo");
-        assert_eq!(folder(&app).name, before.name, "nothing is saved while typing");
+        assert_eq!(
+            folder(&app).name,
+            before.name,
+            "nothing is saved while typing"
+        );
         t += 0.1;
         frame(&ctx, &mut app, t, vec![key(egui::Key::Escape)], draw);
         assert!(!super::popover_open(&ctx), "Esc closes it");
-        assert_eq!(folder(&app).name, before.name, "Esc doesn't save the typed name");
+        assert_eq!(
+            folder(&app).name,
+            before.name,
+            "Esc doesn't save the typed name"
+        );
         // Enter commits it, and the pop-over stays open.
         let nodes = open_popover(&ctx, &mut app, &mut t);
-        assert!(has(&nodes, &before.name), "the field shows the saved name again, not the cancelled one");
+        assert!(
+            has(&nodes, &before.name),
+            "the field shows the saved name again, not the cancelled one"
+        );
         type_name(&mut app, &mut t, &nodes, "Answers");
         t += 0.1;
         frame(&ctx, &mut app, t, vec![key(egui::Key::Enter)], draw);
@@ -1381,7 +1953,13 @@ mod tests {
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         type_name(&mut app, &mut t, &nodes, "Replies 2");
         t += 0.1;
-        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            pointer_click(egui::pos2(300.0, 560.0)),
+            draw,
+        );
         assert!(!super::popover_open(&ctx), "a click outside closes it");
         assert_eq!(folder(&app).name, "Replies 2", "and keeps the typed name");
         // An empty name keeps the old one.
@@ -1390,12 +1968,26 @@ mod tests {
         assert_eq!(folder(&app).name, "Replies 2");
         // A name typed for one folder goes to that folder, even if another is in view by the
         // time the pop-over closes.
-        let other = app.store.lock().unwrap().folders.iter().find(|f| f.id != before.id).map(|f| f.id).unwrap();
+        let other = app
+            .store
+            .lock()
+            .unwrap()
+            .folders
+            .iter()
+            .find(|f| f.id != before.id)
+            .map(|f| f.id)
+            .unwrap();
         open_popover(&ctx, &mut app, &mut t);
         ctx.data_mut(|d| d.insert_temp(super::rename_key(), (before.id, "Kept".to_string())));
         app.sel_folder = Some(other);
         t += 0.1;
-        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            pointer_click(egui::pos2(300.0, 560.0)),
+            draw,
+        );
         assert_eq!(folder_named(&app, before.id), "Kept");
         assert_ne!(folder_named(&app, other), "Kept");
         app.sel_folder = Some(before.id);
@@ -1404,7 +1996,10 @@ mod tests {
         app.snip_all = true;
         let nodes = open_popover(&ctx, &mut app, &mut t);
         assert!(has(&nodes, crate::i18n::t("Import…")) && has(&nodes, crate::i18n::t("Export…")));
-        assert!(!has(&nodes, crate::i18n::t("Delete folder")) && !has(&nodes, crate::i18n::t("Folder name")));
+        assert!(
+            !has(&nodes, crate::i18n::t("Delete folder"))
+                && !has(&nodes, crate::i18n::t("Folder name"))
+        );
     }
 
     /// Spec §8.1, phase 5: the pop-over stays open while its shortcut is recorded (a click
@@ -1422,11 +2017,23 @@ mod tests {
         app.rec_alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
-        assert!(app.hotkeys_suspended, "global shortcuts are off while recording");
+        assert!(
+            app.hotkeys_suspended,
+            "global shortcuts are off while recording"
+        );
         // A click far outside stops the recording but leaves the pop-over open.
         t += 0.1;
-        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
-        assert!(super::popover_open(&ctx), "the click that stops recording doesn't close the pop-over");
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            pointer_click(egui::pos2(300.0, 560.0)),
+            draw,
+        );
+        assert!(
+            super::popover_open(&ctx),
+            "the click that stops recording doesn't close the pop-over"
+        );
         assert_eq!(app.recording, None);
         // Esc while recording (the recorder takes it) leaves it open too.
         app.recording = Some(RecKey::Folder(id));
@@ -1439,11 +2046,20 @@ mod tests {
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         t += 0.1;
-        frame(&ctx, &mut app, t, pointer_click(egui::pos2(300.0, 560.0)), draw);
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            pointer_click(egui::pos2(300.0, 560.0)),
+            draw,
+        );
         assert!(!super::popover_open(&ctx), "a click outside closes it");
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
-        assert!(!app.hotkeys_suspended, "global shortcuts are back once the recorder is gone");
+        assert!(
+            !app.hotkeys_suspended,
+            "global shortcuts are back once the recorder is gone"
+        );
     }
 
     /// The recorder in a closed pop-over isn't drawn: the recording stops, so keys are never
@@ -1483,15 +2099,43 @@ mod tests {
         frame(&ctx, &mut app, t, vec![click(named(&nodes, label))], draw);
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
-        assert_eq!(app.confirm_delete_folder, Some(f.id), "the first click asks");
-        assert!(app.store.lock().unwrap().folders.iter().any(|x| x.id == f.id), "and deletes nothing");
-        assert!(has(&nodes, crate::i18n::t("Delete this folder and its snippets? You can't undo this.")));
+        assert_eq!(
+            app.confirm_delete_folder,
+            Some(f.id),
+            "the first click asks"
+        );
+        assert!(
+            app.store
+                .lock()
+                .unwrap()
+                .folders
+                .iter()
+                .any(|x| x.id == f.id),
+            "and deletes nothing"
+        );
+        assert!(has(
+            &nodes,
+            crate::i18n::t("Delete this folder and its snippets? You can't undo this.")
+        ));
         // Cancel.
         t += 0.1;
-        frame(&ctx, &mut app, t, vec![click(named(&nodes, crate::i18n::t("Cancel")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            vec![click(named(&nodes, crate::i18n::t("Cancel")))],
+            draw,
+        );
         assert_eq!(app.confirm_delete_folder, None);
         assert!(super::popover_open(&ctx), "Cancel keeps the pop-over open");
-        assert!(app.store.lock().unwrap().folders.iter().any(|x| x.id == f.id));
+        assert!(
+            app.store
+                .lock()
+                .unwrap()
+                .folders
+                .iter()
+                .any(|x| x.id == f.id)
+        );
         // Ask again, then confirm with the question's own button (the lower "Delete folder").
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
@@ -1500,12 +2144,22 @@ mod tests {
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
         let buttons = all_named(&nodes, label);
-        assert_eq!(buttons.len(), 2, "the icon button and the question's confirm");
+        assert_eq!(
+            buttons.len(),
+            2,
+            "the icon button and the question's confirm"
+        );
         t += 0.1;
         frame(&ctx, &mut app, t, vec![click(buttons[1].0)], draw);
         let s = app.store.lock().unwrap();
-        assert!(!s.folders.iter().any(|x| x.id == f.id), "the folder is gone");
-        assert!(f.snippets.iter().all(|sn| s.snippet(sn.id).is_none()), "with its snippets");
+        assert!(
+            !s.folders.iter().any(|x| x.id == f.id),
+            "the folder is gone"
+        );
+        assert!(
+            f.snippets.iter().all(|sn| s.snippet(sn.id).is_none()),
+            "with its snippets"
+        );
         drop(s);
         assert!(!super::popover_open(&ctx), "and its pop-over closed");
     }
@@ -1519,7 +2173,12 @@ mod tests {
         let mut t = 1.0;
         let f = folder(&app);
         // The sample snippet with its own shortcut.
-        let sn = f.snippets.iter().find(|s| !s.hotkey.is_empty()).cloned().unwrap();
+        let sn = f
+            .snippets
+            .iter()
+            .find(|s| !s.hotkey.is_empty())
+            .cloned()
+            .unwrap();
         app.sel_snippet = Some(sn.id);
         let label = crate::i18n::t("Delete snippet");
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
@@ -1527,13 +2186,20 @@ mod tests {
         frame(&ctx, &mut app, t, vec![click(named(&nodes, label))], draw);
         t += 0.1;
         let nodes = frame(&ctx, &mut app, t, vec![], draw);
-        assert_eq!(app.confirm_delete_snippet, Some(sn.id), "the first click asks");
+        assert_eq!(
+            app.confirm_delete_snippet,
+            Some(sn.id),
+            "the first click asks"
+        );
         assert!(app.store.lock().unwrap().snippet(sn.id).is_some());
         let buttons = all_named(&nodes, label);
         assert_eq!(buttons.len(), 2);
         t += 0.1;
         frame(&ctx, &mut app, t, vec![click(buttons[1].0)], draw);
-        assert!(app.store.lock().unwrap().snippet(sn.id).is_none(), "the question's button deletes it");
+        assert!(
+            app.store.lock().unwrap().snippet(sn.id).is_none(),
+            "the question's button deletes it"
+        );
         assert!(app.undo.is_some(), "and Undo is offered");
         app.undo_delete(&ctx);
         let s = app.store.lock().unwrap();
@@ -1555,15 +2221,30 @@ mod tests {
             let n = &nodes.iter().find(|(i, _)| *i == id).unwrap().1;
             assert_eq!(n.role(), egui::accesskit::Role::ListItem);
         }
-        let with_text = f.snippets.iter().find(|s| s.image.is_none() && s.content.len() > 8).unwrap();
-        let word = with_text.content.split_whitespace().find(|w| w.len() > 4 && !with_text.title.contains(*w)).unwrap();
-        assert!(super::snippet_matches(with_text, word, crate::store::SearchMode::Mixed));
+        let with_text = f
+            .snippets
+            .iter()
+            .find(|s| s.image.is_none() && s.content.len() > 8)
+            .unwrap();
+        let word = with_text
+            .content
+            .split_whitespace()
+            .find(|w| w.len() > 4 && !with_text.title.contains(*w))
+            .unwrap();
+        assert!(super::snippet_matches(
+            with_text,
+            word,
+            crate::store::SearchMode::Mixed
+        ));
     }
 
     /// Export writes ClipCraft's JSON, which Import reads back; a folder's file name is safe.
     #[test]
     fn export_reads_back_and_names_are_safe() {
-        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/snippet-export"));
+        let dir = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/test-tmp/snippet-export"
+        ));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("one.json");
         let folders = crate::views::demo_store().folders;
@@ -1582,17 +2263,31 @@ mod tests {
     #[test]
     fn export_then_import_never_duplicates() {
         use crate::importer::{Imported, merge_folders};
-        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp/snippet-reimport"));
+        let dir = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/target/test-tmp/snippet-reimport"
+        ));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("replies.json");
         let mut store = crate::views::demo_store();
         let first = store.folders[0].clone();
-        assert!(!first.hotkey.is_empty(), "the sample folder has a shortcut to collide with");
+        assert!(
+            !first.hotkey.is_empty(),
+            "the sample folder has a shortcut to collide with"
+        );
         super::export_to(&path, &store, std::slice::from_ref(&first)).unwrap();
         let folders_before = store.folders.len();
         let snippets_before = store.folders[0].snippets.len();
         let shortcuts = |s: &crate::store::Store| {
-            let mut all: Vec<String> = s.folders.iter().flat_map(|f| std::iter::once(f.hotkey.clone()).chain(f.snippets.iter().map(|sn| sn.hotkey.clone()))).filter(|h| !h.is_empty()).collect();
+            let mut all: Vec<String> = s
+                .folders
+                .iter()
+                .flat_map(|f| {
+                    std::iter::once(f.hotkey.clone())
+                        .chain(f.snippets.iter().map(|sn| sn.hotkey.clone()))
+                })
+                .filter(|h| !h.is_empty())
+                .collect();
             let n = all.len();
             all.sort();
             all.dedup();
@@ -1602,7 +2297,15 @@ mod tests {
         // From the folder's own pop-over: merged into it, nothing new.
         let back = crate::importer::read_snippets_file(&path).unwrap();
         let r = merge_folders(&mut store, back, Some(first.id));
-        assert_eq!(r, Imported { new_folders: 0, snippets: 0, skipped: snippets_before, cleared_shortcuts: 0 });
+        assert_eq!(
+            r,
+            Imported {
+                new_folders: 0,
+                snippets: 0,
+                skipped: snippets_before,
+                cleared_shortcuts: 0
+            }
+        );
         assert_eq!(store.folders.len(), folders_before);
         assert_eq!(store.folders[0].snippets.len(), snippets_before);
 
@@ -1617,7 +2320,11 @@ mod tests {
         // Into another folder: the snippets are copied, but their shortcuts are not.
         let other = store.folders[1].id;
         let back = crate::importer::read_snippets_file(&path).unwrap();
-        let had_keys = back.folders[0].snippets.iter().filter(|sn| !sn.hotkey.is_empty()).count();
+        let had_keys = back.folders[0]
+            .snippets
+            .iter()
+            .filter(|sn| !sn.hotkey.is_empty())
+            .count();
         let r = merge_folders(&mut store, back, Some(other));
         assert_eq!(r.snippets, snippets_before);
         assert_eq!(r.cleared_shortcuts, had_keys);
@@ -1633,8 +2340,21 @@ mod tests {
         assert_eq!(r.cleared_shortcuts, had_keys + 1);
         let (n, distinct) = shortcuts(&store);
         assert_eq!(n, distinct);
-        let ids: std::collections::HashSet<u64> = store.folders.iter().flat_map(|f| std::iter::once(f.id).chain(f.snippets.iter().map(|s| s.id))).collect();
-        assert_eq!(ids.len(), store.folders.len() + store.folders.iter().map(|f| f.snippets.len()).sum::<usize>(), "fresh ids");
+        let ids: std::collections::HashSet<u64> = store
+            .folders
+            .iter()
+            .flat_map(|f| std::iter::once(f.id).chain(f.snippets.iter().map(|s| s.id)))
+            .collect();
+        assert_eq!(
+            ids.len(),
+            store.folders.len()
+                + store
+                    .folders
+                    .iter()
+                    .map(|f| f.snippets.len())
+                    .sum::<usize>(),
+            "fresh ids"
+        );
     }
 
     /// The message after an import, in both languages.
@@ -1643,24 +2363,94 @@ mod tests {
         use crate::i18n::{Language, set_language};
         use crate::importer::{Imported, imported_message};
         set_language(Language::English);
-        assert_eq!(imported_message(Imported { skipped: 3, ..Default::default() }, Some("Replies")), "Nothing new: those snippets are already here.");
-        assert_eq!(imported_message(Imported { snippets: 2, skipped: 1, ..Default::default() }, Some("Replies")), "Added to “Replies”: 2 snippets. 1 was already there and was skipped.");
-        assert_eq!(imported_message(Imported { new_folders: 1, snippets: 1, cleared_shortcuts: 2, ..Default::default() }, None), "Added 1 folder with 1 snippet. 2 shortcuts were already in use and were left empty.");
-        assert_eq!(imported_message(Imported { snippets: 4, ..Default::default() }, None), "Added 4 snippets.");
+        assert_eq!(
+            imported_message(
+                Imported {
+                    skipped: 3,
+                    ..Default::default()
+                },
+                Some("Replies")
+            ),
+            "Nothing new: those snippets are already here."
+        );
+        assert_eq!(
+            imported_message(
+                Imported {
+                    snippets: 2,
+                    skipped: 1,
+                    ..Default::default()
+                },
+                Some("Replies")
+            ),
+            "Added to “Replies”: 2 snippets. 1 was already there and was skipped."
+        );
+        assert_eq!(
+            imported_message(
+                Imported {
+                    new_folders: 1,
+                    snippets: 1,
+                    cleared_shortcuts: 2,
+                    ..Default::default()
+                },
+                None
+            ),
+            "Added 1 folder with 1 snippet. 2 shortcuts were already in use and were left empty."
+        );
+        assert_eq!(
+            imported_message(
+                Imported {
+                    snippets: 4,
+                    ..Default::default()
+                },
+                None
+            ),
+            "Added 4 snippets."
+        );
         set_language(Language::Portuguese);
-        assert_eq!(imported_message(Imported { snippets: 1, ..Default::default() }, Some("Respostas")), "Adicionado a “Respostas”: 1 snippet.");
+        assert_eq!(
+            imported_message(
+                Imported {
+                    snippets: 1,
+                    ..Default::default()
+                },
+                Some("Respostas")
+            ),
+            "Adicionado a “Respostas”: 1 snippet."
+        );
         set_language(Language::English);
     }
 
     /// The check-picture hooks open the right screen.
     #[test]
     fn hooks_open_their_screen() {
-        let var = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
-        assert_eq!(super::hook_tab(var(&[("CLIPCRAFT_OPEN_POPOVER", "folder")])), Some(Tab::Snippets));
-        assert_eq!(super::hook_tab(var(&[("CLIPCRAFT_CONFIRM", "delete-snippet")])), Some(Tab::Snippets));
-        assert_eq!(super::hook_tab(var(&[("CLIPCRAFT_CONFIRM", "delete-secret")])), Some(Tab::Secrets));
-        assert_eq!(super::hook_tab(var(&[("CLIPCRAFT_OPEN_DIALOG", "replace-value")])), Some(Tab::Secrets));
-        assert_eq!(super::hook_tab(var(&[("CLIPCRAFT_OPEN_DIALOG", "clear")])), None);
+        let var = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        assert_eq!(
+            super::hook_tab(var(&[("CLIPCRAFT_OPEN_POPOVER", "folder")])),
+            Some(Tab::Snippets)
+        );
+        assert_eq!(
+            super::hook_tab(var(&[("CLIPCRAFT_CONFIRM", "delete-snippet")])),
+            Some(Tab::Snippets)
+        );
+        assert_eq!(
+            super::hook_tab(var(&[("CLIPCRAFT_CONFIRM", "delete-secret")])),
+            Some(Tab::Secrets)
+        );
+        assert_eq!(
+            super::hook_tab(var(&[("CLIPCRAFT_OPEN_DIALOG", "replace-value")])),
+            Some(Tab::Secrets)
+        );
+        assert_eq!(
+            super::hook_tab(var(&[("CLIPCRAFT_OPEN_DIALOG", "clear")])),
+            None
+        );
         assert_eq!(super::hook_tab(var(&[])), None);
     }
 }

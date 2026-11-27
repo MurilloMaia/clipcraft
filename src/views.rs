@@ -12,7 +12,9 @@ impl ShelfApp {
     pub(crate) fn draw_undo(&mut self, ctx: &egui::Context) {
         use crate::theme::{self as th, Hint};
         let now = ctx.input(|i| i.time);
-        let Some(until) = self.undo.as_ref().map(|u| u.until) else { return };
+        let Some(until) = self.undo.as_ref().map(|u| u.until) else {
+            return;
+        };
         // Over, or the history was cleared since (by hand, periodically or by a reset).
         if !self.undo_open(ctx) {
             self.undo = None;
@@ -30,7 +32,10 @@ impl ShelfApp {
         egui::Area::new(egui::Id::unique("undo-toast"))
             // The bottom centre of the list column, like every toast (spec §4.13).
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(crate::toast::toast_anchor(column, ctx.content_rect().bottom()))
+            .fixed_pos(crate::toast::toast_anchor(
+                column,
+                ctx.content_rect().bottom(),
+            ))
             .constrain(false)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -39,15 +44,28 @@ impl ShelfApp {
                 crate::widgets::toast_frame(&pal).show(ui, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        let (icon, color) = crate::widgets::toast_icon(&pal, crate::widgets::ToastLook::Deleted);
+                        let (icon, color) =
+                            crate::widgets::toast_icon(&pal, crate::widgets::ToastLook::Deleted);
                         crate::widgets::toast_leading_icon(ui, icon, color);
                         crate::widgets::toast_text(ui, crate::i18n::t("Deleted"), None);
-                        if crate::widgets::text_button(ui, "Undo", Some(&th::sc("⌘", "Z"))).hint("⌘", "Z").clicked() {
+                        if crate::widgets::text_button(ui, "Undo", Some(&th::sc("⌘", "Z")))
+                            .hint("⌘", "Z")
+                            .clicked()
+                        {
                             undo = true;
                         }
                         // How long "Undo" is still offered.
-                        let (r, _) = ui.allocate_exact_size(vec2(16.0, th::tok::CONTROL_H), Sense::hover());
-                        th::ring(ui.painter(), r.center(), 6.0, left / crate::undo::UNDO_SECS as f32, pal.border_subtle, pal.text_tertiary, 1.5);
+                        let (r, _) =
+                            ui.allocate_exact_size(vec2(16.0, th::tok::CONTROL_H), Sense::hover());
+                        th::ring(
+                            ui.painter(),
+                            r.center(),
+                            6.0,
+                            left / crate::undo::UNDO_SECS as f32,
+                            pal.border_subtle,
+                            pal.text_tertiary,
+                            1.5,
+                        );
                     });
                 });
             });
@@ -97,7 +115,8 @@ pub enum ClearChoice {
 }
 
 /// The texts of "Clear history?"'s buttons: (cancel, confirm, the third at the far left).
-pub const CLEAR_BUTTONS: (&str, &str, &str) = ("Cancel", "Keep pinned, clear the rest", "Clear everything");
+pub const CLEAR_BUTTONS: (&str, &str, &str) =
+    ("Cancel", "Keep pinned, clear the rest", "Clear everything");
 
 /// The width of "Clear history?": 480 (its three buttons need more than a confirm's 400 in both
 /// languages, `07-01` and `07-11`), wider only if the buttons need it.
@@ -109,13 +128,26 @@ pub fn clear_dialog_width(ui: &egui::Ui) -> f32 {
 
 /// The inside of "Clear history?": title, what it does, the warning, and the buttons. Returns
 /// what was pressed.
-pub fn clear_dialog_body(ui: &mut egui::Ui, wipes_clipboard: bool, modal_id: egui::Id) -> Option<ClearChoice> {
+pub fn clear_dialog_body(
+    ui: &mut egui::Ui,
+    wipes_clipboard: bool,
+    modal_id: egui::Id,
+) -> Option<ClearChoice> {
     use crate::theme::{Step, Weight};
     let pal = crate::theme::pal(ui.ctx());
     ui.set_width(clear_dialog_width(ui) - 40.0);
     ui.spacing_mut().item_spacing.y = 12.0;
     crate::theme::dialog_title(ui, crate::i18n::t("Clear history?"));
-    ui.add(egui::Label::new(RichText::new(crate::i18n::t("This removes what you copied. Pinned items can stay.")).font(crate::theme::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(crate::i18n::t(
+                "This removes what you copied. Pinned items can stay.",
+            ))
+            .font(crate::theme::font_at(ui.ctx(), Step::Body, Weight::Regular))
+            .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
     let warning = if wipes_clipboard {
         crate::i18n::t("This can't be undone. What is on the system clipboard now is cleared too.")
     } else {
@@ -123,7 +155,13 @@ pub fn clear_dialog_body(ui: &mut egui::Ui, wipes_clipboard: bool, modal_id: egu
     };
     crate::widgets::status(ui, crate::widgets::StatusKind::Danger, warning);
     let (cancel, confirm, extra) = CLEAR_BUTTONS;
-    let b = crate::widgets::dialog_buttons(ui, cancel, confirm, crate::widgets::Kind::DangerFill, Some((extra, crate::widgets::Kind::Danger)));
+    let b = crate::widgets::dialog_buttons(
+        ui,
+        cancel,
+        confirm,
+        crate::widgets::Kind::DangerFill,
+        Some((extra, crate::widgets::Kind::Danger)),
+    );
     let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
     focus_once(ui, modal_id, &cancel);
     if cancel.clicked() {
@@ -167,8 +205,22 @@ pub fn reveal_ring(ui: &mut egui::Ui, shown_at: f64) {
     let secs = left.ceil() as u64;
     let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
     let track = pal.border_subtle;
-    crate::theme::ring(ui.painter(), r.center(), 9.0, (left / REVEAL_SECS) as f32, track, pal.temporary, 2.0);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, secs.to_string(), egui::FontId::proportional(11.0), pal.temporary);
+    crate::theme::ring(
+        ui.painter(),
+        r.center(),
+        9.0,
+        (left / REVEAL_SECS) as f32,
+        track,
+        pal.temporary,
+        2.0,
+    );
+    ui.painter().text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        secs.to_string(),
+        egui::FontId::proportional(11.0),
+        pal.temporary,
+    );
     resp.on_hover_text(crate::i18n::tf("Hidden again in {} s", &[&secs]));
 }
 
@@ -181,13 +233,21 @@ pub fn hotkey_keys(hotkey: &str) -> Vec<String> {
     if cfg!(target_os = "macos") {
         const MODS: [char; 4] = ['⌘', '⌃', '⌥', '⇧'];
         let key: String = pretty.chars().skip_while(|c| MODS.contains(c)).collect();
-        let mut out: Vec<String> = pretty.chars().take_while(|c| MODS.contains(c)).map(|c| c.to_string()).collect();
+        let mut out: Vec<String> = pretty
+            .chars()
+            .take_while(|c| MODS.contains(c))
+            .map(|c| c.to_string())
+            .collect();
         if !key.is_empty() {
             out.push(key);
         }
         out
     } else {
-        pretty.split('+').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect()
+        pretty
+            .split('+')
+            .filter(|s| !s.is_empty())
+            .map(std::string::ToString::to_string)
+            .collect()
     }
 }
 
@@ -214,31 +274,58 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
 pub fn paste_permission_row(ui: &mut egui::Ui) {
     use crate::widgets::{Kind, StatusKind, button, button_icon, status};
     if platform::can_paste() {
-        status(ui, StatusKind::Success, crate::i18n::t("Allowed to paste into other apps"));
+        status(
+            ui,
+            StatusKind::Success,
+            crate::i18n::t("Allowed to paste into other apps"),
+        );
         return;
     }
     let who = platform::permission_app_name();
     let msg = if who == "ClipCraft" {
         crate::i18n::t("Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.").to_string()
     } else {
-        crate::i18n::tf("Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.", &[&who, &who])
+        crate::i18n::tf(
+            "Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.",
+            &[&who, &who],
+        )
     };
     let pal = crate::theme::pal(ui.ctx());
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.add(egui::Label::new(RichText::new(msg).font(crate::theme::font_at(ui.ctx(), crate::theme::Step::Label, crate::theme::Weight::Regular)).color(pal.text_primary)).wrap());
+        ui.add(
+            egui::Label::new(
+                RichText::new(msg)
+                    .font(crate::theme::font_at(
+                        ui.ctx(),
+                        crate::theme::Step::Label,
+                        crate::theme::Weight::Regular,
+                    ))
+                    .color(pal.text_primary),
+            )
+            .wrap(),
+        );
         paste_permission_hints(ui, &who);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             if button(ui, Kind::Secondary, "Ask for permission").clicked() {
                 platform::ask_paste_permission();
             }
-            if button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::External), "Open Accessibility settings").clicked() && !platform::open_paste_permission_settings() {
+            if button_icon(
+                ui,
+                Kind::Secondary,
+                Some(crate::icons::Icon::External),
+                "Open Accessibility settings",
+            )
+            .clicked()
+                && !platform::open_paste_permission_settings()
+            {
                 crate::toast::queue_error(ui.ctx(), crate::toast::settings_open_failed());
             }
         });
     });
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs(2));
 }
 
 /// The small print under "Not allowed to paste yet": restart after switching it on, and what
@@ -246,14 +333,32 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
 /// app that it no longer matches to this one, so the old entry has to go first.
 pub fn paste_permission_hints(ui: &mut egui::Ui, who: &str) {
     let pal = crate::theme::pal(ui.ctx());
-    let font = crate::theme::font_at(ui.ctx(), crate::theme::Step::Label, crate::theme::Weight::Regular);
-    ui.add(egui::Label::new(RichText::new(crate::i18n::t("After switching it on, quit ClipCraft and open it again.")).font(font.clone()).color(pal.text_secondary)).wrap());
+    let font = crate::theme::font_at(
+        ui.ctx(),
+        crate::theme::Step::Label,
+        crate::theme::Weight::Regular,
+    );
+    ui.add(
+        egui::Label::new(
+            RichText::new(crate::i18n::t(
+                "After switching it on, quit ClipCraft and open it again.",
+            ))
+            .font(font.clone())
+            .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
     if who == "ClipCraft" {
         ui.add(egui::Label::new(RichText::new(crate::i18n::t("If it's already on, remove ClipCraft from the list with −, then press Ask for permission again.")).font(font).color(pal.text_secondary)).wrap());
     }
 }
 
-pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+pub fn clip_title(
+    c: &Clip,
+    st: &store::Settings,
+    revealed: bool,
+    names: &std::collections::HashMap<u64, String>,
+) -> String {
     title_up_to(c, st, revealed, names, st.title_length.max(10))
 }
 
@@ -261,28 +366,53 @@ pub fn clip_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::c
 /// (Long lines are capped, so a huge copy is never laid out whole.)
 /// What a screen reader says for a History or pop-up row (#41): its title, or "Hidden item"
 /// while a hidden item is masked (not even its masked form), and a secret's name only.
-pub fn spoken_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+pub fn spoken_title(
+    c: &Clip,
+    st: &store::Settings,
+    revealed: bool,
+    names: &std::collections::HashMap<u64, String>,
+) -> String {
     if c.sensitive.is_some() && st.mask_sensitive && !revealed {
         return crate::i18n::t("Hidden item").to_string();
     }
     list_title(c, st, revealed, names)
 }
 
-pub fn list_title(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>) -> String {
+pub fn list_title(
+    c: &Clip,
+    st: &store::Settings,
+    revealed: bool,
+    names: &std::collections::HashMap<u64, String>,
+) -> String {
     title_up_to(c, st, revealed, names, 400)
 }
 
-fn title_up_to(c: &Clip, st: &store::Settings, revealed: bool, names: &std::collections::HashMap<u64, String>, n: usize) -> String {
+fn title_up_to(
+    c: &Clip,
+    st: &store::Settings,
+    revealed: bool,
+    names: &std::collections::HashMap<u64, String>,
+    n: usize,
+) -> String {
     match &c.data {
         ClipData::Image { .. } => c.display_name().unwrap_or_default(),
-        ClipData::Secret { secret_id } => names.get(secret_id).cloned().unwrap_or_else(|| "Secret".into()),
+        ClipData::Secret { secret_id } => names
+            .get(secret_id)
+            .cloned()
+            .unwrap_or_else(|| "Secret".into()),
         ClipData::Text(t) => {
-            if let Some(k) = c.sensitive {
-                if st.mask_sensitive && !revealed {
-                    return format!("{} — {}", k.label(), store::mask(t, k));
-                }
+            if let Some(k) = c.sensitive
+                && st.mask_sensitive
+                && !revealed
+            {
+                return format!("{} — {}", k.label(), store::mask(t, k));
             }
-            let line = t.trim().lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+            let line = t
+                .trim()
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .unwrap_or("");
             let mut out: String = line.chars().take(n).collect();
             if line.chars().count() > n || t.trim().lines().count() > 1 {
                 out.push('…');
@@ -331,9 +461,20 @@ pub fn short_dur(s: u64) -> String {
 /// A part that folds away under a section header with a chevron (#36), in place of egui's
 /// own collapsing header: the Slate disclosure (`widgets::disclosure_header`, 32 high, Space /
 /// Enter toggles it). The open state is kept under `id_salt`; the text goes through `t`.
-pub fn fold_section<R>(ui: &mut egui::Ui, id_salt: &str, text: &str, count: Option<usize>, default_open: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+pub fn fold_section<R>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    text: &str,
+    count: Option<usize>,
+    default_open: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
     let id = ui.make_persistent_id(id_salt);
-    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        default_open,
+    );
     let openness = state.openness(ui.ctx());
     let text = crate::i18n::t(text);
     let label = match count {
@@ -359,7 +500,6 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
     parts.join(" · ")
 }
 
-
 /// The quiet "a new version is out" dot (#74), on the Settings tab and beside About: the 6-point
 /// `accent_fill` dot (`widgets::update_dot`), ringed in the bar's colour so it stays a separate
 /// dot on the tab's pill.
@@ -370,7 +510,11 @@ pub(crate) fn update_dot_at(p: &egui::Painter, center: egui::Pos2, pal: &crate::
 
 pub fn window_icon() -> egui::IconData {
     let n = 64;
-    egui::IconData { rgba: crate::app_icon::rgba(n), width: n, height: n }
+    egui::IconData {
+        rgba: crate::app_icon::rgba(n),
+        width: n,
+        height: n,
+    }
 }
 
 /// Nothing at all (no history, snippets or secrets), for pictures of the empty states.
@@ -386,16 +530,25 @@ pub fn demo_store() -> Store {
     s.settings.theme = ThemeChoice::Dark;
     let now = now_secs();
     let texts = [
-        ("Meeting notes: move the launch review to Thursday 3pm and invite the design team.", 30),
+        (
+            "Meeting notes: move the launch review to Thursday 3pm and invite the design team.",
+            30,
+        ),
         ("https://example.com/docs/getting-started", 95),
         ("4111 1111 1111 1111", 12),
-        ("git commit -m \"Fix toolbar spacing on small screens\"", 400),
+        (
+            "git commit -m \"Fix toolbar spacing on small screens\"",
+            400,
+        ),
         ("221B Example Street\nSpringfield 01234", 1800),
         ("Tr0ub4dor&3x!", 8),
         ("The quick brown fox jumps over the lazy dog.", 4000),
         ("SELECT name, email FROM users WHERE active = 1;", 7200),
         ("Order #48213 — tracking 1Z999AA10123456784", 86_400),
-        ("Thanks for the update! Let's sync tomorrow morning.", 90_000),
+        (
+            "Thanks for the update! Let's sync tomorrow morning.",
+            90_000,
+        ),
         ("#4078FF", 100_000),
         ("cargo build --release", 120_000),
         ("Remember to water the plants", 200_000),
@@ -412,7 +565,12 @@ pub fn demo_store() -> Store {
         for x in 0..w {
             let fx = x as f32 / w as f32;
             let fy = y as f32 / h as f32;
-            rgba.extend_from_slice(&[(60.0 + 180.0 * fx) as u8, (90.0 + 100.0 * fy) as u8, (220.0 - 120.0 * fx) as u8, 255]);
+            rgba.extend_from_slice(&[
+                (60.0 + 180.0 * fx) as u8,
+                (90.0 + 100.0 * fy) as u8,
+                (220.0 - 120.0 * fx) as u8,
+                255,
+            ]);
         }
     }
     let hsh = hash_image(w, h, &rgba);
@@ -422,10 +580,14 @@ pub fn demo_store() -> Store {
     }
     let img = s.clips.remove(0);
     s.clips.insert(2, img);
-    if let Some(c) = s.clips.iter_mut().find(|c| c.text().is_some_and(|t| t.starts_with("Order"))) {
+    if let Some(c) = s
+        .clips
+        .iter_mut()
+        .find(|c| c.text().is_some_and(|t| t.starts_with("Order")))
+    {
         c.pinned = true;
     }
-    for c in s.clips.iter_mut() {
+    for c in &mut s.clips {
         if let Some(e) = c.expires_at.as_mut() {
             *e = now + 42;
         }
@@ -434,12 +596,20 @@ pub fn demo_store() -> Store {
     let apps = [
         ("Notes", "com.apple.Notes", "/System/Applications/Notes.app"),
         ("Safari", "com.apple.Safari", "/Applications/Safari.app"),
-        ("Terminal", "com.apple.Terminal", "/System/Applications/Utilities/Terminal.app"),
+        (
+            "Terminal",
+            "com.apple.Terminal",
+            "/System/Applications/Utilities/Terminal.app",
+        ),
     ];
     for (i, c) in s.clips.iter_mut().enumerate() {
         let (name, id, path) = apps[i % apps.len()];
         if c.secret_id().is_none() {
-            c.source = Some(store::AppRef { name: name.into(), id: id.into(), path: path.into() });
+            c.source = Some(store::AppRef {
+                name: name.into(),
+                id: id.into(),
+                path: path.into(),
+            });
             c.copies = 1 + (i as u32 * 3) % 5;
             c.first_copied = c.created.saturating_sub(3600 * (i as u64 + 1));
         }
@@ -456,11 +626,20 @@ pub fn demo_store() -> Store {
     if let Some(pic) = s.clips.iter().find(|c| c.is_image()).map(|c| c.id) {
         s.add_snippet_from_clip(pic, folder);
     }
-    for (name, value) in [("Wi-Fi at home", "sample-wifi-pass"), ("Bank card", "4000 0000 0000 0002"), ("GitHub token", "ghp_sampleSAMPLEsample0000")] {
+    for (name, value) in [
+        ("Wi-Fi at home", "sample-wifi-pass"),
+        ("Bank card", "4000 0000 0000 0002"),
+        ("GitHub token", "ghp_sampleSAMPLEsample0000"),
+    ] {
         let _ = s.add_secret(name, value);
     }
     // Show one secret in the history, by name with its padlock.
-    if let Some(id) = s.secrets.iter().find(|x| x.name == "GitHub token").map(|x| x.id) {
+    if let Some(id) = s
+        .secrets
+        .iter()
+        .find(|x| x.name == "GitHub token")
+        .map(|x| x.id)
+    {
         s.add_secret_ref(id);
         let c = s.clips.remove(0);
         let mut c = c;
@@ -475,11 +654,15 @@ pub fn demo_store() -> Store {
         let mut c = s.clips.remove(0);
         c.created = now - 150;
         c.lang = Some(crate::code::Lang::Python);
-        c.source = Some(store::AppRef { name: "Terminal".into(), id: "com.apple.Terminal".into(), path: "/System/Applications/Utilities/Terminal.app".into() });
+        c.source = Some(store::AppRef {
+            name: "Terminal".into(),
+            id: "com.apple.Terminal".into(),
+            path: "/System/Applications/Utilities/Terminal.app".into(),
+        });
         let at = 3.min(s.clips.len());
         s.clips.insert(at, c);
     }
-    for c in s.clips.iter_mut() {
+    for c in &mut s.clips {
         if let Some(t) = c.text() {
             if t.starts_with("SELECT") {
                 c.lang = Some(crate::code::Lang::Sql);
@@ -495,18 +678,38 @@ pub fn demo_store() -> Store {
         sn.description = "Starting settings file for a new project. Change the name and the tags before using it.".into();
     }
     // The status bar's "Last copy" line, as just after copying in Notes.
-    s.last_copy = store::LastCopy { app: Some("Notes".into()), saved: true, reason: "", at: now };
+    s.last_copy = store::LastCopy {
+        app: Some("Notes".into()),
+        saved: true,
+        reason: "",
+        at: now,
+    };
     s
 }
 
 /// Make the sample history `n` items longer, with older plain-text items at the end (for check
 /// pictures of a long History, CLIPCRAFT_DEMO_ITEMS=10000). Never saved anywhere.
 pub fn add_demo_items(s: &mut Store, n: usize) {
-    let Some(template) = s.clips.iter().find(|c| c.text().is_some() && c.sensitive.is_none()).cloned() else { return };
-    let oldest = s.clips.iter().map(|c| c.created).min().unwrap_or_else(now_secs);
+    let Some(template) = s
+        .clips
+        .iter()
+        .find(|c| c.text().is_some() && c.sensitive.is_none())
+        .cloned()
+    else {
+        return;
+    };
+    let oldest = s
+        .clips
+        .iter()
+        .map(|c| c.created)
+        .min()
+        .unwrap_or_else(now_secs);
     s.clips.reserve(n);
     for i in 0..n {
-        let text = format!("Sample item {} of {n}: a line of text copied earlier", i + 1);
+        let text = format!(
+            "Sample item {} of {n}: a line of text copied earlier",
+            i + 1
+        );
         let mut c = template.clone();
         c.id = s.next_id;
         s.next_id += 1;
@@ -557,9 +760,15 @@ mod tests {
         let find = |p: &dyn Fn(&crate::store::Clip) -> bool| s.clips.iter().find(|c| p(c)).unwrap();
         let card = find(&|c| c.sensitive.is_some());
         assert_eq!(super::spoken_title(card, &st, false, &names), "Hidden item");
-        assert_eq!(super::spoken_title(card, &st, true, &names), "4111 1111 1111 1111");
+        assert_eq!(
+            super::spoken_title(card, &st, true, &names),
+            "4111 1111 1111 1111"
+        );
         let note = find(&|c| c.text().is_some_and(|t| t.starts_with("Meeting")));
-        assert_eq!(super::spoken_title(note, &st, false, &names), "Meeting notes…");
+        assert_eq!(
+            super::spoken_title(note, &st, false, &names),
+            "Meeting notes…"
+        );
         let secret = find(&|c| c.secret_id().is_some());
         assert_eq!(super::spoken_title(secret, &st, false, &names), "Bank card");
     }
@@ -581,7 +790,10 @@ mod tests {
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
         assert_eq!(named(&nodes, "Pinned").role, Role::Heading);
         let fold = named(&nodes, "Details");
-        assert_eq!((fold.role, fold.toggled), (Role::DisclosureTriangle, Some(Toggled::True)));
+        assert_eq!(
+            (fold.role, fold.toggled),
+            (Role::DisclosureTriangle, Some(Toggled::True))
+        );
     }
 
     /// #39: the time beside a temporary item's ring, up to the hour the setting allows.
@@ -641,22 +853,39 @@ mod tests {
 
     /// One frame of "Clear history?" as `clear_dialog` draws it. Returns what was pressed and
     /// the name of the button that has the keyboard focus.
-    fn clear_frame(ctx: &egui::Context, input: egui::RawInput) -> (Option<super::ClearChoice>, Option<String>) {
+    fn clear_frame(
+        ctx: &egui::Context,
+        input: egui::RawInput,
+    ) -> (Option<super::ClearChoice>, Option<String>) {
         let id = egui::Id::unique("test-clear-dialog");
         let mut choice = None;
         let mut out = ctx.run_ui(input, |ui| {
-            egui::Modal::new(id).show(ui.ctx(), |ui| choice = super::clear_dialog_body(ui, true, id));
+            egui::Modal::new(id).show(ui.ctx(), |ui| {
+                choice = super::clear_dialog_body(ui, true, id);
+            });
         });
         out.textures_delta.clear();
         let focused = out.platform_output.accesskit_update.take().and_then(|u| {
             let focus = u.focus;
-            u.nodes.into_iter().find(|(nid, _)| *nid == focus).and_then(|(_, n)| n.label().map(str::to_string))
+            u.nodes
+                .into_iter()
+                .find(|(nid, _)| *nid == focus)
+                .and_then(|(_, n)| n.label().map(str::to_string))
         });
         (choice, focused)
     }
 
     fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::RawInput {
-        egui::RawInput { events: vec![egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() }
+        egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        }
     }
 
     /// Cancel is the safe default: Enter presses it, and nothing else, whichever side of the
@@ -670,7 +899,11 @@ mod tests {
         assert_eq!(choice, None);
         assert_eq!(focused.as_deref(), Some("Cancel"));
         let (choice, _) = clear_frame(&ctx, key(egui::Key::Enter, egui::Modifiers::NONE));
-        assert_eq!(choice, Some(super::ClearChoice::Cancel), "Enter presses only Cancel");
+        assert_eq!(
+            choice,
+            Some(super::ClearChoice::Cancel),
+            "Enter presses only Cancel"
+        );
     }
 
     /// Tab from the focused Cancel goes to "Keep pinned, clear the rest", then "Clear everything",
@@ -681,7 +914,10 @@ mod tests {
         crate::i18n::set_language(crate::i18n::Language::English);
         let ctx = crate::theme::a11y_check::context();
         clear_frame(&ctx, egui::RawInput::default());
-        assert_eq!(clear_frame(&ctx, egui::RawInput::default()).1.as_deref(), Some("Cancel"));
+        assert_eq!(
+            clear_frame(&ctx, egui::RawInput::default()).1.as_deref(),
+            Some("Cancel")
+        );
         let mut order = Vec::new();
         for _ in 0..3 {
             clear_frame(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE));
@@ -689,9 +925,16 @@ mod tests {
             assert_eq!(choice, None, "Tab presses nothing");
             order.push(focused.unwrap_or_default());
         }
-        assert_eq!(order, ["Keep pinned, clear the rest", "Clear everything", "Cancel"]);
+        assert_eq!(
+            order,
+            ["Keep pinned, clear the rest", "Clear everything", "Cancel"]
+        );
         clear_frame(&ctx, key(egui::Key::Tab, egui::Modifiers::SHIFT));
-        assert_eq!(clear_frame(&ctx, egui::RawInput::default()).1.as_deref(), Some("Clear everything"), "Shift-Tab from Cancel reaches it last of all, not first");
+        assert_eq!(
+            clear_frame(&ctx, egui::RawInput::default()).1.as_deref(),
+            Some("Clear everything"),
+            "Shift-Tab from Cancel reaches it last of all, not first"
+        );
     }
 
     /// P5's two-button dialogs ("Replace value", "Save new value") and in-place confirms ("Delete
@@ -700,16 +943,23 @@ mod tests {
     #[test]
     fn two_button_dialogs_tab_cancel_then_confirm() {
         crate::i18n::set_language(crate::i18n::Language::English);
-        let focused_after = |ctx: &egui::Context, input: egui::RawInput, draw: &mut dyn FnMut(&mut egui::Ui)| {
-            let mut out = ctx.run_ui(input, |ui| draw(ui));
-            out.textures_delta.clear();
-            out.platform_output.accesskit_update.take().and_then(|u| {
-                let focus = u.focus;
-                u.nodes.into_iter().find(|(nid, _)| *nid == focus).and_then(|(_, n)| n.label().map(str::to_string))
-            })
-        };
+        let focused_after =
+            |ctx: &egui::Context, input: egui::RawInput, draw: &mut dyn FnMut(&mut egui::Ui)| {
+                let mut out = ctx.run_ui(input, |ui| draw(ui));
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.take().and_then(|u| {
+                    let focus = u.focus;
+                    u.nodes
+                        .into_iter()
+                        .find(|(nid, _)| *nid == focus)
+                        .and_then(|(_, n)| n.label().map(str::to_string))
+                })
+            };
         // A modal like "Replace the value saved in …?".
-        for (confirm, kind) in [("Replace value", crate::widgets::Kind::DangerFill), ("Save new value", crate::widgets::Kind::Primary)] {
+        for (confirm, kind) in [
+            ("Replace value", crate::widgets::Kind::DangerFill),
+            ("Save new value", crate::widgets::Kind::Primary),
+        ] {
             let ctx = crate::theme::a11y_check::context();
             let id = egui::Id::unique(("test-two-button", confirm));
             let mut pressed = None;
@@ -725,24 +975,50 @@ mod tests {
                 });
             };
             focused_after(&ctx, egui::RawInput::default(), &mut draw);
-            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"));
+            assert_eq!(
+                focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(),
+                Some("Cancel")
+            );
             focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
-            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some(confirm), "Tab from Cancel");
+            assert_eq!(
+                focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(),
+                Some(confirm),
+                "Tab from Cancel"
+            );
             focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
-            assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"), "and round again");
-            focused_after(&ctx, key(egui::Key::Enter, egui::Modifiers::NONE), &mut draw);
+            assert_eq!(
+                focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(),
+                Some("Cancel"),
+                "and round again"
+            );
+            focused_after(
+                &ctx,
+                key(egui::Key::Enter, egui::Modifiers::NONE),
+                &mut draw,
+            );
             assert_eq!(pressed, Some("Cancel"), "Enter presses Cancel only");
         }
         // The in-place confirm of the Snippets and Secrets screens.
         let ctx = crate::theme::a11y_check::context();
         let id = egui::Id::unique("test-in-place");
         let mut draw = |ui: &mut egui::Ui| {
-            let _ = crate::snippets_ui::confirm_in_place(ui, id, "Delete this secret? You can't undo this.", "Delete secret");
+            let _ = crate::snippets_ui::confirm_in_place(
+                ui,
+                id,
+                "Delete this secret? You can't undo this.",
+                "Delete secret",
+            );
         };
         focused_after(&ctx, egui::RawInput::default(), &mut draw);
-        assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Cancel"));
+        assert_eq!(
+            focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(),
+            Some("Cancel")
+        );
         focused_after(&ctx, key(egui::Key::Tab, egui::Modifiers::NONE), &mut draw);
-        assert_eq!(focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(), Some("Delete secret"));
+        assert_eq!(
+            focused_after(&ctx, egui::RawInput::default(), &mut draw).as_deref(),
+            Some("Delete secret")
+        );
     }
 
     /// Spec §7.4 `dialog_buttons_fit`: "Clear history?"'s three buttons fit its row in English
@@ -758,12 +1034,22 @@ mod tests {
             let mut got = (0.0, 0.0);
             let mut out = ctx.run_ui(Default::default(), |ui| {
                 let (c, f, e) = super::CLEAR_BUTTONS;
-                got = (crate::widgets::dialog_buttons_width(ui, c, f, Some(e)), super::clear_dialog_width(ui));
+                got = (
+                    crate::widgets::dialog_buttons_width(ui, c, f, Some(e)),
+                    super::clear_dialog_width(ui),
+                );
             });
             out.textures_delta.clear();
             let (buttons, width) = got;
-            assert_eq!(width, crate::theme::tok::DIALOG_W_FORM, "{lang:?}: the dialog keeps its 480 points");
-            assert!(buttons <= width - 40.0, "{lang:?}: {buttons} points of buttons in {width}");
+            assert_eq!(
+                width,
+                crate::theme::tok::DIALOG_W_FORM,
+                "{lang:?}: the dialog keeps its 480 points"
+            );
+            assert!(
+                buttons <= width - 40.0,
+                "{lang:?}: {buttons} points of buttons in {width}"
+            );
         }
         set_language(Language::English);
     }
@@ -780,7 +1066,10 @@ mod tests {
                 let top = ui.cursor().top();
                 out.1 = super::fold_section(ui, "closed", "Code", None, false, |_| 1);
                 out.2 = super::fold_section(ui, "open", "Details", None, true, |_| 2);
-                out.3 = egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), egui::vec2(ui.available_width(), crate::theme::tok::SECTION_HEADER_H));
+                out.3 = egui::Rect::from_min_size(
+                    egui::pos2(ui.max_rect().left(), top),
+                    egui::vec2(ui.available_width(), crate::theme::tok::SECTION_HEADER_H),
+                );
             });
             full.textures_delta.clear();
             out
@@ -791,12 +1080,34 @@ mod tests {
         assert_eq!(open, Some(2));
         // A click on the closed part's header opens it.
         let at = header.center();
-        let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        run(&ctx, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() });
-        run(&ctx, egui::RawInput { events: vec![click(true)], ..Default::default() });
-        run(&ctx, egui::RawInput { events: vec![click(false)], ..Default::default() });
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(
+            &ctx,
+            egui::RawInput {
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            },
+        );
+        run(
+            &ctx,
+            egui::RawInput {
+                events: vec![click(true)],
+                ..Default::default()
+            },
+        );
+        run(
+            &ctx,
+            egui::RawInput {
+                events: vec![click(false)],
+                ..Default::default()
+            },
+        );
         let (_, closed, _, _) = run(&ctx, egui::RawInput::default());
         assert_eq!(closed, Some(1));
     }
-
 }

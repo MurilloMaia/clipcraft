@@ -130,7 +130,17 @@ const RAW_METHODS: &[&str] = &[
 ];
 
 /// The app's own functions that show their text as given (callers pass `t(…)`).
-const RAW_FREE: &[&str] = &["empty_state", "step", "status", "nav_item", "badge", "queue_error", "section_heading", "toast_text", "shortcut_badge"];
+const RAW_FREE: &[&str] = &[
+    "empty_state",
+    "step",
+    "status",
+    "nav_item",
+    "badge",
+    "queue_error",
+    "section_heading",
+    "toast_text",
+    "shortcut_badge",
+];
 
 /// `Type::new("…")` for these egui types shows the text as given too.
 const RAW_NEW: &[&str] = &["RichText", "Label", "Button", "Checkbox", "SelectableLabel"];
@@ -141,7 +151,10 @@ fn starts_string(b: &[char], i: usize) -> bool {
     match b[i] {
         '"' => true,
         // r"…" or r#"…"#, but not the end of a name like `bar"`.
-        'r' => matches!(b.get(i + 1), Some('"') | Some('#')) && !(i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_')),
+        'r' => {
+            matches!(b.get(i + 1), Some('"' | '#'))
+                && !(i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_'))
+        }
         _ => false,
     }
 }
@@ -249,7 +262,11 @@ fn code_only(src: &str) -> String {
 /// The value of a string literal as written in the source.
 fn unescape(lit: &str) -> String {
     if let Some(raw) = lit.strip_prefix('r') {
-        return raw.trim_matches('#').trim_start_matches('"').trim_end_matches('"').to_string();
+        return raw
+            .trim_matches('#')
+            .trim_start_matches('"')
+            .trim_end_matches('"')
+            .to_string();
     }
     let inner = &lit[1..lit.len() - 1];
     let mut out = String::new();
@@ -298,7 +315,9 @@ fn direct_literals(b: &[char], open: usize) -> Vec<String> {
                 // An array or a tuple, unless a name, `!` or `)` comes right before (a call,
                 // a macro, indexing).
                 let prev = b[..i].iter().rev().find(|c| !c.is_whitespace());
-                stack.push(!prev.is_some_and(|&p| p.is_alphanumeric() || matches!(p, '_' | '!' | ')' | ']' | '>')));
+                stack.push(!prev.is_some_and(|&p| {
+                    p.is_alphanumeric() || matches!(p, '_' | '!' | ')' | ']' | '>')
+                }));
             }
             // A block counts only when it is just a literal: `if mac { "⌘ Command" } else { "Win" }`.
             '{' => {
@@ -346,11 +365,20 @@ fn has_letters(s: &str) -> bool {
 /// language names (`t("Match system")`) are interface text.
 fn every_source() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .collect();
     files.sort();
     files
         .into_iter()
-        .map(|path| (path.file_name().unwrap().to_string_lossy().to_string(), path))
+        .map(|path| {
+            (
+                path.file_name().unwrap().to_string_lossy().to_string(),
+                path,
+            )
+        })
         .filter(|(name, _)| !matches!(name.as_str(), "i18n_pt.rs" | "i18n_check.rs"))
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()
@@ -358,12 +386,20 @@ fn every_source() -> Vec<(String, String)> {
 
 /// (file, line, text, why) for every visible text that would stay in English.
 fn untranslated() -> Vec<(String, usize, String, &'static str)> {
-    let pt: std::collections::HashSet<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
-    every_source().into_iter().flat_map(|(name, code)| scan(&name, &code, &pt)).collect()
+    let pt: std::collections::HashSet<&str> =
+        crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
+    every_source()
+        .into_iter()
+        .flat_map(|(name, code)| scan(&name, &code, &pt))
+        .collect()
 }
 
 /// The check of one file's code (see `untranslated`).
-fn scan(name: &str, code: &str, pt: &std::collections::HashSet<&str>) -> Vec<(String, usize, String, &'static str)> {
+fn scan(
+    name: &str,
+    code: &str,
+    pt: &std::collections::HashSet<&str>,
+) -> Vec<(String, usize, String, &'static str)> {
     let name = name.to_string();
     let mut bad = Vec::new();
     {
@@ -397,7 +433,11 @@ fn scan(name: &str, code: &str, pt: &std::collections::HashSet<&str>) -> Vec<(St
             let lits = direct_literals(&b, open);
             if fname == "tc" {
                 // tc("context", "text") looks up "context|text".
-                let key = lits.iter().map(|l| unescape(l)).collect::<Vec<_>>().join("|");
+                let key = lits
+                    .iter()
+                    .map(|l| unescape(l))
+                    .collect::<Vec<_>>()
+                    .join("|");
                 if !pt.contains(key.as_str()) {
                     bad.push((name.clone(), line, key, "no Portuguese entry"));
                 }
@@ -422,8 +462,16 @@ fn scan(name: &str, code: &str, pt: &std::collections::HashSet<&str>) -> Vec<(St
 #[test]
 fn every_visible_text_has_a_portuguese_entry() {
     let bad = untranslated();
-    let list: Vec<String> = bad.iter().map(|(f, l, s, why)| format!("  src/{f}:{l}  {why}: {s:?}")).collect();
-    assert!(bad.is_empty(), "{} texts would show in English in the Portuguese interface:\n{}", bad.len(), list.join("\n"));
+    let list: Vec<String> = bad
+        .iter()
+        .map(|(f, l, s, why)| format!("  src/{f}:{l}  {why}: {s:?}"))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{} texts would show in English in the Portuguese interface:\n{}",
+        bad.len(),
+        list.join("\n")
+    );
 }
 
 /// Every string literal in the UI source (outside comments and tests), unescaped.
@@ -464,7 +512,16 @@ fn unused_entries(literals: &std::collections::HashSet<String>) -> Vec<&'static 
 #[test]
 fn every_portuguese_entry_is_used() {
     let unused = unused_entries(&all_literals());
-    assert!(unused.is_empty(), "{} Portuguese entries are not used by any code (remove them from src/i18n_pt.rs):\n{}", unused.len(), unused.iter().map(|s| format!("  {s:?}")).collect::<Vec<_>>().join("\n"));
+    assert!(
+        unused.is_empty(),
+        "{} Portuguese entries are not used by any code (remove them from src/i18n_pt.rs):\n{}",
+        unused.len(),
+        unused
+            .iter()
+            .map(|s| format!("  {s:?}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
 
 /// Both sentences given to `per_os` need an entry, so the one for the other systems can't be
@@ -472,7 +529,9 @@ fn every_portuguese_entry_is_used() {
 #[test]
 fn per_os_sentences_need_both_entries() {
     let pt: std::collections::HashSet<&str> = ["Mac words"].into_iter().collect();
-    let code = code_only(r#"fn f(ui: &mut Ui) { note(ui, th::per_os("Mac words", "Other words")); let s = per_os("Mac words", "Mac words"); }"#);
+    let code = code_only(
+        r#"fn f(ui: &mut Ui) { note(ui, th::per_os("Mac words", "Other words")); let s = per_os("Mac words", "Mac words"); }"#,
+    );
     let bad = scan("x.rs", &code, &pt);
     let texts: Vec<&str> = bad.iter().map(|(_, _, s, _)| s.as_str()).collect();
     assert_eq!(texts, ["Other words"]);
@@ -480,7 +539,7 @@ fn per_os_sentences_need_both_entries() {
 
 #[test]
 fn the_scanner_sees_what_it_should() {
-    let src = r##"
+    let src = r#"
         fn f(ui: &mut Ui) {
             ui.label("Raw text");
             ui.label(t("History"));
@@ -495,13 +554,26 @@ fn the_scanner_sees_what_it_should() {
         #[cfg(test)]
         mod tests { fn g() { ui.label("in a test"); } }
         fn h() { ui.label("after the tests"); }
-    "##;
+    "#;
     let code = code_only(src);
     assert!(!code.contains("in a comment") && !code.contains("in a test"));
     assert!(code.contains("after a char literal") && code.contains("after the tests"));
     let b: Vec<char> = code.chars().collect();
-    let label_args: Vec<String> = (0..b.len()).filter(|&i| b[i] == '(' && b[..i].ends_with(&['l', 'a', 'b', 'e', 'l'])).flat_map(|i| direct_literals(&b, i)).map(|l| unescape(&l)).collect();
-    assert_eq!(label_args, ["Raw text", "after a char literal", "in a ternary", "Raw text", "after the tests"]);
+    let label_args: Vec<String> = (0..b.len())
+        .filter(|&i| b[i] == '(' && b[..i].ends_with(&['l', 'a', 'b', 'e', 'l']))
+        .flat_map(|i| direct_literals(&b, i))
+        .map(|l| unescape(&l))
+        .collect();
+    assert_eq!(
+        label_args,
+        [
+            "Raw text",
+            "after a char literal",
+            "in a ternary",
+            "Raw text",
+            "after the tests"
+        ]
+    );
     assert_eq!(unescape(r#""a \"b\" c""#), "a \"b\" c");
     assert!(!has_letters("{} × {}") && has_letters("{} days") && !has_letters("{date}"));
 }

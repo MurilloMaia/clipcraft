@@ -13,7 +13,9 @@ fn color_at(x: f32, y: f32) -> Option<[u8; 3]> {
     let within = |v: f32, lo: f32, hi: f32| v >= lo && v < hi;
     let inside = within(x, 8.0, 56.0) && within(y, 6.0, 60.0);
     let clip = within(x, 22.0, 42.0) && within(y, 2.0, 12.0);
-    let line = inside && within(x, 16.0, 48.0) && [24.0, 34.0, 44.0].iter().any(|l| within(y, *l, *l + 3.0));
+    let line = inside
+        && within(x, 16.0, 48.0)
+        && [24.0, 34.0, 44.0].iter().any(|l| within(y, *l, *l + 3.0));
     if line {
         Some(WHITE)
     } else if clip {
@@ -46,11 +48,16 @@ pub fn rgba(n: u32) -> Vec<u8> {
                     }
                 }
             }
-            if hits > 0 {
+            // No sample hit the shape: the pixel stays transparent.
+            if let (Some(r), Some(g), Some(b)) = (
+                r.checked_div(hits),
+                g.checked_div(hits),
+                b.checked_div(hits),
+            ) {
                 let i = (py as usize * n_us + px as usize) * 4;
-                out[i] = (r / hits) as u8;
-                out[i + 1] = (g / hits) as u8;
-                out[i + 2] = (b / hits) as u8;
+                out[i] = r as u8;
+                out[i + 1] = g as u8;
+                out[i + 2] = b as u8;
                 out[i + 3] = (hits * 255 / (S * S)) as u8;
             }
         }
@@ -69,7 +76,9 @@ mod tests {
                 let i = (y * n + x) * 4;
                 let inside = (8..56).contains(&x) && (6..60).contains(&y);
                 let clip = (22..42).contains(&x) && (2..12).contains(&y);
-                let line = inside && (16..48).contains(&x) && [24, 34, 44].iter().any(|l| (*l..*l + 3).contains(&y));
+                let line = inside
+                    && (16..48).contains(&x)
+                    && [24, 34, 44].iter().any(|l| (*l..*l + 3).contains(&y));
                 let px: [u8; 4] = if line {
                     [255, 255, 255, 255]
                 } else if clip {

@@ -12,7 +12,10 @@ use crate::icons::Icon;
 use crate::settings_ui::Section;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets;
-use eframe::egui::{self, Align, Align2, CornerRadius, Layout, Margin, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{
+    self, Align, Align2, CornerRadius, Layout, Margin, Rect, Response, Sense, Stroke, StrokeKind,
+    Ui, UiBuilder, pos2, vec2,
+};
 
 // ------------------------------------------------------------------ breakpoints (§5.3)
 
@@ -49,7 +52,11 @@ pub fn hint_area(item: Rect, count_room: f32) -> Rect {
 
 /// The sidebar for a window `width` points wide: the rail below `RAIL_BREAKPOINT` (860).
 pub fn sidebar_mode_for_width(width: f32) -> SidebarMode {
-    if width < tok::RAIL_BREAKPOINT { SidebarMode::Rail } else { SidebarMode::Full }
+    if width < tok::RAIL_BREAKPOINT {
+        SidebarMode::Rail
+    } else {
+        SidebarMode::Full
+    }
 }
 
 /// The detail (or editor) panel for a window `width` points wide, as (default, min, max): 340 by
@@ -60,7 +67,11 @@ pub fn detail_size(width: f32) -> (f32, f32, f32) {
         let max = (width - tok::SIDEBAR_W - tok::LIST_MIN_W).max(tok::DETAIL_W_NARROW);
         (tok::DETAIL_W.min(max), tok::DETAIL_W_NARROW, max)
     } else {
-        (tok::DETAIL_W_NARROW, tok::DETAIL_W_NARROW, tok::DETAIL_W_NARROW)
+        (
+            tok::DETAIL_W_NARROW,
+            tok::DETAIL_W_NARROW,
+            tok::DETAIL_W_NARROW,
+        )
     }
 }
 
@@ -187,15 +198,27 @@ impl Tab {
 }
 
 fn items(n: usize) -> String {
-    if n == 0 { String::new() } else { tn(n, "{} item", "{} items") }
+    if n == 0 {
+        String::new()
+    } else {
+        tn(n, "{} item", "{} items")
+    }
 }
 
 fn snippets(n: usize) -> String {
-    if n == 0 { String::new() } else { tn(n, "{} snippet", "{} snippets") }
+    if n == 0 {
+        String::new()
+    } else {
+        tn(n, "{} snippet", "{} snippets")
+    }
 }
 
 fn shortcut(hotkey: &str) -> String {
-    if hotkey.is_empty() { String::new() } else { tf("shortcut {}", &[&crate::platform::pretty_hotkey(hotkey)]) }
+    if hotkey.is_empty() {
+        String::new()
+    } else {
+        tf("shortcut {}", &[&crate::platform::pretty_hotkey(hotkey)])
+    }
 }
 
 /// The sidebar's items, top to bottom: the four tabs, and under the current one its children
@@ -204,7 +227,11 @@ fn shortcut(hotkey: &str) -> String {
 pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
     let mut out = Vec::new();
     let news = t("A new version of ClipCraft is available");
-    let total: usize = m.filter_counts.iter().find(|(f, _)| *f == Filter::All).map_or(0, |(_, n)| *n);
+    let total: usize = m
+        .filter_counts
+        .iter()
+        .find(|(f, _)| *f == Filter::All)
+        .map_or(0, |(_, n)| *n);
     let snip_total: usize = m.folders.iter().map(|f| f.count).sum();
     for tab in Tab::ALL {
         let on = m.tab == tab;
@@ -224,7 +251,11 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
             }
             Tab::Secrets => {
                 e.count = Some(m.secrets);
-                let said = if m.secrets == 0 { String::new() } else { tn(m.secrets, "{} secret", "{} secrets") };
+                let said = if m.secrets == 0 {
+                    String::new()
+                } else {
+                    tn(m.secrets, "{} secret", "{} secrets")
+                };
                 e.say(&said)
             }
             Tab::Settings => {
@@ -354,7 +385,13 @@ impl NavSel {
 
 /// The tab the window-wide keys go to: ⌥⌘1–4 (`jump`), ⌥⌘← / Ctrl+⇧Tab (`back`), ⌥⌘→ / Ctrl+Tab
 /// (`forward`, both wrapping) and ⌘, (`settings`). None: no tab key was pressed.
-pub fn tab_after_keys(current: Tab, jump: Option<usize>, back: bool, forward: bool, settings: bool) -> Option<Tab> {
+pub fn tab_after_keys(
+    current: Tab,
+    jump: Option<usize>,
+    back: bool,
+    forward: bool,
+    settings: bool,
+) -> Option<Tab> {
     let n = Tab::ALL.len();
     let cur = Tab::ALL.iter().position(|t| *t == current).unwrap_or(0);
     let i = if let Some(j) = jump {
@@ -386,7 +423,13 @@ pub struct SidebarOut {
 
 impl Default for SidebarOut {
     fn default() -> Self {
-        SidebarOut { activated: None, toggle_saving: false, items: Vec::new(), list_clip: Rect::NOTHING, saving: Rect::NOTHING }
+        SidebarOut {
+            activated: None,
+            toggle_saving: false,
+            items: Vec::new(),
+            list_clip: Rect::NOTHING,
+            saving: Rect::NOTHING,
+        }
     }
 }
 
@@ -399,9 +442,21 @@ fn sidebar_ids_key() -> egui::Id {
 /// and the list would also take the arrow). Must run before the screens read their keys.
 fn sidebar_arrows(ui: &Ui) {
     let ctx = ui.ctx();
-    let ids: Vec<egui::Id> = ctx.data(|d| d.get_temp(sidebar_ids_key())).unwrap_or_default();
-    let Some(pos) = ctx.memory(|m| m.focused()).and_then(|f| ids.iter().position(|id| *id == f)) else { return };
-    let (up, down) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)));
+    let ids: Vec<egui::Id> = ctx
+        .data(|d| d.get_temp(sidebar_ids_key()))
+        .unwrap_or_default();
+    let Some(pos) = ctx
+        .memory(eframe::egui::Memory::focused)
+        .and_then(|f| ids.iter().position(|id| *id == f))
+    else {
+        return;
+    };
+    let (up, down) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+        )
+    });
     let to = if up {
         pos.saturating_sub(1)
     } else if down {
@@ -419,71 +474,118 @@ fn sidebar_arrows(ui: &Ui) {
 /// for an open group), then a hairline and the Saving row pinned at the foot. In the rail only
 /// the four tabs show, as icons, and the Saving row is a dot. `keys` is false while a dialog or a
 /// recording box has the keyboard.
-pub fn sidebar_contents(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, saving: bool, icons: bool, keys: bool, reveal_current: bool) -> SidebarOut {
+pub fn sidebar_contents(
+    ui: &mut Ui,
+    entries: &[NavEntry],
+    mode: SidebarMode,
+    saving: bool,
+    icons: bool,
+    keys: bool,
+    reveal_current: bool,
+) -> SidebarOut {
     let pal = th::pal(ui.ctx());
     if keys {
         sidebar_arrows(ui);
     }
     let mut out = SidebarOut::default();
     let full = ui.available_rect_before_wrap();
-    let foot_h = if mode == SidebarMode::Rail { tok::RAIL_ITEM } else { tok::CONTROL_H };
+    let foot_h = if mode == SidebarMode::Rail {
+        tok::RAIL_ITEM
+    } else {
+        tok::CONTROL_H
+    };
     let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - foot_h), full.max);
     let line_y = foot.top() - 8.0;
     let list = Rect::from_min_max(full.min, pos2(full.right(), line_y - 8.0));
     out.list_clip = list;
     let mut ids = Vec::new();
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
-        egui::ScrollArea::vertical().id_salt("sidebar-scroll").auto_shrink([false, false]).show(ui, |ui| {
-            // A 2-point inset, so the scroll clip never cuts a focus ring (spec §7.1).
-            egui::Frame::new().inner_margin(Margin::same(2)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = tok::SPACE[0];
-                for e in entries.iter().filter(|e| mode == SidebarMode::Full || !e.child) {
-                    let resp = ui
-                        .push_id(e.target, |ui| match mode {
-                            SidebarMode::Full => widgets::sidebar_item(
-                                ui,
-                                &widgets::SidebarItem {
-                                    icon: Some(e.icon),
-                                    label: &e.label,
-                                    current: e.current,
-                                    open: e.open,
-                                    child: e.child,
-                                    count: e.count,
-                                    second: e.second.as_deref(),
-                                    dot: e.dot,
-                                    hide_icon: !icons,
-                                    role: None,
-                                    name: Some(&e.name),
-                                    muted: e.muted,
-                                },
-                            ),
-                            SidebarMode::Rail => ui.vertical_centered(|ui| widgets::rail_item(ui, e.icon, &e.label, &e.name, e.current || e.open, e.dot)).inner,
-                        })
-                        .inner;
-                    if let Some(h) = &e.hint {
-                        // Beside the count, never over it (P8: the badge used to cover it).
-                        let room = if mode == SidebarMode::Full { widgets::sidebar_count_room(ui, e.count, e.open) } else { 0.0 };
-                        th::paint_hint(ui.ctx(), hint_area(resp.rect, room), h);
-                    }
-                    if resp.gained_focus() || (reveal_current && e.current) {
-                        resp.scroll_to_me(None);
-                    }
-                    if resp.clicked() {
-                        out.activated = Some(e.target);
-                    }
-                    ids.push(resp.id);
-                    out.items.push((e.target, resp.rect));
-                }
+        egui::ScrollArea::vertical()
+            .id_salt("sidebar-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // A 2-point inset, so the scroll clip never cuts a focus ring (spec §7.1).
+                egui::Frame::new()
+                    .inner_margin(Margin::same(2))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = tok::SPACE[0];
+                        for e in entries
+                            .iter()
+                            .filter(|e| mode == SidebarMode::Full || !e.child)
+                        {
+                            let resp = ui
+                                .push_id(e.target, |ui| match mode {
+                                    SidebarMode::Full => widgets::sidebar_item(
+                                        ui,
+                                        &widgets::SidebarItem {
+                                            icon: Some(e.icon),
+                                            label: &e.label,
+                                            current: e.current,
+                                            open: e.open,
+                                            child: e.child,
+                                            count: e.count,
+                                            second: e.second.as_deref(),
+                                            dot: e.dot,
+                                            hide_icon: !icons,
+                                            role: None,
+                                            name: Some(&e.name),
+                                            muted: e.muted,
+                                        },
+                                    ),
+                                    SidebarMode::Rail => {
+                                        ui.vertical_centered(|ui| {
+                                            widgets::rail_item(
+                                                ui,
+                                                e.icon,
+                                                &e.label,
+                                                &e.name,
+                                                e.current || e.open,
+                                                e.dot,
+                                            )
+                                        })
+                                        .inner
+                                    }
+                                })
+                                .inner;
+                            if let Some(h) = &e.hint {
+                                // Beside the count, never over it (P8: the badge used to cover it).
+                                let room = if mode == SidebarMode::Full {
+                                    widgets::sidebar_count_room(ui, e.count, e.open)
+                                } else {
+                                    0.0
+                                };
+                                th::paint_hint(ui.ctx(), hint_area(resp.rect, room), h);
+                            }
+                            if resp.gained_focus() || (reveal_current && e.current) {
+                                resp.scroll_to_me(None);
+                            }
+                            if resp.clicked() {
+                                out.activated = Some(e.target);
+                            }
+                            ids.push(resp.id);
+                            out.items.push((e.target, resp.rect));
+                        }
+                    });
             });
-        });
     });
     let ppp = ui.ctx().pixels_per_point();
-    ui.painter().hline(full.x_range(), line_y, Stroke::new(1.0 / ppp, pal.border_subtle));
+    ui.painter().hline(
+        full.x_range(),
+        line_y,
+        Stroke::new(1.0 / ppp, pal.border_subtle),
+    );
     ui.scope_builder(UiBuilder::new().max_rect(foot), |ui| {
         let resp = match mode {
             // What a click does, as the old pill said.
-            SidebarMode::Full => widgets::saving_row(ui, saving).on_hover_text(if saving { t("Click to stop saving new copies") } else { t("Click to save new copies again") }),
-            SidebarMode::Rail => ui.vertical_centered(|ui| widgets::saving_rail(ui, saving)).inner,
+            SidebarMode::Full => widgets::saving_row(ui, saving).on_hover_text(if saving {
+                t("Click to stop saving new copies")
+            } else {
+                t("Click to save new copies again")
+            }),
+            SidebarMode::Rail => {
+                ui.vertical_centered(|ui| widgets::saving_rail(ui, saving))
+                    .inner
+            }
         };
         let resp = th::Hint::hint(resp, "⌥⌘", "P");
         if resp.clicked() {
@@ -511,9 +613,9 @@ pub struct StatusModel {
 /// Where the status bar put its parts.
 #[derive(Clone, Copy, Debug)]
 pub struct StatusOut {
-    #[cfg_attr(not(test), allow(dead_code))] // read by the layout test
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the layout test"))]
     pub left: Rect,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     pub right: Rect,
     /// The keyboard button's place: drawn last (`status_button`), so Tab reaches it last.
     pub button: Rect,
@@ -527,28 +629,55 @@ pub fn status_contents(ui: &mut Ui, m: &StatusModel) -> StatusOut {
     let bar = ui.available_rect_before_wrap();
     let mut button = Rect::NOTHING;
     let right = ui
-        .scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = tok::SPACE[2];
-            button = ui.allocate_exact_size(vec2(tok::CONTROL_H, tok::CONTROL_H), Sense::hover()).0;
-            if !m.hotkey.is_empty() {
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = tok::SPACE[0];
-                    for k in crate::views::hotkey_keys(&m.hotkey).iter().rev() {
-                        widgets::keycap(ui, k);
-                    }
-                });
-                ui.label(egui::RichText::new(t("Open from any app")).font(th::font_at(ui.ctx(), Step::Caption, Weight::Regular)).color(pal.text_tertiary));
-            }
-            ui.min_rect()
-        })
+        .scope_builder(
+            UiBuilder::new()
+                .max_rect(bar)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = tok::SPACE[2];
+                button = ui
+                    .allocate_exact_size(vec2(tok::CONTROL_H, tok::CONTROL_H), Sense::hover())
+                    .0;
+                if !m.hotkey.is_empty() {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.x = tok::SPACE[0];
+                        for k in crate::views::hotkey_keys(&m.hotkey).iter().rev() {
+                            widgets::keycap(ui, k);
+                        }
+                    });
+                    ui.label(
+                        egui::RichText::new(t("Open from any app"))
+                            .font(th::font_at(ui.ctx(), Step::Caption, Weight::Regular))
+                            .color(pal.text_tertiary),
+                    );
+                }
+                ui.min_rect()
+            },
+        )
         .inner;
     let mut left = Rect::from_min_size(bar.left_center(), vec2(0.0, 0.0));
     if let Some((text, last_copy)) = &m.left {
         let room = right.left() - tok::SPACE[3] - bar.left();
-        let color = if *last_copy { pal.text_secondary } else { pal.text_tertiary };
-        left = th::text_elided(ui.painter(), bar.left_center(), Align2::LEFT_CENTER, text, th::font_at(ui.ctx(), Step::Caption, Weight::Regular), color, room.max(0.0));
+        let color = if *last_copy {
+            pal.text_secondary
+        } else {
+            pal.text_tertiary
+        };
+        left = th::text_elided(
+            ui.painter(),
+            bar.left_center(),
+            Align2::LEFT_CENTER,
+            text,
+            th::font_at(ui.ctx(), Step::Caption, Weight::Regular),
+            color,
+            room.max(0.0),
+        );
     }
-    StatusOut { left, right, button }
+    StatusOut {
+        left,
+        right,
+        button,
+    }
 }
 
 /// The 32 × 32 "Show keyboard shortcuts" button at the right end of the status bar; `on` while
@@ -556,34 +685,62 @@ pub fn status_contents(ui: &mut Ui, m: &StatusModel) -> StatusOut {
 pub fn status_button(ui: &mut Ui, rect: Rect, on: bool) -> Response {
     let pal = th::pal(ui.ctx());
     let resp = ui.interact(rect, ui.scope_id().with("status-keyboard"), Sense::click());
-    let hover = th::fade(ui.ctx(), resp.id.with("hover"), resp.hovered(), tok::MOTION_FAST);
+    let hover = th::fade(
+        ui.ctx(),
+        resp.id.with("hover"),
+        resp.hovered(),
+        tok::MOTION_FAST,
+    );
     let r = th::control_radius();
     let p = ui.painter();
     if on {
         p.rect_filled(rect, CornerRadius::same(r), pal.selected);
     } else if hover > 0.0 {
-        p.rect_filled(rect, CornerRadius::same(r), th::alpha(pal.hover, (255.0 * hover) as u8));
+        p.rect_filled(
+            rect,
+            CornerRadius::same(r),
+            th::alpha(pal.hover, (255.0 * hover) as u8),
+        );
     }
-    let fg = if on { pal.accent_text } else { th::lerp(pal.text_secondary, pal.text_primary, hover) };
+    let fg = if on {
+        pal.accent_text
+    } else {
+        th::lerp(pal.text_secondary, pal.text_primary, hover)
+    };
     crate::icons::paint_at(p, Icon::Keyboard, rect.center(), 16.0, fg);
     let name = t("Show keyboard shortcuts");
     th::accessible(ui, &resp, rect, r, egui::Role::Button, name, None);
     if on {
-        resp.ctx.accesskit_node_builder(resp.id, |n| n.set_toggled(egui::accesskit::Toggled::True));
+        resp.ctx
+            .accesskit_node_builder(resp.id, |n| n.set_toggled(egui::accesskit::Toggled::True));
     }
-    resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp.on_hover_text(name)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The left text of the status bar: the last-copy line for `LAST_COPY_SECS` after a copy,
 /// otherwise the key hint on a list screen, and nothing on Settings.
-pub fn status_left(tab: Tab, last: &crate::store::LastCopy, now: u64, auto_paste: bool) -> Option<(String, bool)> {
-    let fresh = last.at > 0 && now.saturating_sub(last.at) < LAST_COPY_SECS && (last.app.is_some() || !last.reason.is_empty());
+pub fn status_left(
+    tab: Tab,
+    last: &crate::store::LastCopy,
+    now: u64,
+    auto_paste: bool,
+) -> Option<(String, bool)> {
+    let fresh = last.at > 0
+        && now.saturating_sub(last.at) < LAST_COPY_SECS
+        && (last.app.is_some() || !last.reason.is_empty());
     if fresh {
-        let app = last.app.clone().unwrap_or_else(|| t("an unknown app").to_string());
+        let app = last
+            .app
+            .clone()
+            .unwrap_or_else(|| t("an unknown app").to_string());
         let text = if last.saved {
             tf("Last copy: from {} — saved", &[&app])
         } else {
-            tf("Last copy: from {} — not saved ({})", &[&app, &t(last.reason)])
+            tf(
+                "Last copy: from {} — not saved ({})",
+                &[&app, &t(last.reason)],
+            )
         };
         return Some((text, true));
     }
@@ -637,12 +794,21 @@ pub struct StripOut {
 /// outside the Mac; "copies" when pasting isn't automatic).
 pub fn strip_note(auto_paste: bool) -> String {
     let key = th::os_word(th::Word::Command);
-    if auto_paste { tf("{} + number pastes that row", &[&key]) } else { tf("{} + number copies that row", &[&key]) }
+    if auto_paste {
+        tf("{} + number pastes that row", &[&key])
+    } else {
+        tf("{} + number copies that row", &[&key])
+    }
 }
 
 /// The strip over the bottom of `content` with its extras (the window's, or the pop-up's six keys
 /// in two columns with "All shortcuts…", spec §6.9).
-pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, &'static str)], extras: &StripExtras) -> StripOut {
+pub fn strip_overlay_with(
+    ctx: &egui::Context,
+    content: Rect,
+    lines: &[(String, &'static str)],
+    extras: &StripExtras,
+) -> StripOut {
     let pal = th::pal(ctx);
     let margin = Margin::symmetric(16, 8);
     let inner_w = content.width() - margin.sum().x;
@@ -651,13 +817,26 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
         // A short list in fixed columns (the pop-up's six keys): every line shows.
         Some(n) => {
             let n = n.max(1);
-            ((inner_w / n as f32).floor().max(1.0), lines.len().div_ceil(n) as f32 * crate::keys::STRIP_ROW_H)
+            (
+                (inner_w / n as f32).floor().max(1.0),
+                lines.len().div_ceil(n) as f32 * crate::keys::STRIP_ROW_H,
+            )
         }
-        None => (crate::keys::STRIP_MIN_COL, crate::keys::strip_body_height(lines.len(), inner_w, max_h)),
+        None => (
+            crate::keys::STRIP_MIN_COL,
+            crate::keys::strip_body_height(lines.len(), inner_w, max_h),
+        ),
     };
     let frame = egui::Frame::new()
         .fill(pal.raised)
-        .stroke(Stroke::new(1.0, if pal.theme == th::ColorTheme::HighContrast { pal.border_control } else { pal.border_subtle }))
+        .stroke(Stroke::new(
+            1.0,
+            if pal.theme == th::ColorTheme::HighContrast {
+                pal.border_control
+            } else {
+                pal.border_subtle
+            },
+        ))
         .inner_margin(margin);
     let mut link = false;
     let mut link_rect = None;
@@ -672,7 +851,11 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
                 ui.set_width(inner_w);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    ui.label(egui::RichText::new(t("Keyboard shortcuts")).font(th::font_at(ctx, Step::Label, Weight::Medium)).color(pal.text_primary));
+                    ui.label(
+                        egui::RichText::new(t("Keyboard shortcuts"))
+                            .font(th::font_at(ctx, Step::Label, Weight::Medium))
+                            .color(pal.text_primary),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match extras.link {
                             Some(text) => {
@@ -681,12 +864,26 @@ pub fn strip_overlay_with(ctx: &egui::Context, content: Rect, lines: &[(String, 
                                 link_rect = Some(r.rect);
                             }
                             None => {
-                                ui.add(egui::Label::new(egui::RichText::new(t("Full list: Settings → Shortcuts")).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(t("Full list: Settings → Shortcuts"))
+                                            .font(th::font_at(ctx, Step::Caption, Weight::Regular))
+                                            .color(pal.text_tertiary),
+                                    )
+                                    .truncate(),
+                                );
                             }
                         }
                         if let Some(note) = extras.note {
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                ui.add(egui::Label::new(egui::RichText::new(note).font(th::font_at(ctx, Step::Caption, Weight::Regular)).color(pal.text_tertiary)).truncate());
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(note)
+                                            .font(th::font_at(ctx, Step::Caption, Weight::Regular))
+                                            .color(pal.text_tertiary),
+                                    )
+                                    .truncate(),
+                                );
                             });
                         }
                     });
@@ -717,7 +914,11 @@ fn strip_link_key() -> egui::Id {
 /// its list can be scrolled.
 fn strip_click_through(ctx: &egui::Context) -> bool {
     let (command, pointer) = ctx.input(|i| (i.modifiers.command, i.pointer.latest_pos()));
-    let on_link = ctx.data(|d| d.get_temp::<Option<Rect>>(strip_link_key())).flatten().zip(pointer).is_some_and(|(r, p)| r.contains(p));
+    let on_link = ctx
+        .data(|d| d.get_temp::<Option<Rect>>(strip_link_key()))
+        .flatten()
+        .zip(pointer)
+        .is_some_and(|(r, p)| r.contains(p));
     command && !on_link
 }
 
@@ -730,7 +931,8 @@ fn strip_reserve_key() -> egui::Id {
 /// reveal their selection this far above their bottom, so nothing they hold is out of reach
 /// while the strip shows; their own size never changes (spec §5.3).
 pub fn strip_reserve(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(strip_reserve_key())).unwrap_or(0.0)
+    ctx.data(|d| d.get_temp::<f32>(strip_reserve_key()))
+        .unwrap_or(0.0)
 }
 
 /// Note how much the strip covers (0: hidden). A change asks for one more frame, so the scroll
@@ -757,7 +959,10 @@ pub fn pad_for_strip(ui: &mut Ui) {
 /// strip is hidden).
 pub fn reveal_above_strip(ui: &Ui, rect: Rect) {
     let h = strip_reserve(ui.ctx());
-    ui.scroll_to_rect(Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y + h)), None);
+    ui.scroll_to_rect(
+        Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y + h)),
+        None,
+    );
 }
 
 /// The strip's height besides its list: the title row, the margins and the edge.
@@ -767,22 +972,72 @@ const STRIP_CHROME_H: f32 = 48.0;
 
 /// A pop-up button in the narrow layout: icon, the current choice, a count, a chevron; 32 high,
 /// `width` wide, in the field look. `name` is read out.
-fn popup_button(ui: &mut Ui, icon: Icon, text: &str, count: Option<usize>, width: f32, name: &str) -> Response {
+fn popup_button(
+    ui: &mut Ui,
+    icon: Icon,
+    text: &str,
+    count: Option<usize>,
+    width: f32,
+    name: &str,
+) -> Response {
     let pal = th::pal(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(width, tok::CONTROL_H), Sense::click());
-    let hover = th::fade(ui.ctx(), resp.id.with("hover"), resp.hovered(), tok::MOTION_FAST);
+    let hover = th::fade(
+        ui.ctx(),
+        resp.id.with("hover"),
+        resp.hovered(),
+        tok::MOTION_FAST,
+    );
     let r = th::control_radius();
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(r), th::lerp(pal.surface, pal.hover, hover));
-    p.rect_stroke(rect, CornerRadius::same(r), Stroke::new(tok::STROKE_CONTROL, pal.border_control), StrokeKind::Inside);
-    crate::icons::paint_at(p, icon, pos2(rect.left() + 12.0 + 8.0, rect.center().y), 16.0, pal.text_secondary);
-    crate::icons::paint_at(p, Icon::ChevronDown, pos2(rect.right() - 12.0 - 8.0, rect.center().y), 16.0, pal.text_secondary);
+    p.rect_filled(
+        rect,
+        CornerRadius::same(r),
+        th::lerp(pal.surface, pal.hover, hover),
+    );
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(r),
+        Stroke::new(tok::STROKE_CONTROL, pal.border_control),
+        StrokeKind::Inside,
+    );
+    crate::icons::paint_at(
+        p,
+        icon,
+        pos2(rect.left() + 12.0 + 8.0, rect.center().y),
+        16.0,
+        pal.text_secondary,
+    );
+    crate::icons::paint_at(
+        p,
+        Icon::ChevronDown,
+        pos2(rect.right() - 12.0 - 8.0, rect.center().y),
+        16.0,
+        pal.text_secondary,
+    );
     let mut right = rect.right() - 12.0 - 16.0 - 8.0;
     if let Some(n) = count.filter(|n| *n > 0) {
-        right = p.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), th::font_at(ui.ctx(), Step::Caption, Weight::Regular), pal.text_tertiary).left() - 8.0;
+        right = p
+            .text(
+                pos2(right, rect.center().y),
+                Align2::RIGHT_CENTER,
+                n.to_string(),
+                th::font_at(ui.ctx(), Step::Caption, Weight::Regular),
+                pal.text_tertiary,
+            )
+            .left()
+            - 8.0;
     }
     let x = rect.left() + 12.0 + 24.0;
-    th::text_elided(p, pos2(x, rect.center().y), Align2::LEFT_CENTER, text, th::font_at(ui.ctx(), Step::Body, Weight::Regular), pal.text_primary, right - x);
+    th::text_elided(
+        p,
+        pos2(x, rect.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        th::font_at(ui.ctx(), Step::Body, Weight::Regular),
+        pal.text_primary,
+        right - x,
+    );
     th::accessible(ui, &resp, rect, r, egui::Role::ComboBox, name, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -806,8 +1061,12 @@ fn popup_menu(button: &Response, entries: &[NavEntry]) -> Option<NavTarget> {
                     (None, Some(n)) => Some(n.to_string()),
                     (None, None) => e.hint.clone(),
                 };
-                let flags = widgets::MenuFlags { checked: (e.target != NavTarget::NewFolder).then_some(e.current), ..Default::default() };
-                if widgets::menu_item(ui, Some(e.icon), &e.label, right.as_deref(), flags).clicked() {
+                let flags = widgets::MenuFlags {
+                    checked: (e.target != NavTarget::NewFolder).then_some(e.current),
+                    ..Default::default()
+                };
+                if widgets::menu_item(ui, Some(e.icon), &e.label, right.as_deref(), flags).clicked()
+                {
                     chosen = Some(e.target);
                     ui.close();
                 }
@@ -819,8 +1078,19 @@ fn popup_menu(button: &Response, entries: &[NavEntry]) -> Option<NavTarget> {
 /// The width of a pop-up button showing `label` and `count`: its icon, the label, the count, the
 /// chevron and the padding.
 pub fn popup_button_width(ui: &Ui, label: &str, count: Option<usize>) -> f32 {
-    let w = |text: String, step| ui.painter().layout_no_wrap(text, th::font_at(ui.ctx(), step, Weight::Regular), egui::Color32::PLACEHOLDER).size().x;
-    let count_w = count.filter(|n| *n > 0).map_or(0.0, |n| w(n.to_string(), Step::Caption) + 8.0);
+    let w = |text: String, step| {
+        ui.painter()
+            .layout_no_wrap(
+                text,
+                th::font_at(ui.ctx(), step, Weight::Regular),
+                egui::Color32::PLACEHOLDER,
+            )
+            .size()
+            .x
+    };
+    let count_w = count
+        .filter(|n| *n > 0)
+        .map_or(0.0, |n| w(n.to_string(), Step::Caption) + 8.0);
     (12.0 + 24.0 + w(label.to_string(), Step::Body) + 8.0 + count_w + 16.0 + 12.0).ceil()
 }
 
@@ -833,7 +1103,13 @@ impl ShelfApp {
     }
 
     fn nav_sel(&self) -> NavSel {
-        NavSel { tab: self.tab, filter: self.filter, snip_all: self.snip_all, sel_folder: self.sel_folder, section: self.settings_section }
+        NavSel {
+            tab: self.tab,
+            filter: self.filter,
+            snip_all: self.snip_all,
+            sel_folder: self.sel_folder,
+            section: self.settings_section,
+        }
     }
 
     /// Choose a sidebar item (or one of a narrow pop-up button's items).
@@ -866,8 +1142,21 @@ impl ShelfApp {
     pub(crate) fn nav_model(&self) -> NavModel {
         let update = self.update_available().is_some();
         let s = self.store.lock().unwrap();
-        let filter_counts = Filter::ALL.iter().map(|f| (*f, s.clips.iter().filter(|c| f.matches(c)).count())).collect();
-        let folders = s.folders.iter().map(|f| FolderInfo { id: f.id, name: f.name.clone(), count: f.snippets.len(), hotkey: f.hotkey.clone(), enabled: f.enabled }).collect();
+        let filter_counts = Filter::ALL
+            .iter()
+            .map(|f| (*f, s.clips.iter().filter(|c| f.matches(c)).count()))
+            .collect();
+        let folders = s
+            .folders
+            .iter()
+            .map(|f| FolderInfo {
+                id: f.id,
+                name: f.name.clone(),
+                count: f.snippets.len(),
+                hotkey: f.hotkey.clone(),
+                enabled: f.enabled,
+            })
+            .collect();
         NavModel {
             tab: self.tab,
             filter: self.filter,
@@ -892,7 +1181,12 @@ impl ShelfApp {
         };
         let keys = self.recording.is_none() && !self.dialog_open();
         // The rail collapse animates the width (none with Reduce motion).
-        let w = th::follow(ui.ctx(), egui::Id::unique("sidebar-width"), mode.width(), tok::MOTION_SLOW);
+        let w = th::follow(
+            ui.ctx(),
+            egui::Id::unique("sidebar-width"),
+            mode.width(),
+            tok::MOTION_SLOW,
+        );
         let fill = th::glass_fill(&pal, th::Panel::Sidebar, th::prefs(ui.ctx()).glass);
         let mut out = SidebarOut::default();
         egui::Panel::left("sidebar")
@@ -900,12 +1194,27 @@ impl ShelfApp {
             .exact_size(w)
             .frame(egui::Frame::new().fill(fill).inner_margin(mode.margin()))
             .show(ui, |ui| {
-                out = sidebar_contents(ui, &entries, mode, saving, icons, keys, std::mem::take(&mut self.reveal_folder));
+                out = sidebar_contents(
+                    ui,
+                    &entries,
+                    mode,
+                    saving,
+                    icons,
+                    keys,
+                    std::mem::take(&mut self.reveal_folder),
+                );
                 // The hairline on its right edge.
                 let ppp = ui.ctx().pixels_per_point();
                 let m = mode.margin();
-                let r = egui::Rect::from_min_max(ui.max_rect().min - vec2(m.left as f32, m.top as f32), ui.max_rect().max + vec2(m.right as f32, m.bottom as f32));
-                ui.painter().with_clip_rect(r).vline(r.right() - 0.5 / ppp, r.y_range(), Stroke::new(1.0 / ppp, pal.border_subtle));
+                let r = egui::Rect::from_min_max(
+                    ui.max_rect().min - vec2(m.left as f32, m.top as f32),
+                    ui.max_rect().max + vec2(m.right as f32, m.bottom as f32),
+                );
+                ui.painter().with_clip_rect(r).vline(
+                    r.right() - 0.5 / ppp,
+                    r.y_range(),
+                    Stroke::new(1.0 / ppp, pal.border_subtle),
+                );
             });
         self.content_left = w;
         if let Some(target) = out.activated {
@@ -925,7 +1234,11 @@ impl ShelfApp {
             s.paused
         };
         if toast {
-            let msg = if paused { "Paused: new copies aren't saved" } else { "Saving copies again" };
+            let msg = if paused {
+                "Paused: new copies aren't saved"
+            } else {
+                "Saving copies again"
+            };
             self.toast_info(ctx, t(msg));
         }
     }
@@ -935,19 +1248,37 @@ impl ShelfApp {
         let pal = th::pal(ui.ctx());
         let model = {
             let s = self.store.lock().unwrap();
-            StatusModel { left: status_left(self.tab, &s.last_copy, crate::store::now_secs(), s.settings.auto_paste), hotkey: s.settings.hotkey_history.clone() }
+            StatusModel {
+                left: status_left(
+                    self.tab,
+                    &s.last_copy,
+                    crate::store::now_secs(),
+                    s.settings.auto_paste,
+                ),
+                hotkey: s.settings.hotkey_history.clone(),
+            }
         };
         if model.left.as_ref().is_some_and(|(_, last)| *last) {
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
         }
         let mut button = Rect::NOTHING;
         egui::Panel::bottom("status")
             .exact_size(tok::STATUS_H)
-            .frame(egui::Frame::new().fill(pal.sidebar).inner_margin(Margin { left: 12, right: 4, top: 0, bottom: 0 }))
+            .frame(egui::Frame::new().fill(pal.sidebar).inner_margin(Margin {
+                left: 12,
+                right: 4,
+                top: 0,
+                bottom: 0,
+            }))
             .show(ui, |ui| {
                 let ppp = ui.ctx().pixels_per_point();
                 let r = ui.max_rect();
-                ui.painter().with_clip_rect(r.expand(1.0)).hline(r.x_range().expand(16.0), r.top() + 0.5 / ppp, Stroke::new(1.0 / ppp, pal.border_subtle));
+                ui.painter().with_clip_rect(r.expand(1.0)).hline(
+                    r.x_range().expand(16.0),
+                    r.top() + 0.5 / ppp,
+                    Stroke::new(1.0 / ppp, pal.border_subtle),
+                );
                 button = status_contents(ui, &model).button;
             });
         button
@@ -959,7 +1290,11 @@ impl ShelfApp {
             return;
         }
         let on = self.strip_on;
-        let clicked = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| status_button(ui, rect, on).clicked()).inner;
+        let clicked = ui
+            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                status_button(ui, rect, on).clicked()
+            })
+            .inner;
         if clicked {
             self.strip_on = !self.strip_on;
         }
@@ -980,7 +1315,9 @@ impl ShelfApp {
                 || match th::hold(ctx).strip_in(now) {
                     None => false,
                     Some(left) if left > 0.0 => {
-                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(0.1)));
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                            left.min(0.1),
+                        ));
                         false
                     }
                     Some(_) => true,
@@ -994,8 +1331,17 @@ impl ShelfApp {
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
         // The list screens' note: the number keys paste the rows (whose keycaps show now).
         let note = (self.tab != Tab::Settings).then(|| strip_note(auto_paste));
-        let extras = StripExtras { note: note.as_deref(), ..Default::default() };
-        let strip = strip_overlay_with(ctx, content, &crate::keys::strip_lines(self.tab, false, auto_paste), &extras).rect;
+        let extras = StripExtras {
+            note: note.as_deref(),
+            ..Default::default()
+        };
+        let strip = strip_overlay_with(
+            ctx,
+            content,
+            &crate::keys::strip_lines(self.tab, false, auto_paste),
+            &extras,
+        )
+        .rect;
         // No badge or keycap is drawn over the strip (#69 review: ⌘8, ⌘9 sat on it).
         th::set_hint_block(ctx, Some(strip));
         // The strip just appeared (or changed height): the selected row moves above it.
@@ -1006,8 +1352,13 @@ impl ShelfApp {
 
     /// History in the narrow layout: the filter button beside the search field.
     pub(crate) fn filter_button(&mut self, ui: &mut Ui, width: f32) {
-        let entries: Vec<NavEntry> = nav_entries(&self.nav_model()).into_iter().filter(|e| matches!(e.target, NavTarget::Filter(_))).collect();
-        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else { return };
+        let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
+            .into_iter()
+            .filter(|e| matches!(e.target, NavTarget::Filter(_)))
+            .collect();
+        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else {
+            return;
+        };
         let name = format!("{}: {}", t("Filter"), cur.name);
         let resp = popup_button(ui, Icon::Funnel, &cur.label, cur.count, width, &name);
         if let Some(target) = popup_menu(&resp, &entries) {
@@ -1017,20 +1368,45 @@ impl ShelfApp {
 
     /// The width `filter_button` needs for the current filter.
     pub(crate) fn filter_button_width(&self, ui: &Ui) -> f32 {
-        let entries: Vec<NavEntry> = nav_entries(&self.nav_model()).into_iter().filter(|e| matches!(e.target, NavTarget::Filter(_))).collect();
-        entries.iter().find(|e| e.current).or(entries.first()).map_or(0.0, |e| popup_button_width(ui, &e.label, e.count))
+        let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
+            .into_iter()
+            .filter(|e| matches!(e.target, NavTarget::Filter(_)))
+            .collect();
+        entries
+            .iter()
+            .find(|e| e.current)
+            .or(entries.first())
+            .map_or(0.0, |e| popup_button_width(ui, &e.label, e.count))
     }
 
     /// Snippets in the narrow layout: the folder pop-up button above the list.
     pub(crate) fn folder_button(&mut self, ui: &mut Ui) {
         let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
             .into_iter()
-            .filter(|e| matches!(e.target, NavTarget::AllSnippets | NavTarget::Folder(_) | NavTarget::NewFolder))
+            .filter(|e| {
+                matches!(
+                    e.target,
+                    NavTarget::AllSnippets | NavTarget::Folder(_) | NavTarget::NewFolder
+                )
+            })
             .collect();
-        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else { return };
-        let icon = if cur.target == NavTarget::AllSnippets { Icon::Stack } else { Icon::Folder };
+        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else {
+            return;
+        };
+        let icon = if cur.target == NavTarget::AllSnippets {
+            Icon::Stack
+        } else {
+            Icon::Folder
+        };
         let name = format!("{}: {}", t("Folder"), cur.name);
-        let resp = popup_button(ui, icon, &cur.label.clone(), cur.count, ui.available_width(), &name);
+        let resp = popup_button(
+            ui,
+            icon,
+            &cur.label.clone(),
+            cur.count,
+            ui.available_width(),
+            &name,
+        );
         if let Some(target) = popup_menu(&resp, &entries) {
             self.choose(target);
         }
@@ -1038,14 +1414,30 @@ impl ShelfApp {
 
     /// Settings in the narrow layout: the section pop-up button above the page title.
     pub(crate) fn section_button(&mut self, ui: &mut Ui) {
-        let entries: Vec<NavEntry> = nav_entries(&self.nav_model()).into_iter().filter(|e| matches!(e.target, NavTarget::Section(_))).collect();
-        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else { return };
+        let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
+            .into_iter()
+            .filter(|e| matches!(e.target, NavTarget::Section(_)))
+            .collect();
+        let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else {
+            return;
+        };
         let pal = th::pal(ui.ctx());
         let mut chosen = None;
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t("Settings")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
+            ui.label(
+                egui::RichText::new(t("Settings"))
+                    .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                    .color(pal.text_secondary),
+            );
             let name = format!("{}: {}", t("Settings section"), cur.name);
-            let resp = popup_button(ui, cur.icon, &cur.label.clone(), None, 260.0f32.min(ui.available_width()), &name);
+            let resp = popup_button(
+                ui,
+                cur.icon,
+                &cur.label.clone(),
+                None,
+                260.0f32.min(ui.available_width()),
+                &name,
+            );
             chosen = popup_menu(&resp, &entries);
         });
         if let Some(target) = chosen {
@@ -1067,10 +1459,29 @@ mod tests {
         NavModel {
             tab,
             filter: Filter::All,
-            filter_counts: vec![(Filter::All, 18), (Filter::Text, 14), (Filter::Images, 1), (Filter::Pinned, 2), (Filter::Temporary, 2), (Filter::Secrets, 3)],
+            filter_counts: vec![
+                (Filter::All, 18),
+                (Filter::Text, 14),
+                (Filter::Images, 1),
+                (Filter::Pinned, 2),
+                (Filter::Temporary, 2),
+                (Filter::Secrets, 3),
+            ],
             folders: vec![
-                FolderInfo { id: 7, name: "Replies".into(), count: 4, hotkey: "CmdOrCtrl+Alt+R".into(), enabled: true },
-                FolderInfo { id: 8, name: "Stamps".into(), count: 2, hotkey: String::new(), enabled: false },
+                FolderInfo {
+                    id: 7,
+                    name: "Replies".into(),
+                    count: 4,
+                    hotkey: "CmdOrCtrl+Alt+R".into(),
+                    enabled: true,
+                },
+                FolderInfo {
+                    id: 8,
+                    name: "Stamps".into(),
+                    count: 2,
+                    hotkey: String::new(),
+                    enabled: false,
+                },
             ],
             all_hotkey: "CmdOrCtrl+Shift+B".into(),
             snip_all: false,
@@ -1089,11 +1500,22 @@ mod tests {
             c.set(c.get() + 1.0);
             c.get()
         });
-        egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h))), events, time: Some(time), ..Default::default() }
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h))),
+            events,
+            time: Some(time),
+            ..Default::default()
+        }
     }
 
     fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-        egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers }
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
     }
 
     #[test]
@@ -1124,39 +1546,98 @@ mod tests {
     fn sidebar_filter_visibility_and_groups() {
         crate::i18n::set_language(Language::English);
         let mut m = model(Tab::History);
-        m.filter_counts = vec![(Filter::All, 3), (Filter::Text, 3), (Filter::Images, 0), (Filter::Pinned, 0), (Filter::Temporary, 0), (Filter::Secrets, 0)];
+        m.filter_counts = vec![
+            (Filter::All, 3),
+            (Filter::Text, 3),
+            (Filter::Images, 0),
+            (Filter::Pinned, 0),
+            (Filter::Temporary, 0),
+            (Filter::Secrets, 0),
+        ];
         m.filter = Filter::Pinned;
         let e = nav_entries(&m);
-        let filters: Vec<Filter> = e.iter().filter_map(|e| if let NavTarget::Filter(f) = e.target { Some(f) } else { None }).collect();
+        let filters: Vec<Filter> = e
+            .iter()
+            .filter_map(|e| {
+                if let NavTarget::Filter(f) = e.target {
+                    Some(f)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(filters, vec![Filter::All, Filter::Text, Filter::Pinned]);
-        assert!(e.iter().all(|e| !matches!(e.target, NavTarget::Folder(_) | NavTarget::Section(_))));
+        assert!(
+            e.iter()
+                .all(|e| !matches!(e.target, NavTarget::Folder(_) | NavTarget::Section(_)))
+        );
         let history = &e[0];
         assert!(history.open && !history.current);
-        assert!(e.iter().find(|e| e.target == NavTarget::Tab(Tab::Settings)).unwrap().dot);
+        assert!(
+            e.iter()
+                .find(|e| e.target == NavTarget::Tab(Tab::Settings))
+                .unwrap()
+                .dot
+        );
         // Nothing copied: All alone.
         m.filter = Filter::All;
         m.filter_counts.iter_mut().for_each(|(_, n)| *n = 0);
         assert_eq!(nav_entries(&m).iter().filter(|e| e.child).count(), 1);
 
         let s = nav_entries(&model(Tab::Settings));
-        assert_eq!(s.iter().filter(|e| matches!(e.target, NavTarget::Section(_))).count(), 10);
-        assert!(!s.iter().find(|e| e.target == NavTarget::Tab(Tab::Settings)).unwrap().dot);
-        assert!(s.iter().find(|e| e.target == NavTarget::Section(Section::About)).unwrap().dot);
+        assert_eq!(
+            s.iter()
+                .filter(|e| matches!(e.target, NavTarget::Section(_)))
+                .count(),
+            10
+        );
+        assert!(
+            !s.iter()
+                .find(|e| e.target == NavTarget::Tab(Tab::Settings))
+                .unwrap()
+                .dot
+        );
+        assert!(
+            s.iter()
+                .find(|e| e.target == NavTarget::Section(Section::About))
+                .unwrap()
+                .dot
+        );
         let sn = nav_entries(&model(Tab::Snippets));
         let kids: Vec<NavTarget> = sn.iter().filter(|e| e.child).map(|e| e.target).collect();
-        assert_eq!(kids, vec![NavTarget::AllSnippets, NavTarget::Folder(7), NavTarget::Folder(8), NavTarget::NewFolder]);
+        assert_eq!(
+            kids,
+            vec![
+                NavTarget::AllSnippets,
+                NavTarget::Folder(7),
+                NavTarget::Folder(8),
+                NavTarget::NewFolder
+            ]
+        );
         // A folder left out of the menu and the pop-up is dimmed, as in the old folder column.
         let muted: Vec<NavTarget> = sn.iter().filter(|e| e.muted).map(|e| e.target).collect();
         assert_eq!(muted, vec![NavTarget::Folder(8)]);
         let secrets = nav_entries(&model(Tab::Secrets));
-        assert!(secrets.iter().find(|e| e.target == NavTarget::Tab(Tab::Secrets)).unwrap().current);
+        assert!(
+            secrets
+                .iter()
+                .find(|e| e.target == NavTarget::Tab(Tab::Secrets))
+                .unwrap()
+                .current
+        );
         assert_eq!(secrets.iter().filter(|e| e.child).count(), 0);
     }
 
     /// Choosing each kind of item lands where it should, and the shortcuts reach every tab.
     #[test]
     fn navigation_reaches_every_section() {
-        let mut sel = NavSel { tab: Tab::History, filter: Filter::All, snip_all: false, sel_folder: Some(7), section: Section::General };
+        let mut sel = NavSel {
+            tab: Tab::History,
+            filter: Filter::All,
+            snip_all: false,
+            sel_folder: Some(7),
+            section: Section::General,
+        };
         for tab in Tab::ALL {
             assert!(sel.apply(NavTarget::Tab(tab)).focus_search);
             assert_eq!(sel.tab, tab);
@@ -1175,19 +1656,43 @@ mod tests {
         }
         // ⌥⌘1–4, ⌥⌘← → (wrapping), ⌘, — as before the sidebar.
         for (i, tab) in Tab::ALL.iter().enumerate() {
-            assert_eq!(tab_after_keys(Tab::Secrets, Some(i), false, false, false), Some(*tab));
+            assert_eq!(
+                tab_after_keys(Tab::Secrets, Some(i), false, false, false),
+                Some(*tab)
+            );
         }
-        assert_eq!(tab_after_keys(Tab::History, None, true, false, false), Some(Tab::Settings));
-        assert_eq!(tab_after_keys(Tab::Settings, None, false, true, false), Some(Tab::History));
-        assert_eq!(tab_after_keys(Tab::Snippets, None, false, false, true), Some(Tab::Settings));
-        assert_eq!(tab_after_keys(Tab::Snippets, None, false, false, false), None);
+        assert_eq!(
+            tab_after_keys(Tab::History, None, true, false, false),
+            Some(Tab::Settings)
+        );
+        assert_eq!(
+            tab_after_keys(Tab::Settings, None, false, true, false),
+            Some(Tab::History)
+        );
+        assert_eq!(
+            tab_after_keys(Tab::Snippets, None, false, false, true),
+            Some(Tab::Settings)
+        );
+        assert_eq!(
+            tab_after_keys(Tab::Snippets, None, false, false, false),
+            None
+        );
     }
 
-    fn draw_sidebar(ui: &mut Ui, entries: &[NavEntry], mode: SidebarMode, saving: bool) -> SidebarOut {
+    fn draw_sidebar(
+        ui: &mut Ui,
+        entries: &[NavEntry],
+        mode: SidebarMode,
+        saving: bool,
+    ) -> SidebarOut {
         let mut out = SidebarOut::default();
-        egui::Panel::left("sidebar").resizable(false).exact_size(mode.width()).frame(egui::Frame::new().inner_margin(mode.margin())).show(ui, |ui| {
-            out = sidebar_contents(ui, entries, mode, saving, true, true, false);
-        });
+        egui::Panel::left("sidebar")
+            .resizable(false)
+            .exact_size(mode.width())
+            .frame(egui::Frame::new().inner_margin(mode.margin()))
+            .show(ui, |ui| {
+                out = sidebar_contents(ui, entries, mode, saving, true, true, false);
+            });
         out
     }
 
@@ -1201,7 +1706,9 @@ mod tests {
         let mut out = SidebarOut::default();
         let mut t = 1.0;
         while t < 1.5 {
-            let mut inp = input(vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND)]);
+            let mut inp = input(vec![egui::Event::ModifiersChanged(
+                egui::Modifiers::COMMAND,
+            )]);
             inp.time = Some(t);
             frame(&ctx, inp, |ui| {
                 th::track_hold(ui.ctx());
@@ -1212,20 +1719,46 @@ mod tests {
         let badges = th::placed_badges(&ctx);
         let mut checked = 0;
         for e in entries.iter().filter(|e| e.hint.is_some()) {
-            let Some((_, item)) = out.items.iter().find(|(target, _)| *target == e.target) else { continue };
-            let badge = badges.iter().find(|b| item.contains_rect(**b)).unwrap_or_else(|| panic!("{}: no badge in {item:?} ({badges:?})", e.label));
+            let Some((_, item)) = out.items.iter().find(|(target, _)| *target == e.target) else {
+                continue;
+            };
+            let badge = badges
+                .iter()
+                .find(|b| item.contains_rect(**b))
+                .unwrap_or_else(|| panic!("{}: no badge in {item:?} ({badges:?})", e.label));
             if let Some(n) = e.count.filter(|n| *n > 0 && !e.open) {
                 let caption = th::font_at(&ctx, Step::Caption, Weight::Regular);
-                let count_w = ctx.fonts_mut(|f| f.layout_no_wrap(n.to_string(), caption, egui::Color32::WHITE).size().x);
-                let count = Rect::from_min_max(egui::pos2(item.right() - 8.0 - count_w, item.top()), egui::pos2(item.right() - 8.0, item.bottom()));
-                assert!(!badge.intersects(count), "{}: badge {badge:?} covers its count {count:?}", e.label);
-                assert!(badge.right() <= count.left() - 4.0, "{}: the badge sits clear of the count", e.label);
+                let count_w = ctx.fonts_mut(|f| {
+                    f.layout_no_wrap(n.to_string(), caption, egui::Color32::WHITE)
+                        .size()
+                        .x
+                });
+                let count = Rect::from_min_max(
+                    egui::pos2(item.right() - 8.0 - count_w, item.top()),
+                    egui::pos2(item.right() - 8.0, item.bottom()),
+                );
+                assert!(
+                    !badge.intersects(count),
+                    "{}: badge {badge:?} covers its count {count:?}",
+                    e.label
+                );
+                assert!(
+                    badge.right() <= count.left() - 4.0,
+                    "{}: the badge sits clear of the count",
+                    e.label
+                );
                 checked += 1;
             }
         }
-        assert!(checked >= 2, "History and Secrets show a count and a badge: {checked}");
+        assert!(
+            checked >= 2,
+            "History and Secrets show a count and a badge: {checked}"
+        );
         for (i, a) in badges.iter().enumerate() {
-            assert!(badges.iter().skip(i + 1).all(|b| !a.intersects(*b)), "{a:?} overlaps another badge");
+            assert!(
+                badges.iter().skip(i + 1).all(|b| !a.intersects(*b)),
+                "{a:?} overlaps another badge"
+            );
         }
     }
 
@@ -1242,15 +1775,24 @@ mod tests {
         frame(&ctx, input(vec![]), draw);
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
         let history = named(&nodes, "History, 18 items");
-        assert_eq!((history.role, history.selected, history.expanded), (Role::Tab, Some(true), Some(true)));
+        assert_eq!(
+            (history.role, history.selected, history.expanded),
+            (Role::Tab, Some(true), Some(true))
+        );
         let all = named(&nodes, "All, 18 items");
         assert_eq!((all.role, all.selected), (Role::ListItem, Some(true)));
         assert_eq!(named(&nodes, "Pinned, 2 items").selected, Some(false));
         assert_eq!(named(&nodes, "Snippets, 6 snippets").selected, Some(false));
         assert_eq!(named(&nodes, "Secrets, 3 secrets").role, Role::Tab);
-        assert_eq!(named(&nodes, "Settings, A new version of ClipCraft is available").role, Role::Tab);
+        assert_eq!(
+            named(&nodes, "Settings, A new version of ClipCraft is available").role,
+            Role::Tab
+        );
         let saving = named(&nodes, "Save new copies");
-        assert_eq!((saving.role, saving.toggled), (Role::Switch, Some(Toggled::True)));
+        assert_eq!(
+            (saving.role, saving.toggled),
+            (Role::Switch, Some(Toggled::True))
+        );
 
         let sn = nav_entries(&model(Tab::Snippets));
         let draw = |ui: &mut Ui| {
@@ -1258,10 +1800,22 @@ mod tests {
         };
         frame(&ctx, input(vec![]), draw);
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
-        let replies = named(&nodes, &format!("Replies, 4 snippets, shortcut {}", crate::platform::pretty_hotkey("CmdOrCtrl+Alt+R")));
-        assert_eq!((replies.role, replies.selected), (Role::ListItem, Some(true)));
+        let replies = named(
+            &nodes,
+            &format!(
+                "Replies, 4 snippets, shortcut {}",
+                crate::platform::pretty_hotkey("CmdOrCtrl+Alt+R")
+            ),
+        );
+        assert_eq!(
+            (replies.role, replies.selected),
+            (Role::ListItem, Some(true))
+        );
         assert_eq!(named(&nodes, "New folder").role, Role::ListItem);
-        assert_eq!(named(&nodes, "Save new copies").toggled, Some(Toggled::False));
+        assert_eq!(
+            named(&nodes, "Save new copies").toggled,
+            Some(Toggled::False)
+        );
 
         // The rail: the four tabs, by the same names, and the Saving dot.
         let ctx = context();
@@ -1273,7 +1827,12 @@ mod tests {
         let history = named(&nodes, "History, 18 items");
         assert_eq!((history.role, history.selected), (Role::Tab, Some(true)));
         assert_eq!(named(&nodes, "Snippets, 6 snippets").selected, Some(false));
-        assert!(nodes.iter().all(|n| n.label.as_deref() != Some("All, 18 items")), "no children in the rail");
+        assert!(
+            nodes
+                .iter()
+                .all(|n| n.label.as_deref() != Some("All, 18 items")),
+            "no children in the rail"
+        );
         assert_eq!(named(&nodes, "Save new copies").role, Role::Switch);
     }
 
@@ -1291,35 +1850,93 @@ mod tests {
         let run = |events: Vec<egui::Event>| {
             frame(&ctx, sized(900.0, 1200.0, events), draw);
             frame(&ctx, sized(900.0, 1200.0, vec![]), draw);
-            ctx.memory(|m| m.focused())
+            ctx.memory(eframe::egui::Memory::focused)
         };
-        let ids = |ctx: &egui::Context| -> Vec<egui::Id> { ctx.data(|d| d.get_temp(sidebar_ids_key())).unwrap() };
+        let ids = |ctx: &egui::Context| -> Vec<egui::Id> {
+            ctx.data(|d| d.get_temp(sidebar_ids_key())).unwrap()
+        };
         run(vec![]);
         let all = ids(&ctx);
-        assert_eq!(all.len(), entries.len() + 1, "every item and the Saving row");
+        assert_eq!(
+            all.len(),
+            entries.len() + 1,
+            "every item and the Saving row"
+        );
         for want in &all {
-            assert_eq!(run(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]), Some(*want));
+            assert_eq!(
+                run(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]),
+                Some(*want)
+            );
         }
         // Back on the first item, ↓ ↓ ↑ walk the items.
         ctx.memory_mut(|m| m.request_focus(all[0]));
         run(vec![]);
-        assert_eq!(run(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]), Some(all[1]));
-        assert_eq!(run(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]), Some(all[2]));
-        assert_eq!(run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]), Some(all[1]));
-        assert_eq!(run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]), Some(all[0]));
-        assert_eq!(run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]), Some(all[0]), "stays at the top");
+        assert_eq!(
+            run(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]),
+            Some(all[1])
+        );
+        assert_eq!(
+            run(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]),
+            Some(all[2])
+        );
+        assert_eq!(
+            run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]),
+            Some(all[1])
+        );
+        assert_eq!(
+            run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]),
+            Some(all[0])
+        );
+        assert_eq!(
+            run(vec![key(egui::Key::ArrowUp, egui::Modifiers::NONE)]),
+            Some(all[0]),
+            "stays at the top"
+        );
         // Enter on "Appearance".
-        let appearance = entries.iter().position(|e| e.target == NavTarget::Section(Section::Appearance)).unwrap();
+        let appearance = entries
+            .iter()
+            .position(|e| e.target == NavTarget::Section(Section::Appearance))
+            .unwrap();
         ctx.memory_mut(|m| m.request_focus(all[appearance]));
         run(vec![]);
-        frame(&ctx, sized(900.0, 1200.0, vec![key(egui::Key::Enter, egui::Modifiers::NONE)]), draw);
-        assert_eq!(last.borrow().activated, Some(NavTarget::Section(Section::Appearance)));
-        frame(&ctx, sized(900.0, 1200.0, vec![key(egui::Key::Space, egui::Modifiers::NONE)]), draw);
-        assert_eq!(last.borrow().activated, Some(NavTarget::Section(Section::Appearance)));
+        frame(
+            &ctx,
+            sized(
+                900.0,
+                1200.0,
+                vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            ),
+            draw,
+        );
+        assert_eq!(
+            last.borrow().activated,
+            Some(NavTarget::Section(Section::Appearance))
+        );
+        frame(
+            &ctx,
+            sized(
+                900.0,
+                1200.0,
+                vec![key(egui::Key::Space, egui::Modifiers::NONE)],
+            ),
+            draw,
+        );
+        assert_eq!(
+            last.borrow().activated,
+            Some(NavTarget::Section(Section::Appearance))
+        );
         // Space on the Saving row toggles saving.
         ctx.memory_mut(|m| m.request_focus(*all.last().unwrap()));
         run(vec![]);
-        frame(&ctx, sized(900.0, 1200.0, vec![key(egui::Key::Space, egui::Modifiers::NONE)]), draw);
+        frame(
+            &ctx,
+            sized(
+                900.0,
+                1200.0,
+                vec![key(egui::Key::Space, egui::Modifiers::NONE)],
+            ),
+            draw,
+        );
         assert!(last.borrow().toggle_saving);
     }
 
@@ -1337,16 +1954,36 @@ mod tests {
         let (w, h) = (760.0, 300.0);
         frame(&ctx, sized(w, h, vec![]), draw);
         let clip = last.borrow().list_clip;
-        let below: Vec<usize> = last.borrow().items.iter().enumerate().filter(|(_, (_, r))| r.bottom() > clip.bottom()).map(|(i, _)| i).collect();
-        assert!(!below.is_empty(), "Settings is taller than a 300-point window");
+        let below: Vec<usize> = last
+            .borrow()
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, r))| r.bottom() > clip.bottom())
+            .map(|(i, _)| i)
+            .collect();
+        assert!(
+            !below.is_empty(),
+            "Settings is taller than a 300-point window"
+        );
         for i in 0..entries.len() {
-            frame(&ctx, sized(w, h, vec![key(egui::Key::Tab, egui::Modifiers::NONE)]), draw);
+            frame(
+                &ctx,
+                sized(w, h, vec![key(egui::Key::Tab, egui::Modifiers::NONE)]),
+                draw,
+            );
             for _ in 0..3 {
                 frame(&ctx, sized(w, h, vec![]), draw);
             }
             let (_, r) = last.borrow().items[i];
-            assert!(r.top() >= clip.top() - 0.5 && r.bottom() <= clip.bottom() + 0.5, "item {i} at {r:?} is not inside {clip:?}");
-            assert!(!r.intersects(last.borrow().saving), "item {i} under the Saving row");
+            assert!(
+                r.top() >= clip.top() - 0.5 && r.bottom() <= clip.bottom() + 0.5,
+                "item {i} at {r:?} is not inside {clip:?}"
+            );
+            assert!(
+                !r.intersects(last.borrow().saving),
+                "item {i} under the Saving row"
+            );
         }
     }
 
@@ -1367,22 +2004,66 @@ mod tests {
             let mut checked = 0;
             frame(&ctx, input(vec![]), |ui| {
                 for e in &entries {
-                    let font = th::font_at(ui.ctx(), Step::Body, if e.current || e.open { Weight::Medium } else { Weight::Regular });
-                    let w = ui.painter().layout_no_wrap(e.label.clone(), font, egui::Color32::WHITE).size().x;
+                    let font = th::font_at(
+                        ui.ctx(),
+                        Step::Body,
+                        if e.current || e.open {
+                            Weight::Medium
+                        } else {
+                            Weight::Regular
+                        },
+                    );
+                    let w = ui
+                        .painter()
+                        .layout_no_wrap(e.label.clone(), font, egui::Color32::WHITE)
+                        .size()
+                        .x;
                     let count_w = match e.count.filter(|n| *n > 0 && !e.open) {
-                        Some(n) => ui.painter().layout_no_wrap(n.to_string(), th::font_at(ui.ctx(), Step::Caption, Weight::Regular), egui::Color32::WHITE).size().x + 8.0,
+                        Some(n) => {
+                            ui.painter()
+                                .layout_no_wrap(
+                                    n.to_string(),
+                                    th::font_at(ui.ctx(), Step::Caption, Weight::Regular),
+                                    egui::Color32::WHITE,
+                                )
+                                .size()
+                                .x
+                                + 8.0
+                        }
                         None => 0.0,
                     };
                     // Panel padding 12 + list inset 2 each side; item padding 12 / 8; indent 16;
                     // icon 16 + gap 8; the update dot 12.
-                    let room = tok::SIDEBAR_W - 2.0 * (12.0 + 2.0) - 12.0 - 8.0 - if e.child { 16.0 } else { 0.0 } - 24.0 - count_w - if e.dot { 12.0 } else { 0.0 };
-                    assert!(w <= room, "{lang:?}: {:?} is {w} wide, room {room}", e.label);
+                    let room = tok::SIDEBAR_W
+                        - 2.0 * (12.0 + 2.0)
+                        - 12.0
+                        - 8.0
+                        - if e.child { 16.0 } else { 0.0 }
+                        - 24.0
+                        - count_w
+                        - if e.dot { 12.0 } else { 0.0 };
+                    assert!(
+                        w <= room,
+                        "{lang:?}: {:?} is {w} wide, room {room}",
+                        e.label
+                    );
                     checked += 1;
                 }
                 // The Saving row: its label beside the switch.
                 for (label, icon) in [(t("Saving copies"), 0.0), (t("Paused"), 24.0)] {
-                    let w = ui.painter().layout_no_wrap(label.to_string(), th::font_at(ui.ctx(), Step::Body, Weight::Medium), egui::Color32::WHITE).size().x;
-                    assert!(w <= tok::SIDEBAR_W - 24.0 - 12.0 - icon - 8.0 - tok::SWITCH.0 - 8.0, "{lang:?}: {label}");
+                    let w = ui
+                        .painter()
+                        .layout_no_wrap(
+                            label.to_string(),
+                            th::font_at(ui.ctx(), Step::Body, Weight::Medium),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x;
+                    assert!(
+                        w <= tok::SIDEBAR_W - 24.0 - 12.0 - icon - 8.0 - tok::SWITCH.0 - 8.0,
+                        "{lang:?}: {label}"
+                    );
                 }
             });
             assert!(checked >= 4 + 6 + 4 + 10);
@@ -1407,40 +2088,100 @@ mod tests {
                     let mut side = SidebarOut::default();
                     let mut central = Rect::NOTHING;
                     let mut bars = (Rect::NOTHING, Rect::NOTHING);
-                    let last = crate::store::LastCopy { app: Some("Visual Studio Code".into()), saved: true, reason: "", at: 100 };
-                    let model_s = StatusModel { left: status_left(tab, &last, 101, true), hotkey: "CmdOrCtrl+Shift+V".into() };
+                    let last = crate::store::LastCopy {
+                        app: Some("Visual Studio Code".into()),
+                        saved: true,
+                        reason: "",
+                        at: 100,
+                    };
+                    let model_s = StatusModel {
+                        left: status_left(tab, &last, 101, true),
+                        hotkey: "CmdOrCtrl+Shift+V".into(),
+                    };
                     for _ in 0..3 {
                         frame(&ctx, sized(w, h, vec![]), |ui| {
-                            egui::Panel::bottom("status").exact_size(tok::STATUS_H).frame(egui::Frame::new().inner_margin(Margin { left: 12, right: 4, top: 0, bottom: 0 })).show(ui, |ui| {
-                                bars.0 = ui.max_rect();
-                                status = Some(status_contents(ui, &model_s));
-                            });
-                            egui::Panel::left("sidebar").resizable(false).exact_size(mode.width()).frame(egui::Frame::new().inner_margin(mode.margin())).show(ui, |ui| {
-                                bars.1 = ui.max_rect();
-                                side = sidebar_contents(ui, &entries, mode, true, true, true, false);
-                            });
-                            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| central = ui.max_rect());
+                            egui::Panel::bottom("status")
+                                .exact_size(tok::STATUS_H)
+                                .frame(egui::Frame::new().inner_margin(Margin {
+                                    left: 12,
+                                    right: 4,
+                                    top: 0,
+                                    bottom: 0,
+                                }))
+                                .show(ui, |ui| {
+                                    bars.0 = ui.max_rect();
+                                    status = Some(status_contents(ui, &model_s));
+                                });
+                            egui::Panel::left("sidebar")
+                                .resizable(false)
+                                .exact_size(mode.width())
+                                .frame(egui::Frame::new().inner_margin(mode.margin()))
+                                .show(ui, |ui| {
+                                    bars.1 = ui.max_rect();
+                                    side = sidebar_contents(
+                                        ui, &entries, mode, true, true, true, false,
+                                    );
+                                });
+                            egui::CentralPanel::default()
+                                .frame(egui::Frame::NONE)
+                                .show(ui, |ui| central = ui.max_rect());
                         });
                     }
                     let tag = format!("{lang:?} {w}x{h} {tab:?}");
                     let status = status.unwrap();
-                    assert!(!bars.0.intersects(bars.1.shrink(0.5)), "{tag}: status bar and sidebar");
-                    assert!(!bars.1.intersects(central.shrink(0.5)), "{tag}: sidebar and content");
-                    assert!((central.left() - mode.width()).abs() < 0.5, "{tag}: the sidebar grew to {}", central.left());
-                    assert!(central.width() >= tok::LIST_MIN_W + tok::DETAIL_W_NARROW, "{tag}: content is {}", central.width());
-                    assert!(status.left.right() <= status.right.left() - 4.0, "{tag}: status texts {:?} {:?}", status.left, status.right);
-                    assert!(status.right.left() >= bars.0.left() && status.right.right() <= bars.0.right() + 0.5, "{tag}: status right side out of the bar");
+                    assert!(
+                        !bars.0.intersects(bars.1.shrink(0.5)),
+                        "{tag}: status bar and sidebar"
+                    );
+                    assert!(
+                        !bars.1.intersects(central.shrink(0.5)),
+                        "{tag}: sidebar and content"
+                    );
+                    assert!(
+                        (central.left() - mode.width()).abs() < 0.5,
+                        "{tag}: the sidebar grew to {}",
+                        central.left()
+                    );
+                    assert!(
+                        central.width() >= tok::LIST_MIN_W + tok::DETAIL_W_NARROW,
+                        "{tag}: content is {}",
+                        central.width()
+                    );
+                    assert!(
+                        status.left.right() <= status.right.left() - 4.0,
+                        "{tag}: status texts {:?} {:?}",
+                        status.left,
+                        status.right
+                    );
+                    assert!(
+                        status.right.left() >= bars.0.left()
+                            && status.right.right() <= bars.0.right() + 0.5,
+                        "{tag}: status right side out of the bar"
+                    );
                     for (i, (_, a)) in side.items.iter().enumerate() {
-                        assert!(a.left() >= bars.1.left() - 0.5 && a.right() <= bars.1.right() + 0.5, "{tag}: item {i} wider than the sidebar");
+                        assert!(
+                            a.left() >= bars.1.left() - 0.5 && a.right() <= bars.1.right() + 0.5,
+                            "{tag}: item {i} wider than the sidebar"
+                        );
                         let visible = a.intersect(side.list_clip);
                         if visible.is_positive() {
-                            assert!(!visible.intersects(side.saving), "{tag}: item {i} under the Saving row");
+                            assert!(
+                                !visible.intersects(side.saving),
+                                "{tag}: item {i} under the Saving row"
+                            );
                         }
                         for (_, b) in &side.items[i + 1..] {
-                            assert!(!a.shrink(0.5).intersects(b.shrink(0.5)), "{tag}: items {a:?} and {b:?} overlap");
+                            assert!(
+                                !a.shrink(0.5).intersects(b.shrink(0.5)),
+                                "{tag}: items {a:?} and {b:?} overlap"
+                            );
                         }
                     }
-                    assert!(side.saving.bottom() <= bars.1.bottom() + 0.5 && side.saving.top() >= side.list_clip.bottom(), "{tag}: Saving row");
+                    assert!(
+                        side.saving.bottom() <= bars.1.bottom() + 0.5
+                            && side.saving.top() >= side.list_clip.bottom(),
+                        "{tag}: Saving row"
+                    );
                 }
             }
         }
@@ -1456,10 +2197,16 @@ mod tests {
             let mut central = Rect::NOTHING;
             for _ in 0..2 {
                 frame(&ctx, sized(900.0, 600.0, vec![]), |ui| {
-                    egui::Panel::bottom("status").exact_size(tok::STATUS_H).show(ui, |_| {});
-                    egui::Panel::left("sidebar").exact_size(tok::SIDEBAR_W).show(ui, |_| {});
+                    egui::Panel::bottom("status")
+                        .exact_size(tok::STATUS_H)
+                        .show(ui, |_| {});
+                    egui::Panel::left("sidebar")
+                        .exact_size(tok::SIDEBAR_W)
+                        .show(ui, |_| {});
                     let content = ui.available_rect_before_wrap();
-                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| central = ui.max_rect());
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ui, |ui| central = ui.max_rect());
                     if show {
                         strip_overlay(ui.ctx(), content, &lines);
                     }
@@ -1468,8 +2215,13 @@ mod tests {
             central
         };
         assert_eq!(rect_with(false), rect_with(true));
-        let shown = ctx.memory(|m| m.area_rect(egui::Id::unique("shortcut-strip"))).expect("the strip was drawn");
-        assert!(shown.left() >= tok::SIDEBAR_W - 0.5 && shown.bottom() <= 600.0 - tok::STATUS_H + 0.5, "{shown:?}");
+        let shown = ctx
+            .memory(|m| m.area_rect(egui::Id::unique("shortcut-strip")))
+            .expect("the strip was drawn");
+        assert!(
+            shown.left() >= tok::SIDEBAR_W - 0.5 && shown.bottom() <= 600.0 - tok::STATUS_H + 0.5,
+            "{shown:?}"
+        );
     }
 
     /// With the strip pinned open, revealing a row keeps it above the strip, and the end of each
@@ -1489,33 +2241,56 @@ mod tests {
                     let mut list = Rect::NOTHING;
                     for i in 0..12 {
                         frame(&ctx, sized(w, h, vec![]), |ui| {
-                            egui::Panel::bottom("status").exact_size(tok::STATUS_H).show(ui, |_| {});
-                            egui::Panel::left("sidebar").exact_size(sidebar_mode_for_width(w).width()).show(ui, |_| {});
+                            egui::Panel::bottom("status")
+                                .exact_size(tok::STATUS_H)
+                                .show(ui, |_| {});
+                            egui::Panel::left("sidebar")
+                                .exact_size(sidebar_mode_for_width(w).width())
+                                .show(ui, |_| {});
                             let content = ui.available_rect_before_wrap();
                             egui::CentralPanel::default().show(ui, |ui| {
                                 // Reveal from the second frame on, once the strip's height is known.
                                 let reveal = (i >= 1).then_some(target);
                                 if virtual_rows {
-                                    crate::app::virtual_list(ui, "strip-list", &heights, reveal, |ui, n| {
-                                        let r = ui.allocate_exact_size(vec2(ui.available_width(), heights[n]), Sense::hover()).0;
-                                        if n == target {
-                                            row = r;
-                                        }
-                                    });
-                                    list = ui.min_rect();
-                                } else {
-                                    let out = egui::ScrollArea::vertical().id_salt("strip-plain").auto_shrink([false, false]).show(ui, |ui| {
-                                        for (n, rh) in heights.iter().enumerate() {
-                                            let r = ui.allocate_exact_size(vec2(ui.available_width(), rh - 2.0), Sense::hover()).0;
+                                    crate::app::virtual_list(
+                                        ui,
+                                        "strip-list",
+                                        &heights,
+                                        reveal,
+                                        |ui, n| {
+                                            let r = ui
+                                                .allocate_exact_size(
+                                                    vec2(ui.available_width(), heights[n]),
+                                                    Sense::hover(),
+                                                )
+                                                .0;
                                             if n == target {
                                                 row = r;
-                                                if reveal.is_some() {
-                                                    reveal_above_strip(ui, r);
+                                            }
+                                        },
+                                    );
+                                    list = ui.min_rect();
+                                } else {
+                                    let out = egui::ScrollArea::vertical()
+                                        .id_salt("strip-plain")
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            for (n, rh) in heights.iter().enumerate() {
+                                                let r = ui
+                                                    .allocate_exact_size(
+                                                        vec2(ui.available_width(), rh - 2.0),
+                                                        Sense::hover(),
+                                                    )
+                                                    .0;
+                                                if n == target {
+                                                    row = r;
+                                                    if reveal.is_some() {
+                                                        reveal_above_strip(ui, r);
+                                                    }
                                                 }
                                             }
-                                        }
-                                        pad_for_strip(ui);
-                                    });
+                                            pad_for_strip(ui);
+                                        });
                                     list = out.inner_rect;
                                 }
                             });
@@ -1525,9 +2300,16 @@ mod tests {
                     }
                     let tag = format!("{w}x{h} row {target} virtual={virtual_rows}");
                     assert!(strip.height() > 40.0, "{tag}: the strip is shown");
-                    assert!(row.bottom() <= strip.top() + 0.5, "{tag}: row {row:?} under the strip at {}", strip.top());
+                    assert!(
+                        row.bottom() <= strip.top() + 0.5,
+                        "{tag}: row {row:?} under the strip at {}",
+                        strip.top()
+                    );
                     assert!(row.top() >= 0.0, "{tag}: row above the view");
-                    assert!(list.bottom() > strip.top(), "{tag}: the list keeps its size under the strip ({list:?})");
+                    assert!(
+                        list.bottom() > strip.top(),
+                        "{tag}: the list keeps its size under the strip ({list:?})"
+                    );
                 }
             }
         }
@@ -1541,36 +2323,55 @@ mod tests {
     fn command_click_under_the_strip_reaches_the_row() {
         use egui::{Event, Modifiers, PointerButton};
         let lines = crate::keys::strip_lines(Tab::History, false, true);
+        /// Picks where to click from the strip, its button (if shown) and the rows.
+        type PickPoint = dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2;
         // Click at the point `at` picks (from the strip, its button and the rows), holding `mods`.
         // Gives the rows that were clicked, the row under the point, and whether the strip's
         // button was pressed.
-        let click = |mods: Modifiers, with_link: bool, at: &dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2| {
+        let click = |mods: Modifiers, with_link: bool, at: &PickPoint| {
             let ctx = context();
             let mut rows: Vec<Rect> = Vec::new();
             let mut clicked: Vec<usize> = Vec::new();
             let mut strip = Rect::NOTHING;
             let mut link = false;
             let mut time = 0.0;
-            let mut run = |events: Vec<Event>, rows: &mut Vec<Rect>, clicked: &mut Vec<usize>, strip: &mut Rect, link: &mut bool| {
+            let mut run = |events: Vec<Event>,
+                           rows: &mut Vec<Rect>,
+                           clicked: &mut Vec<usize>,
+                           strip: &mut Rect,
+                           link: &mut bool| {
                 // The held keys come first, as the window system reports them. A tenth of a
                 // second per frame, so a press and its release make a click.
                 time += 0.1;
-                let all = std::iter::once(Event::ModifiersChanged(mods)).chain(events).collect();
-                let input = egui::RawInput { time: Some(time), ..sized(900.0, 600.0, all) };
+                let all = std::iter::once(Event::ModifiersChanged(mods))
+                    .chain(events)
+                    .collect();
+                let input = egui::RawInput {
+                    time: Some(time),
+                    ..sized(900.0, 600.0, all)
+                };
                 frame(&ctx, input, |ui| {
-                    egui::Panel::bottom("status").exact_size(tok::STATUS_H).show(ui, |_| {});
+                    egui::Panel::bottom("status")
+                        .exact_size(tok::STATUS_H)
+                        .show(ui, |_| {});
                     let content = ui.available_rect_before_wrap();
                     egui::CentralPanel::default().show(ui, |ui| {
                         rows.clear();
                         for n in 0..14 {
-                            let r = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+                            let r = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 38.0),
+                                Sense::click(),
+                            );
                             if r.1.clicked() {
                                 clicked.push(n);
                             }
                             rows.push(r.0);
                         }
                     });
-                    let extras = StripExtras { link: with_link.then_some("All shortcuts…"), ..Default::default() };
+                    let extras = StripExtras {
+                        link: with_link.then_some("All shortcuts…"),
+                        ..Default::default()
+                    };
                     let out = strip_overlay_with(ui.ctx(), content, &lines, &extras);
                     *strip = out.rect;
                     *link |= out.link;
@@ -1579,31 +2380,73 @@ mod tests {
             for _ in 0..2 {
                 run(vec![], &mut rows, &mut clicked, &mut strip, &mut link);
             }
-            let link_rect = ctx.data(|d| d.get_temp::<Option<Rect>>(strip_link_key())).flatten();
+            let link_rect = ctx
+                .data(|d| d.get_temp::<Option<Rect>>(strip_link_key()))
+                .flatten();
             let pos = at(strip, link_rect, &rows);
-            run(vec![Event::PointerMoved(pos)], &mut rows, &mut clicked, &mut strip, &mut link);
-            run(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: mods }], &mut rows, &mut clicked, &mut strip, &mut link);
-            run(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: mods }], &mut rows, &mut clicked, &mut strip, &mut link);
+            run(
+                vec![Event::PointerMoved(pos)],
+                &mut rows,
+                &mut clicked,
+                &mut strip,
+                &mut link,
+            );
+            run(
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: mods,
+                }],
+                &mut rows,
+                &mut clicked,
+                &mut strip,
+                &mut link,
+            );
+            run(
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: mods,
+                }],
+                &mut rows,
+                &mut clicked,
+                &mut strip,
+                &mut link,
+            );
             let under = rows.iter().position(|r| r.contains(pos));
             (clicked, under, link)
         };
         // Low in the strip's list, at its left: a row of the list lies under that point.
         let on_row = |strip: Rect, _: Option<Rect>, rows: &[Rect]| {
             let p = pos2(strip.left() + 60.0, strip.bottom() - 12.0);
-            assert!(strip.contains(p) && rows.iter().any(|r| r.contains(p)), "a row is under the strip at {p:?}");
+            assert!(
+                strip.contains(p) && rows.iter().any(|r| r.contains(p)),
+                "a row is under the strip at {p:?}"
+            );
             p
         };
-        let on_link = |_: Rect, link: Option<Rect>, _: &[Rect]| link.expect("the strip has its button").center();
+        let on_link = |_: Rect, link: Option<Rect>, _: &[Rect]| {
+            link.expect("the strip has its button").center()
+        };
 
         for with_link in [false, true] {
             let (clicked, under, _) = click(Modifiers::COMMAND, with_link, &on_row);
-            assert_eq!(clicked, vec![under.unwrap()], "link={with_link}: the ⌘-click reached the row under the strip");
+            assert_eq!(
+                clicked,
+                vec![under.unwrap()],
+                "link={with_link}: the ⌘-click reached the row under the strip"
+            );
         }
         let (clicked, _, link) = click(Modifiers::COMMAND, true, &on_link);
         assert!(link, "the strip's own button still takes a ⌘-click");
         assert!(clicked.is_empty(), "and the row under the button does not");
         let (clicked, _, _) = click(Modifiers::NONE, false, &on_row);
-        assert!(clicked.is_empty(), "without ⌘ (the strip pinned open) the strip keeps the pointer");
+        assert!(
+            clicked.is_empty(),
+            "without ⌘ (the strip pinned open) the strip keeps the pointer"
+        );
     }
 
     /// The status bar: the last-copy line for a few seconds after a copy, then the key hint on a
@@ -1611,12 +2454,29 @@ mod tests {
     #[test]
     fn status_line_shows_the_last_copy_then_the_hint() {
         crate::i18n::set_language(Language::English);
-        let last = crate::store::LastCopy { app: Some("Notes".into()), saved: true, reason: "", at: 1000 };
-        assert_eq!(status_left(Tab::History, &last, 1002, true), Some(("Last copy: from Notes — saved".to_string(), true)));
+        let last = crate::store::LastCopy {
+            app: Some("Notes".into()),
+            saved: true,
+            reason: "",
+            at: 1000,
+        };
+        assert_eq!(
+            status_left(Tab::History, &last, 1002, true),
+            Some(("Last copy: from Notes — saved".to_string(), true))
+        );
         let hint = status_left(Tab::History, &last, 1000 + LAST_COPY_SECS, true).unwrap();
         assert!(!hint.1 && hint.0.starts_with("↑ ↓"));
-        assert_eq!(status_left(Tab::Settings, &last, 1000 + LAST_COPY_SECS, true), None);
-        assert_eq!(status_left(Tab::Settings, &last, 1001, true).map(|x| x.1), Some(true));
-        assert!(status_left(Tab::Snippets, &crate::store::LastCopy::default(), 5, false).is_some_and(|(s, last)| !last && s.contains("copy")));
+        assert_eq!(
+            status_left(Tab::Settings, &last, 1000 + LAST_COPY_SECS, true),
+            None
+        );
+        assert_eq!(
+            status_left(Tab::Settings, &last, 1001, true).map(|x| x.1),
+            Some(true)
+        );
+        assert!(
+            status_left(Tab::Snippets, &crate::store::LastCopy::default(), 5, false)
+                .is_some_and(|(s, last)| !last && s.contains("copy"))
+        );
     }
 }

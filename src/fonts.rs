@@ -17,10 +17,22 @@ use std::sync::Arc;
 
 /// (name, file) of the symbol subsets, in the order they are tried.
 const SYMBOL_FONTS: &[(&str, &[u8])] = &[
-    ("clipcraft-symbols-dejavu", include_bytes!("../assets/fonts/symbols-dejavu.ttf")),
-    ("clipcraft-symbols-noto2", include_bytes!("../assets/fonts/symbols-noto2.ttf")),
-    ("clipcraft-symbols-notomath", include_bytes!("../assets/fonts/symbols-notomath.ttf")),
-    ("clipcraft-symbols-notoemoji", include_bytes!("../assets/fonts/symbols-notoemoji.ttf")),
+    (
+        "clipcraft-symbols-dejavu",
+        include_bytes!("../assets/fonts/symbols-dejavu.ttf"),
+    ),
+    (
+        "clipcraft-symbols-noto2",
+        include_bytes!("../assets/fonts/symbols-noto2.ttf"),
+    ),
+    (
+        "clipcraft-symbols-notomath",
+        include_bytes!("../assets/fonts/symbols-notomath.ttf"),
+    ),
+    (
+        "clipcraft-symbols-notoemoji",
+        include_bytes!("../assets/fonts/symbols-notoemoji.ttf"),
+    ),
 ];
 
 /// Family names of Inter's heavier weights (Regular is `FontFamily::Proportional`).
@@ -29,9 +41,21 @@ pub const SEMIBOLD: &str = "inter-semibold";
 
 /// (font name, family it heads, file) of the three Inter weights.
 const INTER: &[(&str, Option<&str>, &[u8])] = &[
-    ("inter-regular", None, include_bytes!("../assets/fonts/inter-regular.otf")),
-    (MEDIUM, Some(MEDIUM), include_bytes!("../assets/fonts/inter-medium.otf")),
-    (SEMIBOLD, Some(SEMIBOLD), include_bytes!("../assets/fonts/inter-semibold.otf")),
+    (
+        "inter-regular",
+        None,
+        include_bytes!("../assets/fonts/inter-regular.otf"),
+    ),
+    (
+        MEDIUM,
+        Some(MEDIUM),
+        include_bytes!("../assets/fonts/inter-medium.otf"),
+    ),
+    (
+        SEMIBOLD,
+        Some(SEMIBOLD),
+        include_bytes!("../assets/fonts/inter-semibold.otf"),
+    ),
 ];
 
 /// The app's fonts: Inter first in the proportional families (all three weights), then egui's
@@ -40,18 +64,29 @@ const INTER: &[(&str, Option<&str>, &[u8])] = &[
 /// them the way the rest of the Mac does.
 pub fn definitions(symbols: bool) -> FontDefinitions {
     let mut defs = FontDefinitions::default();
-    let mut tail = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut tail = defs
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
     if symbols {
         for (name, bytes) in SYMBOL_FONTS {
             // DejaVu and Noto draw a little larger than Ubuntu Light.
-            let data = FontData::from_static(bytes).tweak(FontTweak { scale: 0.9, ..Default::default() });
+            let data = FontData::from_static(bytes).tweak(FontTweak {
+                scale: 0.9,
+                ..Default::default()
+            });
             defs.font_data.insert((*name).to_owned(), Arc::new(data));
-            defs.families.entry(FontFamily::Monospace).or_default().push((*name).to_owned());
+            defs.families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .push((*name).to_owned());
             tail.push((*name).to_owned());
         }
     }
     for (name, family, bytes) in INTER {
-        defs.font_data.insert((*name).to_owned(), Arc::new(FontData::from_static(bytes)));
+        defs.font_data
+            .insert((*name).to_owned(), Arc::new(FontData::from_static(bytes)));
         let fam = match family {
             Some(f) => FontFamily::Name((*f).into()),
             None => FontFamily::Proportional,
@@ -106,13 +141,19 @@ mod tests {
             } else if c == '#' && next == Some('[') && skip.is_none() {
                 // An attribute: is it `#[cfg(test)]` (or `all(…, test, …)`)?
                 let end = (i..b.len()).find(|&j| b[j] == ']').unwrap_or(b.len());
-                let attr: String = b[i + 2..end].iter().filter(|c| !c.is_whitespace()).collect();
+                let attr: String = b[i + 2..end]
+                    .iter()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
                 if cfg_is_test(&attr) {
                     skip = Some(0);
                     opened = false;
                 }
                 i = end + 1;
-            } else if c == 'r' && matches!(next, Some('"' | '#')) && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_')) {
+            } else if c == 'r'
+                && matches!(next, Some('"' | '#'))
+                && (i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_'))
+            {
                 // A raw string: r"…" or r#"…"# (no escapes in it).
                 let mut j = i + 1;
                 let mut hashes = 0;
@@ -125,7 +166,9 @@ mod tests {
                     continue;
                 }
                 j += 1;
-                while j < b.len() && !(b[j] == '"' && (0..hashes).all(|k| b.get(j + 1 + k) == Some(&'#'))) {
+                while j < b.len()
+                    && !(b[j] == '"' && (0..hashes).all(|k| b.get(j + 1 + k) == Some(&'#')))
+                {
                     push(b[j], &skip);
                     j += 1;
                 }
@@ -177,11 +220,15 @@ mod tests {
 
     /// `cfg(test)`, or `cfg(all(…))` with `test` among its parts (not `not(test)`).
     fn cfg_is_test(attr: &str) -> bool {
-        let Some(pred) = attr.strip_prefix("cfg(").and_then(|p| p.strip_suffix(')')) else { return false };
+        let Some(pred) = attr.strip_prefix("cfg(").and_then(|p| p.strip_suffix(')')) else {
+            return false;
+        };
         if pred == "test" {
             return true;
         }
-        let Some(parts) = pred.strip_prefix("all(").and_then(|p| p.strip_suffix(')')) else { return false };
+        let Some(parts) = pred.strip_prefix("all(").and_then(|p| p.strip_suffix(')')) else {
+            return false;
+        };
         let mut depth = 0;
         let mut part = String::new();
         let mut found = false;
@@ -204,11 +251,15 @@ mod tests {
     /// The character a backslash escape stands for (None for ASCII-only ones such as `\n`), and
     /// how many characters the escape takes, from the backslash on.
     fn escape(s: &[char]) -> (Option<char>, usize) {
-        if s.get(1) == Some(&'u') && s.get(2) == Some(&'{') {
-            if let Some(close) = s.iter().position(|&c| c == '}') {
-                let hex: String = s[3..close].iter().filter(|&&c| c != '_').collect();
-                return (u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32), close + 1);
-            }
+        if s.get(1) == Some(&'u')
+            && s.get(2) == Some(&'{')
+            && let Some(close) = s.iter().position(|&c| c == '}')
+        {
+            let hex: String = s[3..close].iter().filter(|&&c| c != '_').collect();
+            return (
+                u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32),
+                close + 1,
+            );
         }
         (None, 2)
     }
@@ -253,9 +304,17 @@ mod tests {
             let name = path.file_name().unwrap().to_string_lossy().to_string();
             for c in literal_chars(&std::fs::read_to_string(&path).unwrap()) {
                 checked += 1;
-                for font in [FontId::proportional(13.0), FontId::monospace(13.0), medium(), semibold()] {
+                for font in [
+                    FontId::proportional(13.0),
+                    FontId::monospace(13.0),
+                    medium(),
+                    semibold(),
+                ] {
                     if !fonts.has_glyph(&font, c) {
-                        missing.entry(c).or_default().push(format!("{name} ({:?})", font.family));
+                        missing
+                            .entry(c)
+                            .or_default()
+                            .push(format!("{name} ({:?})", font.family));
                     }
                 }
             }
@@ -275,9 +334,16 @@ mod tests {
     #[test]
     fn icon_glyphs_and_extra_symbols_are_covered() {
         let mut fonts = Fonts::new(TextOptions::default(), definitions(true));
-        let icons = crate::icons::Icon::ALL.iter().map(|i| i.glyph()).collect::<String>();
+        let icons = crate::icons::Icon::ALL
+            .iter()
+            .map(|i| i.glyph())
+            .collect::<String>();
         for c in icons.chars().chain("✓▸▴▲▼←→⇤⇥↵⌦•●".chars()) {
-            assert!(fonts.has_glyph(&FontId::proportional(13.0), c), "U+{:04X} {c}", c as u32);
+            assert!(
+                fonts.has_glyph(&FontId::proportional(13.0), c),
+                "U+{:04X} {c}",
+                c as u32
+            );
         }
     }
 
@@ -295,12 +361,23 @@ mod tests {
     fn inter_is_the_interface_font_in_three_weights() {
         for symbols in [false, true] {
             let defs = definitions(symbols);
-            for (family, first) in [(FontFamily::Proportional, "inter-regular"), (FontFamily::Name(MEDIUM.into()), MEDIUM), (FontFamily::Name(SEMIBOLD.into()), SEMIBOLD)] {
+            for (family, first) in [
+                (FontFamily::Proportional, "inter-regular"),
+                (FontFamily::Name(MEDIUM.into()), MEDIUM),
+                (FontFamily::Name(SEMIBOLD.into()), SEMIBOLD),
+            ] {
                 let list = &defs.families[&family];
                 assert_eq!(list[0], first, "{family:?}");
                 // The fallbacks follow it: egui's own fonts, and the symbol subsets when installed.
-                assert!(list.iter().any(|n| n == "Ubuntu-Light"), "{family:?}: {list:?}");
-                assert_eq!(list.iter().any(|n| n.starts_with("clipcraft-symbols")), symbols, "{family:?}");
+                assert!(
+                    list.iter().any(|n| n == "Ubuntu-Light"),
+                    "{family:?}: {list:?}"
+                );
+                assert_eq!(
+                    list.iter().any(|n| n.starts_with("clipcraft-symbols")),
+                    symbols,
+                    "{family:?}"
+                );
             }
             // Monospace stays egui's Hack.
             assert_eq!(defs.families[&FontFamily::Monospace][0], "Hack");
@@ -308,17 +385,34 @@ mod tests {
         let defs = definitions(false);
         for name in ["inter-regular", MEDIUM, SEMIBOLD] {
             let mut only = FontDefinitions::empty();
-            only.font_data.insert(name.into(), defs.font_data[name].clone());
-            only.families.insert(FontFamily::Proportional, vec![name.into()]);
+            only.font_data
+                .insert(name.into(), defs.font_data[name].clone());
+            only.families
+                .insert(FontFamily::Proportional, vec![name.into()]);
             let mut fonts = Fonts::new(TextOptions::default(), only);
-            for c in "AZaz09ãáàâçéêíóôõúüÃÇÉÓ…–—“”‘’•·×€⌘⌥⇧⌃⏎⌫←↑→↓✓⚠".chars() {
-                assert!(fonts.has_glyph(&FontId::proportional(13.0), c), "{name} lacks U+{:04X} {c}", c as u32);
+            for c in "AZaz09ãáàâçéêíóôõúüÃÇÉÓ…–—“”‘’•·×€⌘⌥⇧⌃⏎⌫←↑→↓✓⚠".chars()
+            {
+                assert!(
+                    fonts.has_glyph(&FontId::proportional(13.0), c),
+                    "{name} lacks U+{:04X} {c}",
+                    c as u32
+                );
             }
         }
         // The heavier weights really are other fonts (wider letters), not Regular again.
         let mut fonts = Fonts::new(TextOptions::default(), definitions(false));
-        let w = |fonts: &mut Fonts, f: FontId| fonts.with_pixels_per_point(1.0).layout_no_wrap("Clipboard history".into(), f, eframe::egui::Color32::WHITE).size().x;
-        let (r, m, b) = (w(&mut fonts, FontId::proportional(13.0)), w(&mut fonts, medium()), w(&mut fonts, semibold()));
+        let w = |fonts: &mut Fonts, f: FontId| {
+            fonts
+                .with_pixels_per_point(1.0)
+                .layout_no_wrap("Clipboard history".into(), f, eframe::egui::Color32::WHITE)
+                .size()
+                .x
+        };
+        let (r, m, b) = (
+            w(&mut fonts, FontId::proportional(13.0)),
+            w(&mut fonts, medium()),
+            w(&mut fonts, semibold()),
+        );
         assert!(r < m && m < b, "{r} {m} {b}");
     }
 

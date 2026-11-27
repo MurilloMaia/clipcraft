@@ -64,7 +64,11 @@ pub struct Undo {
 
 impl Undo {
     pub fn new(deleted: Deleted, now: f64, store: &Store) -> Self {
-        Self { deleted, until: now + UNDO_SECS, clears: store.clears }
+        Self {
+            deleted,
+            until: now + UNDO_SECS,
+            clears: store.clears,
+        }
     }
 
     /// Can it still be undone at `now`? Not after its time, and never once the history was
@@ -80,27 +84,44 @@ impl Store {
         let index = self.clips.iter().position(|c| c.id == id)?;
         let clip = self.clips[index].clone();
         // Load the picture before `remove` drops it from memory and disk.
-        let picture = if clip.is_image() { self.image(id) } else { None };
+        let picture = if clip.is_image() {
+            self.image(id)
+        } else {
+            None
+        };
         self.remove(id);
-        Some(DeletedClip { clip, index, picture })
+        Some(DeletedClip {
+            clip,
+            index,
+            picture,
+        })
     }
 
     /// Put a deleted history item back where it was. Returns false if it can't come back
     /// (it is already there, or the secret it named was deleted meanwhile).
     pub fn restore_clip(&mut self, d: DeletedClip) -> bool {
-        let DeletedClip { clip, index, picture } = d;
+        let DeletedClip {
+            clip,
+            index,
+            picture,
+        } = d;
         if self.clips.iter().any(|c| c.id == clip.id) {
             return false;
         }
-        if let Some(sid) = clip.secret_id() {
-            if !self.secrets.iter().any(|x| x.id == sid) {
-                return false;
-            }
+        if let Some(sid) = clip.secret_id()
+            && !self.secrets.iter().any(|x| x.id == sid)
+        {
+            return false;
         }
         // Copied again in the meantime: when the history keeps one copy of each thing, the
         // restored item takes the new copy's place. `remove` also deletes a picture's file.
         if !self.keeps_duplicates(&clip) {
-            let again: Vec<u64> = self.clips.iter().filter(|c| c.hash == clip.hash).map(|c| c.id).collect();
+            let again: Vec<u64> = self
+                .clips
+                .iter()
+                .filter(|c| c.hash == clip.hash)
+                .map(|c| c.id)
+                .collect();
             for id in again {
                 self.remove(id);
             }
@@ -126,23 +147,43 @@ impl Store {
 
     /// Delete a snippet and hand it back, so it can be restored.
     pub fn take_snippet(&mut self, id: u64) -> Option<DeletedSnippet> {
-        let (folder_index, index) = self
-            .folders
-            .iter()
-            .enumerate()
-            .find_map(|(fi, f)| f.snippets.iter().position(|s| s.id == id).map(|si| (fi, si)))?;
+        let (folder_index, index) = self.folders.iter().enumerate().find_map(|(fi, f)| {
+            f.snippets
+                .iter()
+                .position(|s| s.id == id)
+                .map(|si| (fi, si))
+        })?;
         let f = &self.folders[folder_index];
         let snippet = f.snippets[index].clone();
-        let folder = Folder { snippets: Vec::new(), ..f.clone() };
-        let picture = if snippet.image.is_some() { self.image(id) } else { None };
+        let folder = Folder {
+            snippets: Vec::new(),
+            ..f.clone()
+        };
+        let picture = if snippet.image.is_some() {
+            self.image(id)
+        } else {
+            None
+        };
         self.remove_snippet(id);
-        Some(DeletedSnippet { snippet, folder, folder_index, index, picture })
+        Some(DeletedSnippet {
+            snippet,
+            folder,
+            folder_index,
+            index,
+            picture,
+        })
     }
 
     /// Put a deleted snippet back in its folder, at its place, with its shortcut. If the folder
     /// was deleted meanwhile, it comes back too.
     pub fn restore_snippet(&mut self, d: DeletedSnippet) -> bool {
-        let DeletedSnippet { snippet, folder, folder_index, index, picture } = d;
+        let DeletedSnippet {
+            snippet,
+            folder,
+            folder_index,
+            index,
+            picture,
+        } = d;
         if self.snippet(snippet.id).is_some() {
             return false;
         }
@@ -166,13 +207,13 @@ impl Store {
 
     /// Keep a picture in memory and write it back to disk.
     fn put_picture(&mut self, id: u64, p: Picture) {
-        if let Some(path) = self.image_path(id) {
-            if let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone()) {
-                if let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = buf.save(path);
+        if let Some(path) = self.image_path(id)
+            && let Some(buf) = image::RgbaImage::from_raw(p.0 as u32, p.1 as u32, p.2.clone())
+        {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
             }
+            let _ = buf.save(path);
         }
         self.images.insert(id, p);
     }
@@ -286,7 +327,10 @@ mod tests {
         assert!(s.restore_clip(d));
         assert_eq!(s.clips.len(), 1);
         assert_eq!(s.clips[0].id, id);
-        assert!(!again_file.exists(), "the re-copy's picture file was left on disk");
+        assert!(
+            !again_file.exists(),
+            "the re-copy's picture file was left on disk"
+        );
         assert!(s.image_path(id).unwrap().exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -307,7 +351,11 @@ mod tests {
         let mut s = three();
         let id = s.clips[0].id;
         let d = s.take_clip(id).unwrap();
-        let again = DeletedClip { clip: d.clip.clone(), index: d.index, picture: None };
+        let again = DeletedClip {
+            clip: d.clip.clone(),
+            index: d.index,
+            picture: None,
+        };
         assert!(s.restore_clip(d));
         assert!(!s.restore_clip(again));
         assert_eq!(s.clips.len(), 3);
@@ -319,7 +367,12 @@ mod tests {
         let mut s = Store::empty(None);
         let sid = s.add_secret("Wi-Fi", "hunter2").unwrap();
         s.add_secret_ref(sid);
-        let id = s.clips.iter().find(|c| c.secret_id() == Some(sid)).unwrap().id;
+        let id = s
+            .clips
+            .iter()
+            .find(|c| c.secret_id() == Some(sid))
+            .unwrap()
+            .id;
         let d = s.take_clip(id).unwrap();
         s.delete_secret(sid).unwrap();
         assert!(!s.restore_clip(d));
@@ -336,7 +389,7 @@ mod tests {
         let id = s.clips[0].id;
         assert!(matches!(s.clips[0].data, ClipData::Image { .. }));
         let d = s.take_clip(id).unwrap();
-        assert!(s.images.get(&id).is_none());
+        assert!(!s.images.contains_key(&id));
         assert!(s.restore_clip(d));
         assert_eq!(s.image(id).unwrap().2, rgba);
         // It is on disk again too, so it survives a restart.
@@ -349,8 +402,19 @@ mod tests {
         let mut s = Store::empty(None);
         let a = s.new_id();
         let b = s.new_id();
-        s.folders.push(Folder { id: a, name: "A".into(), enabled: true, ..Default::default() });
-        s.folders.push(Folder { id: b, name: "B".into(), enabled: false, hotkey: "CmdOrCtrl+Alt+B".into(), ..Default::default() });
+        s.folders.push(Folder {
+            id: a,
+            name: "A".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        s.folders.push(Folder {
+            id: b,
+            name: "B".into(),
+            enabled: false,
+            hotkey: "CmdOrCtrl+Alt+B".into(),
+            ..Default::default()
+        });
         for title in ["x", "y", "z"] {
             s.add_text_snippet(Some(b), title, title);
         }
@@ -358,7 +422,14 @@ mod tests {
     }
 
     fn titles(s: &Store, folder: u64) -> Vec<String> {
-        s.folders.iter().find(|f| f.id == folder).unwrap().snippets.iter().map(|x| x.title.clone()).collect()
+        s.folders
+            .iter()
+            .find(|f| f.id == folder)
+            .unwrap()
+            .snippets
+            .iter()
+            .map(|x| x.title.clone())
+            .collect()
     }
 
     #[test]
@@ -392,7 +463,10 @@ mod tests {
         let ids: Vec<u64> = s.folders.iter().map(|f| f.id).collect();
         assert_eq!(ids, [a, b]);
         let f = &s.folders[1];
-        assert_eq!((f.name.as_str(), f.enabled, f.hotkey.as_str()), ("B", false, "CmdOrCtrl+Alt+B"));
+        assert_eq!(
+            (f.name.as_str(), f.enabled, f.hotkey.as_str()),
+            ("B", false, "CmdOrCtrl+Alt+B")
+        );
         assert_eq!(titles(&s, b), ["x"]);
     }
 

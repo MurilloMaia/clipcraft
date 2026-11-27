@@ -4,11 +4,15 @@
 use crate::app::{How, Pick, ShelfApp};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
-use crate::snippets_ui::{Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box};
+use crate::snippets_ui::{
+    Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box,
+};
 use crate::store;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
-use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2,
+};
 
 pub struct SecretDraft {
     pub name: String,
@@ -54,7 +58,14 @@ pub(crate) fn last_used_short(at: u64, now: u64) -> String {
 /// A dialog's body text: `Body` in `text_secondary`, wrapped. Shown as given.
 fn dialog_body(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
 }
 
 /// A secret value typed into a dialog, with its Show / Hide button beside it. Returns the
@@ -63,9 +74,29 @@ fn value_field(ui: &mut egui::Ui, value: &mut String, show: &mut bool) -> egui::
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let label = if *show { t("Hide") } else { t("Show") };
-        let btn_w = ui.painter().layout_no_wrap(label.to_string(), th::font_at(ui.ctx(), Step::Body, Weight::Medium), Color32::PLACEHOLDER).size().x + 48.0;
-        let r = ui.add(th::field(egui::TextEdit::singleline(value).password(!*show).desired_width(ui.available_width() - btn_w - 8.0)));
-        if w::button_icon(ui, Kind::Secondary, Some(if *show { Icon::EyeOff } else { Icon::Eye }), label).clicked() {
+        let btn_w = ui
+            .painter()
+            .layout_no_wrap(
+                label.to_string(),
+                th::font_at(ui.ctx(), Step::Body, Weight::Medium),
+                Color32::PLACEHOLDER,
+            )
+            .size()
+            .x
+            + 48.0;
+        let r = ui.add(th::field(
+            egui::TextEdit::singleline(value)
+                .password(!*show)
+                .desired_width(ui.available_width() - btn_w - 8.0),
+        ));
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(if *show { Icon::EyeOff } else { Icon::Eye }),
+            label,
+        )
+        .clicked()
+        {
             *show = !*show;
         }
         r
@@ -180,7 +211,11 @@ impl ShelfApp {
                     keep_open = false;
                 }
                 Err(e) => {
-                    self.toast_error(ctx, t("Couldn't save the new value in the system vault."), Some(e));
+                    self.toast_error(
+                        ctx,
+                        t("Couldn't save the new value in the system vault."),
+                        Some(e),
+                    );
                     d.confirm = false;
                 }
             }
@@ -192,7 +227,9 @@ impl ShelfApp {
 
     /// "Save to Secrets" (`07-04`) and "New secret": a name and a value.
     pub(crate) fn secret_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.secret_dialog.take() else { return };
+        let Some(mut d) = self.secret_dialog.take() else {
+            return;
+        };
         if let Some(id) = d.change {
             return self.change_value_ui(ctx, d, id);
         }
@@ -203,12 +240,21 @@ impl ShelfApp {
             ui.set_width(dialog_inner(tok::DIALOG_W_FORM));
             ui.spacing_mut().item_spacing.y = 12.0;
             th::dialog_title(ui, t("Save to Secrets"));
-            dialog_body(ui, &tf("Kept in {} under a name you choose. It stays until you delete it.", &[&t(place)]));
+            dialog_body(
+                ui,
+                &tf(
+                    "Kept in {} under a name you choose. It stays until you delete it.",
+                    &[&t(place)],
+                ),
+            );
             let r = ui
                 .vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     field_label(ui, t("Name"));
-                    let r = ui.add(th::field(egui::TextEdit::singleline(&mut d.name)).desired_width(f32::INFINITY));
+                    let r = ui.add(
+                        th::field(egui::TextEdit::singleline(&mut d.name))
+                            .desired_width(f32::INFINITY),
+                    );
                     name_field(&r, t("Name"));
                     help_line(ui, t("e.g. Bank card, Wi-Fi at home, GitHub token"));
                     r
@@ -228,7 +274,8 @@ impl ShelfApp {
             name_field(&value_r, t("Secret"));
             // Enter saves only from the two fields (a single-line field gives up the focus on
             // Enter). On a button, Enter presses that button, so it never saves by surprise.
-            let enter_in_field = (r.lost_focus() || value_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter_in_field = (r.lost_focus() || value_r.lost_focus())
+                && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some((plain, detail)) = &d.error {
                 w::status(ui, w::StatusKind::Danger, plain);
                 help_line(ui, detail);
@@ -242,7 +289,12 @@ impl ShelfApp {
                 let res = self.store.lock().unwrap().add_secret(&d.name, &d.value);
                 match res {
                     Ok(id) => saved = Some(id),
-                    Err(e) => d.error = Some((t("Couldn't save the secret in the system vault.").to_string(), e)),
+                    Err(e) => {
+                        d.error = Some((
+                            t("Couldn't save the secret in the system vault.").to_string(),
+                            e,
+                        ));
+                    }
                 }
             }
         });
@@ -255,14 +307,19 @@ impl ShelfApp {
                 let mut st = self.store.lock().unwrap();
                 // add_secret already replaced matching plain copies; if the value was edited,
                 // the item it came from still becomes the secret's entry.
-                if let Some(cid) = d.from_clip {
-                    if st.clips.iter().any(|c| c.id == cid && c.text().is_some()) {
-                        let others: Vec<u64> = st.clips.iter().filter(|c| c.secret_id() == Some(id)).map(|c| c.id).collect();
-                        for o in others {
-                            st.remove(o);
-                        }
-                        st.convert_to_secret_ref(cid, id);
+                if let Some(cid) = d.from_clip
+                    && st.clips.iter().any(|c| c.id == cid && c.text().is_some())
+                {
+                    let others: Vec<u64> = st
+                        .clips
+                        .iter()
+                        .filter(|c| c.secret_id() == Some(id))
+                        .map(|c| c.id)
+                        .collect();
+                    for o in others {
+                        st.remove(o);
                     }
+                    st.convert_to_secret_ref(cid, id);
                 }
             }
             self.sel_secret = Some(id);
@@ -281,13 +338,23 @@ impl ShelfApp {
     /// asks "Delete this secret?" in place, and `CLIPCRAFT_SHOW_SECRET=1` shows its value (the
     /// sample vault is in memory).
     fn secret_hooks(&mut self, ctx: &egui::Context, secrets: &[crate::secrets::SecretMeta]) {
-        if self.screenshot.is_none() || ctx.data(|d| d.get_temp::<bool>(hooks_key()).unwrap_or(false)) {
+        if self.screenshot.is_none()
+            || ctx.data(|d| d.get_temp::<bool>(hooks_key()).unwrap_or(false))
+        {
             return;
         }
         ctx.data_mut(|d| d.insert_temp(hooks_key(), true));
-        let Some(x) = self.sel_secret.and_then(|id| secrets.iter().find(|x| x.id == id)) else { return };
+        let Some(x) = self
+            .sel_secret
+            .and_then(|id| secrets.iter().find(|x| x.id == id))
+        else {
+            return;
+        };
         let var = |k: &str| std::env::var(k).ok();
-        let change = match (var("CLIPCRAFT_CHANGE_SECRET").as_deref(), var("CLIPCRAFT_OPEN_DIALOG").as_deref()) {
+        let change = match (
+            var("CLIPCRAFT_CHANGE_SECRET").as_deref(),
+            var("CLIPCRAFT_OPEN_DIALOG").as_deref(),
+        ) {
             (Some("confirm"), _) | (_, Some("replace-value")) => Some(true),
             (Some(_), _) | (_, Some("change-value")) => Some(false),
             _ => None,
@@ -312,7 +379,11 @@ impl ShelfApp {
         let res = self.store.lock().unwrap().delete_secret(id);
         match res {
             Ok(()) => self.toast(ctx, t("Secret deleted")),
-            Err(e) => self.toast_error(ctx, t("Couldn't delete the secret from the system vault."), Some(e)),
+            Err(e) => self.toast_error(
+                ctx,
+                t("Couldn't delete the secret from the system vault."),
+                Some(e),
+            ),
         }
         self.confirm_delete_secret = None;
         self.revealed_secret = None;
@@ -322,15 +393,32 @@ impl ShelfApp {
         let keys = self.list_keys(ctx);
         let (secrets, pinned, place, ttl, wipe, auto_paste) = {
             let s = self.store.lock().unwrap();
-            let pinned: std::collections::HashSet<u64> = s.clips.iter().filter(|c| c.pinned).filter_map(|c| c.secret_id()).collect();
-            (s.secrets.clone(), pinned, s.vault.place(), s.settings.sensitive_ttl_secs as u64, s.settings.clear_clipboard_on_expire, s.settings.auto_paste)
+            let pinned: std::collections::HashSet<u64> = s
+                .clips
+                .iter()
+                .filter(|c| c.pinned)
+                .filter_map(super::store::Clip::secret_id)
+                .collect();
+            (
+                s.secrets.clone(),
+                pinned,
+                s.vault.place(),
+                s.settings.sensitive_ttl_secs as u64,
+                s.settings.clear_clipboard_on_expire,
+                s.settings.auto_paste,
+            )
         };
-        if self.sel_secret.is_none_or(|id| !secrets.iter().any(|x| x.id == id)) {
+        if self
+            .sel_secret
+            .is_none_or(|id| !secrets.iter().any(|x| x.id == id))
+        {
             self.sel_secret = secrets.first().map(|x| x.id);
         }
         self.secret_hooks(ctx, &secrets);
         // A shown value is masked again after `REVEAL_SECS` (the app checks it every frame too).
-        if self.revealed_secret.is_some() && crate::app::reveal_over(self.secret_shown_at, ctx.input(|i| i.time)) {
+        if self.revealed_secret.is_some()
+            && crate::app::reveal_over(self.secret_shown_at, ctx.input(|i| i.time))
+        {
             self.revealed_secret = None;
         }
         // A pending "Delete this secret?" belongs to the secret it was asked for.
@@ -339,22 +427,30 @@ impl ShelfApp {
         }
         // Keyboard: ↑ ↓ move, Enter uses it (pastes if that's on), ⌘/Ctrl+Enter copies.
         let q = self.secret_search.trim().to_lowercase();
-        let ids: Vec<u64> = secrets.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q)).map(|x| x.id).collect();
+        let ids: Vec<u64> = secrets
+            .iter()
+            .filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q))
+            .map(|x| x.id)
+            .collect();
         if keys.up || keys.down {
             self.sel_secret = crate::app::step(&ids, self.sel_secret, if keys.up { -1 } else { 1 });
             self.revealed_secret = None;
             self.scroll_to_sel = true;
         }
-        if let Some(n) = keys.quick {
-            if let Some(id) = ids.get(n) {
-                self.sel_secret = Some(*id);
-                self.pick(ctx, Pick::Secret(*id), How::Use);
-            }
+        if let Some(n) = keys.quick
+            && let Some(id) = ids.get(n)
+        {
+            self.sel_secret = Some(*id);
+            self.pick(ctx, Pick::Secret(*id), How::Use);
         }
-        if keys.enter || keys.copy_only {
-            if let Some(id) = self.sel_secret {
-                self.pick(ctx, Pick::Secret(id), if keys.enter { How::Use } else { How::CopyOnly });
-            }
+        if (keys.enter || keys.copy_only)
+            && let Some(id) = self.sel_secret
+        {
+            self.pick(
+                ctx,
+                Pick::Secret(id),
+                if keys.enter { How::Use } else { How::CopyOnly },
+            );
         }
         // ⌘N new, ⌘I show / hide, ⌘P pin in history, ⌘⌫ delete (press twice to confirm).
         if keys.new {
@@ -377,38 +473,78 @@ impl ShelfApp {
                 }
             }
         }
-        let note = tf("Secrets are stored in {}, not in ClipCraft's files.", &[&t(place)]);
+        let note = tf(
+            "Secrets are stored in {}, not in ClipCraft's files.",
+            &[&t(place)],
+        );
 
         // No secrets yet (`03-04`): the whole content says what they are for.
         if secrets.is_empty() {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::same(16))).show(ui, |ui| {
-                ui.add_space((ui.available_height() / 2.0 - 90.0).max(16.0));
-                let text = format!("{} {}", t("Keep passwords, card numbers and keys safe with a name."), note);
-                w::empty_state(ui, Icon::Lock, t("No secrets yet"), &text, |ui| {
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret").hint("⌘", "N").clicked() {
-                        self.open_secret_dialog(None, "", "");
-                    }
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color32::TRANSPARENT)
+                        .inner_margin(Margin::same(16)),
+                )
+                .show(ui, |ui| {
+                    ui.add_space((ui.available_height() / 2.0 - 90.0).max(16.0));
+                    let text = format!(
+                        "{} {}",
+                        t("Keep passwords, card numbers and keys safe with a name."),
+                        note
+                    );
+                    w::empty_state(ui, Icon::Lock, t("No secrets yet"), &text, |ui| {
+                        if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret")
+                            .hint("⌘", "N")
+                            .clicked()
+                        {
+                            self.open_secret_dialog(None, "", "");
+                        }
+                    });
                 });
-            });
             return;
         }
 
         // ---------------------------------------------------------------- detail (right)
-        let (details_default, details_min, details_max) = crate::shell::detail_size(ctx.content_rect().width());
+        let (details_default, details_min, details_max) =
+            crate::shell::detail_size(ctx.content_rect().width());
         // The detail panel is hidden while the list shows nothing (spec §4.15).
-        if let Some(meta) = self.sel_secret.filter(|id| ids.contains(id)).and_then(|id| secrets.iter().find(|x| x.id == id).cloned()) {
+        if let Some(meta) = self
+            .sel_secret
+            .filter(|id| ids.contains(id))
+            .and_then(|id| secrets.iter().find(|x| x.id == id).cloned())
+        {
             Panel::right("secret-details")
                 .resizable(true)
                 .default_size(details_default)
                 .min_size(details_min)
                 .max_size(details_max)
-                .frame(egui::Frame::new().fill(th::surface_fill(ctx)).inner_margin(Margin::same(16)))
-                .show(ui, |ui| self.secret_detail(ui, ctx, &meta, pinned.contains(&meta.id), place, auto_paste, wipe, ttl));
+                .frame(
+                    egui::Frame::new()
+                        .fill(th::surface_fill(ctx))
+                        .inner_margin(Margin::same(16)),
+                )
+                .show(ui, |ui| {
+                    self.secret_detail(
+                        ui,
+                        ctx,
+                        &meta,
+                        pinned.contains(&meta.id),
+                        place,
+                        auto_paste,
+                        wipe,
+                        ttl,
+                    );
+                });
         }
 
         // ---------------------------------------------------------------- list (middle)
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(16, 12)))
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin::symmetric(16, 12)),
+            )
             .show(ui, |ui| {
                 let col_w = ui.available_width();
                 ui.set_max_width(col_w);
@@ -420,10 +556,23 @@ impl ShelfApp {
                         // Search + New secret, as above the Snippets list.
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let g = ui.painter().layout_no_wrap(t("New secret").to_string(), th::font_at(ctx, Step::Body, Weight::Medium), Color32::PLACEHOLDER);
+                            let g = ui.painter().layout_no_wrap(
+                                t("New secret").to_string(),
+                                th::font_at(ctx, Step::Body, Weight::Medium),
+                                Color32::PLACEHOLDER,
+                            );
                             let new_w = 12.0 + 24.0 + g.size().x + 12.0;
-                            search_box(ui, &mut self.secret_search, secret_search_id(), t("Find by name"), (ui.available_width() - new_w - 8.0).max(120.0));
-                            if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret").hint("⌘", "N").clicked() {
+                            search_box(
+                                ui,
+                                &mut self.secret_search,
+                                secret_search_id(),
+                                t("Find by name"),
+                                (ui.available_width() - new_w - 8.0).max(120.0),
+                            );
+                            if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret")
+                                .hint("⌘", "N")
+                                .clicked()
+                            {
                                 self.open_secret_dialog(None, "", "");
                             }
                         });
@@ -439,45 +588,72 @@ impl ShelfApp {
                             return;
                         }
                         let now = crate::store::now_secs();
-                        egui::ScrollArea::vertical().id_salt("secrets").auto_shrink([false, false]).show(ui, |ui| {
-                            // A 2-point inset inside the clip, so focus rings are whole (spec §7.1).
-                            egui::Frame::new().inner_margin(Margin::same(2)).show(ui, |ui| {
-                                ui.set_max_width(col_w - 4.0);
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                for (n, x) in secrets.iter().filter(|x| ids.contains(&x.id)).enumerate() {
-                                    let time = last_used_short(x.last_used, now);
-                                    let on = self.sel_secret == Some(x.id);
-                                    // Read by its name only: a secret's value never reaches a screen reader.
-                                    let r = w::list_row(
-                                        ui,
-                                        &RowSpec { index: Some(n + 1), icon: Icon::Lock, tile: TileKind::Secret, title: &x.name, masked: false, badge: None, pinned: pinned.contains(&x.id), time: Some(&time), temporary: false, selected: on },
-                                    );
-                                    if n < 9 {
-                                        th::paint_hint_in(ui, r.rect.shrink2(vec2(4.0, 6.0)), &th::sc("⌘", &(n + 1).to_string()));
-                                    }
-                                    if on && self.scroll_to_sel {
-                                        crate::shell::reveal_above_strip(ui, r.rect);
-                                    }
-                                    crate::keys::note_row_focus(ctx, &r);
-                                    if r.clicked() || (r.gained_focus() && self.sel_secret != Some(x.id)) {
-                                        self.sel_secret = Some(x.id);
-                                        self.revealed_secret = None;
-                                    }
-                                    if r.double_clicked() {
-                                        self.pick(ctx, Pick::Secret(x.id), How::Use);
-                                    }
-                                    // Right-click: "Paste" and "Copy only", as in History (#27).
-                                    let mut how = None;
-                                    r.context_menu(|ui| how = crate::app::use_menu(ui));
-                                    if let Some(how) = how {
-                                        self.sel_secret = Some(x.id);
-                                        self.pick(ctx, Pick::Secret(x.id), how);
-                                    }
-                                }
+                        egui::ScrollArea::vertical()
+                            .id_salt("secrets")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                // A 2-point inset inside the clip, so focus rings are whole (spec §7.1).
+                                egui::Frame::new()
+                                    .inner_margin(Margin::same(2))
+                                    .show(ui, |ui| {
+                                        ui.set_max_width(col_w - 4.0);
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        for (n, x) in secrets
+                                            .iter()
+                                            .filter(|x| ids.contains(&x.id))
+                                            .enumerate()
+                                        {
+                                            let time = last_used_short(x.last_used, now);
+                                            let on = self.sel_secret == Some(x.id);
+                                            // Read by its name only: a secret's value never reaches a screen reader.
+                                            let r = w::list_row(
+                                                ui,
+                                                &RowSpec {
+                                                    index: Some(n + 1),
+                                                    icon: Icon::Lock,
+                                                    tile: TileKind::Secret,
+                                                    title: &x.name,
+                                                    masked: false,
+                                                    badge: None,
+                                                    pinned: pinned.contains(&x.id),
+                                                    time: Some(&time),
+                                                    temporary: false,
+                                                    selected: on,
+                                                },
+                                            );
+                                            if n < 9 {
+                                                th::paint_hint_in(
+                                                    ui,
+                                                    r.rect.shrink2(vec2(4.0, 6.0)),
+                                                    &th::sc("⌘", &(n + 1).to_string()),
+                                                );
+                                            }
+                                            if on && self.scroll_to_sel {
+                                                crate::shell::reveal_above_strip(ui, r.rect);
+                                            }
+                                            crate::keys::note_row_focus(ctx, &r);
+                                            if r.clicked()
+                                                || (r.gained_focus()
+                                                    && self.sel_secret != Some(x.id))
+                                            {
+                                                self.sel_secret = Some(x.id);
+                                                self.revealed_secret = None;
+                                            }
+                                            if r.double_clicked() {
+                                                self.pick(ctx, Pick::Secret(x.id), How::Use);
+                                            }
+                                            // Right-click: "Paste" and "Copy only", as in History (#27).
+                                            let mut how = None;
+                                            r.context_menu(|ui| how = crate::app::use_menu(ui));
+                                            if let Some(how) = how {
+                                                self.sel_secret = Some(x.id);
+                                                self.pick(ctx, Pick::Secret(x.id), how);
+                                            }
+                                        }
+                                    });
+                                // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                                crate::shell::pad_for_strip(ui);
                             });
-                            // Room at the end while the shortcut strip covers the bottom (spec §5.3).
-                            crate::shell::pad_for_strip(ui);
-                        });
                     });
                 });
             });
@@ -487,8 +663,21 @@ impl ShelfApp {
     /// The selected secret (`03-01` … `03-03`): name, Paste · Copy only · Pin · Delete (asks in
     /// place), the name field, the masked value with Show / Hide and its countdown, "Change
     /// value…", the details and the note.
-    #[allow(clippy::too_many_arguments)]
-    fn secret_detail(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, meta: &crate::secrets::SecretMeta, pinned: bool, place: &str, auto_paste: bool, wipe: bool, ttl: u64) {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a drawing helper: each part comes from a different place in the caller"
+    )]
+    fn secret_detail(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        meta: &crate::secrets::SecretMeta,
+        pinned: bool,
+        place: &str,
+        auto_paste: bool,
+        wipe: bool,
+        ttl: u64,
+    ) {
         let pal = th::pal(ctx);
         // Header: the lock tile and the name.
         ui.horizontal(|ui| {
@@ -498,7 +687,15 @@ impl ShelfApp {
             w::kind_tile(ui.painter(), tile, Icon::Lock, TileKind::Secret);
             let room = ui.available_width();
             let (r, _) = ui.allocate_exact_size(vec2(room, tok::CONTROL_H), Sense::hover());
-            th::text_elided(ui.painter(), pos2(r.left(), r.center().y), Align2::LEFT_CENTER, &meta.name, th::font_at(ctx, Step::Heading, Weight::SemiBold), pal.text_primary, room);
+            th::text_elided(
+                ui.painter(),
+                pos2(r.left(), r.center().y),
+                Align2::LEFT_CENTER,
+                &meta.name,
+                th::font_at(ctx, Step::Heading, Weight::SemiBold),
+                pal.text_primary,
+                room,
+            );
         });
         ui.add_space(8.0);
         // Paste · Copy only · Pin · flexible space · Delete.
@@ -507,24 +704,41 @@ impl ShelfApp {
             if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
                 self.pick(ctx, Pick::Secret(meta.id), how);
             }
-            let pin_name = if pinned { "Unpin from history" } else { "Pin in history" };
+            let pin_name = if pinned {
+                "Unpin from history"
+            } else {
+                "Pin in history"
+            };
             if w::icon_button_with(ui, Icon::Pin, pin_name, pinned, false)
                 .hint("⌘", "P")
-                .on_hover_text(t("Pinned secrets stay at the top of the history and the menu, by name only"))
+                .on_hover_text(t(
+                    "Pinned secrets stay at the top of the history and the menu, by name only",
+                ))
                 .clicked()
             {
-                self.store.lock().unwrap().set_secret_pinned(meta.id, !pinned);
+                self.store
+                    .lock()
+                    .unwrap()
+                    .set_secret_pinned(meta.id, !pinned);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = self.confirm_delete_secret == Some(meta.id);
-                if crate::snippets_ui::delete_button(ui, "Delete secret", asking).hint("⌘", "⌫").clicked() {
+                if crate::snippets_ui::delete_button(ui, "Delete secret", asking)
+                    .hint("⌘", "⌫")
+                    .clicked()
+                {
                     self.confirm_delete_secret = if asking { None } else { Some(meta.id) };
                 }
             });
         });
         if self.confirm_delete_secret == Some(meta.id) {
             ui.add_space(8.0);
-            match confirm_in_place(ui, egui::Id::unique(("delete-secret", meta.id)), t("Delete this secret? You can't undo this."), t("Delete secret")) {
+            match confirm_in_place(
+                ui,
+                egui::Id::unique(("delete-secret", meta.id)),
+                t("Delete this secret? You can't undo this."),
+                t("Delete secret"),
+            ) {
                 Answer::Confirm => {
                     self.delete_secret_now(ctx, meta.id);
                     return;
@@ -624,7 +838,13 @@ impl ShelfApp {
     /// same fixed row as every other History item (#28): the use buttons, Pin, "More ▾" (with
     /// "Open in Secrets") and Delete at the right end, which removes it from the history only.
     /// Show / Hide sits on the value box, like a password field's eye.
-    pub(crate) fn secret_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, c: &crate::store::Clip, sid: u64) {
+    pub(crate) fn secret_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        c: &crate::store::Clip,
+        sid: u64,
+    ) {
         // The secret variant of History's detail panel (spec §6.1, `01-06`): its name only, the
         // value masked until Show (masked again after 10 s, on Hide and when the window loses
         // the focus, and never read out while masked), Open in Secrets.
@@ -635,19 +855,41 @@ impl ShelfApp {
         let pal = crate::theme::pal(ctx);
         let (name, place, meta) = {
             let s = self.store.lock().unwrap();
-            (s.secret_name(sid).unwrap_or("Secret").to_string(), s.vault.place(), s.secrets.iter().find(|x| x.id == sid).cloned())
+            (
+                s.secret_name(sid).unwrap_or("Secret").to_string(),
+                s.vault.place(),
+                s.secrets.iter().find(|x| x.id == sid).cloned(),
+            )
         };
         ui.spacing_mut().item_spacing.y = 12.0;
-        header(ui, &Tile::Icon(crate::icons::Icon::Lock, TileKind::Secret), &name, Some((t("Secret"), BadgeKind::Secret)));
-        let shown = self.revealed_secret.as_ref().filter(|(id, _)| *id == sid).map(|(_, v)| v.clone());
+        header(
+            ui,
+            &Tile::Icon(crate::icons::Icon::Lock, TileKind::Secret),
+            &name,
+            Some((t("Secret"), BadgeKind::Secret)),
+        );
+        let shown = self
+            .revealed_secret
+            .as_ref()
+            .filter(|(id, _)| *id == sid)
+            .map(|(_, v)| v.clone());
         let auto_paste = self.store.lock().unwrap().settings.auto_paste;
         let mut open = false;
-        let press = crate::detail::action_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
-            if crate::widgets::menu_item(ui, Some(crate::icons::Icon::External), "Open in Secrets", Some(&crate::theme::sc("⌘", "O")), MenuFlags::default()).clicked() {
-                open = true;
-                ui.close();
-            }
-        });
+        let press =
+            crate::detail::action_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
+                if crate::widgets::menu_item(
+                    ui,
+                    Some(crate::icons::Icon::External),
+                    "Open in Secrets",
+                    Some(&crate::theme::sc("⌘", "O")),
+                    MenuFlags::default(),
+                )
+                .clicked()
+                {
+                    open = true;
+                    ui.close();
+                }
+            });
         if let Some(how) = press.how {
             self.pick(ctx, Pick::Secret(sid), how);
         }
@@ -664,23 +906,47 @@ impl ShelfApp {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
                 let label = if shown.is_some() { "Hide" } else { "Show" };
-                let w = crate::widgets::button_width(ui, label) + 24.0 + if shown.is_some() { 30.0 } else { 0.0 };
+                let w = crate::widgets::button_width(ui, label)
+                    + 24.0
+                    + if shown.is_some() { 30.0 } else { 0.0 };
                 let room = (ui.available_width() - w).max(40.0);
-                ui.allocate_ui_with_layout(egui::vec2(room, crate::theme::tok::CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_width(room);
-                    match &shown {
-                        // Shown on purpose: it can be selected and read.
-                        Some(v) => {
-                            ui.add(egui::Label::new(RichText::new(v).font(mono.clone()).color(pal.text_primary)).wrap().selectable(true));
+                ui.allocate_ui_with_layout(
+                    egui::vec2(room, crate::theme::tok::CONTROL_H),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(room);
+                        match &shown {
+                            // Shown on purpose: it can be selected and read.
+                            Some(v) => {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(v).font(mono.clone()).color(pal.text_primary),
+                                    )
+                                    .wrap()
+                                    .selectable(true),
+                                );
+                            }
+                            None => {
+                                ui.label(
+                                    RichText::new("••••••••••••")
+                                        .font(mono.clone())
+                                        .color(pal.text_primary),
+                                );
+                            }
                         }
-                        None => {
-                            ui.label(RichText::new("••••••••••••").font(mono.clone()).color(pal.text_primary));
-                        }
-                    }
-                });
+                    },
+                );
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    let icon = if shown.is_some() { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye };
-                    if crate::widgets::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").on_hover_text(t(label)).clicked() {
+                    let icon = if shown.is_some() {
+                        crate::icons::Icon::EyeOff
+                    } else {
+                        crate::icons::Icon::Eye
+                    };
+                    if crate::widgets::button_icon(ui, Kind::Secondary, Some(icon), label)
+                        .hint("⌘", "I")
+                        .on_hover_text(t(label))
+                        .clicked()
+                    {
                         self.toggle_secret_shown(ctx, sid);
                     }
                     if shown.is_some() {
@@ -693,20 +959,32 @@ impl ShelfApp {
             ui.spacing_mut().item_spacing.y = 6.0;
             if let Some(m) = &meta {
                 meta_text(ui, t("Saved on"), &store::shown_date(m.created));
-                let last = if m.last_used == 0 { t("never").to_string() } else { store::shown_date(m.last_used) };
+                let last = if m.last_used == 0 {
+                    t("never").to_string()
+                } else {
+                    store::shown_date(m.last_used)
+                };
                 meta_text(ui, t("Last used"), &last);
                 meta_text(ui, t("Times used"), &m.uses.to_string());
             }
-            meta_text(ui, t("Stored in"), &place);
+            meta_text(ui, t("Stored in"), place);
         });
-        note(ui, t("The secret itself stays saved in Secrets. When you copy a secret it never enters the history."));
+        note(
+            ui,
+            t(
+                "The secret itself stays saved in Secrets. When you copy a secret it never enters the history.",
+            ),
+        );
         // "Open in Secrets" beside "Remove from history" (under it in the narrow panel).
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
             if crate::widgets::button(ui, Kind::Secondary, "Remove from history").clicked() {
                 self.delete_from_list(ctx, c.id);
             }
-            if crate::widgets::text_button(ui, "Open in Secrets", None).hint("⌘", "O").clicked() {
+            if crate::widgets::text_button(ui, "Open in Secrets", None)
+                .hint("⌘", "O")
+                .clicked()
+            {
                 open = true;
             }
         });
@@ -731,7 +1009,10 @@ mod tests {
     /// Every sample secret value, from the in-memory vault.
     fn values(app: &ShelfApp) -> Vec<String> {
         let s = app.store.lock().unwrap();
-        s.secrets.iter().map(|m| s.vault.get(m.id).unwrap()).collect()
+        s.secrets
+            .iter()
+            .map(|m| s.vault.get(m.id).unwrap())
+            .collect()
     }
 
     /// Show reveals the value for 10 s, with its countdown; then it is masked again on its own.
@@ -739,22 +1020,50 @@ mod tests {
     fn a_shown_secret_is_masked_again_after_ten_seconds() {
         let ctx = crate::theme::a11y_check::context();
         let mut app = app(&ctx, Tab::Secrets);
-        let id = app.sel_secret.or_else(|| app.store.lock().unwrap().secrets.first().map(|m| m.id)).unwrap();
+        let id = app
+            .sel_secret
+            .or_else(|| app.store.lock().unwrap().secrets.first().map(|m| m.id))
+            .unwrap();
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
         assert!(has(&nodes, crate::i18n::t("Secret value, hidden")));
-        frame(&ctx, &mut app, 2.0, vec![click(named(&nodes, crate::i18n::t("Show")))], draw);
-        assert_eq!(app.revealed_secret.as_ref().map(|(x, _)| *x), Some(id), "Show reveals it");
+        frame(
+            &ctx,
+            &mut app,
+            2.0,
+            vec![click(named(&nodes, crate::i18n::t("Show")))],
+            draw,
+        );
+        assert_eq!(
+            app.revealed_secret.as_ref().map(|(x, _)| *x),
+            Some(id),
+            "Show reveals it"
+        );
         let nodes = frame(&ctx, &mut app, 7.0, vec![], draw);
         assert!(app.revealed_secret.is_some(), "still shown after 5 s");
         assert!(has(&nodes, crate::i18n::t("Secret value, shown")));
-        assert!(has(&nodes, &crate::i18n::tf("Hidden again in {} s", &[&5])), "the countdown says when");
+        assert!(
+            has(&nodes, &crate::i18n::tf("Hidden again in {} s", &[&5])),
+            "the countdown says when"
+        );
         frame(&ctx, &mut app, 12.1, vec![], draw);
         assert!(app.revealed_secret.is_none(), "masked again after 10 s");
         // Hide masks it at once.
         let nodes = frame(&ctx, &mut app, 13.0, vec![], draw);
-        frame(&ctx, &mut app, 13.5, vec![click(named(&nodes, crate::i18n::t("Show")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            13.5,
+            vec![click(named(&nodes, crate::i18n::t("Show")))],
+            draw,
+        );
         let nodes = frame(&ctx, &mut app, 14.0, vec![], draw);
-        frame(&ctx, &mut app, 14.5, vec![click(named(&nodes, crate::i18n::t("Hide")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            14.5,
+            vec![click(named(&nodes, crate::i18n::t("Hide")))],
+            draw,
+        );
         assert!(app.revealed_secret.is_none());
     }
 
@@ -771,23 +1080,69 @@ mod tests {
             (s.secrets[0].name.clone(), s.vault.get(id).unwrap())
         };
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
-        frame(&ctx, &mut app, 1.1, vec![click(named(&nodes, crate::i18n::t("Change value…")))], draw);
-        assert_eq!(app.secret_dialog.as_ref().and_then(|d| d.change), Some(id), "the dialog opens for this secret");
+        frame(
+            &ctx,
+            &mut app,
+            1.1,
+            vec![click(named(&nodes, crate::i18n::t("Change value…")))],
+            draw,
+        );
+        assert_eq!(
+            app.secret_dialog.as_ref().and_then(|d| d.change),
+            Some(id),
+            "the dialog opens for this secret"
+        );
         app.secret_dialog.as_mut().unwrap().value = "new-pass-2".into();
         let nodes = frame(&ctx, &mut app, 1.2, vec![], draw);
-        frame(&ctx, &mut app, 1.3, vec![click(named(&nodes, crate::i18n::t("Save new value")))], draw);
-        assert!(app.secret_dialog.as_ref().is_some_and(|d| d.confirm), "it asks before overwriting");
-        assert_eq!(app.store.lock().unwrap().vault.get(id).unwrap(), old, "nothing written yet");
+        frame(
+            &ctx,
+            &mut app,
+            1.3,
+            vec![click(named(&nodes, crate::i18n::t("Save new value")))],
+            draw,
+        );
+        assert!(
+            app.secret_dialog.as_ref().is_some_and(|d| d.confirm),
+            "it asks before overwriting"
+        );
+        assert_eq!(
+            app.store.lock().unwrap().vault.get(id).unwrap(),
+            old,
+            "nothing written yet"
+        );
         // Cancel goes back to the field.
         let nodes = frame(&ctx, &mut app, 1.4, vec![], draw);
         assert!(has(&nodes, crate::i18n::t("This can't be undone.")));
-        frame(&ctx, &mut app, 1.5, vec![click(named(&nodes, crate::i18n::t("Cancel")))], draw);
-        assert!(app.secret_dialog.as_ref().is_some_and(|d| !d.confirm && d.value == "new-pass-2"), "Cancel keeps what was typed");
+        frame(
+            &ctx,
+            &mut app,
+            1.5,
+            vec![click(named(&nodes, crate::i18n::t("Cancel")))],
+            draw,
+        );
+        assert!(
+            app.secret_dialog
+                .as_ref()
+                .is_some_and(|d| !d.confirm && d.value == "new-pass-2"),
+            "Cancel keeps what was typed"
+        );
         // Save, then Replace value.
         let nodes = frame(&ctx, &mut app, 1.6, vec![], draw);
-        frame(&ctx, &mut app, 1.7, vec![click(named(&nodes, crate::i18n::t("Save new value")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            1.7,
+            vec![click(named(&nodes, crate::i18n::t("Save new value")))],
+            draw,
+        );
         let nodes = frame(&ctx, &mut app, 1.8, vec![], draw);
-        frame(&ctx, &mut app, 1.9, vec![click(named(&nodes, crate::i18n::t("Replace value")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            1.9,
+            vec![click(named(&nodes, crate::i18n::t("Replace value")))],
+            draw,
+        );
         assert!(app.secret_dialog.is_none(), "the dialog closes");
         let s = app.store.lock().unwrap();
         assert_eq!(s.vault.get(id).unwrap(), "new-pass-2");
@@ -806,8 +1161,14 @@ mod tests {
         frame(&ctx, &mut app, 1.1, vec![click(named(&nodes, label))], draw);
         let nodes = frame(&ctx, &mut app, 1.2, vec![], draw);
         assert_eq!(app.confirm_delete_secret, Some(id), "the first click asks");
-        assert!(app.store.lock().unwrap().vault.get(id).is_ok(), "and deletes nothing");
-        assert!(has(&nodes, crate::i18n::t("Delete this secret? You can't undo this.")));
+        assert!(
+            app.store.lock().unwrap().vault.get(id).is_ok(),
+            "and deletes nothing"
+        );
+        assert!(has(
+            &nodes,
+            crate::i18n::t("Delete this secret? You can't undo this.")
+        ));
         let buttons = all_named(&nodes, label);
         assert_eq!(buttons.len(), 2);
         frame(&ctx, &mut app, 1.3, vec![click(buttons[1].0)], draw);
@@ -822,18 +1183,37 @@ mod tests {
     fn rows_are_named_and_no_value_reaches_a_screen_reader() {
         let ctx = crate::theme::a11y_check::context();
         let mut app = app(&ctx, Tab::Secrets);
-        let names: Vec<String> = app.store.lock().unwrap().secrets.iter().map(|m| m.name.clone()).collect();
+        let names: Vec<String> = app
+            .store
+            .lock()
+            .unwrap()
+            .secrets
+            .iter()
+            .map(|m| m.name.clone())
+            .collect();
         let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
         for name in &names {
-            let rows: Vec<_> = all_named(&nodes, name).into_iter().filter(|(_, n)| n.role() == egui::accesskit::Role::ListItem).collect();
+            let rows: Vec<_> = all_named(&nodes, name)
+                .into_iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::ListItem)
+                .collect();
             assert_eq!(rows.len(), 1, "one row named {name:?}");
         }
-        frame(&ctx, &mut app, 1.1, vec![click(named(&nodes, crate::i18n::t("Show")))], draw);
+        frame(
+            &ctx,
+            &mut app,
+            1.1,
+            vec![click(named(&nodes, crate::i18n::t("Show")))],
+            draw,
+        );
         assert!(app.revealed_secret.is_some());
         let nodes = frame(&ctx, &mut app, 1.2, vec![], draw);
         let said = spoken(&nodes);
         for v in values(&app) {
-            assert!(!said.contains(&v), "a secret value reached the accessibility tree: {said}");
+            assert!(
+                !said.contains(&v),
+                "a secret value reached the accessibility tree: {said}"
+            );
         }
     }
 

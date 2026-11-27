@@ -1,8 +1,8 @@
 //! Background clipboard watcher: notices new copies (text and pictures), and
 //! removes expiring sensitive items even while the window is hidden.
 
-use eframe::egui;
 use crate::store::{Store, hash_image, hash_text, now_secs};
+use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -41,12 +41,12 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     });
                     if !hashes.is_empty() {
                         // Clear the system clipboard if it still holds an expired secret.
-                        if let Ok(t) = cb.get_text() {
-                            if hashes.contains(&hash_text(&t)) {
-                                let _ = cb.clear();
-                                s.last_seen = 0;
-                                changed = true;
-                            }
+                        if let Ok(t) = cb.get_text()
+                            && hashes.contains(&hash_text(&t))
+                        {
+                            let _ = cb.clear();
+                            s.last_seen = 0;
+                            changed = true;
                         }
                     }
                     if changed {
@@ -64,7 +64,8 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 };
 
                 // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
-                let front = crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
+                let front =
+                    crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
                 if let Some(a) = &front {
                     store.lock().unwrap().note_recent_app(a);
                 }
@@ -79,57 +80,76 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                     let excluded = s.excluded_copy(front.as_ref(), before.as_ref(), &marks.types);
                     let from = front.as_ref().map(|a| a.name.clone());
                     let (skip, reason) = if let Some(app) = &excluded {
-                        s.last_copy = crate::store::LastCopy { app: Some(app.clone()), saved: false, reason: "excluded app", at: crate::store::now_secs() };
+                        s.last_copy = crate::store::LastCopy {
+                            app: Some(app.clone()),
+                            saved: false,
+                            reason: "excluded app",
+                            at: crate::store::now_secs(),
+                        };
                         (true, "")
                     } else if marks.transient {
                         (true, "marked short-lived")
                     } else if marks.remote && s.settings.ignore_remote {
                         (true, "from another device")
                     } else {
-                        (false, if marks.confidential { "marked confidential" } else { "" })
+                        (
+                            false,
+                            if marks.confidential {
+                                "marked confidential"
+                            } else {
+                                ""
+                            },
+                        )
                     };
                     if excluded.is_none() {
-                        s.last_copy = crate::store::LastCopy { app: from, saved: !skip, reason, at: crate::store::now_secs() };
+                        s.last_copy = crate::store::LastCopy {
+                            app: from,
+                            saved: !skip,
+                            reason,
+                            at: crate::store::now_secs(),
+                        };
                     }
                     (skip, marks.confidential)
                 };
 
-                if let Ok(text) = cb.get_text() {
-                    if !text.is_empty() {
-                        let h = hash_text(&text);
-                        if h != last_seen {
-                            let mut s = store.lock().unwrap();
-                            s.last_seen = h;
-                            let (skip, confidential) = decide(&mut s);
-                            let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
-                            if !paused && !skip && fresh {
-                                if std::mem::take(&mut s.ignore_next) {
-                                    ctx.request_repaint();
-                                } else {
-                                    s.copy_source = front.clone();
-                                    s.add_text_marked(text, confidential);
-                                    s.copy_source = None;
-                                    ctx.request_repaint();
-                                }
-                            }
-                        }
-                        first = false;
-                        continue;
-                    }
-                }
-                if save_images {
-                    if let Ok(img) = cb.get_image() {
-                        let h = hash_image(img.width, img.height, &img.bytes);
-                        if h != last_seen {
-                            let mut s = store.lock().unwrap();
-                            s.last_seen = h;
-                            let (skip, _) = decide(&mut s);
-                            if !paused && !skip && s.clips.first().is_none_or(|c| c.hash != h) && !std::mem::take(&mut s.ignore_next) {
+                if let Ok(text) = cb.get_text()
+                    && !text.is_empty()
+                {
+                    let h = hash_text(&text);
+                    if h != last_seen {
+                        let mut s = store.lock().unwrap();
+                        s.last_seen = h;
+                        let (skip, confidential) = decide(&mut s);
+                        let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
+                        if !paused && !skip && fresh {
+                            if std::mem::take(&mut s.ignore_next) {
+                                ctx.request_repaint();
+                            } else {
                                 s.copy_source = front.clone();
-                                s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+                                s.add_text_marked(text, confidential);
                                 s.copy_source = None;
                                 ctx.request_repaint();
                             }
+                        }
+                    }
+                    first = false;
+                    continue;
+                }
+                if save_images && let Ok(img) = cb.get_image() {
+                    let h = hash_image(img.width, img.height, &img.bytes);
+                    if h != last_seen {
+                        let mut s = store.lock().unwrap();
+                        s.last_seen = h;
+                        let (skip, _) = decide(&mut s);
+                        if !paused
+                            && !skip
+                            && s.clips.first().is_none_or(|c| c.hash != h)
+                            && !std::mem::take(&mut s.ignore_next)
+                        {
+                            s.copy_source = front.clone();
+                            s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+                            s.copy_source = None;
+                            ctx.request_repaint();
                         }
                     }
                 }
@@ -154,7 +174,9 @@ fn press_paste() {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     const KEY_V: u16 = 9; // kVK_ANSI_V
-    let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else { return };
+    let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
+        return;
+    };
     for down in [true, false] {
         if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), KEY_V, down) {
             ev.set_flags(CGEventFlags::CGEventFlagCommand);
@@ -167,7 +189,9 @@ fn press_paste() {
 #[cfg(not(target_os = "macos"))]
 fn press_paste() {
     use enigo::{Direction, Key, Keyboard, Settings};
-    let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else { return };
+    let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else {
+        return;
+    };
     let _ = enigo.key(Key::Control, Direction::Press);
     let _ = enigo.key(Key::Unicode('v'), Direction::Click);
     let _ = enigo.key(Key::Control, Direction::Release);

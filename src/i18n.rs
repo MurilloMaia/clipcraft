@@ -50,7 +50,11 @@ fn current() -> u8 {
 /// The computer's language, as one we have (English if not).
 pub fn system_language() -> Language {
     let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
-    if loc.starts_with("pt") { Language::Portuguese } else { Language::English }
+    if loc.starts_with("pt") {
+        Language::Portuguese
+    } else {
+        Language::English
+    }
 }
 
 pub fn set_language(choice: Language) {
@@ -72,10 +76,10 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
 
 /// The text in the current language (the English text itself when there's no translation).
 pub fn t(s: &str) -> &str {
-    if current() == PT {
-        if let Some(tr) = table().get(s) {
-            return tr;
-        }
+    if current() == PT
+        && let Some(tr) = table().get(s)
+    {
+        return tr;
     }
     s
 }
@@ -84,10 +88,10 @@ pub fn t(s: &str) -> &str {
 /// "context|text": the "Pinned" badge on one item is "item|Pinned" ("Fixado"), while the
 /// "Pinned" filter is plain "Pinned" ("Fixados"). Falls back to `t(text)`.
 pub fn tc<'a>(context: &str, text: &'a str) -> &'a str {
-    if current() == PT {
-        if let Some(tr) = table().get(format!("{context}|{text}").as_str()) {
-            return tr;
-        }
+    if current() == PT
+        && let Some(tr) = table().get(format!("{context}|{text}").as_str())
+    {
+        return tr;
     }
     t(text)
 }
@@ -138,13 +142,25 @@ mod tests {
         assert_eq!(tn(1, "{} line", "{} lines"), "1 linha");
         assert_eq!(tn(0, "{} line", "{} lines"), "0 linhas");
         assert_eq!(tn(9, "{} line", "{} lines"), "9 linhas");
-        assert_eq!(crate::views::text_size("one two\nthree", true), "13 caracteres · 3 palavras · 2 linhas");
-        assert_eq!(crate::views::text_size("a", true), "1 caractere · 1 palavra · 1 linha");
+        assert_eq!(
+            crate::views::text_size("one two\nthree", true),
+            "13 caracteres · 3 palavras · 2 linhas"
+        );
+        assert_eq!(
+            crate::views::text_size("a", true),
+            "1 caractere · 1 palavra · 1 linha"
+        );
         set_language(Language::English);
         assert_eq!(t("History"), "History");
         assert_eq!(tc("item", "Pinned"), "Pinned");
-        assert_eq!(crate::views::text_size("a", true), "1 character · 1 word · 1 line");
-        assert_eq!(crate::views::text_size("196 x", false), "5 characters · 2 words");
+        assert_eq!(
+            crate::views::text_size("a", true),
+            "1 character · 1 word · 1 line"
+        );
+        assert_eq!(
+            crate::views::text_size("196 x", false),
+            "5 characters · 2 words"
+        );
     }
 
     /// The table becomes a map, so a repeated English text silently keeps only the last
@@ -152,9 +168,18 @@ mod tests {
     #[test]
     fn no_english_text_is_translated_twice() {
         let mut seen = std::collections::HashSet::new();
-        let dups: Vec<&str> = crate::i18n_pt::PT.iter().map(|(en, _)| *en).filter(|en| !seen.insert(*en)).collect();
+        let dups: Vec<&str> = crate::i18n_pt::PT
+            .iter()
+            .map(|(en, _)| *en)
+            .filter(|en| !seen.insert(*en))
+            .collect();
         assert!(dups.is_empty(), "translated more than once: {dups:?}");
-        let pt = |en: &str| crate::i18n_pt::PT.iter().find(|(e, _)| *e == en).map(|(_, p)| *p);
+        let pt = |en: &str| {
+            crate::i18n_pt::PT
+                .iter()
+                .find(|(e, _)| *e == en)
+                .map(|(_, p)| *p)
+        };
         assert_eq!(pt("Saved on"), Some("Salvo em"));
         assert_eq!(pt("Saved"), Some("Salvos"));
     }

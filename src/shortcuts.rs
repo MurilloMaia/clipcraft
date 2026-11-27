@@ -48,7 +48,12 @@ pub struct Mods {
 
 impl Mods {
     pub fn from_egui(m: Modifiers) -> Self {
-        Mods { ctrl: m.ctrl, alt: m.alt, shift: m.shift, cmd: cfg!(target_os = "macos") && m.mac_cmd }
+        Mods {
+            ctrl: m.ctrl,
+            alt: m.alt,
+            shift: m.shift,
+            cmd: cfg!(target_os = "macos") && m.mac_cmd,
+        }
     }
 
     fn any_real(self) -> bool {
@@ -60,7 +65,8 @@ impl Mods {
 /// A plain key (or Shift + key) would fire while typing anywhere, so it needs a real modifier —
 /// except function keys, which are fine alone.
 pub fn combo_text(m: Mods, key: &str) -> Option<String> {
-    let function_key = key.len() >= 2 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
+    let function_key =
+        key.len() >= 2 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
     if key.is_empty() || !(m.any_real() || function_key) {
         return None;
     }
@@ -130,20 +136,85 @@ pub fn held_modifiers(m: Mods) -> String {
 /// macOS key codes (positions on the keyboard) → key names. Shortcuts are registered by key
 /// position, so this works the same on every keyboard layout.
 // Only the macOS key recorder calls these; the tests run them everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
 pub fn mac_key_name(code: u16) -> Option<&'static str> {
     Some(match code {
-        0 => "A", 1 => "S", 2 => "D", 3 => "F", 4 => "H", 5 => "G", 6 => "Z", 7 => "X", 8 => "C", 9 => "V",
-        11 => "B", 12 => "Q", 13 => "W", 14 => "E", 15 => "R", 16 => "Y", 17 => "T",
-        18 => "1", 19 => "2", 20 => "3", 21 => "4", 22 => "6", 23 => "5", 24 => "Equal", 25 => "9", 26 => "7",
-        27 => "Minus", 28 => "8", 29 => "0", 30 => "BracketRight", 31 => "O", 32 => "U", 33 => "BracketLeft",
-        34 => "I", 35 => "P", 36 => "Enter", 37 => "L", 38 => "J", 39 => "Quote", 40 => "K", 41 => "Semicolon",
-        42 => "Backslash", 43 => "Comma", 44 => "Slash", 45 => "N", 46 => "M", 47 => "Period", 48 => "Tab",
-        49 => "Space", 50 => "Backquote", 51 => "Backspace", 53 => "Escape",
-        122 => "F1", 120 => "F2", 99 => "F3", 118 => "F4", 96 => "F5", 97 => "F6", 98 => "F7", 100 => "F8",
-        101 => "F9", 109 => "F10", 103 => "F11", 111 => "F12",
-        115 => "Home", 116 => "PageUp", 117 => "Delete", 119 => "End", 121 => "PageDown",
-        123 => "ArrowLeft", 124 => "ArrowRight", 125 => "ArrowDown", 126 => "ArrowUp",
+        0 => "A",
+        1 => "S",
+        2 => "D",
+        3 => "F",
+        4 => "H",
+        5 => "G",
+        6 => "Z",
+        7 => "X",
+        8 => "C",
+        9 => "V",
+        11 => "B",
+        12 => "Q",
+        13 => "W",
+        14 => "E",
+        15 => "R",
+        16 => "Y",
+        17 => "T",
+        18 => "1",
+        19 => "2",
+        20 => "3",
+        21 => "4",
+        22 => "6",
+        23 => "5",
+        24 => "Equal",
+        25 => "9",
+        26 => "7",
+        27 => "Minus",
+        28 => "8",
+        29 => "0",
+        30 => "BracketRight",
+        31 => "O",
+        32 => "U",
+        33 => "BracketLeft",
+        34 => "I",
+        35 => "P",
+        36 => "Enter",
+        37 => "L",
+        38 => "J",
+        39 => "Quote",
+        40 => "K",
+        41 => "Semicolon",
+        42 => "Backslash",
+        43 => "Comma",
+        44 => "Slash",
+        45 => "N",
+        46 => "M",
+        47 => "Period",
+        48 => "Tab",
+        49 => "Space",
+        50 => "Backquote",
+        51 => "Backspace",
+        53 => "Escape",
+        122 => "F1",
+        120 => "F2",
+        99 => "F3",
+        118 => "F4",
+        96 => "F5",
+        97 => "F6",
+        98 => "F7",
+        100 => "F8",
+        101 => "F9",
+        109 => "F10",
+        103 => "F11",
+        111 => "F12",
+        115 => "Home",
+        116 => "PageUp",
+        117 => "Delete",
+        119 => "End",
+        121 => "PageDown",
+        123 => "ArrowLeft",
+        124 => "ArrowRight",
+        125 => "ArrowDown",
+        126 => "ArrowUp",
         _ => return None,
     })
 }
@@ -153,14 +224,42 @@ pub fn manual_keys() -> Vec<String> {
     let mut v: Vec<String> = ('A'..='Z').map(|c| c.to_string()).collect();
     v.extend(('0'..='9').map(|c| c.to_string()));
     v.extend((1..=12).map(|n| format!("F{n}")));
-    for k in ["Space", "Enter", "Tab", "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Comma", "Period", "Slash", "Semicolon", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Quote", "Backquote", "Home", "End", "PageUp", "PageDown"] {
+    for k in [
+        "Space",
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Comma",
+        "Period",
+        "Slash",
+        "Semicolon",
+        "Minus",
+        "Equal",
+        "BracketLeft",
+        "BracketRight",
+        "Backslash",
+        "Quote",
+        "Backquote",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+    ] {
         v.push(k.to_string());
     }
     v
 }
 
 /// Turn a raw macOS key press into a capture result.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
 fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
     let name = mac_key_name(code)?;
     if name == "Escape" && !m.any_real() {
@@ -171,6 +270,10 @@ fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
 
 /// Install the system-level key monitor (macOS). Call once, on the main thread. It lets every
 /// key through untouched unless a box is recording.
+#[cfg_attr(
+    target_os = "macos",
+    allow(unsafe_code, reason = "an AppKit event monitor (objc2)")
+)]
 pub fn install(ctx: &egui::Context) {
     #[cfg(target_os = "macos")]
     {
@@ -181,6 +284,7 @@ pub fn install(ctx: &egui::Context) {
             if !ACTIVE.load(Ordering::Relaxed) {
                 return event.as_ptr();
             }
+            // SAFETY: AppKit hands the handler a valid NSEvent that lives for the whole call.
             let ev = unsafe { event.as_ref() };
             let flags = ev.modifierFlags();
             let m = Mods {
@@ -192,7 +296,12 @@ pub fn install(ctx: &egui::Context) {
             let captured = mac_capture(ev.keyCode(), m);
             // Test hook: CLIPCRAFT_TEST_RECORD prints what the system monitor caught and quits.
             if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
-                println!("monitor caught key code {} with {:?} -> {:?}", ev.keyCode(), m, captured);
+                println!(
+                    "monitor caught key code {} with {:?} -> {:?}",
+                    ev.keyCode(),
+                    m,
+                    captured
+                );
                 std::process::exit(0);
             }
             if let Some(c) = captured {
@@ -206,7 +315,11 @@ pub fn install(ctx: &egui::Context) {
             ACTIVE.store(true, Ordering::Relaxed);
         }
         // The monitor stays for the life of the app.
-        let token = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block) };
+        // SAFETY: called on the main thread (see above); the block returns either the event it
+        // was given or null, as AppKit expects, and the monitor is never removed.
+        let token = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
+        };
         std::mem::forget(token);
     }
     #[cfg(not(target_os = "macos"))]
@@ -223,7 +336,12 @@ fn poll(ctx: &egui::Context) -> Option<Captured> {
     let from_window = ctx.input_mut(|i| {
         let m = i.modifiers;
         let found = i.events.iter().find_map(|e| match e {
-            egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, *modifiers)),
             egui::Event::Copy => Some((Key::C, m)),
             egui::Event::Cut => Some((Key::X, m)),
             egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some((Key::V, m)),
@@ -232,7 +350,12 @@ fn poll(ctx: &egui::Context) -> Option<Captured> {
         i.events.retain(|e| {
             !matches!(
                 e,
-                egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_)
+                egui::Event::Key { .. }
+                    | egui::Event::Text(_)
+                    | egui::Event::Copy
+                    | egui::Event::Cut
+                    | egui::Event::Paste(_)
+                    | egui::Event::PasteImage(_)
             )
         });
         found
@@ -283,7 +406,7 @@ impl ShelfApp {
                     println!("captured {text}");
                     std::process::exit(0);
                 }
-                self.recorded = Some(text)
+                self.recorded = Some(text);
             }
             None => {}
         }
@@ -293,7 +416,13 @@ impl ShelfApp {
     /// button beside it to type the shortcut in a pop-over (for combinations another app already
     /// owns). The clear button's slot is kept even when there is nothing to clear, so recorders
     /// line up. Returns true when `value` changed (recorded, typed or removed).
-    pub(crate) fn record_field(&mut self, ui: &mut egui::Ui, key: RecKey, value: &mut String, width: f32) -> bool {
+    pub(crate) fn record_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        key: RecKey,
+        value: &mut String,
+        width: f32,
+    ) -> bool {
         use crate::icons::Icon;
         use crate::theme::{self as th, Step, Weight, tok};
         use crate::widgets as w;
@@ -302,27 +431,75 @@ impl ShelfApp {
         let pal = th::pal(ui.ctx());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let held = if recording { held_modifiers(Mods::from_egui(ui.input(|i| i.modifiers))) } else { String::new() };
+            let held = if recording {
+                held_modifiers(Mods::from_egui(ui.input(|i| i.modifiers)))
+            } else {
+                String::new()
+            };
             let (text, color, step) = if recording && !held.is_empty() {
                 // Show the modifiers as they are held, so it's clear the keys are being heard.
                 (format!("{held}…"), pal.accent_text, Step::Body)
             } else if recording {
-                (t("Press the keys…  (Esc cancels)").to_string(), pal.accent_text, Step::Label)
+                (
+                    t("Press the keys…  (Esc cancels)").to_string(),
+                    pal.accent_text,
+                    Step::Label,
+                )
             } else if value.is_empty() {
-                (t("Click to record").to_string(), pal.text_tertiary, Step::Body)
+                (
+                    t("Click to record").to_string(),
+                    pal.text_tertiary,
+                    Step::Body,
+                )
             } else {
                 (platform::pretty_hotkey(value), pal.text_primary, Step::Body)
             };
             // The rest of the row: the keyboard button and the clear slot (32 each, 8 apart).
-            let w_box = width.min(ui.available_width() - 2.0 * (tok::CONTROL_H + 8.0)).max(120.0);
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(w_box, tok::CONTROL_H), egui::Sense::click());
+            let w_box = width
+                .min(ui.available_width() - 2.0 * (tok::CONTROL_H + 8.0))
+                .max(120.0);
+            let (rect, r) =
+                ui.allocate_exact_size(egui::vec2(w_box, tok::CONTROL_H), egui::Sense::click());
             let radius = th::control_radius();
             let hover = r.hovered();
-            ui.painter().rect_filled(rect, egui::CornerRadius::same(radius), if hover && !recording { pal.hover } else { pal.surface });
-            let edge = if recording { egui::Stroke::new(2.0, pal.accent_fill) } else { egui::Stroke::new(tok::STROKE_CONTROL, pal.border_control) };
-            ui.painter().rect_stroke(rect, egui::CornerRadius::same(radius), edge, egui::StrokeKind::Inside);
-            th::text_elided(ui.painter(), rect.center(), egui::Align2::CENTER_CENTER, &text, th::font_at(ui.ctx(), step, Weight::Medium), color, rect.width() - 16.0);
-            th::accessible(ui, &r, rect, radius, egui::Role::Button, &text, Some(recording));
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(radius),
+                if hover && !recording {
+                    pal.hover
+                } else {
+                    pal.surface
+                },
+            );
+            let edge = if recording {
+                egui::Stroke::new(2.0, pal.accent_fill)
+            } else {
+                egui::Stroke::new(tok::STROKE_CONTROL, pal.border_control)
+            };
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::same(radius),
+                edge,
+                egui::StrokeKind::Inside,
+            );
+            th::text_elided(
+                ui.painter(),
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                &text,
+                th::font_at(ui.ctx(), step, Weight::Medium),
+                color,
+                rect.width() - 16.0,
+            );
+            th::accessible(
+                ui,
+                &r,
+                rect,
+                radius,
+                egui::Role::Button,
+                &text,
+                Some(recording),
+            );
             let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
             if r.clicked() {
                 self.recording = if recording { None } else { Some(key) };
@@ -336,8 +513,14 @@ impl ShelfApp {
             }
             // "Type the shortcut": tick the modifiers and choose the key (07-10).
             let button = w::icon_button(ui, Icon::Keyboard, "Type the shortcut");
-            let hook = matches!(key, RecKey::Action(crate::app::HotAction::History)) && ui.ctx().data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id())).is_some();
-            if let Some(text) = type_shortcut_popover(ui, &button, type_shortcut_id(key), &mut self.manual, hook) {
+            let hook = matches!(key, RecKey::Action(crate::app::HotAction::History))
+                && ui
+                    .ctx()
+                    .data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id()))
+                    .is_some();
+            if let Some(text) =
+                type_shortcut_popover(ui, &button, type_shortcut_id(key), &mut self.manual, hook)
+            {
                 *value = text;
                 self.recording = None;
                 changed = true;
@@ -349,7 +532,10 @@ impl ShelfApp {
                     changed = true;
                 }
             } else {
-                ui.allocate_exact_size(egui::vec2(tok::CONTROL_H, tok::CONTROL_H), egui::Sense::hover());
+                ui.allocate_exact_size(
+                    egui::vec2(tok::CONTROL_H, tok::CONTROL_H),
+                    egui::Sense::hover(),
+                );
             }
         });
         if recording {
@@ -387,7 +573,13 @@ fn type_shortcut_id(key: RecKey) -> egui::Id {
 /// reason it closes itself on a click outside, and not while the key list is open (a click in
 /// that list lands outside the pop-over's rectangle). Esc, Cancel and "Use this shortcut" close it
 /// too.
-pub(crate) fn type_shortcut_popover(ui: &mut egui::Ui, button: &egui::Response, popup_id: egui::Id, manual: &mut Manual, force_open: bool) -> Option<String> {
+pub(crate) fn type_shortcut_popover(
+    ui: &mut egui::Ui,
+    button: &egui::Response,
+    popup_id: egui::Id,
+    manual: &mut Manual,
+    force_open: bool,
+) -> Option<String> {
     use crate::theme::{self as th, tok};
     use crate::widgets as w;
     let ctx = ui.ctx().clone();
@@ -412,7 +604,12 @@ pub(crate) fn type_shortcut_popover(ui: &mut egui::Ui, button: &egui::Response, 
         .show(|ui| type_shortcut(ui, manual));
     if let Some(r) = shown {
         out = r.inner;
-        let click_outside = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !r.response.rect.contains(p)));
+        let click_outside = ctx.input(|i| {
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| !r.response.rect.contains(p))
+        });
         if was_open && !list_open && click_outside && !button.clicked() {
             open = false;
         }
@@ -441,51 +638,103 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
     th::dialog_title(ui, t("Type the shortcut"));
     ui.add(
         egui::Label::new(
-            RichText::new(t("For combinations another app already uses: its key press never reaches ClipCraft."))
-                .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
-                .color(pal.text_secondary),
+            RichText::new(t(
+                "For combinations another app already uses: its key press never reaches ClipCraft.",
+            ))
+            .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+            .color(pal.text_secondary),
         )
         .wrap(),
     );
     let mac = cfg!(target_os = "macos");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        w::checkbox(ui, &mut b.mods.ctrl, if mac { "⌃ Control" } else { "Ctrl" }, None);
-        w::checkbox(ui, &mut b.mods.alt, crate::theme::os_word(crate::theme::Word::Alt), None);
-        w::checkbox(ui, &mut b.mods.shift, if mac { "⇧ Shift" } else { "Shift" }, None);
-        w::checkbox(ui, &mut b.mods.cmd, if mac { "⌘ Command" } else { "Win" }, None);
+        w::checkbox(
+            ui,
+            &mut b.mods.ctrl,
+            if mac { "⌃ Control" } else { "Ctrl" },
+            None,
+        );
+        w::checkbox(
+            ui,
+            &mut b.mods.alt,
+            crate::theme::os_word(crate::theme::Word::Alt),
+            None,
+        );
+        w::checkbox(
+            ui,
+            &mut b.mods.shift,
+            if mac { "⇧ Shift" } else { "Shift" },
+            None,
+        );
+        w::checkbox(
+            ui,
+            &mut b.mods.cmd,
+            if mac { "⌘ Command" } else { "Win" },
+            None,
+        );
     });
     let built = combo_text(b.mods, &b.key);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(t("Key")).font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)).color(pal.text_secondary));
-        let current = if b.key.is_empty() { "—".to_string() } else { platform::key_label(&b.key) };
-        w::select_named(ui, "type-shortcut-key", Some(t("Key")), &current, 120.0, |ui| {
-            for k in manual_keys() {
-                let label = platform::key_label(&k);
-                let flags = w::MenuFlags { checked: Some(b.key == k), ..Default::default() };
-                if w::menu_item(ui, None, &label, None, flags).clicked() {
-                    b.key = k;
+        ui.label(
+            RichText::new(t("Key"))
+                .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
+                .color(pal.text_secondary),
+        );
+        let current = if b.key.is_empty() {
+            "—".to_string()
+        } else {
+            platform::key_label(&b.key)
+        };
+        w::select_named(
+            ui,
+            "type-shortcut-key",
+            Some(t("Key")),
+            &current,
+            120.0,
+            |ui| {
+                for k in manual_keys() {
+                    let label = platform::key_label(&k);
+                    let flags = w::MenuFlags {
+                        checked: Some(b.key == k),
+                        ..Default::default()
+                    };
+                    if w::menu_item(ui, None, &label, None, flags).clicked() {
+                        b.key = k;
+                    }
                 }
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &built {
-            Some(text) => {
-                let keys = crate::views::hotkey_keys(text);
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for k in keys.iter().rev() {
-                    w::keycap(ui, k);
+            },
+        );
+        ui.with_layout(
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| match &built {
+                Some(text) => {
+                    let keys = crate::views::hotkey_keys(text);
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for k in keys.iter().rev() {
+                        w::keycap(ui, k);
+                    }
                 }
-            }
-            None => {
-                ui.label(RichText::new(t("Pick ⌃, ⌥ or ⌘ and a key.")).font(th::font_at(ui.ctx(), Step::Label, Weight::Regular)).color(pal.text_secondary));
-            }
-        });
+                None => {
+                    ui.label(
+                        RichText::new(t("Pick ⌃, ⌥ or ⌘ and a key."))
+                            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                            .color(pal.text_secondary),
+                    );
+                }
+            },
+        );
     });
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let use_it = |ui: &mut egui::Ui| ui.add_enabled_ui(built.is_some(), |ui| w::button(ui, w::Kind::Primary, "Use this shortcut")).inner;
+            let use_it = |ui: &mut egui::Ui| {
+                ui.add_enabled_ui(built.is_some(), |ui| {
+                    w::button(ui, w::Kind::Primary, "Use this shortcut")
+                })
+                .inner
+            };
             // Right to left: the last button of the row comes first (spec §5.2 order).
             let (cancel, confirm) = if w::cancel_first(th::os()) {
                 let c = use_it(ui);
@@ -520,7 +769,13 @@ mod tests {
     use std::str::FromStr;
 
     fn egui_mods(ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Modifiers {
-        Modifiers { alt, ctrl, shift, mac_cmd: cmd && cfg!(target_os = "macos"), command: if cfg!(target_os = "macos") { cmd } else { ctrl } }
+        Modifiers {
+            alt,
+            ctrl,
+            shift,
+            mac_cmd: cmd && cfg!(target_os = "macos"),
+            command: if cfg!(target_os = "macos") { cmd } else { ctrl },
+        }
     }
 
     #[test]
@@ -534,10 +789,16 @@ mod tests {
             (true, false, false, false, Key::Comma),
         ] {
             let text = shortcut_text(key, egui_mods(c, a, s, m)).expect("a shortcut");
-            assert!(HotKey::from_str(&text).is_ok(), "{text} should be a valid shortcut");
+            assert!(
+                HotKey::from_str(&text).is_ok(),
+                "{text} should be a valid shortcut"
+            );
         }
         #[cfg(target_os = "macos")]
-        assert_eq!(shortcut_text(Key::P, egui_mods(true, false, true, true)).unwrap(), "Cmd+Ctrl+Shift+P");
+        assert_eq!(
+            shortcut_text(Key::P, egui_mods(true, false, true, true)).unwrap(),
+            "Cmd+Ctrl+Shift+P"
+        );
         // A plain letter (or Shift + letter) is refused; a function key alone is fine.
         assert!(shortcut_text(Key::P, egui_mods(false, false, true, false)).is_none());
         let f5 = shortcut_text(Key::F5, egui_mods(false, false, false, false)).expect("F5 alone");
@@ -546,12 +807,20 @@ mod tests {
 
     #[test]
     fn every_key_name_is_a_valid_shortcut() {
-        let m = Mods { ctrl: true, alt: false, shift: true, cmd: true };
+        let m = Mods {
+            ctrl: true,
+            alt: false,
+            shift: true,
+            cmd: true,
+        };
         // Every macOS key position we know…
         for code in 0u16..130 {
             if let Some(name) = mac_key_name(code) {
                 let text = combo_text(m, name).unwrap();
-                assert!(HotKey::from_str(&text).is_ok(), "{text} (key code {code}) should be valid");
+                assert!(
+                    HotKey::from_str(&text).is_ok(),
+                    "{text} (key code {code}) should be valid"
+                );
             }
         }
         // …and every key offered by hand.
@@ -560,10 +829,25 @@ mod tests {
             assert!(HotKey::from_str(&text).is_ok(), "{text} should be valid");
         }
         // The system-level path: ⌃⇧⌘P (key code 35) and ⌃⇧⌘V (9, which the window turns into "paste").
-        assert_eq!(mac_capture(35, m), Some(Captured::Combo("Cmd+Ctrl+Shift+P".into())));
-        assert_eq!(mac_capture(9, m), Some(Captured::Combo("Cmd+Ctrl+Shift+V".into())));
+        assert_eq!(
+            mac_capture(35, m),
+            Some(Captured::Combo("Cmd+Ctrl+Shift+P".into()))
+        );
+        assert_eq!(
+            mac_capture(9, m),
+            Some(Captured::Combo("Cmd+Ctrl+Shift+V".into()))
+        );
         assert_eq!(mac_capture(53, Mods::default()), Some(Captured::Cancel));
-        assert_eq!(mac_capture(35, Mods { shift: true, ..Default::default() }), None);
+        assert_eq!(
+            mac_capture(
+                35,
+                Mods {
+                    shift: true,
+                    ..Default::default()
+                }
+            ),
+            None
+        );
     }
 
     #[test]
@@ -571,8 +855,11 @@ mod tests {
         // ⌘⇧V reaches the window as a "paste" event, not a key; the recorder must still get it.
         let ctx = egui::Context::default();
         let mut raw = egui::RawInput::default();
-        raw.events.push(egui::Event::ModifiersChanged(egui_mods(false, false, true, true)));
-        raw.events.push(egui::Event::Paste("whatever is on the clipboard".into()));
+        raw.events.push(egui::Event::ModifiersChanged(egui_mods(
+            false, false, true, true,
+        )));
+        raw.events
+            .push(egui::Event::Paste("whatever is on the clipboard".into()));
         let mut got = None;
         let mut out = ctx.run_ui(raw, |ui| {
             got = poll(ui.ctx());
@@ -594,7 +881,9 @@ mod tests {
         let mut m = Manual::default();
         let run = |m: &mut Manual, events: Vec<egui::Event>| {
             let mut got = None;
-            let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| got = type_shortcut(ui, m));
+            let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| {
+                got = type_shortcut(ui, m);
+            });
             out.textures_delta.clear();
             let nodes: Vec<(Role, Option<String>, bool, Option<egui::Rect>)> = out
                 .platform_output
@@ -603,7 +892,19 @@ mod tests {
                 .map(|u| {
                     u.nodes
                         .into_iter()
-                        .map(|(_, n)| (n.role(), n.label().map(str::to_string), n.is_disabled(), n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))))
+                        .map(|(_, n)| {
+                            (
+                                n.role(),
+                                n.label().map(str::to_string),
+                                n.is_disabled(),
+                                n.bounds().map(|b| {
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                                    )
+                                }),
+                            )
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -611,11 +912,28 @@ mod tests {
         };
         let (_, nodes) = run(&mut m, vec![]);
         let mac = cfg!(target_os = "macos");
-        for name in if mac { ["⌃ Control", "⌥ Option", "⇧ Shift", "⌘ Command"] } else { ["Ctrl", "Alt", "Shift", "Win"] } {
-            assert!(nodes.iter().any(|(r, l, _, _)| *r == Role::CheckBox && l.as_deref() == Some(name)), "{name}");
+        for name in if mac {
+            ["⌃ Control", "⌥ Option", "⇧ Shift", "⌘ Command"]
+        } else {
+            ["Ctrl", "Alt", "Shift", "Win"]
+        } {
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(r, l, _, _)| *r == Role::CheckBox && l.as_deref() == Some(name)),
+                "{name}"
+            );
         }
         let use_it = |nodes: &[(Role, Option<String>, bool, Option<egui::Rect>)]| {
-            nodes.iter().find(|(r, l, _, _)| *r == Role::Button && l.as_deref().is_some_and(|l| l == "Use this shortcut" || l == "Usar este atalho")).cloned().expect("the button")
+            nodes
+                .iter()
+                .find(|(r, l, _, _)| {
+                    *r == Role::Button
+                        && l.as_deref()
+                            .is_some_and(|l| l == "Use this shortcut" || l == "Usar este atalho")
+                })
+                .cloned()
+                .expect("the button")
         };
         assert!(use_it(&nodes).2, "disabled with nothing chosen");
         m.mods.shift = true;
@@ -628,7 +946,12 @@ mod tests {
         let (_, _, disabled, rect) = use_it(&nodes);
         assert!(!disabled);
         let c = rect.unwrap().center();
-        let button = |pressed| egui::Event::PointerButton { pos: c, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: c,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
         run(&mut m, vec![egui::Event::PointerMoved(c)]);
         run(&mut m, vec![button(true)]);
         let (got, _) = run(&mut m, vec![button(false)]);
@@ -644,7 +967,13 @@ mod tests {
     #[test]
     fn type_the_shortcut_works_through_its_own_controls() {
         use egui::accesskit::Role;
-        type Node = (Role, Option<String>, Option<String>, bool, Option<egui::Rect>);
+        type Node = (
+            Role,
+            Option<String>,
+            Option<String>,
+            bool,
+            Option<egui::Rect>,
+        );
         let ctx = crate::theme::a11y_check::context();
         let mut m = Manual::default();
         let popup_id = egui::Id::unique("test-type-the-shortcut");
@@ -652,7 +981,11 @@ mod tests {
             let mut got = None;
             let mut out = ctx.run_ui(crate::theme::a11y_check::input(events), |ui| {
                 ui.add_space(20.0);
-                let button = crate::widgets::icon_button(ui, crate::icons::Icon::Keyboard, "Type the shortcut");
+                let button = crate::widgets::icon_button(
+                    ui,
+                    crate::icons::Icon::Keyboard,
+                    "Type the shortcut",
+                );
                 got = type_shortcut_popover(ui, &button, popup_id, m, false);
             });
             out.textures_delta.clear();
@@ -664,8 +997,19 @@ mod tests {
                     u.nodes
                         .into_iter()
                         .map(|(_, n)| {
-                            let b = n.bounds().map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)));
-                            (n.role(), n.label().map(str::to_string), n.value().map(str::to_string), n.is_disabled(), b)
+                            let b = n.bounds().map(|b| {
+                                egui::Rect::from_min_max(
+                                    egui::pos2(b.x0 as f32, b.y0 as f32),
+                                    egui::pos2(b.x1 as f32, b.y1 as f32),
+                                )
+                            });
+                            (
+                                n.role(),
+                                n.label().map(str::to_string),
+                                n.value().map(str::to_string),
+                                n.is_disabled(),
+                                b,
+                            )
                         })
                         .collect()
                 })
@@ -673,13 +1017,27 @@ mod tests {
             (got, nodes)
         };
         let find = |nodes: &[Node], role: Role, names: &[&str]| -> Option<Node> {
-            nodes.iter().find(|(r, l, v, _, _)| *r == role && [l.as_deref(), v.as_deref()].into_iter().flatten().any(|s| names.contains(&s))).cloned()
+            nodes
+                .iter()
+                .find(|(r, l, v, _, _)| {
+                    *r == role
+                        && [l.as_deref(), v.as_deref()]
+                            .into_iter()
+                            .flatten()
+                            .any(|s| names.contains(&s))
+                })
+                .cloned()
         };
         // Click at the centre of `rect`, over three frames (move, press, release); returns what
         // the last frame gave and the tree after it.
         let click = |m: &mut Manual, rect: egui::Rect| {
             let c = rect.center();
-            let b = |pressed| egui::Event::PointerButton { pos: c, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            let b = |pressed| egui::Event::PointerButton {
+                pos: c,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
             frame(m, vec![egui::Event::PointerMoved(c)]);
             frame(m, vec![b(true)]);
             let (got, _) = frame(m, vec![b(false)]);
@@ -688,43 +1046,95 @@ mod tests {
         };
         let use_names = ["Use this shortcut", "Usar este atalho"];
         let (_, nodes) = frame(&mut m, vec![]);
-        assert!(find(&nodes, Role::Button, &use_names).is_none(), "closed at first");
-        let open = find(&nodes, Role::Button, &["Type the shortcut", "Digitar o atalho"]).expect("the button").4.unwrap();
+        assert!(
+            find(&nodes, Role::Button, &use_names).is_none(),
+            "closed at first"
+        );
+        let open = find(
+            &nodes,
+            Role::Button,
+            &["Type the shortcut", "Digitar o atalho"],
+        )
+        .expect("the button")
+        .4
+        .unwrap();
         let (_, nodes) = click(&mut m, open);
-        let (_, _, _, disabled, _) = find(&nodes, Role::Button, &use_names).expect("the pop-over opened");
+        let (_, _, _, disabled, _) =
+            find(&nodes, Role::Button, &use_names).expect("the pop-over opened");
         assert!(disabled, "nothing chosen yet");
         let mac = cfg!(target_os = "macos");
-        for name in if mac { ["⌃ Control", "⌥ Option"] } else { ["Ctrl", "Alt"] } {
-            let r = find(&nodes, Role::CheckBox, &[name]).expect(name).4.unwrap();
+        for name in if mac {
+            ["⌃ Control", "⌥ Option"]
+        } else {
+            ["Ctrl", "Alt"]
+        } {
+            let r = find(&nodes, Role::CheckBox, &[name])
+                .expect(name)
+                .4
+                .unwrap();
             let (_, after) = click(&mut m, r);
-            assert!(find(&after, Role::Button, &use_names).is_some(), "still open after ticking {name}");
+            assert!(
+                find(&after, Role::Button, &use_names).is_some(),
+                "still open after ticking {name}"
+            );
         }
         assert!(m.mods.ctrl && m.mods.alt);
         // The Key drop-down: open it, and the pop-over stays open with the list beside it.
         let (_, nodes) = frame(&mut m, vec![]);
-        let select = nodes.iter().find(|(r, ..)| *r == Role::ComboBox).cloned().expect("the Key drop-down").4.unwrap();
+        let select = nodes
+            .iter()
+            .find(|(r, ..)| *r == Role::ComboBox)
+            .cloned()
+            .expect("the Key drop-down")
+            .4
+            .unwrap();
         let (_, nodes) = click(&mut m, select);
-        assert!(find(&nodes, Role::Button, &use_names).is_some(), "opening the key list keeps the pop-over open");
-        let d = find(&nodes, Role::MenuItemCheckBox, &["D"]).expect("the key list shows D").4.unwrap();
+        assert!(
+            find(&nodes, Role::Button, &use_names).is_some(),
+            "opening the key list keeps the pop-over open"
+        );
+        let d = find(&nodes, Role::MenuItemCheckBox, &["D"])
+            .expect("the key list shows D")
+            .4
+            .unwrap();
         let (_, nodes) = click(&mut m, d);
         assert_eq!(m.key, "D");
-        let (_, _, _, disabled, rect) = find(&nodes, Role::Button, &use_names).expect("still open after picking the key");
+        let (_, _, _, disabled, rect) =
+            find(&nodes, Role::Button, &use_names).expect("still open after picking the key");
         assert!(!disabled, "a modifier and a key: ready");
         let (got, nodes) = click(&mut m, rect.unwrap());
         assert_eq!(got.as_deref(), Some("Ctrl+Alt+D"));
         assert!(HotKey::from_str("Ctrl+Alt+D").is_ok());
-        assert!(find(&nodes, Role::Button, &use_names).is_none(), "using it closes the pop-over");
+        assert!(
+            find(&nodes, Role::Button, &use_names).is_none(),
+            "using it closes the pop-over"
+        );
 
         // A click outside closes it; Esc too.
         let (_, nodes) = click(&mut m, open);
         assert!(find(&nodes, Role::Button, &use_names).is_some());
-        let (_, nodes) = click(&mut m, egui::Rect::from_center_size(egui::pos2(880.0, 580.0), egui::vec2(4.0, 4.0)));
-        assert!(find(&nodes, Role::Button, &use_names).is_none(), "a click outside closes it");
+        let (_, nodes) = click(
+            &mut m,
+            egui::Rect::from_center_size(egui::pos2(880.0, 580.0), egui::vec2(4.0, 4.0)),
+        );
+        assert!(
+            find(&nodes, Role::Button, &use_names).is_none(),
+            "a click outside closes it"
+        );
         click(&mut m, open);
-        let esc = |pressed| egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        let esc = |pressed| egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
         frame(&mut m, vec![esc(true)]);
         frame(&mut m, vec![esc(false)]);
         let (_, nodes) = frame(&mut m, vec![]);
-        assert!(find(&nodes, Role::Button, &use_names).is_none(), "Esc closes it");
+        assert!(
+            find(&nodes, Role::Button, &use_names).is_none(),
+            "Esc closes it"
+        );
     }
 }

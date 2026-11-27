@@ -14,7 +14,9 @@ pub fn find(text: &str, query: &str, mode: SearchMode) -> Option<Vec<Range<usize
         SearchMode::Exact => exact(text, q),
         SearchMode::Fuzzy => fuzzy(text, q),
         SearchMode::Regex => pattern(text, q),
-        SearchMode::Mixed => exact(text, q).or_else(|| pattern(text, q)).or_else(|| fuzzy(text, q)),
+        SearchMode::Mixed => exact(text, q)
+            .or_else(|| pattern(text, q))
+            .or_else(|| fuzzy(text, q)),
     }
 }
 
@@ -49,7 +51,11 @@ fn exact(text: &str, q: &str) -> Option<Vec<Range<usize>>> {
 
 /// The query's letters in order, with anything in between ("mtng nts" finds "meeting notes").
 fn fuzzy(text: &str, q: &str) -> Option<Vec<Range<usize>>> {
-    let mut wanted = q.chars().filter(|c| !c.is_whitespace()).flat_map(|c| c.to_lowercase()).peekable();
+    let mut wanted = q
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .peekable();
     let mut out: Vec<Range<usize>> = Vec::new();
     for (i, ch) in text.char_indices() {
         let Some(w) = wanted.peek() else { break };
@@ -62,13 +68,25 @@ fn fuzzy(text: &str, q: &str) -> Option<Vec<Range<usize>>> {
             wanted.next();
         }
     }
-    if wanted.peek().is_none() { Some(out) } else { None }
+    if wanted.peek().is_none() {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 /// A regular expression (case-insensitive). An unfinished pattern simply matches nothing.
 fn pattern(text: &str, q: &str) -> Option<Vec<Range<usize>>> {
-    let rx = regex::RegexBuilder::new(q).case_insensitive(true).size_limit(1 << 20).build().ok()?;
-    let out: Vec<Range<usize>> = rx.find_iter(text).filter(|m| !m.is_empty()).map(|m| m.range()).collect();
+    let rx = regex::RegexBuilder::new(q)
+        .case_insensitive(true)
+        .size_limit(1 << 20)
+        .build()
+        .ok()?;
+    let out: Vec<Range<usize>> = rx
+        .find_iter(text)
+        .filter(|m| !m.is_empty())
+        .map(|m| m.range())
+        .collect();
     if out.is_empty() { None } else { Some(out) }
 }
 
@@ -77,6 +95,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(
+        clippy::single_range_in_vec_init,
+        reason = "one match: `find` gives a Vec with one range"
+    )]
     fn modes() {
         let t = "Meeting notes for Thursday";
         assert_eq!(find(t, "notes", SearchMode::Exact), Some(vec![8..13]));

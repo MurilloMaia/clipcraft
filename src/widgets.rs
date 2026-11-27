@@ -13,7 +13,10 @@
 
 use crate::icons::{self, Icon};
 use crate::theme::{self as th, Pal, Step, Weight, tok};
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2, pos2, vec2,
+};
 
 // ------------------------------------------------------------------ shared
 
@@ -47,14 +50,17 @@ fn forced_key() -> Id {
 }
 
 fn forced(ctx: &egui::Context) -> Option<Forced> {
-    ctx.data(|d| d.get_temp::<Option<Forced>>(forced_key())).flatten()
+    ctx.data(|d| d.get_temp::<Option<Forced>>(forced_key()))
+        .flatten()
 }
 
 /// Draw the components in `add` as if they were hovered, pressed or focused (the gallery only).
 pub fn with_forced<R>(ui: &mut Ui, state: Forced, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.ctx().data_mut(|d| d.insert_temp(forced_key(), Some(state)));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(forced_key(), Some(state)));
     let r = add(ui);
-    ui.ctx().data_mut(|d| d.insert_temp(forced_key(), None::<Forced>));
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(forced_key(), None::<Forced>));
     r
 }
 
@@ -74,7 +80,11 @@ fn touch(ui: &Ui, resp: &Response) -> Touch {
     let hover = th::fade(ui.ctx(), resp.id.with("hover"), hovered, tok::MOTION_FAST);
     let pressed = enabled && (resp.is_pointer_button_down_on() || f == Some(Forced::Pressed));
     let focus = th::shows_focus(resp) || f == Some(Forced::Focus);
-    Touch { hover, pressed, focus }
+    Touch {
+        hover,
+        pressed,
+        focus,
+    }
 }
 
 /// The painter for a control: the whole control at 0.8 opacity while pressed.
@@ -88,7 +98,15 @@ fn painter(ui: &Ui, t: Touch) -> egui::Painter {
 
 /// Name, role and state for a screen reader, and the focus ring (also when the gallery forces
 /// it).
-fn finish(ui: &Ui, resp: &Response, rect: Rect, r: u8, role: egui::Role, label: &str, selected: Option<bool>) {
+fn finish(
+    ui: &Ui,
+    resp: &Response,
+    rect: Rect,
+    r: u8,
+    role: egui::Role,
+    label: &str,
+    selected: Option<bool>,
+) {
     th::accessible(ui, resp, rect, r, role, label, selected);
     if forced(ui.ctx()) == Some(Forced::Focus) && !th::shows_focus(resp) {
         th::paint_focus_ring(ui.painter(), rect, r);
@@ -96,7 +114,8 @@ fn finish(ui: &Ui, resp: &Response, rect: Rect, r: u8, role: egui::Role, label: 
 }
 
 fn galley(ui: &Ui, text: &str, font: FontId) -> std::sync::Arc<egui::Galley> {
-    ui.painter().layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER)
+    ui.painter()
+        .layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER)
 }
 
 fn text_at(p: &egui::Painter, pos: Pos2, g: std::sync::Arc<egui::Galley>, color: Color32) {
@@ -124,11 +143,26 @@ pub enum Kind {
 fn button_colors(pal: &Pal, kind: Kind) -> (Color32, Color32, Option<Color32>, Color32) {
     let edge = hc(pal).then_some(pal.border_control);
     match kind {
-        Kind::Primary => (pal.accent_fill, th::over(th::alpha(pal.accent_on_fill, 26), pal.accent_fill), edge, pal.accent_on_fill),
-        Kind::Secondary => (pal.surface, pal.hover, Some(pal.border_control), pal.text_primary),
+        Kind::Primary => (
+            pal.accent_fill,
+            th::over(th::alpha(pal.accent_on_fill, 26), pal.accent_fill),
+            edge,
+            pal.accent_on_fill,
+        ),
+        Kind::Secondary => (
+            pal.surface,
+            pal.hover,
+            Some(pal.border_control),
+            pal.text_primary,
+        ),
         Kind::Ghost => (Color32::TRANSPARENT, pal.hover, None, pal.text_primary),
         Kind::Danger => (pal.surface, pal.danger_bg, Some(pal.danger), pal.danger),
-        Kind::DangerFill => (pal.danger_fill, th::over(th::alpha(pal.on_danger, 26), pal.danger_fill), edge, pal.on_danger),
+        Kind::DangerFill => (
+            pal.danger_fill,
+            th::over(th::alpha(pal.on_danger, 26), pal.danger_fill),
+            edge,
+            pal.on_danger,
+        ),
     }
 }
 
@@ -159,13 +193,23 @@ pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> R
     }
     p.rect_filled(rect, cr(radius()), th::lerp(fill, hover_fill, t.hover));
     if let Some(s) = stroke {
-        p.rect_stroke(rect, cr(radius()), Stroke::new(tok::STROKE_CONTROL, s), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            cr(radius()),
+            Stroke::new(tok::STROKE_CONTROL, s),
+            StrokeKind::Inside,
+        );
     }
     let left = rect.center().x - (icon_w + g.size().x) / 2.0;
     if let Some(ic) = icon {
         icons::paint_at(&p, ic, pos2(left + 8.0, rect.center().y), 16.0, fg);
     }
-    text_at(&p, pos2(left + icon_w, rect.center().y - g.size().y / 2.0), g, fg);
+    text_at(
+        &p,
+        pos2(left + icon_w, rect.center().y - g.size().y / 2.0),
+        g,
+        fg,
+    );
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -179,16 +223,37 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
 /// `icon_button`, `on` (a toggle that is on: `selected` fill, `accent_text` icon) or `danger`
 /// (Delete: neutral at rest, `danger` on hover and focus).
 pub fn icon_button_with(ui: &mut Ui, icon: Icon, name: &str, on: bool, danger: bool) -> Response {
-    let name = if name.is_empty() { "" } else { crate::i18n::t(name) };
+    let name = if name.is_empty() {
+        ""
+    } else {
+        crate::i18n::t(name)
+    };
     let pal = th::pal(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
     let alarm = danger && (t.hover > 0.5 || t.focus);
-    let fill = if on { pal.selected } else { th::lerp(pal.surface, if alarm { pal.surface } else { pal.hover }, t.hover) };
+    let fill = if on {
+        pal.selected
+    } else {
+        th::lerp(
+            pal.surface,
+            if alarm { pal.surface } else { pal.hover },
+            t.hover,
+        )
+    };
     p.rect_filled(rect, cr(radius()), fill);
-    let edge = if alarm { pal.danger } else { pal.border_control };
-    p.rect_stroke(rect, cr(radius()), Stroke::new(tok::STROKE_CONTROL, edge), StrokeKind::Inside);
+    let edge = if alarm {
+        pal.danger
+    } else {
+        pal.border_control
+    };
+    p.rect_stroke(
+        rect,
+        cr(radius()),
+        Stroke::new(tok::STROKE_CONTROL, edge),
+        StrokeKind::Inside,
+    );
     let fg = if alarm {
         pal.danger
     } else if on {
@@ -197,8 +262,20 @@ pub fn icon_button_with(ui: &mut Ui, icon: Icon, name: &str, on: bool, danger: b
         th::lerp(pal.text_secondary, pal.text_primary, t.hover)
     };
     icons::paint_at(&p, icon, rect.center(), 16.0, fg);
-    finish(ui, &resp, rect, radius(), egui::Role::Button, name, if on { Some(true) } else { None });
-    let resp = if name.is_empty() { resp } else { resp.on_hover_text(name) };
+    finish(
+        ui,
+        &resp,
+        rect,
+        radius(),
+        egui::Role::Button,
+        name,
+        if on { Some(true) } else { None },
+    );
+    let resp = if name.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(name)
+    };
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -210,15 +287,32 @@ pub fn text_button(ui: &mut Ui, text: &str, quiet_key: Option<&str>) -> Response
     let g = galley(ui, text, font(ui, Step::Body, Weight::Medium));
     let k = quiet_key.map(|k| galley(ui, k, font(ui, Step::Caption, Weight::Regular)));
     let kw = k.as_ref().map_or(0.0, |k| k.size().x + 6.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(8.0 + g.size().x + kw + 8.0, tok::CONTROL_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(8.0 + g.size().x + kw + 8.0, tok::CONTROL_H),
+        Sense::click(),
+    );
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    p.rect_filled(rect, cr(radius()), th::alpha(pal.hover, (255.0 * t.hover) as u8));
+    p.rect_filled(
+        rect,
+        cr(radius()),
+        th::alpha(pal.hover, (255.0 * t.hover) as u8),
+    );
     let x = rect.left() + 8.0;
     let gw = g.size().x;
-    text_at(&p, pos2(x, rect.center().y - g.size().y / 2.0), g, pal.accent_text);
+    text_at(
+        &p,
+        pos2(x, rect.center().y - g.size().y / 2.0),
+        g,
+        pal.accent_text,
+    );
     if let Some(k) = k {
-        text_at(&p, pos2(x + gw + 6.0, rect.center().y - k.size().y / 2.0), k, pal.text_tertiary);
+        text_at(
+            &p,
+            pos2(x + gw + 6.0, rect.center().y - k.size().y / 2.0),
+            k,
+            pal.text_tertiary,
+        );
     }
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -233,7 +327,13 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> Response {
 }
 
 /// `chip` with an optional icon and count ("Text  14"; the count in `text_tertiary`).
-pub fn chip_with(ui: &mut Ui, icon: Option<Icon>, text: &str, count: Option<usize>, on: bool) -> Response {
+pub fn chip_with(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    text: &str,
+    count: Option<usize>,
+    on: bool,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let label = match count {
@@ -244,15 +344,31 @@ pub fn chip_with(ui: &mut Ui, icon: Option<Icon>, text: &str, count: Option<usiz
     let c = count.map(|n| galley(ui, &n.to_string(), font(ui, Step::Caption, Weight::Regular)));
     let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
     let cw = c.as_ref().map_or(0.0, |c| c.size().x + 6.0);
-    let (target, resp) = ui.allocate_exact_size(vec2(8.0 + icon_w + g.size().x + cw + 8.0, tok::CONTROL_H), Sense::click());
+    let (target, resp) = ui.allocate_exact_size(
+        vec2(8.0 + icon_w + g.size().x + cw + 8.0, tok::CONTROL_H),
+        Sense::click(),
+    );
     let rect = Rect::from_center_size(target.center(), vec2(target.width(), tok::CHIP_H));
     let t = touch(ui, &resp);
     let p = painter(ui, t);
     let s = th::fade(ui.ctx(), resp.id.with("on"), on, tok::MOTION_FAST);
-    let fill = th::lerp(th::lerp(pal.hover, th::over(th::alpha(pal.text_primary, 14), pal.hover), t.hover), pal.selected, s);
+    let fill = th::lerp(
+        th::lerp(
+            pal.hover,
+            th::over(th::alpha(pal.text_primary, 14), pal.hover),
+            t.hover,
+        ),
+        pal.selected,
+        s,
+    );
     p.rect_filled(rect, cr(radius()), fill);
     if hc(&pal) && on {
-        p.rect_stroke(rect, cr(radius()), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            cr(radius()),
+            Stroke::new(1.0, pal.border_control),
+            StrokeKind::Inside,
+        );
     }
     let fg = th::lerp(pal.text_primary, pal.accent_text, s);
     let mut x = rect.left() + 8.0;
@@ -263,9 +379,22 @@ pub fn chip_with(ui: &mut Ui, icon: Option<Icon>, text: &str, count: Option<usiz
     let gw = g.size().x;
     text_at(&p, pos2(x, rect.center().y - g.size().y / 2.0), g, fg);
     if let Some(c) = c {
-        text_at(&p, pos2(x + gw + 6.0, rect.center().y - c.size().y / 2.0), c, pal.text_tertiary);
+        text_at(
+            &p,
+            pos2(x + gw + 6.0, rect.center().y - c.size().y / 2.0),
+            c,
+            pal.text_tertiary,
+        );
     }
-    finish(ui, &resp, rect, radius(), egui::Role::Button, &label, Some(on));
+    finish(
+        ui,
+        &resp,
+        rect,
+        radius(),
+        egui::Role::Button,
+        &label,
+        Some(on),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -280,9 +409,17 @@ pub fn section_header(ui: &mut Ui, text: &str) -> Response {
 /// `section_header` with its text shown as given.
 pub fn section_heading(ui: &mut Ui, text: &str) -> Response {
     let pal = th::pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tok::SECTION_HEADER_H), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), tok::SECTION_HEADER_H),
+        Sense::hover(),
+    );
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
-    text_at(ui.painter(), pos2(rect.left() + 12.0, rect.center().y - g.size().y / 2.0), g, pal.text_tertiary);
+    text_at(
+        ui.painter(),
+        pos2(rect.left() + 12.0, rect.center().y - g.size().y / 2.0),
+        g,
+        pal.text_tertiary,
+    );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, text));
     resp
 }
@@ -291,28 +428,58 @@ pub fn section_heading(ui: &mut Ui, text: &str) -> Response {
 /// clickable, 32 high. Shows `text` as given (callers translate). The disclosure of §4.16.
 pub fn disclosure_header(ui: &mut Ui, text: &str, openness: f32) -> Response {
     let pal = th::pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    p.rect_filled(rect, cr(radius()), th::alpha(pal.hover, (255.0 * t.hover) as u8));
+    p.rect_filled(
+        rect,
+        cr(radius()),
+        th::alpha(pal.hover, (255.0 * t.hover) as u8),
+    );
     let color = th::lerp(pal.text_tertiary, pal.text_secondary, t.hover);
     let c = pos2(rect.left() + 12.0 + 6.0, rect.center().y);
     // ▸ turning to ▾.
     let a = openness * std::f32::consts::FRAC_PI_2;
     let rot = |x: f32, y: f32| c + vec2(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
-    p.line(vec![rot(-1.5, -3.5), rot(2.0, 0.0), rot(-1.5, 3.5)], Stroke::new(1.5, color));
+    p.line(
+        vec![rot(-1.5, -3.5), rot(2.0, 0.0), rot(-1.5, 3.5)],
+        Stroke::new(1.5, color),
+    );
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
-    text_at(&p, pos2(rect.left() + 32.0, rect.center().y - g.size().y / 2.0), g, color);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::DisclosureTriangle, ui.is_enabled(), openness > 0.5, text));
+    text_at(
+        &p,
+        pos2(rect.left() + 32.0, rect.center().y - g.size().y / 2.0),
+        g,
+        color,
+    );
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::DisclosureTriangle,
+            ui.is_enabled(),
+            openness > 0.5,
+            text,
+        )
+    });
     th::focus_ring(ui.painter(), &resp, rect, radius());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A part that opens under a disclosure header; closed by default unless `default_open`. The
 /// text is translated.
-pub fn disclosure<R>(ui: &mut Ui, id_salt: &str, text: &str, default_open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+pub fn disclosure<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    text: &str,
+    default_open: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     let id = ui.make_persistent_id(id_salt);
-    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        default_open,
+    );
     let openness = state.openness(ui.ctx());
     if disclosure_header(ui, crate::i18n::t(text), openness).clicked() {
         state.toggle(ui);
@@ -327,19 +494,39 @@ pub fn disclosure<R>(ui: &mut Ui, id_salt: &str, text: &str, default_open: bool,
 pub fn field_frame(pal: &Pal, error: bool) -> egui::Frame {
     egui::Frame::new()
         .fill(pal.surface)
-        .stroke(Stroke::new(tok::STROKE_CONTROL, if error { pal.danger } else { pal.border_control }))
+        .stroke(Stroke::new(
+            tok::STROKE_CONTROL,
+            if error {
+                pal.danger
+            } else {
+                pal.border_control
+            },
+        ))
         .corner_radius(cr(radius()))
         .inner_margin(egui::Margin::symmetric(8, 0))
 }
 
 /// A search field: a leading 16-point search icon in `text_tertiary`, the text, and a quiet key
 /// ("⌘F") while it is empty. `hint` is translated.
-pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, quiet_key: Option<&str>, width: f32) -> Response {
+pub fn search_field(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    quiet_key: Option<&str>,
+    width: f32,
+) -> Response {
     search_field_with_id(ui, text, hint, quiet_key, width, None)
 }
 
 /// `search_field` with the text box's own id (for a screen whose keys look at its focus).
-pub fn search_field_with_id(ui: &mut Ui, text: &mut String, hint: &str, quiet_key: Option<&str>, width: f32, id: Option<Id>) -> Response {
+pub fn search_field_with_id(
+    ui: &mut Ui,
+    text: &mut String,
+    hint: &str,
+    quiet_key: Option<&str>,
+    width: f32,
+    id: Option<Id>,
+) -> Response {
     let pal = th::pal(ui.ctx());
     let hint = crate::i18n::t(hint);
     let inner = field_frame(&pal, false).show(ui, |ui| {
@@ -347,15 +534,34 @@ pub fn search_field_with_id(ui: &mut Ui, text: &mut String, hint: &str, quiet_ke
         ui.set_height(tok::CONTROL_H);
         ui.horizontal_centered(|ui| {
             icons::show(ui, Icon::Search, 16.0, pal.text_tertiary);
-            let key_w = if text.is_empty() { quiet_key.map_or(0.0, |k| galley(ui, k, font(ui, Step::Caption, Weight::Regular)).size().x + 8.0) } else { 0.0 };
-            let edit = egui::TextEdit::singleline(text).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).hint_text(hint).desired_width(ui.available_width() - key_w).font(font(ui, Step::Body, Weight::Regular));
+            let key_w = if text.is_empty() {
+                quiet_key.map_or(0.0, |k| {
+                    galley(ui, k, font(ui, Step::Caption, Weight::Regular))
+                        .size()
+                        .x
+                        + 8.0
+                })
+            } else {
+                0.0
+            };
+            let edit = egui::TextEdit::singleline(text)
+                .frame(egui::Frame::NONE)
+                .min_size(vec2(0.0, tok::CONTROL_H))
+                .align(Align2::LEFT_CENTER)
+                .hint_text(hint)
+                .desired_width(ui.available_width() - key_w)
+                .font(font(ui, Step::Body, Weight::Regular));
             let edit = match id {
                 Some(id) => edit.id(id),
                 None => edit,
             };
             let r = ui.add(edit);
             if let (true, Some(k)) = (text.is_empty(), quiet_key) {
-                ui.label(egui::RichText::new(k).font(font(ui, Step::Caption, Weight::Regular)).color(pal.text_tertiary));
+                ui.label(
+                    egui::RichText::new(k)
+                        .font(font(ui, Step::Caption, Weight::Regular))
+                        .color(pal.text_tertiary),
+                );
             }
             r
         })
@@ -370,7 +576,12 @@ pub fn search_field_with_id(ui: &mut Ui, text: &mut String, hint: &str, quiet_ke
 
 /// A boxed field drawn around any content (the number field, an error field in the gallery):
 /// `add` gets the inside of the box.
-pub fn boxed<R>(ui: &mut Ui, width: f32, error: bool, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+pub fn boxed<R>(
+    ui: &mut Ui,
+    width: f32,
+    error: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
     let pal = th::pal(ui.ctx());
     field_frame(&pal, error).show(ui, |ui| {
         ui.set_width(width - 16.0);
@@ -382,14 +593,34 @@ pub fn boxed<R>(ui: &mut Ui, width: f32, error: bool, add: impl FnOnce(&mut Ui) 
 /// A drop-down: egui's combo box in a 32-point field (its menu is styled by `apply_style`), with
 /// the spec's chevron (§4.7) in place of egui's triangle. A screen reader names it by the form
 /// line it sits on (`form_label`), and reads the current choice as its value.
-pub fn select<R>(ui: &mut Ui, id_salt: &str, current_text: &str, width: f32, add_menu: impl FnOnce(&mut Ui) -> R) -> Response {
+pub fn select<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    current_text: &str,
+    width: f32,
+    add_menu: impl FnOnce(&mut Ui) -> R,
+) -> Response {
     let name = form_label(ui.ctx());
     select_named(ui, id_salt, name.as_deref(), current_text, width, add_menu)
 }
 
 /// `select` with its name given (a drop-down whose label is not a form line's).
-pub fn select_named<R>(ui: &mut Ui, id_salt: &str, name: Option<&str>, current_text: &str, width: f32, add_menu: impl FnOnce(&mut Ui) -> R) -> Response {
-    let resp = th::field_scope(ui, |ui| egui::ComboBox::from_id_salt(id_salt).selected_text(current_text).width(width).icon(select_chevron).show_ui(ui, add_menu).response);
+pub fn select_named<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    name: Option<&str>,
+    current_text: &str,
+    width: f32,
+    add_menu: impl FnOnce(&mut Ui) -> R,
+) -> Response {
+    let resp = th::field_scope(ui, |ui| {
+        egui::ComboBox::from_id_salt(id_salt)
+            .selected_text(current_text)
+            .width(width)
+            .icon(select_chevron)
+            .show_ui(ui, add_menu)
+            .response
+    });
     name_control(resp, name)
 }
 
@@ -397,8 +628,16 @@ pub fn select_named<R>(ui: &mut Ui, id_salt: &str, name: Option<&str>, current_t
 /// `text_secondary`. For `egui::ComboBox::icon`.
 pub fn select_chevron(ui: &Ui, rect: Rect, _visuals: &egui::style::WidgetVisuals, open: bool) {
     let pal = th::pal(ui.ctx());
-    let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
-    let color = if ui.is_enabled() { pal.text_secondary } else { pal.text_tertiary };
+    let icon = if open {
+        Icon::ChevronUp
+    } else {
+        Icon::ChevronDown
+    };
+    let color = if ui.is_enabled() {
+        pal.text_secondary
+    } else {
+        pal.text_tertiary
+    };
     icons::paint_at(ui.painter(), icon, rect.center(), 16.0, color);
 }
 
@@ -442,7 +681,11 @@ pub fn slider_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         v.selection.bg_fill = pal.accent_fill;
         v.slider_trailing_fill = true;
         v.widgets.inactive.bg_fill = pal.hover;
-        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        for w in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+        ] {
             w.fg_stroke = Stroke::new(1.0, pal.border_control);
         }
         for w in [&mut v.widgets.hovered, &mut v.widgets.active] {
@@ -461,7 +704,8 @@ pub fn slider_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// nothing is drawn beside it.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let name = crate::i18n::t(name);
-    let (target, mut resp) = ui.allocate_exact_size(vec2(tok::SWITCH.0, tok::CONTROL_H), Sense::click());
+    let (target, mut resp) =
+        ui.allocate_exact_size(vec2(tok::SWITCH.0, tok::CONTROL_H), Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -470,7 +714,15 @@ pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let t = touch(ui, &resp);
     let p = painter(ui, t);
     paint_switch(ui, &p, &resp, rect, *on, t.hover);
-    finish(ui, &resp, rect, tok::R_FULL, egui::Role::CheckBox, name, Some(*on));
+    finish(
+        ui,
+        &resp,
+        rect,
+        tok::R_FULL,
+        egui::Role::CheckBox,
+        name,
+        Some(*on),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -481,15 +733,37 @@ fn paint_switch(ui: &Ui, p: &egui::Painter, resp: &Response, rect: Rect, on: boo
     if on {
         p.rect_filled(rect, cr(tok::R_FULL), pal.accent_fill);
         if hc(&pal) {
-            p.rect_stroke(rect, cr(tok::R_FULL), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                cr(tok::R_FULL),
+                Stroke::new(1.0, pal.border_control),
+                StrokeKind::Inside,
+            );
         }
     } else {
-        p.rect_filled(rect, cr(tok::R_FULL), th::lerp(pal.surface, pal.hover, hover));
-        p.rect_stroke(rect, cr(tok::R_FULL), Stroke::new(tok::STROKE_CONTROL, pal.border_control), StrokeKind::Inside);
+        p.rect_filled(
+            rect,
+            cr(tok::R_FULL),
+            th::lerp(pal.surface, pal.hover, hover),
+        );
+        p.rect_stroke(
+            rect,
+            cr(tok::R_FULL),
+            Stroke::new(tok::STROKE_CONTROL, pal.border_control),
+            StrokeKind::Inside,
+        );
     }
     let d = th::lerp_f(tok::SWITCH_KNOB.1, tok::SWITCH_KNOB.0, k);
     let x = th::lerp_f(rect.left() + 4.0 + d / 2.0, rect.right() - 3.0 - d / 2.0, k);
-    p.circle_filled(pos2(x, rect.center().y), d / 2.0, if on { pal.accent_on_fill } else { pal.border_control });
+    p.circle_filled(
+        pos2(x, rect.center().y),
+        d / 2.0,
+        if on {
+            pal.accent_on_fill
+        } else {
+            pal.border_control
+        },
+    );
 }
 
 /// The 18-point box of a checkbox or the circle of a radio, at `center`.
@@ -499,17 +773,30 @@ fn paint_check(p: &egui::Painter, pal: &Pal, center: Pos2, on: bool, round: bool
     if on {
         p.rect_filled(rect, cr(r), pal.accent_fill);
         if hc(pal) {
-            p.rect_stroke(rect, cr(r), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                cr(r),
+                Stroke::new(1.0, pal.border_control),
+                StrokeKind::Inside,
+            );
         }
         if round {
             p.circle_filled(center, 4.0, pal.accent_on_fill);
         } else {
             let at = |x: f32, y: f32| center + vec2(x, y);
-            p.line(vec![at(-4.5, 0.2), at(-1.4, 3.3), at(4.6, -3.3)], Stroke::new(tok::STROKE_CHECK, pal.accent_on_fill));
+            p.line(
+                vec![at(-4.5, 0.2), at(-1.4, 3.3), at(4.6, -3.3)],
+                Stroke::new(tok::STROKE_CHECK, pal.accent_on_fill),
+            );
         }
     } else {
         p.rect_filled(rect, cr(r), th::lerp(pal.surface, pal.hover, hover));
-        p.rect_stroke(rect, cr(r), Stroke::new(tok::STROKE_CHECK_OFF, pal.border_control), StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            cr(r),
+            Stroke::new(tok::STROKE_CHECK_OFF, pal.border_control),
+            StrokeKind::Inside,
+        );
     }
 }
 
@@ -518,7 +805,12 @@ fn check_row(ui: &mut Ui, on: bool, round: bool, text: &str, help: Option<&str>)
     let g = galley(ui, text, font(ui, Step::Body, Weight::Regular));
     let h = help.map(|h| {
         let w = ui.available_width().max(120.0) - 26.0;
-        ui.painter().layout(h.to_string(), font(ui, Step::Label, Weight::Regular), Color32::PLACEHOLDER, w)
+        ui.painter().layout(
+            h.to_string(),
+            font(ui, Step::Label, Weight::Regular),
+            Color32::PLACEHOLDER,
+            w,
+        )
     });
     let height = match &h {
         Some(h) => (8.0 + g.size().y + 2.0 + h.size().y + 8.0).max(tok::CONTROL_H),
@@ -528,16 +820,47 @@ fn check_row(ui: &mut Ui, on: bool, round: bool, text: &str, help: Option<&str>)
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    let top = if h.is_some() { rect.top() + 8.0 } else { rect.center().y - g.size().y / 2.0 };
-    paint_check(&p, &pal, pos2(rect.left() + 9.0, top + g.size().y / 2.0), on, round, t.hover);
+    let top = if h.is_some() {
+        rect.top() + 8.0
+    } else {
+        rect.center().y - g.size().y / 2.0
+    };
+    paint_check(
+        &p,
+        &pal,
+        pos2(rect.left() + 9.0, top + g.size().y / 2.0),
+        on,
+        round,
+        t.hover,
+    );
     let gy = g.size().y;
     text_at(&p, pos2(rect.left() + 26.0, top), g, pal.text_primary);
     if let Some(h) = h {
-        text_at(&p, pos2(rect.left() + 26.0, top + gy + 2.0), h, pal.text_secondary);
+        text_at(
+            &p,
+            pos2(rect.left() + 26.0, top + gy + 2.0),
+            h,
+            pal.text_secondary,
+        );
     }
-    let role = if round { egui::Role::RadioButton } else { egui::Role::CheckBox };
-    let ring = Rect::from_center_size(pos2(rect.left() + 9.0, top + gy / 2.0), Vec2::splat(tok::CHECK));
-    th::accessible(ui, &resp, ring, if round { tok::R_FULL } else { tok::R_BADGE }, role, text, Some(on));
+    let role = if round {
+        egui::Role::RadioButton
+    } else {
+        egui::Role::CheckBox
+    };
+    let ring = Rect::from_center_size(
+        pos2(rect.left() + 9.0, top + gy / 2.0),
+        Vec2::splat(tok::CHECK),
+    );
+    th::accessible(
+        ui,
+        &resp,
+        ring,
+        if round { tok::R_FULL } else { tok::R_BADGE },
+        role,
+        text,
+        Some(on),
+    );
     if forced(ui.ctx()) == Some(Forced::Focus) && !th::shows_focus(&resp) {
         th::paint_focus_ring(ui.painter(), ring, tok::R_BADGE);
     }
@@ -547,7 +870,13 @@ fn check_row(ui: &mut Ui, on: bool, round: bool, text: &str, help: Option<&str>)
 /// A checkbox (18 × 18, radius 4) with its label (`Body`) and optional help under it (`Label`
 /// `text_secondary`), in a row at least 32 high. Both texts are translated.
 pub fn checkbox(ui: &mut Ui, on: &mut bool, text: &str, help: Option<&str>) -> Response {
-    let mut resp = check_row(ui, *on, false, crate::i18n::t(text), help.map(crate::i18n::t));
+    let mut resp = check_row(
+        ui,
+        *on,
+        false,
+        crate::i18n::t(text),
+        help.map(crate::i18n::t),
+    );
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -577,7 +906,14 @@ pub struct MenuFlags {
 pub fn menu_frame(pal: &Pal) -> egui::Frame {
     egui::Frame::new()
         .fill(pal.raised)
-        .stroke(Stroke::new(1.0, if hc(pal) { pal.border_control } else { pal.border_subtle }))
+        .stroke(Stroke::new(
+            1.0,
+            if hc(pal) {
+                pal.border_control
+            } else {
+                pal.border_subtle
+            },
+        ))
         .corner_radius(cr(tok::R_CARD))
         .inner_margin(egui::Margin::same(4))
         .shadow(th::shadow(pal, tok::ELEV_POPOVER))
@@ -586,25 +922,53 @@ pub fn menu_frame(pal: &Pal) -> egui::Frame {
 /// One menu item: 32 high, padding 8, radius 4, an optional check slot and leading icon, the
 /// label (`Body`), a trailing shortcut (`Label` `text_tertiary`) or a submenu chevron. The text is
 /// translated; `shortcut` is shown as given.
-pub fn menu_item(ui: &mut Ui, icon: Option<Icon>, text: &str, shortcut: Option<&str>, flags: MenuFlags) -> Response {
+pub fn menu_item(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    text: &str,
+    shortcut: Option<&str>,
+    flags: MenuFlags,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let enabled = ui.is_enabled();
     let g = galley(ui, text, font(ui, Step::Body, Weight::Regular));
     let s = shortcut.map(|s| galley(ui, s, font(ui, Step::Label, Weight::Regular)));
-    let lead = if flags.checked.is_some() { 24.0 } else { 0.0 } + if icon.is_some() { 24.0 } else { 0.0 };
-    let trail = s.as_ref().map_or(0.0, |s| s.size().x + 16.0) + if flags.submenu { 24.0 } else { 0.0 };
+    let lead =
+        if flags.checked.is_some() { 24.0 } else { 0.0 } + if icon.is_some() { 24.0 } else { 0.0 };
+    let trail =
+        s.as_ref().map_or(0.0, |s| s.size().x + 16.0) + if flags.submenu { 24.0 } else { 0.0 };
     let w = (8.0 + lead + g.size().x + trail + 8.0).max(ui.available_width());
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    p.rect_filled(rect, cr(tok::R_BADGE), th::alpha(pal.hover, (255.0 * t.hover) as u8));
-    let fg = if !enabled { pal.text_tertiary } else if flags.danger { pal.danger } else { pal.text_primary };
-    let icon_fg = if flags.danger { pal.danger } else { pal.text_secondary };
+    p.rect_filled(
+        rect,
+        cr(tok::R_BADGE),
+        th::alpha(pal.hover, (255.0 * t.hover) as u8),
+    );
+    let fg = if !enabled {
+        pal.text_tertiary
+    } else if flags.danger {
+        pal.danger
+    } else {
+        pal.text_primary
+    };
+    let icon_fg = if flags.danger {
+        pal.danger
+    } else {
+        pal.text_secondary
+    };
     let mut x = rect.left() + 8.0;
     if let Some(on) = flags.checked {
         if on {
-            icons::paint_at(&p, Icon::Check, pos2(x + 8.0, rect.center().y), 16.0, pal.accent_text);
+            icons::paint_at(
+                &p,
+                Icon::Check,
+                pos2(x + 8.0, rect.center().y),
+                16.0,
+                pal.accent_text,
+            );
         }
         x += 24.0;
     }
@@ -615,13 +979,28 @@ pub fn menu_item(ui: &mut Ui, icon: Option<Icon>, text: &str, shortcut: Option<&
     text_at(&p, pos2(x, rect.center().y - g.size().y / 2.0), g, fg);
     let mut right = rect.right() - 8.0;
     if flags.submenu {
-        icons::paint_at(&p, Icon::ChevronRight, pos2(right - 8.0, rect.center().y), 16.0, pal.text_tertiary);
+        icons::paint_at(
+            &p,
+            Icon::ChevronRight,
+            pos2(right - 8.0, rect.center().y),
+            16.0,
+            pal.text_tertiary,
+        );
         right -= 24.0;
     }
     if let Some(s) = s {
-        text_at(&p, pos2(right - s.size().x, rect.center().y - s.size().y / 2.0), s, pal.text_tertiary);
+        text_at(
+            &p,
+            pos2(right - s.size().x, rect.center().y - s.size().y / 2.0),
+            s,
+            pal.text_tertiary,
+        );
     }
-    let role = if flags.checked.is_some() { egui::Role::MenuItemCheckBox } else { egui::Role::MenuItem };
+    let role = if flags.checked.is_some() {
+        egui::Role::MenuItemCheckBox
+    } else {
+        egui::Role::MenuItem
+    };
     finish(ui, &resp, rect, tok::R_BADGE, role, text, flags.checked);
     resp
 }
@@ -630,9 +1009,17 @@ pub fn menu_item(ui: &mut Ui, icon: Option<Icon>, text: &str, shortcut: Option<&
 pub fn menu_header(ui: &mut Ui, text: &str) {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::SECTION_HEADER_H), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), tok::SECTION_HEADER_H),
+        Sense::hover(),
+    );
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
-    text_at(ui.painter(), pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, pal.text_tertiary);
+    text_at(
+        ui.painter(),
+        pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
+        g,
+        pal.text_tertiary,
+    );
 }
 
 /// A hairline between menu groups, 4 above and below.
@@ -640,7 +1027,11 @@ pub fn menu_separator(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
     let ppp = ui.ctx().pixels_per_point();
-    ui.painter().hline(rect.x_range().shrink(8.0), rect.center().y, Stroke::new(1.0 / ppp, pal.border_subtle));
+    ui.painter().hline(
+        rect.x_range().shrink(8.0),
+        rect.center().y,
+        Stroke::new(1.0 / ppp, pal.border_subtle),
+    );
 }
 
 // ------------------------------------------------------------------ segmented control (§4.8)
@@ -656,12 +1047,21 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 
 /// `segmented` with icons only; each option's name (translated) is read out and shown as its
 /// tooltip.
-pub fn segmented_icons<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, Icon, &str)]) -> bool {
-    let items: Vec<(T, Option<Icon>, &str)> = options.iter().map(|(v, i, s)| (*v, Some(*i), *s)).collect();
+pub fn segmented_icons<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, Icon, &str)],
+) -> bool {
+    let items: Vec<(T, Option<Icon>, &str)> =
+        options.iter().map(|(v, i, s)| (*v, Some(*i), *s)).collect();
     segmented_any(ui, value, &items)
 }
 
-fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, Option<Icon>, &str)]) -> bool {
+fn segmented_any<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, Option<Icon>, &str)],
+) -> bool {
     let pal = th::pal(ui.ctx());
     let body = font(ui, Step::Body, Weight::Regular);
     let medium = font(ui, Step::Body, Weight::Medium);
@@ -679,7 +1079,12 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
     let total = widths.iter().sum::<f32>() + 2.0 * (options.len() as f32 - 1.0) + 4.0;
     let (track, _) = ui.allocate_exact_size(vec2(total, tok::CONTROL_H), Sense::hover());
     ui.painter().rect_filled(track, cr(tok::R_CARD), pal.hover);
-    ui.painter().rect_stroke(track, cr(tok::R_CARD), Stroke::new(tok::STROKE_CONTROL, pal.border_control), StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        track,
+        cr(tok::R_CARD),
+        Stroke::new(tok::STROKE_CONTROL, pal.border_control),
+        StrokeKind::Inside,
+    );
     let mut x = track.left() + 2.0;
     let mut changed = false;
     let mut moved: Option<isize> = None;
@@ -687,7 +1092,9 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
     for (i, ((v, icon, s), w)) in options.iter().zip(&widths).enumerate() {
         let name = crate::i18n::t(s);
         let target = Rect::from_min_size(pos2(x, track.top()), vec2(*w, tok::CONTROL_H));
-        let id = ui.scope_id().with(("segment", i, track.min.x as i32, track.min.y as i32));
+        let id = ui
+            .scope_id()
+            .with(("segment", i, track.min.x as i32, track.min.y as i32));
         let resp = ui.interact(target, id, Sense::click());
         let chip = target.shrink2(vec2(0.0, 2.0));
         let chosen = *v == *value;
@@ -699,24 +1106,66 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
             }
             p.rect_filled(chip, cr(radius()), pal.surface);
             if hc(&pal) {
-                p.rect_stroke(chip, cr(radius()), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+                p.rect_stroke(
+                    chip,
+                    cr(radius()),
+                    Stroke::new(1.0, pal.border_control),
+                    StrokeKind::Inside,
+                );
             }
         } else if t.hover > 0.0 {
-            p.rect_filled(chip, cr(radius()), th::alpha(pal.surface, (120.0 * t.hover) as u8));
+            p.rect_filled(
+                chip,
+                cr(radius()),
+                th::alpha(pal.surface, (120.0 * t.hover) as u8),
+            );
         }
         match icon {
-            Some(ic) => icons::paint_at(&p, *ic, chip.center(), 16.0, if chosen { pal.text_primary } else { pal.text_tertiary }),
+            Some(ic) => icons::paint_at(
+                &p,
+                *ic,
+                chip.center(),
+                16.0,
+                if chosen {
+                    pal.text_primary
+                } else {
+                    pal.text_tertiary
+                },
+            ),
             None => {
                 let g = galley(ui, name, if chosen { medium.clone() } else { body.clone() });
                 let check_w = if chosen { 16.0 } else { 0.0 };
                 let left = chip.center().x - (check_w + g.size().x) / 2.0;
                 if chosen {
-                    icons::paint_at(&p, Icon::Check, pos2(left + 6.0, chip.center().y), 12.0, pal.text_primary);
+                    icons::paint_at(
+                        &p,
+                        Icon::Check,
+                        pos2(left + 6.0, chip.center().y),
+                        12.0,
+                        pal.text_primary,
+                    );
                 }
-                text_at(&p, pos2(left + check_w, chip.center().y - g.size().y / 2.0), g, if chosen { pal.text_primary } else { pal.text_secondary });
+                text_at(
+                    &p,
+                    pos2(left + check_w, chip.center().y - g.size().y / 2.0),
+                    g,
+                    if chosen {
+                        pal.text_primary
+                    } else {
+                        pal.text_secondary
+                    },
+                );
             }
         }
-        finish(ui, &resp, chip, radius(), egui::Role::RadioButton, name, Some(chosen));
+        finish(
+            ui,
+            &resp,
+            chip,
+            radius(),
+            egui::Role::RadioButton,
+            name,
+            Some(chosen),
+        );
         if icon.is_some() {
             resp.clone().on_hover_text(name);
         }
@@ -726,8 +1175,21 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         }
         if resp.has_focus() {
             // The arrows are this control's (egui would otherwise move the focus with them).
-            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
-            let (l, r) = ui.input(|inp| (inp.key_pressed(egui::Key::ArrowLeft), inp.key_pressed(egui::Key::ArrowRight)));
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    resp.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                );
+            });
+            let (l, r) = ui.input(|inp| {
+                (
+                    inp.key_pressed(egui::Key::ArrowLeft),
+                    inp.key_pressed(egui::Key::ArrowRight),
+                )
+            });
             if l && i > 0 {
                 moved = Some(i as isize - 1);
             } else if r && i + 1 < n {
@@ -740,7 +1202,14 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         let j = j as usize;
         *value = options[j].0;
         changed = true;
-        ui.memory_mut(|m| m.request_focus(ui.scope_id().with(("segment", j, track.min.x as i32, track.min.y as i32))));
+        ui.memory_mut(|m| {
+            m.request_focus(ui.scope_id().with((
+                "segment",
+                j,
+                track.min.x as i32,
+                track.min.y as i32,
+            )));
+        });
     }
     changed
 }
@@ -752,7 +1221,14 @@ fn segmented_any<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 pub fn dialog_frame(pal: &Pal) -> egui::Frame {
     egui::Frame::new()
         .fill(pal.raised)
-        .stroke(Stroke::new(1.0, if hc(pal) { pal.border_control } else { pal.border_subtle }))
+        .stroke(Stroke::new(
+            1.0,
+            if hc(pal) {
+                pal.border_control
+            } else {
+                pal.border_subtle
+            },
+        ))
         .corner_radius(cr(tok::R_DIALOG))
         .inner_margin(egui::Margin::same(20))
         .shadow(th::shadow(pal, tok::ELEV_POPOVER))
@@ -773,7 +1249,11 @@ pub fn cancel_first(os: th::Os) -> bool {
 
 /// The width `button` takes for `text` (translated here), with no icon.
 pub fn button_width(ui: &Ui, text: &str) -> f32 {
-    let g = galley(ui, crate::i18n::t(text), font(ui, Step::Body, Weight::Medium));
+    let g = galley(
+        ui,
+        crate::i18n::t(text),
+        font(ui, Step::Body, Weight::Medium),
+    );
     (12.0 + g.size().x + 12.0).max(tok::CONTROL_H)
 }
 
@@ -794,27 +1274,54 @@ pub fn dialog_buttons_width(ui: &Ui, cancel: &str, confirm: &str, extra_left: Op
 /// Tab walks them safest first, whatever their places: Cancel, then the confirm, then the third
 /// action. Tab from the focused Cancel never jumps to the far-left action (before, the row was
 /// laid out left to right, so the third action came right after Cancel when Tab wrapped round).
-pub fn dialog_buttons(ui: &mut Ui, cancel: &str, confirm: &str, confirm_kind: Kind, extra_left: Option<(&str, Kind)>) -> DialogButtons {
+pub fn dialog_buttons(
+    ui: &mut Ui,
+    cancel: &str,
+    confirm: &str,
+    confirm_kind: Kind,
+    extra_left: Option<(&str, Kind)>,
+) -> DialogButtons {
     dialog_buttons_for(ui, th::os(), cancel, confirm, confirm_kind, extra_left)
 }
 
 /// `dialog_buttons` laid out for a given system (the per-system tests draw all four).
-pub fn dialog_buttons_for(ui: &mut Ui, os: th::Os, cancel: &str, confirm: &str, confirm_kind: Kind, extra_left: Option<(&str, Kind)>) -> DialogButtons {
+pub fn dialog_buttons_for(
+    ui: &mut Ui,
+    os: th::Os,
+    cancel: &str,
+    confirm: &str,
+    confirm_kind: Kind,
+    extra_left: Option<(&str, Kind)>,
+) -> DialogButtons {
     ui.add_space(4.0);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
+    let (row, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
     let (cw, fw) = (button_width(ui, cancel), button_width(ui, confirm));
     let ew = extra_left.map_or(0.0, |(text, _)| button_width(ui, text));
     // Places, right to left: the system's order for the two main buttons, the third at the far
     // left.
     let right = row.right();
-    let (cancel_x, confirm_x) = if cancel_first(os) { (right - fw - 8.0 - cw, right - fw) } else { (right - cw, right - cw - 8.0 - fw) };
+    let (cancel_x, confirm_x) = if cancel_first(os) {
+        (right - fw - 8.0 - cw, right - fw)
+    } else {
+        (right - cw, right - cw - 8.0 - fw)
+    };
     let at = |x: f32, w: f32| Rect::from_min_size(pos2(x, row.top()), vec2(w, tok::CONTROL_H));
-    let mut put = |rect: Rect, kind: Kind, text: &str| ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| button(ui, kind, text)).inner;
+    let mut put = |rect: Rect, kind: Kind, text: &str| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            button(ui, kind, text)
+        })
+        .inner
+    };
     // Made (so reached by Tab) safest first.
     let cancel = put(at(cancel_x, cw), Kind::Secondary, cancel);
     let confirm = put(at(confirm_x, fw), confirm_kind, confirm);
     let extra = extra_left.map(|(text, kind)| put(at(row.left(), ew), kind, text));
-    DialogButtons { cancel, confirm, extra }
+    DialogButtons {
+        cancel,
+        confirm,
+        extra,
+    }
 }
 
 /// A pop-over's card: as a dialog's, padding 16.
@@ -825,9 +1332,18 @@ pub fn popover_frame(pal: &Pal) -> egui::Frame {
 /// A pop-over anchored under `anchor` (toggled by clicking it), `width` wide (`POPOVER_W` or
 /// `POPOVER_W_WIDE`). It closes on Esc and on a click outside, except while `keep_open` (a
 /// shortcut is being recorded inside it).
-pub fn popover<R>(anchor: &Response, width: f32, keep_open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+pub fn popover<R>(
+    anchor: &Response,
+    width: f32,
+    keep_open: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     let pal = th::pal(&anchor.ctx);
-    let close = if keep_open { egui::PopupCloseBehavior::IgnoreClicks } else { egui::PopupCloseBehavior::CloseOnClickOutside };
+    let close = if keep_open {
+        egui::PopupCloseBehavior::IgnoreClicks
+    } else {
+        egui::PopupCloseBehavior::CloseOnClickOutside
+    };
     egui::Popup::from_toggle_button_response(anchor)
         .width(width)
         .frame(popover_frame(&pal))
@@ -871,10 +1387,16 @@ pub fn badge(ui: &mut Ui, text: &str, kind: BadgeKind) -> Response {
     let pal = th::pal(ui.ctx());
     let (fill, fg) = badge_colors(&pal, kind);
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
-    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, tok::BADGE_H), Sense::hover());
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(g.size().x + 16.0, tok::BADGE_H), Sense::hover());
     ui.painter().rect_filled(rect, cr(tok::R_BADGE), fill);
     if hc(&pal) {
-        ui.painter().rect_stroke(rect, cr(tok::R_BADGE), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            cr(tok::R_BADGE),
+            Stroke::new(1.0, pal.border_control),
+            StrokeKind::Inside,
+        );
     }
     text_at(ui.painter(), rect.center() - g.size() / 2.0, g, fg);
     resp
@@ -887,11 +1409,11 @@ pub enum TileKind {
     Neutral,
     // No row shows a pinned or danger tile since the pop-up's rows became list rows (P7); the
     // tests still draw every kind.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     Pinned,
     Temporary,
     Secret,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests only"))]
     Danger,
     Success,
 }
@@ -927,12 +1449,25 @@ pub fn update_dot(p: &egui::Painter, center: Pos2) {
 pub fn keycap(ui: &mut Ui, text: &str) -> Response {
     let pal = th::pal(ui.ctx());
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
-    let (rect, resp) = ui.allocate_exact_size(vec2((g.size().x + 8.0).max(tok::KEYCAP_H), tok::KEYCAP_H), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2((g.size().x + 8.0).max(tok::KEYCAP_H), tok::KEYCAP_H),
+        Sense::hover(),
+    );
     ui.painter().rect_filled(rect, cr(tok::R_BADGE), pal.hover);
     if hc(&pal) {
-        ui.painter().rect_stroke(rect, cr(tok::R_BADGE), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            cr(tok::R_BADGE),
+            Stroke::new(1.0, pal.border_control),
+            StrokeKind::Inside,
+        );
     }
-    text_at(ui.painter(), rect.center() - g.size() / 2.0, g, pal.text_secondary);
+    text_at(
+        ui.painter(),
+        rect.center() - g.size() / 2.0,
+        g,
+        pal.text_secondary,
+    );
     resp
 }
 
@@ -953,7 +1488,8 @@ pub fn shortcut_badge(ui: &mut Ui, text: &str) -> Response {
     let pal = th::pal(ui.ctx());
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 8.0, tok::HINT_H), Sense::hover());
-    ui.painter().rect_filled(rect, cr(tok::R_BADGE), pal.text_primary);
+    ui.painter()
+        .rect_filled(rect, cr(tok::R_BADGE), pal.text_primary);
     text_at(ui.painter(), rect.center() - g.size() / 2.0, g, pal.surface);
     resp
 }
@@ -975,7 +1511,14 @@ pub enum ToastLook {
 pub fn toast_frame(pal: &Pal) -> egui::Frame {
     egui::Frame::new()
         .fill(pal.raised)
-        .stroke(Stroke::new(1.0, if hc(pal) { pal.border_control } else { pal.border_subtle }))
+        .stroke(Stroke::new(
+            1.0,
+            if hc(pal) {
+                pal.border_control
+            } else {
+                pal.border_subtle
+            },
+        ))
         .corner_radius(cr(tok::R_CARD))
         .inner_margin(egui::Margin::symmetric(12, 2))
         .shadow(th::shadow(pal, tok::ELEV_POPOVER))
@@ -1004,9 +1547,23 @@ pub fn toast_text(ui: &mut Ui, msg: &str, detail: Option<&str>) {
         } else {
             ui.add_space(6.0);
         }
-        ui.add(egui::Label::new(egui::RichText::new(msg).font(font(ui, Step::Body, Weight::Regular)).color(pal.text_primary)).wrap());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(msg)
+                    .font(font(ui, Step::Body, Weight::Regular))
+                    .color(pal.text_primary),
+            )
+            .wrap(),
+        );
         if let Some(d) = detail {
-            ui.add(egui::Label::new(egui::RichText::new(d).font(font(ui, Step::Label, Weight::Regular)).color(pal.text_secondary)).wrap());
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(d)
+                        .font(font(ui, Step::Label, Weight::Regular))
+                        .color(pal.text_secondary),
+                )
+                .wrap(),
+            );
             ui.add_space(6.0);
         }
     });
@@ -1037,7 +1594,14 @@ pub struct BannerResponse {
 /// colour, an icon, the text (`Label` `text_primary`, cut with "…"), then a text button
 /// (`action`, translated). With `more`, a chevron opens it in place to show `more`'s content,
 /// indented 32. `text` is shown as given. Read as an alert.
-pub fn banner(ui: &mut Ui, kind: BannerKind, icon: Icon, text: &str, action: Option<&str>, more: Option<&mut dyn FnMut(&mut Ui)>) -> BannerResponse {
+pub fn banner(
+    ui: &mut Ui,
+    kind: BannerKind,
+    icon: Icon,
+    text: &str,
+    action: Option<&str>,
+    more: Option<&mut dyn FnMut(&mut Ui)>,
+) -> BannerResponse {
     let pal = th::pal(ui.ctx());
     let state = match kind {
         BannerKind::Warning => pal.temporary,
@@ -1053,52 +1617,104 @@ pub fn banner(ui: &mut Ui, kind: BannerKind, icon: Icon, text: &str, action: Opt
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     let width = ui.available_width();
     let mut action_clicked = false;
-    let inner = egui::Frame::new().fill(pal.surface).corner_radius(cr(tok::R_BADGE)).show(ui, |ui| {
-        ui.set_width(width);
-        let (row, resp) = ui.allocate_exact_size(vec2(width, tok::BANNER_H), Sense::hover());
-        let mut right = row.right() - 12.0;
-        let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(vec2(12.0, 4.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
-        if more.is_some() {
-            let name = crate::i18n::t(if open { "Show less" } else { "Show more" });
-            let r = icon_button_chevron(&mut row_ui, open, name);
-            if r.clicked() {
-                open = !open;
-            }
-            right = r.rect.left() - 4.0;
-        }
-        if let Some(a) = action {
-            let r = text_button(&mut row_ui, a, None);
-            if r.clicked() {
-                action_clicked = true;
-                if more.is_some() {
+    let inner = egui::Frame::new()
+        .fill(pal.surface)
+        .corner_radius(cr(tok::R_BADGE))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            let (row, resp) = ui.allocate_exact_size(vec2(width, tok::BANNER_H), Sense::hover());
+            let mut right = row.right() - 12.0;
+            let mut row_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(row.shrink2(vec2(12.0, 4.0)))
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            if more.is_some() {
+                let name = crate::i18n::t(if open { "Show less" } else { "Show more" });
+                let r = icon_button_chevron(&mut row_ui, open, name);
+                if r.clicked() {
                     open = !open;
                 }
+                right = r.rect.left() - 4.0;
             }
-            right = r.rect.left() - 4.0;
-        }
-        icons::paint_at(ui.painter(), icon, pos2(row.left() + 12.0 + 8.0, row.center().y), 16.0, icon_color);
-        let x = row.left() + 12.0 + 24.0;
-        th::text_elided(ui.painter(), pos2(x, row.center().y), Align2::LEFT_CENTER, text, font(ui, Step::Label, Weight::Regular), pal.text_primary, right - x - 8.0);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, text));
-        if let Some(more) = more {
-            let t = th::anim(ui.ctx(), id.with("open"), open, tok::MOTION_BASE);
-            if t > 0.0 {
-                ui.scope(|ui| {
-                    ui.set_opacity(t);
-                    egui::Frame::new().inner_margin(egui::Margin { left: 32, right: 12, top: 0, bottom: 12 }).show(ui, |ui| more(ui));
-                });
+            if let Some(a) = action {
+                let r = text_button(&mut row_ui, a, None);
+                if r.clicked() {
+                    action_clicked = true;
+                    if more.is_some() {
+                        open = !open;
+                    }
+                }
+                right = r.rect.left() - 4.0;
             }
-        }
-    });
-    let bar = Rect::from_min_size(inner.response.rect.min, vec2(tok::BANNER_BAR, inner.response.rect.height()));
-    ui.painter().rect_filled(bar, CornerRadius { nw: tok::R_BADGE, sw: tok::R_BADGE, ne: 0, se: 0 }, state);
+            icons::paint_at(
+                ui.painter(),
+                icon,
+                pos2(row.left() + 12.0 + 8.0, row.center().y),
+                16.0,
+                icon_color,
+            );
+            let x = row.left() + 12.0 + 24.0;
+            th::text_elided(
+                ui.painter(),
+                pos2(x, row.center().y),
+                Align2::LEFT_CENTER,
+                text,
+                font(ui, Step::Label, Weight::Regular),
+                pal.text_primary,
+                right - x - 8.0,
+            );
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Alert, true, text));
+            if let Some(more) = more {
+                let t = th::anim(ui.ctx(), id.with("open"), open, tok::MOTION_BASE);
+                if t > 0.0 {
+                    ui.scope(|ui| {
+                        ui.set_opacity(t);
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin {
+                                left: 32,
+                                right: 12,
+                                top: 0,
+                                bottom: 12,
+                            })
+                            .show(ui, |ui| more(ui));
+                    });
+                }
+            }
+        });
+    let bar = Rect::from_min_size(
+        inner.response.rect.min,
+        vec2(tok::BANNER_BAR, inner.response.rect.height()),
+    );
+    ui.painter().rect_filled(
+        bar,
+        CornerRadius {
+            nw: tok::R_BADGE,
+            sw: tok::R_BADGE,
+            ne: 0,
+            se: 0,
+        },
+        state,
+    );
     ui.data_mut(|d| d.insert_temp(id, open));
-    BannerResponse { response: inner.response, action: action_clicked, open }
+    BannerResponse {
+        response: inner.response,
+        action: action_clicked,
+        open,
+    }
 }
 
 /// The chevron that opens a banner.
 fn icon_button_chevron(ui: &mut Ui, open: bool, name: &str) -> Response {
-    ghost_icon_button(ui, if open { Icon::ChevronUp } else { Icon::ChevronDown }, name)
+    ghost_icon_button(
+        ui,
+        if open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        },
+        name,
+    )
 }
 
 /// A 32-point icon button with no fill or edge at rest (`hover` on hover), for bars, toasts and
@@ -1109,10 +1725,21 @@ pub fn ghost_icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    p.rect_filled(rect, cr(radius()), th::alpha(pal.hover, (255.0 * t.hover) as u8));
-    icons::paint_at(&p, icon, rect.center(), 16.0, th::lerp(pal.text_secondary, pal.text_primary, t.hover));
+    p.rect_filled(
+        rect,
+        cr(radius()),
+        th::alpha(pal.hover, (255.0 * t.hover) as u8),
+    );
+    icons::paint_at(
+        &p,
+        icon,
+        rect.center(),
+        16.0,
+        th::lerp(pal.text_secondary, pal.text_primary, t.hover),
+    );
     finish(ui, &resp, rect, radius(), egui::Role::Button, name, None);
-    resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp.on_hover_text(name)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A toast's 16-point leading icon, centred on its first 32-point line.
@@ -1149,7 +1776,14 @@ pub fn status(ui: &mut Ui, kind: StatusKind, text: &str) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         icons::show(ui, icon, 16.0, icon_color);
-        ui.add(egui::Label::new(egui::RichText::new(text).font(font(ui, Step::Label, Weight::Regular)).color(fg)).wrap())
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .font(font(ui, Step::Label, Weight::Regular))
+                    .color(fg),
+            )
+            .wrap(),
+        )
     })
     .inner
 }
@@ -1157,16 +1791,36 @@ pub fn status(ui: &mut Ui, kind: StatusKind, text: &str) -> Response {
 /// An empty state, centred in its column: a 24-point line icon in `text_tertiary`, a `Heading`
 /// title, one `Body` `text_secondary` line (at most 320 wide), 12 apart, then the actions. Shown
 /// as given.
-pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, actions: impl FnOnce(&mut Ui)) {
+pub fn empty_state(
+    ui: &mut Ui,
+    icon: Icon,
+    title: &str,
+    text: &str,
+    actions: impl FnOnce(&mut Ui),
+) {
     let pal = th::pal(ui.ctx());
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 12.0;
         icons::show(ui, icon, 24.0, pal.text_tertiary);
-        ui.add(egui::Label::new(egui::RichText::new(title).font(font(ui, Step::Heading, Weight::SemiBold)).color(pal.text_primary)).wrap());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(title)
+                    .font(font(ui, Step::Heading, Weight::SemiBold))
+                    .color(pal.text_primary),
+            )
+            .wrap(),
+        );
         if !text.is_empty() {
             ui.allocate_ui(vec2(ui.available_width().min(320.0), 0.0), |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(text).font(font(ui, Step::Body, Weight::Regular)).color(pal.text_secondary)).wrap());
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(text)
+                                .font(font(ui, Step::Body, Weight::Regular))
+                                .color(pal.text_secondary),
+                        )
+                        .wrap(),
+                    );
                 });
             });
         }
@@ -1179,9 +1833,15 @@ pub fn skeleton_row(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
     let h = tok::ROW_H * th::density(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    let tile = Rect::from_center_size(pos2(rect.left() + 8.0 + tok::TILE / 2.0, rect.center().y), Vec2::splat(tok::TILE));
+    let tile = Rect::from_center_size(
+        pos2(rect.left() + 8.0 + tok::TILE / 2.0, rect.center().y),
+        Vec2::splat(tok::TILE),
+    );
     ui.painter().rect_filled(tile, cr(radius()), pal.hover);
-    let bar = Rect::from_min_max(pos2(tile.right() + 8.0, rect.center().y - 4.0), pos2(rect.left() + rect.width() * 0.65, rect.center().y + 4.0));
+    let bar = Rect::from_min_max(
+        pos2(tile.right() + 8.0, rect.center().y - 4.0),
+        pos2(rect.left() + rect.width() * 0.65, rect.center().y + 4.0),
+    );
     ui.painter().rect_filled(bar, cr(tok::R_BADGE), pal.hover);
 }
 
@@ -1218,7 +1878,10 @@ pub fn list_row(ui: &mut Ui, row: &RowSpec) -> Response {
 /// colour swatch drawn over it).
 pub fn row_tile_rect(rect: Rect) -> Rect {
     let x = rect.left() + 4.0 + tok::ROW_BAR.0 + 4.0 + tok::ROW_INDEX_W + 8.0;
-    Rect::from_min_size(pos2(x, rect.center().y - tok::TILE / 2.0), Vec2::splat(tok::TILE))
+    Rect::from_min_size(
+        pos2(x, rect.center().y - tok::TILE / 2.0),
+        Vec2::splat(tok::TILE),
+    )
 }
 
 /// Where the title of a row drawn in `rect` may go (left and right x): after the tile, up to the
@@ -1249,9 +1912,17 @@ pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile:
     if row.selected {
         p.rect_filled(rect, cr(r), pal.selected);
         if hc(&pal) {
-            p.rect_stroke(rect, cr(r), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                cr(r),
+                Stroke::new(1.0, pal.border_control),
+                StrokeKind::Inside,
+            );
         }
-        let bar = Rect::from_center_size(pos2(rect.left() + 4.0 + tok::ROW_BAR.0 / 2.0, rect.center().y), vec2(tok::ROW_BAR.0, tok::ROW_BAR.1));
+        let bar = Rect::from_center_size(
+            pos2(rect.left() + 4.0 + tok::ROW_BAR.0 / 2.0, rect.center().y),
+            vec2(tok::ROW_BAR.0, tok::ROW_BAR.1),
+        );
         th::glow(&p, bar, tok::R_BAR, th::glow_color(&pal), 12, 0, [0, 0]);
         p.rect_filled(bar, cr(tok::R_BAR), pal.accent_fill);
     } else if t.hover > 0.0 {
@@ -1263,9 +1934,19 @@ pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile:
     if let Some(i) = row.index {
         // While ⌘ / Ctrl is held, rows 1–9 show a keycap in this slot instead (spec §4.3,
         // `theme::paint_hint_in`): the digit fades out as the keycap fades in.
-        let a = if i <= 9 { th::row_index_alpha(ui.ctx()) } else { 1.0 };
+        let a = if i <= 9 {
+            th::row_index_alpha(ui.ctx())
+        } else {
+            1.0
+        };
         if a > 0.02 {
-            p.text(pos2(x + tok::ROW_INDEX_W, cy), Align2::RIGHT_CENTER, i.to_string(), caption.clone(), th::alpha(pal.text_tertiary, (255.0 * a) as u8));
+            p.text(
+                pos2(x + tok::ROW_INDEX_W, cy),
+                Align2::RIGHT_CENTER,
+                i.to_string(),
+                caption.clone(),
+                th::alpha(pal.text_tertiary, (255.0 * a) as u8),
+            );
         }
     }
     x += tok::ROW_INDEX_W + 8.0;
@@ -1282,28 +1963,67 @@ pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile:
             icons::paint_at(&p, Icon::Timer, pos2(gx - 9.0, cy), 12.0, pal.temporary);
             text_at(&p, pos2(gx, cy - g.size().y / 2.0), g, pal.temporary);
         } else {
-            p.text(pos2(rect.right() - 8.0, cy), Align2::RIGHT_CENTER, time, caption.clone(), pal.text_tertiary);
+            p.text(
+                pos2(rect.right() - 8.0, cy),
+                Align2::RIGHT_CENTER,
+                time,
+                caption.clone(),
+                pal.text_tertiary,
+            );
         }
     }
     let pin_left = time_left - 8.0 - tok::ROW_PIN_W;
     if row.pinned {
-        icons::paint_at(&p, Icon::Pin, pos2(pin_left + tok::ROW_PIN_W / 2.0, cy), 12.0, pal.text_tertiary);
+        icons::paint_at(
+            &p,
+            Icon::Pin,
+            pos2(pin_left + tok::ROW_PIN_W / 2.0, cy),
+            12.0,
+            pal.text_tertiary,
+        );
     }
     let mut title_right = pin_left - 8.0;
     if let Some(b) = row.badge {
         let (fill, fg) = badge_colors(&pal, BadgeKind::Neutral);
         let g = galley(ui, b, font(ui, Step::Caption, Weight::Medium));
-        let br = Rect::from_min_size(pos2(title_right - g.size().x - 16.0, cy - tok::BADGE_H / 2.0), vec2(g.size().x + 16.0, tok::BADGE_H));
+        let br = Rect::from_min_size(
+            pos2(title_right - g.size().x - 16.0, cy - tok::BADGE_H / 2.0),
+            vec2(g.size().x + 16.0, tok::BADGE_H),
+        );
         p.rect_filled(br, cr(tok::R_BADGE), fill);
         text_at(&p, br.center() - g.size() / 2.0, g, fg);
         title_right = br.left() - 8.0;
     }
     let body = font(ui, Step::Body, Weight::Regular);
-    let tr = th::text_elided(&p, pos2(x, cy), Align2::LEFT_CENTER, row.title, body.clone(), pal.text_primary, title_right - x);
+    let tr = th::text_elided(
+        &p,
+        pos2(x, cy),
+        Align2::LEFT_CENTER,
+        row.title,
+        body.clone(),
+        pal.text_primary,
+        title_right - x,
+    );
     if row.masked {
-        th::text_elided(&p, pos2(tr.right() + 8.0, cy), Align2::LEFT_CENTER, "••••••", body, pal.text_tertiary, title_right - tr.right() - 8.0);
+        th::text_elided(
+            &p,
+            pos2(tr.right() + 8.0, cy),
+            Align2::LEFT_CENTER,
+            "••••••",
+            body,
+            pal.text_tertiary,
+            title_right - tr.right() - 8.0,
+        );
     }
-    finish(ui, &resp, rect, r, egui::Role::ListItem, name, Some(row.selected));
+    finish(
+        ui,
+        &resp,
+        rect,
+        r,
+        egui::Role::ListItem,
+        name,
+        Some(row.selected),
+    );
     resp
 }
 
@@ -1348,12 +2068,21 @@ pub fn sidebar_item(ui: &mut Ui, item: &SidebarItem) -> Response {
 /// before it (0 when no count shows: none, zero, or an open group). Its shortcut badge sits
 /// left of it, so the badge never covers the count.
 pub fn sidebar_count_room(ui: &Ui, count: Option<usize>, open: bool) -> f32 {
-    count.filter(|n| *n > 0 && !open).map_or(0.0, |n| galley(ui, &n.to_string(), font(ui, Step::Caption, Weight::Regular)).size().x + 8.0)
+    count.filter(|n| *n > 0 && !open).map_or(0.0, |n| {
+        galley(ui, &n.to_string(), font(ui, Step::Caption, Weight::Regular))
+            .size()
+            .x
+            + 8.0
+    })
 }
 
 fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     let pal = th::pal(ui.ctx());
-    let h = if item.second.is_some() { tok::SIDEBAR_ITEM_TWO_LINES_H } else { tok::SIDEBAR_ITEM_H };
+    let h = if item.second.is_some() {
+        tok::SIDEBAR_ITEM_TWO_LINES_H
+    } else {
+        tok::SIDEBAR_ITEM_H
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -1362,9 +2091,17 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     if item.current {
         p.rect_filled(rect, cr(r), pal.selected);
         if hc(&pal) {
-            p.rect_stroke(rect, cr(r), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                cr(r),
+                Stroke::new(1.0, pal.border_control),
+                StrokeKind::Inside,
+            );
         }
-        let bar = Rect::from_center_size(pos2(rect.left() + 4.0 + tok::ROW_BAR.0 / 2.0, rect.center().y), vec2(tok::ROW_BAR.0, tok::ROW_BAR.1));
+        let bar = Rect::from_center_size(
+            pos2(rect.left() + 4.0 + tok::ROW_BAR.0 / 2.0, rect.center().y),
+            vec2(tok::ROW_BAR.0, tok::ROW_BAR.1),
+        );
         th::glow(&p, bar, tok::R_BAR, th::glow_color(&pal), 12, 0, [0, 0]);
         p.rect_filled(bar, cr(tok::R_BAR), pal.accent_fill);
     } else if t.hover > 0.0 {
@@ -1372,7 +2109,11 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     }
     let indent = if item.child { 16.0 } else { 0.0 };
     let mut x = rect.left() + 12.0 + indent;
-    let first_y = if item.second.is_some() { rect.top() + 14.0 } else { rect.center().y };
+    let first_y = if item.second.is_some() {
+        rect.top() + 14.0
+    } else {
+        rect.center().y
+    };
     if let (Some(ic), false) = (item.icon, item.hide_icon) {
         let icon_fg = if strong {
             pal.accent_text
@@ -1386,9 +2127,26 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     }
     let mut right = rect.right() - 8.0;
     if let Some(n) = item.count.filter(|n| *n > 0 && !item.open) {
-        right = p.text(pos2(right, first_y), Align2::RIGHT_CENTER, n.to_string(), font(ui, Step::Caption, Weight::Regular), pal.text_tertiary).left() - 8.0;
+        right = p
+            .text(
+                pos2(right, first_y),
+                Align2::RIGHT_CENTER,
+                n.to_string(),
+                font(ui, Step::Caption, Weight::Regular),
+                pal.text_tertiary,
+            )
+            .left()
+            - 8.0;
     }
-    let label_font = font(ui, Step::Body, if strong { Weight::Medium } else { Weight::Regular });
+    let label_font = font(
+        ui,
+        Step::Body,
+        if strong {
+            Weight::Medium
+        } else {
+            Weight::Regular
+        },
+    );
     let fg = if strong {
         pal.text_primary
     } else if item.muted {
@@ -1396,17 +2154,46 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     } else {
         th::lerp(pal.text_secondary, pal.text_primary, t.hover)
     };
-    let lr = th::text_elided(&p, pos2(x, first_y), Align2::LEFT_CENTER, item.label, label_font, fg, right - x - if item.dot { 12.0 } else { 0.0 });
+    let lr = th::text_elided(
+        &p,
+        pos2(x, first_y),
+        Align2::LEFT_CENTER,
+        item.label,
+        label_font,
+        fg,
+        right - x - if item.dot { 12.0 } else { 0.0 },
+    );
     if item.dot {
         update_dot(&p, pos2(lr.right() + 8.0, first_y));
     }
     if let Some(s) = item.second {
-        th::text_elided(&p, pos2(x, rect.bottom() - 12.0), Align2::LEFT_CENTER, s, font(ui, Step::Caption, Weight::Regular), pal.text_tertiary, right - x);
+        th::text_elided(
+            &p,
+            pos2(x, rect.bottom() - 12.0),
+            Align2::LEFT_CENTER,
+            s,
+            font(ui, Step::Caption, Weight::Regular),
+            pal.text_tertiary,
+            right - x,
+        );
     }
-    let role = item.role.unwrap_or(if item.child { egui::Role::ListItem } else { egui::Role::Tab });
-    finish(ui, &resp, rect, r, role, item.name.unwrap_or(item.label), Some(item.current || item.open));
+    let role = item.role.unwrap_or(if item.child {
+        egui::Role::ListItem
+    } else {
+        egui::Role::Tab
+    });
+    finish(
+        ui,
+        &resp,
+        rect,
+        r,
+        role,
+        item.name.unwrap_or(item.label),
+        Some(item.current || item.open),
+    );
     if item.open {
-        resp.ctx.accesskit_node_builder(resp.id, |n| n.set_expanded(true));
+        resp.ctx
+            .accesskit_node_builder(resp.id, |n| n.set_expanded(true));
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -1414,7 +2201,14 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
 /// A sidebar item in the rail (spec §4.17, rail variant): 36 × 36, the icon alone, centred;
 /// current = `selected` fill and an `accent_text` icon; the update dot at the icon's top right.
 /// `label` is the tooltip; `name` what a screen reader says (a `Tab`, selected when current).
-pub fn rail_item(ui: &mut Ui, icon: Icon, label: &str, name: &str, current: bool, dot: bool) -> Response {
+pub fn rail_item(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    name: &str,
+    current: bool,
+    dot: bool,
+) -> Response {
     let pal = th::pal(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tok::RAIL_ITEM), Sense::click());
     let t = touch(ui, &resp);
@@ -1423,18 +2217,28 @@ pub fn rail_item(ui: &mut Ui, icon: Icon, label: &str, name: &str, current: bool
     if current {
         p.rect_filled(rect, cr(r), pal.selected);
         if hc(&pal) {
-            p.rect_stroke(rect, cr(r), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+            p.rect_stroke(
+                rect,
+                cr(r),
+                Stroke::new(1.0, pal.border_control),
+                StrokeKind::Inside,
+            );
         }
     } else if t.hover > 0.0 {
         p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
     }
-    let fg = if current { pal.accent_text } else { th::lerp(pal.text_secondary, pal.text_primary, t.hover) };
+    let fg = if current {
+        pal.accent_text
+    } else {
+        th::lerp(pal.text_secondary, pal.text_primary, t.hover)
+    };
     icons::paint_at(&p, icon, rect.center(), 16.0, fg);
     if dot {
         update_dot(&p, rect.center() + vec2(7.0, -7.0));
     }
     finish(ui, &resp, rect, r, egui::Role::Tab, name, Some(current));
-    resp.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand)
+    resp.on_hover_text(label)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The Saving row at the foot of the sidebar (spec §5.1): 32 high, "Saving copies" in
@@ -1442,25 +2246,59 @@ pub fn rail_item(ui: &mut Ui, icon: Icon, label: &str, name: &str, current: bool
 /// switch off. The whole row is one switch named "Save new copies" (a click anywhere toggles).
 pub fn saving_row(ui: &mut Ui, on: bool) -> Response {
     let pal = th::pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
     let r = radius();
     if t.hover > 0.0 {
         p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
     }
-    let track = Rect::from_center_size(pos2(rect.right() - 8.0 - tok::SWITCH.0 / 2.0, rect.center().y), vec2(tok::SWITCH.0, tok::SWITCH.1));
+    let track = Rect::from_center_size(
+        pos2(rect.right() - 8.0 - tok::SWITCH.0 / 2.0, rect.center().y),
+        vec2(tok::SWITCH.0, tok::SWITCH.1),
+    );
     paint_switch(ui, &p, &resp, track, on, t.hover);
     let mut x = rect.left() + 12.0;
     let room = track.left() - 8.0;
     if on {
-        th::text_elided(&p, pos2(x, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t("Saving copies"), font(ui, Step::Body, Weight::Regular), pal.text_secondary, room - x);
+        th::text_elided(
+            &p,
+            pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            crate::i18n::t("Saving copies"),
+            font(ui, Step::Body, Weight::Regular),
+            pal.text_secondary,
+            room - x,
+        );
     } else {
-        icons::paint_at(&p, Icon::Pause, pos2(x + 8.0, rect.center().y), 16.0, pal.text_primary);
+        icons::paint_at(
+            &p,
+            Icon::Pause,
+            pos2(x + 8.0, rect.center().y),
+            16.0,
+            pal.text_primary,
+        );
         x += 24.0;
-        th::text_elided(&p, pos2(x, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t("Paused"), font(ui, Step::Body, Weight::Medium), pal.text_primary, room - x);
+        th::text_elided(
+            &p,
+            pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            crate::i18n::t("Paused"),
+            font(ui, Step::Body, Weight::Medium),
+            pal.text_primary,
+            room - x,
+        );
     }
-    finish(ui, &resp, rect, r, egui::Role::Switch, crate::i18n::t("Save new copies"), Some(on));
+    finish(
+        ui,
+        &resp,
+        rect,
+        r,
+        egui::Role::Switch,
+        crate::i18n::t("Save new copies"),
+        Some(on),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -1481,9 +2319,22 @@ pub fn saving_rail(ui: &mut Ui, on: bool) -> Response {
     } else {
         icons::paint_at(&p, Icon::Pause, rect.center(), 16.0, pal.temporary);
     }
-    finish(ui, &resp, rect, r, egui::Role::Switch, crate::i18n::t("Save new copies"), Some(on));
-    let tip = if on { crate::i18n::t("Saving copies") } else { crate::i18n::t("Paused") };
-    resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+    finish(
+        ui,
+        &resp,
+        rect,
+        r,
+        egui::Role::Switch,
+        crate::i18n::t("Save new copies"),
+        Some(on),
+    );
+    let tip = if on {
+        crate::i18n::t("Saving copies")
+    } else {
+        crate::i18n::t("Paused")
+    };
+    resp.on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 // ------------------------------------------------------------------ the components gallery
@@ -1492,34 +2343,51 @@ pub fn saving_rail(ui: &mut Ui, on: bool) -> Response {
 /// `docs/wireframes/png/00-design-system/00-03-components.png`, in the current theme.
 pub fn gallery(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        // A picture of the components, not a page to copy from: labels are not selectable (so the
-        // only clickable things are the controls, which the 32-point test walks).
-        ui.style_mut().interaction.selectable_labels = false;
-        egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-            ui.columns(3, |cols| {
-                gallery_controls(&mut cols[0], &pal);
-                gallery_choices_and_rows(&mut cols[1], &pal);
-                gallery_overlays(&mut cols[2], &pal);
-            });
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            // A picture of the components, not a page to copy from: labels are not selectable (so the
+            // only clickable things are the controls, which the 32-point test walks).
+            ui.style_mut().interaction.selectable_labels = false;
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(16))
+                .show(ui, |ui| {
+                    ui.columns(3, |cols| {
+                        gallery_controls(&mut cols[0], &pal);
+                        gallery_choices_and_rows(&mut cols[1], &pal);
+                        gallery_overlays(&mut cols[2], &pal);
+                    });
+                });
         });
-    });
 }
 
 /// A titled card of the gallery.
 fn card(ui: &mut Ui, pal: &Pal, title: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::new().fill(pal.surface).stroke(Stroke::new(1.0, pal.border_subtle)).corner_radius(cr(tok::R_CARD)).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(egui::RichText::new(crate::i18n::t(title)).font(font(ui, Step::Heading, Weight::SemiBold)).color(pal.text_primary));
-        ui.add_space(4.0);
-        add(ui);
-    });
+    egui::Frame::new()
+        .fill(pal.surface)
+        .stroke(Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(cr(tok::R_CARD))
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                egui::RichText::new(crate::i18n::t(title))
+                    .font(font(ui, Step::Heading, Weight::SemiBold))
+                    .color(pal.text_primary),
+            );
+            ui.add_space(4.0);
+            add(ui);
+        });
     ui.add_space(8.0);
 }
 
 fn caption(ui: &mut Ui, pal: &Pal, text: &str) {
-    ui.label(egui::RichText::new(crate::i18n::t(text)).font(font(ui, Step::Caption, Weight::Regular)).color(pal.text_secondary));
+    ui.label(
+        egui::RichText::new(crate::i18n::t(text))
+            .font(font(ui, Step::Caption, Weight::Regular))
+            .color(pal.text_secondary),
+    );
 }
 
 /// One state of the states grid: Paste, Copy only, Delete, a field, a row, a sidebar item.
@@ -1531,62 +2399,143 @@ fn state_column(ui: &mut Ui, pal: &Pal, name: &str, n: usize) {
         button(ui, Kind::Secondary, "Copy only");
         icon_button_with(ui, Icon::Trash, "Delete", false, true);
         let mut wifi = String::from("Wi-Fi");
-        boxed(ui, 120.0, false, |ui| ui.add(egui::TextEdit::singleline(&mut wifi).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).font(font(ui, Step::Body, Weight::Regular))));
+        boxed(ui, 120.0, false, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut wifi)
+                    .frame(egui::Frame::NONE)
+                    .min_size(vec2(0.0, tok::CONTROL_H))
+                    .align(Align2::LEFT_CENTER)
+                    .font(font(ui, Step::Body, Weight::Regular)),
+            )
+        });
         let pressed = name == "Pressed";
-        list_row(ui, &RowSpec { index: Some(1), icon: Icon::Text, tile: TileKind::Neutral, title: crate::i18n::t("Notes"), masked: false, badge: None, pinned: false, time: None, temporary: false, selected: pressed });
-        sidebar_item(ui, &SidebarItem { icon: Some(Icon::History), label: crate::i18n::t("History"), current: pressed, ..Default::default() });
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(1),
+                icon: Icon::Text,
+                tile: TileKind::Neutral,
+                title: crate::i18n::t("Notes"),
+                masked: false,
+                badge: None,
+                pinned: false,
+                time: None,
+                temporary: false,
+                selected: pressed,
+            },
+        );
+        sidebar_item(
+            ui,
+            &SidebarItem {
+                icon: Some(Icon::History),
+                label: crate::i18n::t("History"),
+                current: pressed,
+                ..Default::default()
+            },
+        );
         let _ = n;
     });
 }
 
 fn gallery_controls(ui: &mut Ui, pal: &Pal) {
-    card(ui, pal, "Buttons: one filled accent button per window; delete is a neutral icon at rest", |ui| {
-        ui.horizontal_wrapped(|ui| {
-            button(ui, Kind::Primary, "Paste");
-            button(ui, Kind::Secondary, "Copy only");
-            button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet");
-            more_actions(ui);
-            icon_button(ui, Icon::Pin, "Pin");
-            icon_button(ui, Icon::More, "More actions");
-            icon_button_with(ui, Icon::Trash, "Delete", false, true);
-        });
-        ui.horizontal_wrapped(|ui| {
-            button(ui, Kind::DangerFill, "Clear everything");
-            button(ui, Kind::Danger, "Clear everything");
-            button(ui, Kind::Ghost, "Show all");
-            text_button(ui, "Undo", Some(&th::sc("⌘", "Z")));
-        });
-    });
-    card(ui, pal, "States (Default, Hover, Pressed / selected, Focus, Disabled)", |ui| {
-        ui.horizontal(|ui| {
-            state_column(ui, pal, "Default", 0);
-            with_forced(ui, Forced::Hover, |ui| state_column(ui, pal, "Hover", 1));
-            with_forced(ui, Forced::Pressed, |ui| state_column(ui, pal, "Pressed", 2));
-        });
-        ui.horizontal(|ui| {
-            with_forced(ui, Forced::Focus, |ui| state_column(ui, pal, "Focus", 3));
-            ui.add_enabled_ui(false, |ui| state_column(ui, pal, "Disabled", 4));
-        });
-    });
+    card(
+        ui,
+        pal,
+        "Buttons: one filled accent button per window; delete is a neutral icon at rest",
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                button(ui, Kind::Primary, "Paste");
+                button(ui, Kind::Secondary, "Copy only");
+                button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet");
+                more_actions(ui);
+                icon_button(ui, Icon::Pin, "Pin");
+                icon_button(ui, Icon::More, "More actions");
+                icon_button_with(ui, Icon::Trash, "Delete", false, true);
+            });
+            ui.horizontal_wrapped(|ui| {
+                button(ui, Kind::DangerFill, "Clear everything");
+                button(ui, Kind::Danger, "Clear everything");
+                button(ui, Kind::Ghost, "Show all");
+                text_button(ui, "Undo", Some(&th::sc("⌘", "Z")));
+            });
+        },
+    );
+    card(
+        ui,
+        pal,
+        "States (Default, Hover, Pressed / selected, Focus, Disabled)",
+        |ui| {
+            ui.horizontal(|ui| {
+                state_column(ui, pal, "Default", 0);
+                with_forced(ui, Forced::Hover, |ui| state_column(ui, pal, "Hover", 1));
+                with_forced(ui, Forced::Pressed, |ui| {
+                    state_column(ui, pal, "Pressed", 2);
+                });
+            });
+            ui.horizontal(|ui| {
+                with_forced(ui, Forced::Focus, |ui| state_column(ui, pal, "Focus", 3));
+                ui.add_enabled_ui(false, |ui| state_column(ui, pal, "Disabled", 4));
+            });
+        },
+    );
     card(ui, pal, "Fields", |ui| {
         ui.horizontal(|ui| {
             let mut search = String::new();
-            search_field(ui, &mut search, "Search history", Some(&th::sc("⌘", "F")), 180.0);
+            search_field(
+                ui,
+                &mut search,
+                "Search history",
+                Some(&th::sc("⌘", "F")),
+                180.0,
+            );
             let mut pos = 0;
-            select(ui, "gallery-select", crate::i18n::t("At the pointer"), 140.0, |ui| {
-                ui.selectable_value(&mut pos, 0, crate::i18n::t("At the pointer"));
-                ui.selectable_value(&mut pos, 1, crate::i18n::t("In the middle of the screen"));
-            });
+            select(
+                ui,
+                "gallery-select",
+                crate::i18n::t("At the pointer"),
+                140.0,
+                |ui| {
+                    ui.selectable_value(&mut pos, 0, crate::i18n::t("At the pointer"));
+                    ui.selectable_value(&mut pos, 1, crate::i18n::t("In the middle of the screen"));
+                },
+            );
             let mut n = String::from("50");
-            boxed(ui, 56.0, false, |ui| ui.add(egui::TextEdit::singleline(&mut n).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).align(Align2::RIGHT_CENTER).font(font(ui, Step::Body, Weight::Regular))));
+            boxed(ui, 56.0, false, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut n)
+                        .frame(egui::Frame::NONE)
+                        .min_size(vec2(0.0, tok::CONTROL_H))
+                        .align(Align2::LEFT_CENTER)
+                        .align(Align2::RIGHT_CENTER)
+                        .font(font(ui, Step::Body, Weight::Regular)),
+                )
+            });
         });
         ui.horizontal(|ui| {
             let mut pattern = String::from("^\\d{6");
-            boxed(ui, 140.0, true, |ui| ui.add(egui::TextEdit::singleline(&mut pattern).frame(egui::Frame::NONE).min_size(vec2(0.0, tok::CONTROL_H)).align(Align2::LEFT_CENTER).font(font(ui, Step::Mono, Weight::Regular))));
+            boxed(ui, 140.0, true, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut pattern)
+                        .frame(egui::Frame::NONE)
+                        .min_size(vec2(0.0, tok::CONTROL_H))
+                        .align(Align2::LEFT_CENTER)
+                        .font(font(ui, Step::Mono, Weight::Regular)),
+                )
+            });
             let mut glass = 0.35_f32;
-            slider_scope(ui, |ui| ui.add(egui::Slider::new(&mut glass, 0.0..=1.0).show_value(false).trailing_fill(true)));
+            slider_scope(ui, |ui| {
+                ui.add(
+                    egui::Slider::new(&mut glass, 0.0..=1.0)
+                        .show_value(false)
+                        .trailing_fill(true),
+                )
+            });
         });
-        status(ui, StatusKind::Danger, crate::i18n::t("Not a valid pattern: missing }"));
+        status(
+            ui,
+            StatusKind::Danger,
+            crate::i18n::t("Not a valid pattern: missing }"),
+        );
     });
 }
 
@@ -1606,10 +2555,22 @@ fn gallery_choices_and_rows(ui: &mut Ui, pal: &Pal) {
             let mut theme = 0;
             segmented(ui, &mut theme, &[(0, "Light"), (1, "Dark")]);
             let mut what = 0;
-            segmented_icons(ui, &mut what, &[(0, Icon::History, "History"), (1, Icon::Snippet, "Snippets")]);
+            segmented_icons(
+                ui,
+                &mut what,
+                &[
+                    (0, Icon::History, "History"),
+                    (1, Icon::Snippet, "Snippets"),
+                ],
+            );
         });
         let mut on = true;
-        checkbox(ui, &mut on, "Mask passwords and card numbers", Some("History shows them as dots until you reveal them."));
+        checkbox(
+            ui,
+            &mut on,
+            "Mask passwords and card numbers",
+            Some("History shows them as dots until you reveal them."),
+        );
         ui.horizontal(|ui| {
             chip(ui, "{date}", false);
             chip(ui, "{time}", false);
@@ -1632,92 +2593,344 @@ fn more_actions(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
     let text = crate::i18n::t("More actions");
     let g = galley(ui, text, font(ui, Step::Body, Weight::Medium));
-    let (rect, resp) = ui.allocate_exact_size(vec2(12.0 + g.size().x + 8.0 + 16.0 + 12.0, tok::CONTROL_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(12.0 + g.size().x + 8.0 + 16.0 + 12.0, tok::CONTROL_H),
+        Sense::click(),
+    );
     let t = touch(ui, &resp);
     let p = painter(ui, t);
-    p.rect_filled(rect, cr(radius()), th::lerp(pal.surface, pal.hover, t.hover));
-    p.rect_stroke(rect, cr(radius()), Stroke::new(1.0, pal.border_control), StrokeKind::Inside);
+    p.rect_filled(
+        rect,
+        cr(radius()),
+        th::lerp(pal.surface, pal.hover, t.hover),
+    );
+    p.rect_stroke(
+        rect,
+        cr(radius()),
+        Stroke::new(1.0, pal.border_control),
+        StrokeKind::Inside,
+    );
     let gw = g.size().x;
-    text_at(&p, pos2(rect.left() + 12.0, rect.center().y - g.size().y / 2.0), g, pal.text_primary);
-    icons::paint_at(&p, Icon::ChevronDown, pos2(rect.left() + 12.0 + gw + 8.0 + 8.0, rect.center().y), 16.0, pal.text_secondary);
+    text_at(
+        &p,
+        pos2(rect.left() + 12.0, rect.center().y - g.size().y / 2.0),
+        g,
+        pal.text_primary,
+    );
+    icons::paint_at(
+        &p,
+        Icon::ChevronDown,
+        pos2(rect.left() + 12.0 + gw + 8.0 + 8.0, rect.center().y),
+        16.0,
+        pal.text_secondary,
+    );
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
 }
 
 fn gallery_rows(ui: &mut Ui, pal: &Pal) {
-    card(ui, pal, "Badges, keycaps, shortcut badge, status lines", |ui| {
-        ui.horizontal_wrapped(|ui| {
-            badge(ui, crate::i18n::t("Pinned"), BadgeKind::Pinned);
-            badge(ui, crate::i18n::t("Temporary"), BadgeKind::Temporary);
-            badge(ui, "Secret", BadgeKind::Secret);
-            badge(ui, "py", BadgeKind::Neutral);
-            badge(ui, crate::i18n::t("NEW"), BadgeKind::New);
-            badge(ui, crate::i18n::t("On"), BadgeKind::Success);
-            badge(ui, crate::i18n::t("Off"), BadgeKind::Danger);
-            badge(ui, crate::i18n::t("Folder"), BadgeKind::Accent);
-        });
-        ui.horizontal(|ui| {
-            let keys = crate::views::hotkey_keys("shift+cmd+v");
-            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-            chord(ui, &keys);
-            shortcut_badge(ui, &th::sc("⌘", "P"));
-        });
-        status(ui, StatusKind::Danger, crate::i18n::t("This can't be undone."));
-        status(ui, StatusKind::Warning, crate::i18n::t("Not allowed to paste yet"));
-        status(ui, StatusKind::Success, crate::i18n::t("Allowed to paste into other apps"));
-        status(ui, StatusKind::Info, crate::i18n::t("Automatic update checks are off."));
-    });
+    card(
+        ui,
+        pal,
+        "Badges, keycaps, shortcut badge, status lines",
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                badge(ui, crate::i18n::t("Pinned"), BadgeKind::Pinned);
+                badge(ui, crate::i18n::t("Temporary"), BadgeKind::Temporary);
+                badge(ui, "Secret", BadgeKind::Secret);
+                badge(ui, "py", BadgeKind::Neutral);
+                badge(ui, crate::i18n::t("NEW"), BadgeKind::New);
+                badge(ui, crate::i18n::t("On"), BadgeKind::Success);
+                badge(ui, crate::i18n::t("Off"), BadgeKind::Danger);
+                badge(ui, crate::i18n::t("Folder"), BadgeKind::Accent);
+            });
+            ui.horizontal(|ui| {
+                let keys = crate::views::hotkey_keys("shift+cmd+v");
+                let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                chord(ui, &keys);
+                shortcut_badge(ui, &th::sc("⌘", "P"));
+            });
+            status(
+                ui,
+                StatusKind::Danger,
+                crate::i18n::t("This can't be undone."),
+            );
+            status(
+                ui,
+                StatusKind::Warning,
+                crate::i18n::t("Not allowed to paste yet"),
+            );
+            status(
+                ui,
+                StatusKind::Success,
+                crate::i18n::t("Allowed to paste into other apps"),
+            );
+            status(
+                ui,
+                StatusKind::Info,
+                crate::i18n::t("Automatic update checks are off."),
+            );
+        },
+    );
     card(ui, pal, "Sidebar and rows", |ui| {
         ui.allocate_ui(vec2(224.0, 0.0), |ui| {
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::History), label: crate::i18n::t("History"), open: true, count: Some(18), ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Rows), label: crate::i18n::t("All"), current: true, child: true, count: Some(18), ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Text), label: crate::i18n::t("Text"), child: true, count: Some(14), ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Folder), label: "Replies", child: true, count: Some(4), second: Some(&th::sc("⌥⌘", "R")), ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Lock), label: "Secrets", count: Some(3), ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Sliders), label: crate::i18n::t("Settings"), dot: true, ..Default::default() });
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::History),
+                    label: crate::i18n::t("History"),
+                    open: true,
+                    count: Some(18),
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Rows),
+                    label: crate::i18n::t("All"),
+                    current: true,
+                    child: true,
+                    count: Some(18),
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Text),
+                    label: crate::i18n::t("Text"),
+                    child: true,
+                    count: Some(14),
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Folder),
+                    label: "Replies",
+                    child: true,
+                    count: Some(4),
+                    second: Some(&th::sc("⌥⌘", "R")),
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Lock),
+                    label: "Secrets",
+                    count: Some(3),
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Sliders),
+                    label: crate::i18n::t("Settings"),
+                    dot: true,
+                    ..Default::default()
+                },
+            );
         });
         section_header(ui, "Pinned");
-        list_row(ui, &RowSpec { index: Some(1), icon: Icon::Lock, tile: TileKind::Secret, title: "GitHub token", masked: true, badge: None, pinned: true, time: Some(&crate::i18n::tf("{} min", &[&10])), temporary: false, selected: false });
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(1),
+                icon: Icon::Lock,
+                tile: TileKind::Secret,
+                title: "GitHub token",
+                masked: true,
+                badge: None,
+                pinned: true,
+                time: Some(&crate::i18n::tf("{} min", &[&10])),
+                temporary: false,
+                selected: false,
+            },
+        );
         section_header(ui, "Recent");
-        list_row(ui, &RowSpec { index: Some(2), icon: Icon::Text, tile: TileKind::Neutral, title: "Meeting notes: move the launch review", masked: false, badge: None, pinned: false, time: Some(&crate::i18n::tf("{} s", &[&32])), temporary: false, selected: true });
-        list_row(ui, &RowSpec { index: Some(3), icon: Icon::Code, tile: TileKind::Neutral, title: "import json…", masked: false, badge: Some("py"), pinned: false, time: Some(&crate::i18n::tf("{} min", &[&2])), temporary: false, selected: false });
-        let focus = list_row(ui, &RowSpec { index: Some(4), icon: Icon::Image, tile: TileKind::Neutral, title: "Picture 320 × 200", masked: false, badge: None, pinned: false, time: Some(&crate::i18n::tf("{} min", &[&4])), temporary: false, selected: false });
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(2),
+                icon: Icon::Text,
+                tile: TileKind::Neutral,
+                title: "Meeting notes: move the launch review",
+                masked: false,
+                badge: None,
+                pinned: false,
+                time: Some(&crate::i18n::tf("{} s", &[&32])),
+                temporary: false,
+                selected: true,
+            },
+        );
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(3),
+                icon: Icon::Code,
+                tile: TileKind::Neutral,
+                title: "import json…",
+                masked: false,
+                badge: Some("py"),
+                pinned: false,
+                time: Some(&crate::i18n::tf("{} min", &[&2])),
+                temporary: false,
+                selected: false,
+            },
+        );
+        let focus = list_row(
+            ui,
+            &RowSpec {
+                index: Some(4),
+                icon: Icon::Image,
+                tile: TileKind::Neutral,
+                title: "Picture 320 × 200",
+                masked: false,
+                badge: None,
+                pinned: false,
+                time: Some(&crate::i18n::tf("{} min", &[&4])),
+                temporary: false,
+                selected: false,
+            },
+        );
         th::paint_focus_ring(ui.painter(), focus.rect, radius());
-        list_row(ui, &RowSpec { index: Some(5), icon: Icon::Timer, tile: TileKind::Temporary, title: "Card number •••• 1111", masked: false, badge: None, pinned: false, time: Some(&crate::i18n::tf("{} s", &[&40])), temporary: true, selected: false });
-        list_row(ui, &RowSpec { index: Some(6), icon: Icon::Check, tile: TileKind::Success, title: "OK", masked: false, badge: None, pinned: false, time: None, temporary: false, selected: false });
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(5),
+                icon: Icon::Timer,
+                tile: TileKind::Temporary,
+                title: "Card number •••• 1111",
+                masked: false,
+                badge: None,
+                pinned: false,
+                time: Some(&crate::i18n::tf("{} s", &[&40])),
+                temporary: true,
+                selected: false,
+            },
+        );
+        list_row(
+            ui,
+            &RowSpec {
+                index: Some(6),
+                icon: Icon::Check,
+                tile: TileKind::Success,
+                title: "OK",
+                masked: false,
+                badge: None,
+                pinned: false,
+                time: None,
+                temporary: false,
+                selected: false,
+            },
+        );
         skeleton_row(ui);
     });
 }
 
 fn gallery_overlays(ui: &mut Ui, pal: &Pal) {
     card(ui, pal, "Banner, menu, toasts, dialog", |ui| {
-        let paused = banner(ui, BannerKind::Warning, Icon::Pause, crate::i18n::t("Paused. New copies aren't saved."), Some("Resume"), None);
+        let paused = banner(
+            ui,
+            BannerKind::Warning,
+            Icon::Pause,
+            crate::i18n::t("Paused. New copies aren't saved."),
+            Some("Resume"),
+            None,
+        );
         if paused.action || paused.open {
             paused.response.request_focus();
         }
         ui.add_space(4.0);
         let mut steps = |ui: &mut Ui| {
-            status(ui, StatusKind::Info, crate::i18n::t("After switching it on, quit ClipCraft and open it again."));
+            status(
+                ui,
+                StatusKind::Info,
+                crate::i18n::t("After switching it on, quit ClipCraft and open it again."),
+            );
         };
-        banner(ui, BannerKind::Warning, Icon::Warning, crate::i18n::t("Not allowed to paste yet"), Some("Fix…"), Some(&mut steps));
+        banner(
+            ui,
+            BannerKind::Warning,
+            Icon::Warning,
+            crate::i18n::t("Not allowed to paste yet"),
+            Some("Fix…"),
+            Some(&mut steps),
+        );
         ui.add_space(4.0);
-        banner(ui, BannerKind::Info, Icon::Info, crate::i18n::t("A new version of ClipCraft is available"), Some("Open the release page"), None);
+        banner(
+            ui,
+            BannerKind::Info,
+            Icon::Info,
+            crate::i18n::t("A new version of ClipCraft is available"),
+            Some("Open the release page"),
+            None,
+        );
         ui.add_space(4.0);
-        banner(ui, BannerKind::Danger, Icon::Keyboard, crate::i18n::t("Global shortcuts are unavailable"), None, None);
+        banner(
+            ui,
+            BannerKind::Danger,
+            Icon::Keyboard,
+            crate::i18n::t("Global shortcuts are unavailable"),
+            None,
+            None,
+        );
         ui.add_space(4.0);
         ui.vertical(|ui| {
             menu_frame(pal).show(ui, |ui| {
                 ui.set_width(240.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    menu_item(ui, Some(Icon::Lock), "Save to Secrets…", Some(&th::sc("⌘", "S")), MenuFlags::default());
-                    menu_item(ui, Some(Icon::Timer), "Make temporary", Some(&th::sc("⌘", "T")), MenuFlags::default());
-                    with_forced(ui, Forced::Hover, |ui| menu_item(ui, Some(Icon::Snippet), "Add to snippets", None, MenuFlags { submenu: true, ..Default::default() }));
+                    menu_item(
+                        ui,
+                        Some(Icon::Lock),
+                        "Save to Secrets…",
+                        Some(&th::sc("⌘", "S")),
+                        MenuFlags::default(),
+                    );
+                    menu_item(
+                        ui,
+                        Some(Icon::Timer),
+                        "Make temporary",
+                        Some(&th::sc("⌘", "T")),
+                        MenuFlags::default(),
+                    );
+                    with_forced(ui, Forced::Hover, |ui| {
+                        menu_item(
+                            ui,
+                            Some(Icon::Snippet),
+                            "Add to snippets",
+                            None,
+                            MenuFlags {
+                                submenu: true,
+                                ..Default::default()
+                            },
+                        )
+                    });
                     menu_separator(ui);
-                    menu_item(ui, Some(Icon::Trash), "Delete", Some(&th::sc("⌘", "⌫")), MenuFlags { danger: true, ..Default::default() });
+                    menu_item(
+                        ui,
+                        Some(Icon::Trash),
+                        "Delete",
+                        Some(&th::sc("⌘", "⌫")),
+                        MenuFlags {
+                            danger: true,
+                            ..Default::default()
+                        },
+                    );
                 });
             });
             ui.vertical(|ui| {
-                for (look, msg) in [(ToastLook::Success, crate::i18n::t("Copied")), (ToastLook::Error, crate::i18n::t("Couldn't reach the clipboard"))] {
+                for (look, msg) in [
+                    (ToastLook::Success, crate::i18n::t("Copied")),
+                    (
+                        ToastLook::Error,
+                        crate::i18n::t("Couldn't reach the clipboard"),
+                    ),
+                ] {
                     toast_frame(pal).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (icon, color) = toast_icon(pal, look);
@@ -1740,7 +2953,12 @@ fn gallery_overlays(ui: &mut Ui, pal: &Pal) {
         dialog_frame(pal).show(ui, |ui| {
             ui.set_width(tok::DIALOG_W_CONFIRM - 40.0);
             th::dialog_title(ui, crate::i18n::t("Clear history?"));
-            ui.label(egui::RichText::new(crate::i18n::t("This removes what you copied. Pinned items can stay.")).color(pal.text_secondary));
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "This removes what you copied. Pinned items can stay.",
+                ))
+                .color(pal.text_secondary),
+            );
             dialog_buttons(ui, "Cancel", "Clear history", Kind::DangerFill, None);
         });
     });
@@ -1757,7 +2975,18 @@ mod tests {
     fn no_raw_colours_in_widgets() {
         let src = include_str!("widgets.rs");
         let code: String = src.split("#[cfg(test)]").next().unwrap().to_string();
-        for bad in ["Color32::from_rgb", "Color32::from_rgba", "Color32::from_gray", "Color32::from_black_alpha", "Color32::from_white_alpha", "hex(", "hexa(", "Color32::WHITE", "Color32::BLACK", "Color32::RED"] {
+        for bad in [
+            "Color32::from_rgb",
+            "Color32::from_rgba",
+            "Color32::from_gray",
+            "Color32::from_black_alpha",
+            "Color32::from_white_alpha",
+            "hex(",
+            "hexa(",
+            "Color32::WHITE",
+            "Color32::BLACK",
+            "Color32::RED",
+        ] {
             assert!(!code.contains(bad), "widgets.rs uses {bad}");
         }
     }
@@ -1766,9 +2995,21 @@ mod tests {
     /// gallery itself draws in every theme without a panic.
     #[test]
     fn gallery_targets_are_32_points_or_more() {
-        for color in [th::ColorTheme::Default, th::ColorTheme::Midnight, th::ColorTheme::Sepia, th::ColorTheme::Forest, th::ColorTheme::HighContrast] {
+        for color in [
+            th::ColorTheme::Default,
+            th::ColorTheme::Midnight,
+            th::ColorTheme::Sepia,
+            th::ColorTheme::Forest,
+            th::ColorTheme::HighContrast,
+        ] {
             let ctx = context();
-            th::set_prefs(&ctx, th::Prefs { color, ..th::Prefs::default() });
+            th::set_prefs(
+                &ctx,
+                th::Prefs {
+                    color,
+                    ..th::Prefs::default()
+                },
+            );
             th::apply_style(&ctx);
             let draw = |ui: &mut Ui| gallery(ui);
             let mut input = input(vec![]);
@@ -1778,11 +3019,19 @@ mod tests {
             out.textures_delta.clear();
             let small: Vec<String> = last_widgets(&ctx)
                 .into_iter()
-                .filter(|w| w.sense.senses_click() && w.enabled && w.rect.height() < tok::CONTROL_H - 0.01)
+                .filter(|w| {
+                    w.sense.senses_click() && w.enabled && w.rect.height() < tok::CONTROL_H - 0.01
+                })
                 .map(|w| format!("{:?} {:?}", w.id, w.rect))
                 .collect();
-            assert!(last_widgets(&ctx).len() > 40, "the gallery drew its controls");
-            assert!(small.is_empty(), "{color:?}: clickable things under 32 points: {small:#?}");
+            assert!(
+                last_widgets(&ctx).len() > 40,
+                "the gallery drew its controls"
+            );
+            assert!(
+                small.is_empty(),
+                "{color:?}: clickable things under 32 points: {small:#?}"
+            );
         }
     }
 
@@ -1803,13 +3052,65 @@ mod tests {
             radio(ui, true, "Exact", None);
             let mut v = 1;
             segmented(ui, &mut v, &[(0, "Light"), (1, "Dark")]);
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::History), label: "History", current: true, ..Default::default() });
-            sidebar_item(ui, &SidebarItem { icon: Some(Icon::Text), label: "Text", child: true, ..Default::default() });
-            list_row(ui, &RowSpec { index: Some(1), icon: Icon::Text, tile: TileKind::Neutral, title: "Notes", masked: false, badge: None, pinned: false, time: None, temporary: false, selected: true });
-            menu_item(ui, Some(Icon::Trash), "Delete for good", None, MenuFlags { danger: true, ..Default::default() });
-            let dialog = dialog_buttons(ui, "Cancel", "Clear history", Kind::DangerFill, Some(("Clear everything", Kind::Danger)));
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::History),
+                    label: "History",
+                    current: true,
+                    ..Default::default()
+                },
+            );
+            sidebar_item(
+                ui,
+                &SidebarItem {
+                    icon: Some(Icon::Text),
+                    label: "Text",
+                    child: true,
+                    ..Default::default()
+                },
+            );
+            list_row(
+                ui,
+                &RowSpec {
+                    index: Some(1),
+                    icon: Icon::Text,
+                    tile: TileKind::Neutral,
+                    title: "Notes",
+                    masked: false,
+                    badge: None,
+                    pinned: false,
+                    time: None,
+                    temporary: false,
+                    selected: true,
+                },
+            );
+            menu_item(
+                ui,
+                Some(Icon::Trash),
+                "Delete for good",
+                None,
+                MenuFlags {
+                    danger: true,
+                    ..Default::default()
+                },
+            );
+            let dialog = dialog_buttons(
+                ui,
+                "Cancel",
+                "Clear history",
+                Kind::DangerFill,
+                Some(("Clear everything", Kind::Danger)),
+            );
             assert!(dialog.extra.is_some());
-            banner(ui, BannerKind::Warning, Icon::Pause, "Paused. New copies aren't saved.", Some("Resume"), None);
+            banner(
+                ui,
+                BannerKind::Warning,
+                Icon::Pause,
+                "Paused. New copies aren't saved.",
+                Some("Resume"),
+                None,
+            );
         };
         frame(&ctx, input(vec![]), draw);
         let (nodes, _) = frame(&ctx, input(vec![]), draw);
@@ -1818,11 +3119,20 @@ mod tests {
         assert_eq!(named(&nodes, "Undo").role, AkRole::Button);
         assert_eq!(named(&nodes, "{date}").toggled, Some(Toggled::True));
         let sw = named(&nodes, "Save new copies");
-        assert_eq!((sw.role, sw.toggled), (AkRole::CheckBox, Some(Toggled::True)));
-        assert_eq!(named(&nodes, "Number the items").toggled, Some(Toggled::False));
+        assert_eq!(
+            (sw.role, sw.toggled),
+            (AkRole::CheckBox, Some(Toggled::True))
+        );
+        assert_eq!(
+            named(&nodes, "Number the items").toggled,
+            Some(Toggled::False)
+        );
         assert_eq!(named(&nodes, "Exact").role, AkRole::RadioButton);
         let dark = named(&nodes, "Dark");
-        assert_eq!((dark.role, dark.toggled), (AkRole::RadioButton, Some(Toggled::True)));
+        assert_eq!(
+            (dark.role, dark.toggled),
+            (AkRole::RadioButton, Some(Toggled::True))
+        );
         assert_eq!(named(&nodes, "Light").toggled, Some(Toggled::False));
         let h = named(&nodes, "History");
         assert_eq!((h.role, h.selected), (AkRole::Tab, Some(true)));
@@ -1831,8 +3141,24 @@ mod tests {
         assert_eq!(named(&nodes, "Delete for good").role, AkRole::MenuItem);
         assert_eq!(named(&nodes, "Clear history").role, AkRole::Button);
         assert_eq!(named(&nodes, "Clear everything").role, AkRole::Button);
-        assert_eq!(named(&nodes, "Paused. New copies aren't saved.").role, AkRole::Alert);
-        let nameless: Vec<_> = nodes.iter().filter(|n| matches!(n.role, AkRole::Button | AkRole::ListItem | AkRole::Tab | AkRole::CheckBox | AkRole::RadioButton | AkRole::MenuItem) && n.label.as_deref().is_none_or(str::is_empty)).collect();
+        assert_eq!(
+            named(&nodes, "Paused. New copies aren't saved.").role,
+            AkRole::Alert
+        );
+        let nameless: Vec<_> = nodes
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n.role,
+                    AkRole::Button
+                        | AkRole::ListItem
+                        | AkRole::Tab
+                        | AkRole::CheckBox
+                        | AkRole::RadioButton
+                        | AkRole::MenuItem
+                ) && n.label.as_deref().is_none_or(str::is_empty)
+            })
+            .collect();
         assert!(nameless.is_empty(), "nameless controls: {nameless:#?}");
     }
 
@@ -1847,7 +3173,12 @@ mod tests {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                let r = [chip(ui, "{date}", false), button(ui, Kind::Secondary, "Copy only"), icon_button(ui, Icon::Pin, "Pin"), text_button(ui, "Undo", None)];
+                let r = [
+                    chip(ui, "{date}", false),
+                    button(ui, Kind::Secondary, "Copy only"),
+                    icon_button(ui, Icon::Pin, "Pin"),
+                    text_button(ui, "Undo", None),
+                ];
                 *ids.borrow_mut() = r.iter().map(|r| r.id).collect::<Vec<_>>();
                 *rects.borrow_mut() = r.iter().map(|r| r.rect).collect::<Vec<_>>();
             });
@@ -1860,10 +3191,19 @@ mod tests {
             let mut out = ctx.run_ui(input(vec![]), &mut draw);
             out.textures_delta.clear();
             let ring_color = th::pal(&ctx).focus_ring;
-            let focused = ctx.memory(|m| m.focused()).expect("Tab gave the focus to something");
-            let at = ids.borrow().iter().position(|i| *i == focused).expect("one of the components has the focus");
+            let focused = ctx
+                .memory(eframe::egui::Memory::focused)
+                .expect("Tab gave the focus to something");
+            let at = ids
+                .borrow()
+                .iter()
+                .position(|i| *i == focused)
+                .expect("one of the components has the focus");
             // The ring: a 2-point stroke in focus_ring, outside the control's rect.
-            let found = out.shapes.iter().any(|s| ring_outside(&s.shape, ring_color, rects.borrow()[at]));
+            let found = out
+                .shapes
+                .iter()
+                .any(|s| ring_outside(&s.shape, ring_color, rects.borrow()[at]));
             assert!(found, "the focused control shows its outside ring");
             order.push(focused);
         }
@@ -1872,7 +3212,12 @@ mod tests {
 
     fn ring_outside(s: &egui::Shape, color: Color32, control: Rect) -> bool {
         match s {
-            egui::Shape::Rect(r) => r.stroke.width == th::FOCUS_RING_W && r.stroke.color == color && r.stroke_kind == StrokeKind::Outside && (r.rect.contains_rect(control.shrink(4.0)) || r.rect == control),
+            egui::Shape::Rect(r) => {
+                r.stroke.width == th::FOCUS_RING_W
+                    && r.stroke.color == color
+                    && r.stroke_kind == StrokeKind::Outside
+                    && (r.rect.contains_rect(control.shrink(4.0)) || r.rect == control)
+            }
             egui::Shape::Vec(v) => v.iter().any(|s| ring_outside(s, color, control)),
             _ => false,
         }
@@ -1890,7 +3235,13 @@ mod tests {
         };
         frame(&ctx, input(vec![]), &mut draw);
         frame(&ctx, tab(), &mut draw);
-        let enter = input(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+        let enter = input(vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
         frame(&ctx, enter, &mut draw);
         assert!(clicked);
     }
@@ -1900,7 +3251,15 @@ mod tests {
     fn arrows_move_the_segmented_choice() {
         let ctx = context();
         let v = std::cell::Cell::new(0);
-        let key = |k| input(vec![egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+        let key = |k| {
+            input(vec![egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }])
+        };
         let mut draw = |ui: &mut Ui| {
             let mut x = v.get();
             segmented(ui, &mut x, &[(0, "Light"), (1, "Dark"), (2, "System")]);
@@ -1931,18 +3290,47 @@ mod tests {
             let mut got = None;
             frame(&ctx, input(vec![]), |ui| {
                 let row_right = ui.max_rect().right();
-                let b = dialog_buttons_for(ui, os, "Cancel", "Delete", Kind::DangerFill, Some(("Browse…", Kind::Secondary)));
-                got = Some((b.cancel.rect, b.confirm.rect, b.extra.unwrap().rect, row_right));
+                let b = dialog_buttons_for(
+                    ui,
+                    os,
+                    "Cancel",
+                    "Delete",
+                    Kind::DangerFill,
+                    Some(("Browse…", Kind::Secondary)),
+                );
+                got = Some((
+                    b.cancel.rect,
+                    b.confirm.rect,
+                    b.extra.unwrap().rect,
+                    row_right,
+                ));
             });
             let (cancel, confirm, extra, right) = got.unwrap();
-            assert!(extra.right() < cancel.left().min(confirm.left()), "{os:?}: the third action is at the far left");
-            assert_eq!(cancel.left() < confirm.left(), cancel_first(os), "{os:?}: order");
-            let (first, last) = if cancel_first(os) { (cancel, confirm) } else { (confirm, cancel) };
+            assert!(
+                extra.right() < cancel.left().min(confirm.left()),
+                "{os:?}: the third action is at the far left"
+            );
+            assert_eq!(
+                cancel.left() < confirm.left(),
+                cancel_first(os),
+                "{os:?}: order"
+            );
+            let (first, last) = if cancel_first(os) {
+                (cancel, confirm)
+            } else {
+                (confirm, cancel)
+            };
             assert!((last.right() - right).abs() < 0.5, "{os:?}: right-aligned");
-            assert!((last.left() - first.right() - 8.0).abs() < 0.5, "{os:?}: 8 apart");
+            assert!(
+                (last.left() - first.right() - 8.0).abs() < 0.5,
+                "{os:?}: 8 apart"
+            );
         }
         // And the app uses this system's order.
-        assert_eq!(cancel_first(th::os()), matches!(th::os(), th::Os::Mac | th::Os::Gnome));
+        assert_eq!(
+            cancel_first(th::os()),
+            matches!(th::os(), th::Os::Mac | th::Os::Gnome)
+        );
     }
 
     /// The component colours this file adds reach their contrast in every theme and accent (the
@@ -1952,29 +3340,70 @@ mod tests {
         let mut bad = Vec::new();
         for (label, p) in th::contrast_palettes() {
             let mut pairs: Vec<(String, Color32, Color32, f64)> = Vec::new();
-            for kind in [BadgeKind::Neutral, BadgeKind::Accent, BadgeKind::New, BadgeKind::Pinned, BadgeKind::Temporary, BadgeKind::Secret, BadgeKind::Danger, BadgeKind::Success] {
+            for kind in [
+                BadgeKind::Neutral,
+                BadgeKind::Accent,
+                BadgeKind::New,
+                BadgeKind::Pinned,
+                BadgeKind::Temporary,
+                BadgeKind::Secret,
+                BadgeKind::Danger,
+                BadgeKind::Success,
+            ] {
                 let (fill, fg) = badge_colors(&p, kind);
                 pairs.push((format!("{kind:?} badge text"), fg, fill, 4.5));
             }
-            for kind in [TileKind::Neutral, TileKind::Pinned, TileKind::Temporary, TileKind::Secret, TileKind::Danger, TileKind::Success] {
+            for kind in [
+                TileKind::Neutral,
+                TileKind::Pinned,
+                TileKind::Temporary,
+                TileKind::Secret,
+                TileKind::Danger,
+                TileKind::Success,
+            ] {
                 let (fill, fg) = tile_colors(&p, kind);
                 pairs.push((format!("{kind:?} tile icon"), fg, fill, 3.0));
             }
-            for kind in [Kind::Primary, Kind::Secondary, Kind::Danger, Kind::DangerFill] {
+            for kind in [
+                Kind::Primary,
+                Kind::Secondary,
+                Kind::Danger,
+                Kind::DangerFill,
+            ] {
                 let (fill, hover, _, fg) = button_colors(&p, kind);
                 pairs.push((format!("{kind:?} button text"), fg, fill, 4.5));
                 pairs.push((format!("{kind:?} button text on hover"), fg, hover, 4.5));
             }
             let (_, hover, _, fg) = button_colors(&p, Kind::Ghost);
             pairs.push(("Ghost button text on hover".into(), fg, hover, 4.5));
-            pairs.push(("Danger outline edge on surface".into(), p.danger, p.surface, 3.0));
-            pairs.push(("Danger outline text on its hover".into(), p.danger, p.danger_bg, 4.5));
+            pairs.push((
+                "Danger outline edge on surface".into(),
+                p.danger,
+                p.surface,
+                3.0,
+            ));
+            pairs.push((
+                "Danger outline text on its hover".into(),
+                p.danger,
+                p.danger_bg,
+                4.5,
+            ));
             pairs.push(("keycap text".into(), p.text_secondary, p.hover, 4.5));
             pairs.push(("chip text on".into(), p.accent_text, p.selected, 4.5));
             pairs.push(("chip text".into(), p.text_primary, p.hover, 4.5));
-            pairs.push(("switch knob on".into(), p.accent_on_fill, p.accent_fill, 3.0));
+            pairs.push((
+                "switch knob on".into(),
+                p.accent_on_fill,
+                p.accent_fill,
+                3.0,
+            ));
             pairs.push(("switch knob off".into(), p.border_control, p.surface, 3.0));
-            pairs.push(("checkbox check".into(), p.accent_on_fill, p.accent_fill, 3.0));
+            pairs.push((
+                "checkbox check".into(),
+                p.accent_on_fill,
+                p.accent_fill,
+                3.0,
+            ));
             pairs.push(("segment text".into(), p.text_secondary, p.hover, 4.5));
             pairs.push(("chosen segment text".into(), p.text_primary, p.surface, 4.5));
             pairs.push(("segment icon".into(), p.text_tertiary, p.hover, 3.0));
@@ -2011,7 +3440,11 @@ mod tests {
         frame(&ctx, input(vec![]), draw);
         let mut out = ctx.run_ui(input(vec![]), draw);
         out.textures_delta.clear();
-        let enabled = last_widgets(&ctx).into_iter().filter(|w| w.sense.senses_click()).map(|w| w.enabled).collect::<Vec<_>>();
+        let enabled = last_widgets(&ctx)
+            .into_iter()
+            .filter(|w| w.sense.senses_click())
+            .map(|w| w.enabled)
+            .collect::<Vec<_>>();
         assert_eq!(enabled, vec![false]);
     }
 

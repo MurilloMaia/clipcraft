@@ -1,3 +1,15 @@
+//! ClipCraft: a clipboard manager with history, snippets and secrets, built on eframe/egui.
+//!
+//! `main` reads the command line and starts [`app::ShelfApp`]:
+//! * `--screenshot <file.png>` draws the window with sample data (never the person's own),
+//!   saves one picture after a few frames and quits. The `CLIPCRAFT_*` variables read in
+//!   `app.rs` choose what the picture shows.
+//! * `--hidden` starts with the window hidden (used by "Open at login").
+//!
+//! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
+//! values in the system's secure store through [`secrets`]); [`monitor`] watches the clipboard
+//! on its own thread; [`platform`] has the per-system calls.
+
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about_ui;

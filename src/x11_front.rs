@@ -25,15 +25,29 @@ static CONN: Mutex<Option<X>> = Mutex::new(None);
 fn connect() -> Option<X> {
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots.get(screen)?.root;
-    let atom = |name: &[u8]| conn.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom);
+    let atom = |name: &[u8]| {
+        conn.intern_atom(false, name)
+            .ok()?
+            .reply()
+            .ok()
+            .map(|r| r.atom)
+    };
     let net_active_window = atom(b"_NET_ACTIVE_WINDOW")?;
     let net_wm_pid = atom(b"_NET_WM_PID")?;
     let net_supported = atom(b"_NET_SUPPORTED")?;
-    Some(X { conn, root, net_active_window, net_wm_pid, net_supported })
+    Some(X {
+        conn,
+        root,
+        net_active_window,
+        net_wm_pid,
+        net_supported,
+    })
 }
 
 fn with_x<T>(f: impl FnOnce(&X) -> Result<T, Box<dyn std::error::Error>>) -> Option<T> {
-    let mut guard = CONN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = CONN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if guard.is_none() {
         *guard = connect();
     }
@@ -51,8 +65,13 @@ fn with_x<T>(f: impl FnOnce(&X) -> Result<T, Box<dyn std::error::Error>>) -> Opt
 /// Whether this X server's window manager says which window is active.
 pub fn available() -> bool {
     with_x(|x| {
-        let reply = x.conn.get_property(false, x.root, x.net_supported, AtomEnum::ATOM, 0, 4096)?.reply()?;
-        Ok(reply.value32().is_some_and(|mut atoms| atoms.any(|a| a == x.net_active_window)))
+        let reply = x
+            .conn
+            .get_property(false, x.root, x.net_supported, AtomEnum::ATOM, 0, 4096)?
+            .reply()?;
+        Ok(reply
+            .value32()
+            .is_some_and(|mut atoms| atoms.any(|a| a == x.net_active_window)))
     })
     .unwrap_or(false)
 }
@@ -60,16 +79,33 @@ pub fn available() -> bool {
 /// The app that owns the active window: its class name and program path.
 pub fn frontmost() -> Option<AppRef> {
     with_x(|x| {
-        let active = x.conn.get_property(false, x.root, x.net_active_window, AtomEnum::WINDOW, 0, 1)?.reply()?;
-        let Some(win) = active.value32().and_then(|mut v| v.next()).filter(|w| *w != 0) else {
+        let active = x
+            .conn
+            .get_property(false, x.root, x.net_active_window, AtomEnum::WINDOW, 0, 1)?
+            .reply()?;
+        let Some(win) = active
+            .value32()
+            .and_then(|mut v| v.next())
+            .filter(|w| *w != 0)
+        else {
             return Ok(None);
         };
-        let class = x.conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)?.reply()?;
-        let pid = x.conn.get_property(false, win, x.net_wm_pid, AtomEnum::CARDINAL, 0, 1)?.reply()?;
+        let class = x
+            .conn
+            .get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)?
+            .reply()?;
+        let pid = x
+            .conn
+            .get_property(false, win, x.net_wm_pid, AtomEnum::CARDINAL, 0, 1)?
+            .reply()?;
         let pid = pid.value32().and_then(|mut v| v.next()).filter(|p| *p != 0);
         let exe = pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/exe")).ok());
         let comm = pid.and_then(|p| std::fs::read_to_string(format!("/proc/{p}/comm")).ok());
-        Ok(crate::platform::linux_app_ref(&class.value, exe.as_deref(), comm.as_deref()))
+        Ok(crate::platform::linux_app_ref(
+            &class.value,
+            exe.as_deref(),
+            comm.as_deref(),
+        ))
     })
     .flatten()
 }
@@ -81,8 +117,13 @@ mod tests {
     /// (CI's Linux packaging job sets this up with Xvfb, Openbox and xterm.)
     #[test]
     fn reads_the_active_window_when_asked() {
-        let Ok(expected) = std::env::var("CLIPCRAFT_TEST_X11_FRONT") else { return };
-        assert!(super::available(), "the window manager does not publish _NET_ACTIVE_WINDOW");
+        let Ok(expected) = std::env::var("CLIPCRAFT_TEST_X11_FRONT") else {
+            return;
+        };
+        assert!(
+            super::available(),
+            "the window manager does not publish _NET_ACTIVE_WINDOW"
+        );
         let app = super::frontmost().expect("an app in front");
         assert_eq!(app.name, expected);
         assert!(app.id.starts_with('/'), "program path, got {:?}", app.id);
