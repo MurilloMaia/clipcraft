@@ -1307,22 +1307,6 @@ impl ShelfApp {
         button
     }
 
-    /// The keyboard button of the status bar, drawn after the screens so Tab reaches it last.
-    pub(crate) fn status_keyboard_button(&mut self, ui: &mut Ui, rect: Rect) {
-        if !rect.is_positive() {
-            return;
-        }
-        let on = self.shell.strip_on;
-        let clicked = ui
-            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                status_button(ui, rect, on).clicked()
-            })
-            .inner;
-        if clicked {
-            self.shell.strip_on = !self.shell.strip_on;
-        }
-    }
-
     /// The shortcut strip over `content`: while ⌘ / Ctrl is held past the hold delay (when that
     /// is on in Settings → Shortcuts) or while the keyboard button is on. Never over a dialog or
     /// a recording box.
@@ -1465,6 +1449,24 @@ impl ShelfApp {
         });
         if let Some(target) = chosen {
             self.choose(target);
+        }
+    }
+}
+
+impl ShellState {
+    /// The keyboard button of the status bar, drawn after the screens so Tab reaches it last.
+    pub(crate) fn status_keyboard_button(&mut self, ui: &mut Ui, rect: Rect) {
+        if !rect.is_positive() {
+            return;
+        }
+        let on = self.strip_on;
+        let clicked = ui
+            .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                status_button(ui, rect, on).clicked()
+            })
+            .inner;
+        if clicked {
+            self.strip_on = !self.strip_on;
         }
     }
 }

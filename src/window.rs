@@ -230,7 +230,9 @@ impl ShelfApp {
             }
         }
     }
+}
 
+impl WindowState {
     /// Send the smallest window size for interface zoom `scale` when it changes (#64).
     pub(crate) fn send_min_size(&mut self, ctx: &egui::Context, scale: f32) {
         // The minimum is given in points, which the zoom makes bigger: "Larger" keeps the
@@ -239,8 +241,8 @@ impl ShelfApp {
         // and when the pop-up (whose own minimum is smaller) hands the window back.
         let monitor = ctx.input(|i| i.viewport().monitor_size);
         let min = min_inner_size(scale, monitor);
-        if self.window.min_size_sent != Some(min) {
-            self.window.min_size_sent = Some(min);
+        if self.min_size_sent != Some(min) {
+            self.min_size_sent = Some(min);
             ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
         }
     }

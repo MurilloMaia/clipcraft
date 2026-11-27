@@ -739,14 +739,14 @@ impl ShelfApp {
                 if self.set_clipboard_text(&details) {
                     self.toasts.success(ctx, t("Support details copied"));
                 } else {
-                    self.clipboard_error(ctx);
+                    self.toasts.clipboard_error(ctx);
                 }
             }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Keyboard), "Keyboard shortcuts").clicked() {
                 self.settings.section = crate::settings_ui::Section::Shortcuts;
             }
             if w::button(ui, Kind::Secondary, "Show the welcome again").clicked() {
-                self.open_welcome();
+                self.dialogs.open_welcome();
             }
         });
         small(

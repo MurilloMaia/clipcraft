@@ -114,7 +114,7 @@ impl ShelfApp {
             self.open_popup(ctx, crate::popup::PopupTab::History);
         }
         if crate::hooks::is_set("CLIPCRAFT_OPEN_PICKER") {
-            self.open_app_picker();
+            self.settings.open_app_picker();
         }
         // Check pictures only: CLIPCRAFT_SEARCH=text types it into History's search field (for
         // `01-08`); CLIPCRAFT_BANNER=shortcuts|tray shows the "global shortcuts unavailable" or
@@ -235,7 +235,7 @@ impl ShelfApp {
                     {
                         self.save_clip_to_secrets(id);
                     }
-                    _ => self.open_secret_dialog(None, "", ""),
+                    _ => self.secrets.open_dialog(None, "", ""),
                 },
                 _ => {}
             }

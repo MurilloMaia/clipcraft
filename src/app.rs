@@ -304,7 +304,7 @@ impl ShelfApp {
         if (screenshot.is_none() && store.lock_or_recover().first_run)
             || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
         {
-            app.open_welcome();
+            app.dialogs.open_welcome();
         }
         app.state_hooks(&ctx);
         {
@@ -386,15 +386,6 @@ impl ShelfApp {
         if let Err(e) = crate::save::save_now(&self.store) {
             eprintln!("quitting with unsaved changes: {e}");
         }
-    }
-
-    /// The clipboard couldn't be read or written (another app may be holding it).
-    pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
-        self.toasts.error(
-            ctx,
-            crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."),
-            None,
-        );
     }
 
     /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
@@ -622,7 +613,7 @@ impl ShelfApp {
             ClipData::Secret { .. } => false,
         };
         if !ok {
-            self.clipboard_error(ctx);
+            self.toasts.clipboard_error(ctx);
             return;
         }
         self.after_use(ctx, paste);
@@ -643,7 +634,7 @@ impl ShelfApp {
                     drop(s);
                     self.after_use(ctx, paste);
                 } else {
-                    self.clipboard_error(ctx);
+                    self.toasts.clipboard_error(ctx);
                 }
             }
             Err(e) => self.toasts.error(
@@ -722,7 +713,7 @@ impl ShelfApp {
                 if ok {
                     self.after_use(ctx, paste);
                 } else {
-                    self.clipboard_error(ctx);
+                    self.toasts.clipboard_error(ctx);
                 }
             }
             Some((false, _)) => self.use_snippet(ctx, &content, paste),
@@ -744,7 +735,7 @@ impl ShelfApp {
         if self.set_clipboard_text(&text) {
             self.after_use(ctx, paste);
         } else {
-            self.clipboard_error(ctx);
+            self.toasts.clipboard_error(ctx);
         }
     }
 
@@ -913,7 +904,7 @@ impl eframe::App for ShelfApp {
         if (ctx.zoom_factor() - scale).abs() > 0.001 {
             ctx.set_zoom_factor(scale);
         } else if self.popup.open.is_none() {
-            self.send_min_size(&ctx, scale);
+            self.window.send_min_size(&ctx, scale);
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.media.icon_budget = 6;
@@ -951,7 +942,7 @@ impl eframe::App for ShelfApp {
             Tab::Secrets => self.secrets_tab(ui, &ctx),
             Tab::Settings => self.settings_tab(ui, &ctx),
         }
-        self.status_keyboard_button(ui, keyboard_button);
+        self.shell.status_keyboard_button(ui, keyboard_button);
         self.shortcut_strip(&ctx, content);
         self.draw_toast(&ctx);
         self.draw_undo(&ctx);

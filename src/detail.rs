@@ -819,7 +819,7 @@ impl ShelfApp {
                             .on_hover_text(t(label))
                             .clicked()
                         {
-                            self.toggle_reveal(ctx, c.id);
+                            self.history.toggle_reveal(ctx, c.id);
                         }
                         if let Some(&shown_at) = self.history.reveal.get(&c.id) {
                             crate::views::reveal_ring(ui, shown_at);

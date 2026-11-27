@@ -1082,7 +1082,7 @@ impl ShelfApp {
                 );
                 let mut hk = folder.map_or(general_hotkey.to_string(), |f| f.hotkey.clone());
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).max(140.0);
-                if self.record_field(ui, rec_key, &mut hk, rec_w) {
+                if self.recorder.record_field(ui, rec_key, &mut hk, rec_w) {
                     match folder {
                         Some(f) => self.edit_folder(f.id, |x| x.hotkey = hk.clone()),
                         None => {
@@ -1310,7 +1310,7 @@ impl ShelfApp {
                 field_label(ui, t("Shortcut to paste this snippet"));
                 let mut hk = sn.hotkey.clone();
                 let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).clamp(120.0, 260.0);
-                if self.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
+                if self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w) {
                     self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
                     out.hotkeys_changed = true;
                 }

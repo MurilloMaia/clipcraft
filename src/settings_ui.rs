@@ -2042,7 +2042,7 @@ impl ShelfApp {
                 let recent: Vec<AppRef> = self.store.lock_or_recover().recent_apps.clone();
                 // "+" opens a picker to choose the app itself (like Finder's Open dialog).
                 if w::icon_button(ui, Icon::Plus, "Choose apps to exclude").clicked() {
-                    self.open_app_picker();
+                    self.settings.open_app_picker();
                 }
                 if w::icon_button(ui, Icon::Minus, "Remove the selected app").clicked()
                     && let Some(i) = self.settings.exclude_sel.take()
@@ -2107,135 +2107,12 @@ impl ShelfApp {
                 });
             });
         });
-        self.ignore_text(ui, st);
-    }
-
-    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
-    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
-    /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
-    fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        group(ui, "Don't save text like this");
-        note(ui, "Wherever you copy it from.");
-        let found = ignore_presets(&st.ignore_patterns);
-        let mut six = found.six;
-        if checkbox(
-            ui,
-            &mut six,
-            "6-digit codes, like 482913 (one-time codes)",
-            None,
-        )
-        .changed()
-        {
-            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
-        }
-        let mut long = found.long;
-        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
-            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
-        }
-        // "Anything containing: [words]". The words are edited as a draft and written when the
-        // field is left (or Enter), so half-typed words never become patterns.
-        let draft_id = egui::Id::unique("settings-ignore-words-draft");
-        let on_id = egui::Id::unique("settings-ignore-words-on");
-        let saved = found.words.join(", ");
-        let mut on =
-            !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
-        let mut focus = false;
-        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
-            ui.data_mut(|d| d.insert_temp(on_id, on));
-            if on {
-                // Words from earlier in this session come back.
-                let draft = ui
-                    .data(|d| d.get_temp::<String>(draft_id))
-                    .unwrap_or_default();
-                set_words(&mut st.ignore_patterns, &split_words(&draft));
-                focus = draft.trim().is_empty();
-            } else {
-                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
-                set_words(&mut st.ignore_patterns, &[]);
-            }
-        }
-        nested(ui, on, |ui| {
-            let mut text = ui
-                .data(|d| d.get_temp::<String>(draft_id))
-                .filter(|_| on)
-                .unwrap_or_else(|| saved.clone());
-            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
-            if focus {
-                r.request_focus();
-            }
-            if r.has_focus() || r.changed() {
-                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
-            }
-            if r.lost_focus() && on {
-                set_words(&mut st.ignore_patterns, &split_words(&text));
-                ui.data_mut(|d| d.remove::<String>(draft_id));
-            }
-            if on {
-                note(
-                    ui,
-                    "Separate words with commas. Capital letters don't matter.",
-                );
-            }
-        });
-
-        row(ui, "Advanced pattern", |ui| {
-            let mut remove = None;
-            for &i in &found.other {
-                let pat = st.ignore_patterns[i].clone();
-                let ok = regex::Regex::new(pat.trim()).is_ok();
-                ui.horizontal(|ui| {
-                    let pal = th::pal(ui.ctx());
-                    ui.label(
-                        RichText::new(&pat)
-                            .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
-                            .color(if ok { pal.text_primary } else { pal.danger }),
-                    );
-                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
-                        remove = Some(i);
-                    }
-                });
-                if !ok {
-                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
-                }
-            }
-            if let Some(i) = remove {
-                st.ignore_patterns.remove(i);
-            }
-            let typed = !self.settings.pattern_new.trim().is_empty();
-            let valid = typed && regex::Regex::new(self.settings.pattern_new.trim()).is_ok();
-            ui.horizontal(|ui| {
-                let r = text_field(
-                    ui,
-                    &mut self.settings.pattern_new,
-                    t("a pattern, like ^\\d{6}$"),
-                    240.0,
-                    typed && !valid,
-                    true,
-                );
-                let add = ui
-                    .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
-                    .inner
-                    .clicked()
-                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if add {
-                    st.ignore_patterns
-                        .push(self.settings.pattern_new.trim().to_string());
-                    self.settings.pattern_new.clear();
-                }
-            });
-            if typed && !valid {
-                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
-            }
-            note(
-                ui,
-                "For experts: copies that match any of these regular expressions are never saved.",
-            );
-        });
+        self.settings.ignore_text(ui, st);
     }
 
     fn shortcut_field(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, action: HotAction) {
         let mut value = action.setting(st).clone();
-        if self.record_field(
+        if self.recorder.record_field(
             ui,
             crate::shortcuts::RecKey::Action(action),
             &mut value,
@@ -2526,7 +2403,7 @@ impl ShelfApp {
         )
         .clicked()
         {
-            self.open_welcome();
+            self.dialogs.open_welcome();
         }
         group(ui, "Start over");
         if w::button_icon(
@@ -2599,6 +2476,130 @@ impl ShelfApp {
                 "Works with Enter and clicks in the window (Shift with a double-click).",
             ),
         );
+    }
+}
+
+impl SettingsState {
+    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
+    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
+    /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
+    fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        group(ui, "Don't save text like this");
+        note(ui, "Wherever you copy it from.");
+        let found = ignore_presets(&st.ignore_patterns);
+        let mut six = found.six;
+        if checkbox(
+            ui,
+            &mut six,
+            "6-digit codes, like 482913 (one-time codes)",
+            None,
+        )
+        .changed()
+        {
+            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
+        }
+        let mut long = found.long;
+        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
+            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
+        }
+        // "Anything containing: [words]". The words are edited as a draft and written when the
+        // field is left (or Enter), so half-typed words never become patterns.
+        let draft_id = egui::Id::unique("settings-ignore-words-draft");
+        let on_id = egui::Id::unique("settings-ignore-words-on");
+        let saved = found.words.join(", ");
+        let mut on =
+            !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
+        let mut focus = false;
+        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
+            ui.data_mut(|d| d.insert_temp(on_id, on));
+            if on {
+                // Words from earlier in this session come back.
+                let draft = ui
+                    .data(|d| d.get_temp::<String>(draft_id))
+                    .unwrap_or_default();
+                set_words(&mut st.ignore_patterns, &split_words(&draft));
+                focus = draft.trim().is_empty();
+            } else {
+                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
+                set_words(&mut st.ignore_patterns, &[]);
+            }
+        }
+        nested(ui, on, |ui| {
+            let mut text = ui
+                .data(|d| d.get_temp::<String>(draft_id))
+                .filter(|_| on)
+                .unwrap_or_else(|| saved.clone());
+            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
+            if focus {
+                r.request_focus();
+            }
+            if r.has_focus() || r.changed() {
+                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
+            }
+            if r.lost_focus() && on {
+                set_words(&mut st.ignore_patterns, &split_words(&text));
+                ui.data_mut(|d| d.remove::<String>(draft_id));
+            }
+            if on {
+                note(
+                    ui,
+                    "Separate words with commas. Capital letters don't matter.",
+                );
+            }
+        });
+
+        row(ui, "Advanced pattern", |ui| {
+            let mut remove = None;
+            for &i in &found.other {
+                let pat = st.ignore_patterns[i].clone();
+                let ok = regex::Regex::new(pat.trim()).is_ok();
+                ui.horizontal(|ui| {
+                    let pal = th::pal(ui.ctx());
+                    ui.label(
+                        RichText::new(&pat)
+                            .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
+                            .color(if ok { pal.text_primary } else { pal.danger }),
+                    );
+                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                if !ok {
+                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+                }
+            }
+            if let Some(i) = remove {
+                st.ignore_patterns.remove(i);
+            }
+            let typed = !self.pattern_new.trim().is_empty();
+            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
+            ui.horizontal(|ui| {
+                let r = text_field(
+                    ui,
+                    &mut self.pattern_new,
+                    t("a pattern, like ^\\d{6}$"),
+                    240.0,
+                    typed && !valid,
+                    true,
+                );
+                let add = ui
+                    .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
+                    .inner
+                    .clicked()
+                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if add {
+                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
+                    self.pattern_new.clear();
+                }
+            });
+            if typed && !valid {
+                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+            }
+            note(
+                ui,
+                "For experts: copies that match any of these regular expressions are never saved.",
+            );
+        });
     }
 }
 

@@ -131,35 +131,6 @@ fn dialog_inner(width: f32) -> f32 {
 }
 
 impl ShelfApp {
-    pub(crate) fn open_secret_dialog(&mut self, from_clip: Option<u64>, name: &str, value: &str) {
-        self.secrets.dialog = Some(SecretDraft {
-            name: name.to_string(),
-            value: value.to_string(),
-            from_clip,
-            show: false,
-            error: None,
-            focus: true,
-            change: None,
-            confirm: false,
-        });
-    }
-
-    /// "Change value…" on a secret: the same kind of dialog as "Save to Secrets", with the name
-    /// fixed and an empty, hidden value field.
-    pub(crate) fn open_change_value(&mut self, id: u64, name: &str) {
-        self.secrets.revealed = None;
-        self.secrets.dialog = Some(SecretDraft {
-            name: name.to_string(),
-            value: String::new(),
-            from_clip: None,
-            show: false,
-            error: None,
-            focus: true,
-            change: Some(id),
-            confirm: false,
-        });
-    }
-
     /// The "Change value…" dialog (`07-05`), then "Replace the value saved in …?" (`07-06`)
     /// before the old value is overwritten, with Cancel as the safe default; a vault error
     /// shows as an error toast and the dialog stays open so nothing typed is lost.
@@ -384,7 +355,7 @@ impl ShelfApp {
             _ => None,
         };
         if let Some(confirm) = change {
-            self.open_change_value(x.id, &x.name);
+            self.secrets.open_change_value(x.id, &x.name);
             if let Some(d) = self.secrets.dialog.as_mut() {
                 d.value = "new value".into();
                 d.confirm = confirm;
@@ -482,7 +453,7 @@ impl ShelfApp {
         }
         // ⌘N new, ⌘I show / hide, ⌘P pin in history, ⌘⌫ delete (press twice to confirm).
         if keys.new {
-            self.open_secret_dialog(None, "", "");
+            self.secrets.open_dialog(None, "", "");
         }
         if let Some(id) = self.secrets.selected {
             if keys.show {
@@ -526,7 +497,7 @@ impl ShelfApp {
                             .hint("⌘", "N")
                             .clicked()
                         {
-                            self.open_secret_dialog(None, "", "");
+                            self.secrets.open_dialog(None, "", "");
                         }
                     });
                 });
@@ -602,7 +573,7 @@ impl ShelfApp {
                                 .hint("⌘", "N")
                                 .clicked()
                             {
-                                self.open_secret_dialog(None, "", "");
+                                self.secrets.open_dialog(None, "", "");
                             }
                         });
                         ui.add_space(8.0);
@@ -828,7 +799,7 @@ impl ShelfApp {
                 ui.add_space(4.0);
                 // Change value… (#61): a new value under the same name, pin and history entry.
                 if w::button_icon(ui, Kind::Secondary, Some(Icon::Pencil), "Change value…").on_hover_text(t("Save a new value under the same name")).clicked() {
-                    self.open_change_value(meta.id, &meta.name);
+                    self.secrets.open_change_value(meta.id, &meta.name);
                 }
                 hairline(ui);
                 let now = crate::store::now_secs();
@@ -1021,6 +992,37 @@ impl ShelfApp {
             self.tab = crate::app::Tab::Secrets;
             self.secrets.selected = Some(sid);
         }
+    }
+}
+
+impl SecretsState {
+    pub(crate) fn open_dialog(&mut self, from_clip: Option<u64>, name: &str, value: &str) {
+        self.dialog = Some(SecretDraft {
+            name: name.to_string(),
+            value: value.to_string(),
+            from_clip,
+            show: false,
+            error: None,
+            focus: true,
+            change: None,
+            confirm: false,
+        });
+    }
+
+    /// "Change value…" on a secret: the same kind of dialog as "Save to Secrets", with the name
+    /// fixed and an empty, hidden value field.
+    pub(crate) fn open_change_value(&mut self, id: u64, name: &str) {
+        self.revealed = None;
+        self.dialog = Some(SecretDraft {
+            name: name.to_string(),
+            value: String::new(),
+            from_clip: None,
+            show: false,
+            error: None,
+            focus: true,
+            change: Some(id),
+            confirm: false,
+        });
     }
 }
 

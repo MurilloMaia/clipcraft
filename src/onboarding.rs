@@ -10,6 +10,7 @@ use crate::shortcuts::RecKey;
 use crate::store::{self, SensitiveAction, Settings};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
+use crate::views::Dialogs;
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
 
@@ -262,11 +263,6 @@ fn welcome_footer(
 }
 
 impl ShelfApp {
-    pub(crate) fn open_welcome(&mut self) {
-        let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
-        self.dialogs.welcome = Some(Welcome::new(clipy));
-    }
-
     pub(crate) fn welcome_ui(&mut self, ctx: &egui::Context) {
         let Some(mut wl) = self.dialogs.welcome.take() else {
             return;
@@ -377,7 +373,7 @@ impl ShelfApp {
             }
             if wl.changing_shortcut {
                 let mut value = hotkey.clone();
-                if self.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
+                if self.recorder.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
                     {
                         let mut s = self.store.lock_or_recover();
                         s.settings.hotkey_history = value;
@@ -718,8 +714,15 @@ impl ShelfApp {
         self.settings.section = crate::settings_ui::Section::General;
         self.toasts.success(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {
-            self.open_welcome();
+            self.dialogs.open_welcome();
         }
+    }
+}
+
+impl Dialogs {
+    pub(crate) fn open_welcome(&mut self) {
+        let clipy = importer::clipy_prefs_path().and_then(|p| importer::read_clipy_prefs(&p));
+        self.welcome = Some(Welcome::new(clipy));
     }
 }
 

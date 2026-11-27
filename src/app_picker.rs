@@ -2,6 +2,7 @@
 //! (and the ones used recently) to tick, with search and a Browse… fallback.
 
 use crate::app::ShelfApp;
+use crate::settings_ui::SettingsState;
 use crate::store::AppRef;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, alpha, anim, lerp, tok};
@@ -209,21 +210,6 @@ fn avatar(p: &egui::Painter, center: egui::Pos2, name: &str) {
 }
 
 impl ShelfApp {
-    pub(crate) fn open_app_picker(&mut self) {
-        let found = Arc::new(Mutex::new(None));
-        let f2 = found.clone();
-        std::thread::spawn(move || {
-            let apps = scan();
-            *f2.lock_or_recover() = Some(apps);
-        });
-        self.settings.app_picker = Some(AppPicker {
-            found,
-            search: String::new(),
-            chosen: HashSet::new(),
-            focus: true,
-        });
-    }
-
     /// One app line (40 high): its icon and name only; `selected` with a check when chosen,
     /// grayed with "excluded" when it is on the list already.
     pub(crate) fn picker_row(
@@ -487,6 +473,23 @@ impl ShelfApp {
             }
             self.settings.app_picker = Some(pk);
         }
+    }
+}
+
+impl SettingsState {
+    pub(crate) fn open_app_picker(&mut self) {
+        let found = Arc::new(Mutex::new(None));
+        let f2 = found.clone();
+        std::thread::spawn(move || {
+            let apps = scan();
+            *f2.lock_or_recover() = Some(apps);
+        });
+        self.app_picker = Some(AppPicker {
+            found,
+            search: String::new(),
+            chosen: HashSet::new(),
+            focus: true,
+        });
     }
 }
 

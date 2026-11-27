@@ -447,7 +447,7 @@ impl ShelfApp {
             if k_show {
                 match secret {
                     Some(sid) => self.toggle_secret_shown(ctx, sid),
-                    None => self.toggle_reveal(ctx, id),
+                    None => self.history.toggle_reveal(ctx, id),
                 }
             }
             if k_open && let Some(sid) = secret {
@@ -595,7 +595,8 @@ impl ShelfApp {
                 // (`01-09`).
                 if clips.is_empty() {
                     self.history_banner(ui, ctx, paused);
-                    self.history_empty(ui, true, "", &settings.hotkey_history);
+                    self.history
+                        .empty_state(ui, true, "", &settings.hotkey_history);
                     return;
                 }
                 let filter_w = if self.shell.rail {
@@ -611,7 +612,7 @@ impl ShelfApp {
                 let field_rect = egui::Rect::from_min_size(row.min, vec2(field_w, row.height()));
                 let changed = ui
                     .scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| {
-                        self.history_search(ui, field_w)
+                        self.history.search_box(ui, field_w)
                     })
                     .inner;
                 if changed {
@@ -636,7 +637,12 @@ impl ShelfApp {
                 self.history_banner(ui, ctx, paused);
 
                 if shown.is_empty() {
-                    self.history_empty(ui, clips.is_empty(), &query, &settings.hotkey_history);
+                    self.history.empty_state(
+                        ui,
+                        clips.is_empty(),
+                        &query,
+                        &settings.hotkey_history,
+                    );
                     return;
                 }
 
@@ -718,87 +724,6 @@ impl ShelfApp {
                 }
             });
         }
-    }
-
-    /// The History search field (spec §4.5): a search icon, "Search history", the quiet "⌘F" while
-    /// it is empty and a ✕ that empties it while it has text. Returns whether the text changed.
-    fn history_search(&mut self, ui: &mut egui::Ui, width: f32) -> bool {
-        use crate::theme::{self as th, Step, Weight, tok};
-        let pal = th::pal(ui.ctx());
-        let id = history_search_id();
-        let key = th::sc("⌘", "F");
-        let caption = th::font_at(ui.ctx(), Step::Caption, Weight::Regular);
-        let mut cleared = false;
-        let inner = crate::widgets::field_frame(&pal, false).show(ui, |ui| {
-            ui.set_width(width - 16.0);
-            ui.set_height(tok::CONTROL_H);
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, pal.text_tertiary);
-                let trail = if self.history.search.is_empty() {
-                    ui.painter()
-                        .layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary)
-                        .size()
-                        .x
-                        + 8.0
-                } else {
-                    24.0 + 8.0
-                };
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.history.search)
-                        .id(id)
-                        .frame(egui::Frame::NONE)
-                        .min_size(vec2(0.0, tok::CONTROL_H))
-                        .align(egui::Align2::LEFT_CENTER)
-                        .hint_text(crate::i18n::t("Search history"))
-                        .desired_width((ui.available_width() - trail).max(40.0))
-                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
-                );
-                if self.history.search.is_empty() {
-                    ui.label(
-                        RichText::new(&key)
-                            .font(caption.clone())
-                            .color(pal.text_tertiary),
-                    );
-                } else {
-                    // The end of the field is for the field itself: ✕ empties it.
-                    let (rect, x) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                    let x = x
-                        .on_hover_text(crate::i18n::t("Clear search"))
-                        .named(crate::i18n::t("Clear search"))
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if x.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(tok::R_BADGE), pal.hover);
-                    }
-                    crate::icons::paint_at(
-                        ui.painter(),
-                        crate::icons::Icon::Close,
-                        rect.center(),
-                        14.0,
-                        pal.text_secondary,
-                    );
-                    th::focus_ring(ui.painter(), &x, rect, tok::R_BADGE);
-                    cleared = x.clicked();
-                }
-                r
-            })
-            .inner
-        });
-        let r = inner.inner;
-        th::paint_hint(ui.ctx(), inner.response.rect, &key);
-        if th::shows_focus(&r) {
-            th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
-        }
-        if self.history.focus_search {
-            r.request_focus();
-            self.history.focus_search = false;
-        }
-        if cleared {
-            self.history.search.clear();
-            r.request_focus();
-        }
-        r.changed() || cleared
     }
 
     /// At most one banner under the search field (spec §4.14), the most pressing first: the
@@ -909,62 +834,6 @@ impl ShelfApp {
         };
         if shown {
             ui.add_space(8.0);
-        }
-    }
-
-    /// The History list with nothing to show (spec §4.15, `01-08`, `01-09`): one centred
-    /// message with one action, and no detail panel.
-    fn history_empty(
-        &mut self,
-        ui: &mut egui::Ui,
-        nothing_copied: bool,
-        query: &str,
-        hotkey: &str,
-    ) {
-        use crate::i18n::{t, tf};
-        use crate::icons::Icon;
-        use crate::widgets::{Kind, button, empty_state};
-        ui.add_space(((ui.available_height() - 180.0) / 2.0).max(24.0));
-        if nothing_copied {
-            let helper = if hotkey.is_empty() {
-                t("Copy anything. Then open ClipCraft to get it back.")
-            } else {
-                // The shortcut itself is drawn as keycaps just below.
-                t("Copy anything. Then press this shortcut in any app to get it back:")
-            };
-            empty_state(ui, Icon::History, t("Nothing copied yet"), helper, |ui| {
-                if !hotkey.is_empty() {
-                    let keys = crate::views::hotkey_keys(hotkey);
-                    crate::widgets::chord(ui, &keys.iter().map(String::as_str).collect::<Vec<_>>());
-                }
-            });
-            return;
-        }
-        let kind = (self.history.filter != Filter::All).then(|| t(self.history.filter.label()));
-        let text = match (query.is_empty(), kind) {
-            (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
-            (false, None) => tf("Nothing matches “{}”", &[&query]),
-            (true, Some(k)) => tf("Nothing in {}", &[&k]),
-            (true, None) => t("Nothing here").to_string(),
-        };
-        let (mut clear, mut all) = (false, false);
-        empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
-            // One action: leave the filter, or else empty the search.
-            if self.history.filter != Filter::All {
-                all = button(ui, Kind::Secondary, "Show all").clicked();
-            } else if !query.is_empty() {
-                clear = button(ui, Kind::Secondary, "Clear search").clicked();
-            }
-        });
-        if clear {
-            self.history.search.clear();
-            self.history.focus_search = true;
-        }
-        if all {
-            self.history.filter = Filter::All;
-        }
-        if clear || all {
-            self.history.selected = None;
         }
     }
 
@@ -1186,14 +1055,6 @@ impl ShelfApp {
         self.delete_clip(ctx, id);
     }
 
-    /// Show or hide a hidden item's text in the preview.
-    /// (Masked again after `REVEAL_SECS`.)
-    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
-        if self.history.reveal.remove(&id).is_none() {
-            self.history.reveal.insert(id, ctx.input(|i| i.time));
-        }
-    }
-
     /// Make an item temporary (it deletes itself after the time in Settings), or keep it.
     pub(crate) fn toggle_temporary(&mut self, id: u64) {
         let mut s = self.store.lock_or_recover();
@@ -1236,7 +1097,7 @@ impl ShelfApp {
             })
         };
         if let Some((name, text)) = found {
-            self.open_secret_dialog(Some(id), &name, &text);
+            self.secrets.open_dialog(Some(id), &name, &text);
         }
     }
 
@@ -1359,6 +1220,147 @@ impl ShelfApp {
             }
         }
         s.touch();
+    }
+}
+
+impl HistoryState {
+    /// Show or hide a hidden item's text in the preview.
+    /// (Masked again after `REVEAL_SECS`.)
+    pub(crate) fn toggle_reveal(&mut self, ctx: &egui::Context, id: u64) {
+        if self.reveal.remove(&id).is_none() {
+            self.reveal.insert(id, ctx.input(|i| i.time));
+        }
+    }
+
+    /// The History search field (spec §4.5): a search icon, "Search history", the quiet "⌘F" while
+    /// it is empty and a ✕ that empties it while it has text. Returns whether the text changed.
+    fn search_box(&mut self, ui: &mut egui::Ui, width: f32) -> bool {
+        use crate::theme::{self as th, Step, Weight, tok};
+        let pal = th::pal(ui.ctx());
+        let id = history_search_id();
+        let key = th::sc("⌘", "F");
+        let caption = th::font_at(ui.ctx(), Step::Caption, Weight::Regular);
+        let mut cleared = false;
+        let inner = crate::widgets::field_frame(&pal, false).show(ui, |ui| {
+            ui.set_width(width - 16.0);
+            ui.set_height(tok::CONTROL_H);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, pal.text_tertiary);
+                let trail = if self.search.is_empty() {
+                    ui.painter()
+                        .layout_no_wrap(key.clone(), caption.clone(), pal.text_tertiary)
+                        .size()
+                        .x
+                        + 8.0
+                } else {
+                    24.0 + 8.0
+                };
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .min_size(vec2(0.0, tok::CONTROL_H))
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text(crate::i18n::t("Search history"))
+                        .desired_width((ui.available_width() - trail).max(40.0))
+                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
+                );
+                if self.search.is_empty() {
+                    ui.label(
+                        RichText::new(&key)
+                            .font(caption.clone())
+                            .color(pal.text_tertiary),
+                    );
+                } else {
+                    // The end of the field is for the field itself: ✕ empties it.
+                    let (rect, x) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                    let x = x
+                        .on_hover_text(crate::i18n::t("Clear search"))
+                        .named(crate::i18n::t("Clear search"))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if x.hovered() {
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(tok::R_BADGE), pal.hover);
+                    }
+                    crate::icons::paint_at(
+                        ui.painter(),
+                        crate::icons::Icon::Close,
+                        rect.center(),
+                        14.0,
+                        pal.text_secondary,
+                    );
+                    th::focus_ring(ui.painter(), &x, rect, tok::R_BADGE);
+                    cleared = x.clicked();
+                }
+                r
+            })
+            .inner
+        });
+        let r = inner.inner;
+        th::paint_hint(ui.ctx(), inner.response.rect, &key);
+        if th::shows_focus(&r) {
+            th::paint_focus_ring(ui.painter(), inner.response.rect, th::control_radius());
+        }
+        if self.focus_search {
+            r.request_focus();
+            self.focus_search = false;
+        }
+        if cleared {
+            self.search.clear();
+            r.request_focus();
+        }
+        r.changed() || cleared
+    }
+
+    /// The History list with nothing to show (spec §4.15, `01-08`, `01-09`): one centred
+    /// message with one action, and no detail panel.
+    fn empty_state(&mut self, ui: &mut egui::Ui, nothing_copied: bool, query: &str, hotkey: &str) {
+        use crate::i18n::{t, tf};
+        use crate::icons::Icon;
+        use crate::widgets::{Kind, button, empty_state};
+        ui.add_space(((ui.available_height() - 180.0) / 2.0).max(24.0));
+        if nothing_copied {
+            let helper = if hotkey.is_empty() {
+                t("Copy anything. Then open ClipCraft to get it back.")
+            } else {
+                // The shortcut itself is drawn as keycaps just below.
+                t("Copy anything. Then press this shortcut in any app to get it back:")
+            };
+            empty_state(ui, Icon::History, t("Nothing copied yet"), helper, |ui| {
+                if !hotkey.is_empty() {
+                    let keys = crate::views::hotkey_keys(hotkey);
+                    crate::widgets::chord(ui, &keys.iter().map(String::as_str).collect::<Vec<_>>());
+                }
+            });
+            return;
+        }
+        let kind = (self.filter != Filter::All).then(|| t(self.filter.label()));
+        let text = match (query.is_empty(), kind) {
+            (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
+            (false, None) => tf("Nothing matches “{}”", &[&query]),
+            (true, Some(k)) => tf("Nothing in {}", &[&k]),
+            (true, None) => t("Nothing here").to_string(),
+        };
+        let (mut clear, mut all) = (false, false);
+        empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
+            // One action: leave the filter, or else empty the search.
+            if self.filter != Filter::All {
+                all = button(ui, Kind::Secondary, "Show all").clicked();
+            } else if !query.is_empty() {
+                clear = button(ui, Kind::Secondary, "Clear search").clicked();
+            }
+        });
+        if clear {
+            self.search.clear();
+            self.focus_search = true;
+        }
+        if all {
+            self.filter = Filter::All;
+        }
+        if clear || all {
+            self.selected = None;
+        }
     }
 }
 

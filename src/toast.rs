@@ -39,6 +39,15 @@ impl Default for ToastState {
 }
 
 impl ToastState {
+    /// The clipboard couldn't be read or written (another app may be holding it).
+    pub(crate) fn clipboard_error(&mut self, ctx: &egui::Context) {
+        self.error(
+            ctx,
+            crate::i18n::t("Couldn't reach the clipboard. Try again in a moment."),
+            None,
+        );
+    }
+
     /// A success message ("Copied").
     pub(crate) fn success(&mut self, ctx: &egui::Context, msg: impl Into<String>) {
         self.show(ctx, ToastKind::Success, msg, None);
