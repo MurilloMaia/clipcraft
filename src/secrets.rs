@@ -185,12 +185,14 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, KeyOrigin
 }
 
 /// Try again to write a key that [`local_fingerprint_key`] couldn't (`KeyOrigin::Unsaved`).
-/// Ok(true): written, so fingerprints made with it may be saved now. Ok(false): left alone,
-/// since `fingerprint.key` now holds a key or can't be read (it is never written over then);
-/// the session keeps its key to itself. Err: the write failed again.
+/// Ok(true): on disk, so fingerprints made with it may be saved now (written now, or the file
+/// holds exactly this key already: an earlier save wrote it, and that save's result may be
+/// recorded after this one's). Ok(false): left alone, since `fingerprint.key` now holds another
+/// key or can't be read (it is never written over then); the session keeps its key to itself.
+/// Err: the write failed again.
 pub fn save_fingerprint_key(dir: &std::path::Path, key: &FpKey) -> std::io::Result<bool> {
     match std::fs::read(dir.join("fingerprint.key")) {
-        Ok(bytes) if parse_key(&bytes).is_some() => return Ok(false),
+        Ok(bytes) if parse_key(&bytes).is_some() => return Ok(parse_key(&bytes) == Some(*key)),
         // Read, but not a key: written over, as at start.
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -513,6 +515,46 @@ mod tests {
             "another key is there: left alone"
         );
         assert_eq!(super::local_fingerprint_key(Some(&dir)).0, key);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PR #142 review follow-up: a file that already holds exactly this key counts as written
+    /// (an earlier save wrote it), and is left as it is. Another key, or a file that can't be
+    /// read, is still never written over and doesn't count (#134, #141).
+    #[test]
+    fn a_key_file_that_already_holds_this_key_counts_as_written() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("fp-key-already-there-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fingerprint.key");
+        let key = [0x1234, 0xabcd];
+        assert!(super::save_fingerprint_key(&dir, &key).unwrap(), "written");
+        let written = std::fs::read(&path).unwrap();
+        assert!(
+            super::save_fingerprint_key(&dir, &key).unwrap(),
+            "the file holds this key: on disk"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        assert!(
+            !super::save_fingerprint_key(&dir, &[1, 2]).unwrap(),
+            "another key is there: left alone"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            // Skipped where the file reads anyway (running as root).
+            if std::fs::read(&path).is_err() {
+                assert!(
+                    !super::save_fingerprint_key(&dir, &key).unwrap(),
+                    "can't be read: left alone, even if it may hold this key"
+                );
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+                assert_eq!(std::fs::read(&path).unwrap(), written);
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

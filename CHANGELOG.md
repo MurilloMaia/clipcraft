@@ -34,6 +34,11 @@ the installers and attaches them to a draft release on GitHub for review.
   files are now synced to disk before they replace the old ones, so a power cut can't leave an
   empty file. Errors inside the app are now typed instead of plain text. Messages and file
   formats are unchanged.
+- **A fingerprint key saved late is no longer treated as this session's only.** When the key
+  couldn't be written at start and two saves wrote at nearly the same moment (quitting during
+  a save), ClipCraft could decide the key wasn't saved although the file held it, and keep the
+  fingerprints of that session unsaved. A file that already holds this exact key now counts as
+  written; a different or unreadable key file is still never written over. (PR #142 review)
 
 ## [0.6.1] - 2026-11-27
 

@@ -3954,6 +3954,43 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// PR #142 review follow-up: two saves both carry a key that couldn't be written at start
+    /// (`save_now` taking a snapshot while the save thread writes). The older one writes the
+    /// key; the newer one then finds it there, and its result is recorded first. The key is on
+    /// disk, so it counts as written: fingerprints made with it are saved from here on, not
+    /// kept for this session only.
+    #[test]
+    fn a_key_written_by_an_older_save_recorded_late_still_counts_as_written() {
+        let dir = test_dir("save-key-two-jobs");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
+        let key = s.fp_key.unwrap();
+        // The state a key that couldn't be written at start leaves (as in the test above,
+        // without needing a read-only folder, so it runs as root too).
+        std::fs::remove_file(dir.join("fingerprint.key")).unwrap();
+        s.unsaved_key = true;
+        s.fp_key_session_only = true;
+        let older = s.begin_save().unwrap();
+        let newer = s.begin_save().unwrap();
+        assert_eq!((older.key, newer.key), (Some(key), Some(key)));
+        let older = older.run();
+        let newer = newer.run();
+        assert!(!newer.superseded);
+        s.finish_save(newer).unwrap();
+        s.finish_save(older).unwrap();
+        assert_eq!(
+            crate::secrets::local_fingerprint_key(Some(&dir)),
+            (key, crate::secrets::KeyOrigin::Saved),
+            "the key is on disk"
+        );
+        assert!(!s.unsaved_key);
+        assert_eq!(s.lasting_fp_key(), Some(key), "not this session's only");
+        let id = s.add_secret("PIN", "1234").unwrap();
+        s.read_secret(id).unwrap();
+        assert!(s.secrets[0].has_fingerprint(), "saved with the key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A history.db that isn't there is made new, as on a first start, with no notice (#135).
     #[test]
     fn a_missing_history_db_is_made_new() {
