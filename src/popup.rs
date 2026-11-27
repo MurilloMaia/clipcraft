@@ -683,7 +683,7 @@ impl ShelfApp {
     /// hold delay, when the strip is on in Settings → Shortcuts. A click doesn't hide it, so its
     /// "All shortcuts…" can be pressed.
     fn popup_strip_wanted(&self, ctx: &egui::Context) -> bool {
-        if !th::hint_prefs(ctx).1 || self.dialog_open() || self.recording.is_some() {
+        if !th::hint_prefs(ctx).1 || self.dialog_open() || self.recorder.key.is_some() {
             return false;
         }
         if th::hints_forced() {

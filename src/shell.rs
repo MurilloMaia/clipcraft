@@ -1133,7 +1133,7 @@ impl ShelfApp {
             }
         }
         if fx.stop_recording {
-            self.recording = None;
+            self.recorder.key = None;
         }
         if fx.new_folder {
             self.new_folder();
@@ -1184,7 +1184,7 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             (!s.paused, s.settings.tab_icons)
         };
-        let keys = self.recording.is_none() && !self.dialog_open();
+        let keys = self.recorder.key.is_none() && !self.dialog_open();
         // The rail collapse animates the width (none with Reduce motion).
         let w = th::follow(
             ui.ctx(),
@@ -1309,7 +1309,7 @@ impl ShelfApp {
     /// is on in Settings → Shortcuts) or while the keyboard button is on. Never over a dialog or
     /// a recording box.
     pub(crate) fn shortcut_strip(&mut self, ctx: &egui::Context, content: Rect) {
-        if self.dialog_open() || self.recording.is_some() {
+        if self.dialog_open() || self.recorder.key.is_some() {
             let _ = set_strip_reserve(ctx, 0.0);
             th::set_hint_block(ctx, None);
             return;

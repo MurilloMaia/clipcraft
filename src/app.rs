@@ -13,7 +13,6 @@
 use crate::history_ui::history_search_id;
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
-use crate::shortcuts::RecKey;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui::{self, Key, Modifiers, TextureHandle, ViewportCommand};
@@ -149,8 +148,6 @@ pub struct ShelfApp {
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
     pub(crate) textures: HashMap<u64, TextureHandle>,
-    /// Which shortcut is waiting for keys to be pressed.
-    pub(crate) recording: Option<RecKey>,
     pub(crate) screenshot: Option<PathBuf>,
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
@@ -184,14 +181,6 @@ pub struct ShelfApp {
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
     /// The last deleted history item or snippet, while "Undo" is offered.
     pub(crate) undo: Option<crate::undo::Undo>,
-    /// A shortcut just captured for the box that is recording.
-    pub(crate) recorded: Option<String>,
-    /// Global shortcuts are switched off while a box is recording.
-    pub(crate) hotkeys_suspended: bool,
-    /// The box that is recording was drawn this frame.
-    pub(crate) rec_alive: bool,
-    /// The by-hand shortcut builder (▾ next to each shortcut box).
-    pub(crate) manual: crate::shortcuts::Manual,
     /// The minimum window size last sent (points), see `min_inner_size`.
     pub(crate) min_size_sent: Option<egui::Vec2>,
     /// "ClipCraft is still running", shown the first time the window is closed.
@@ -229,6 +218,8 @@ pub struct ShelfApp {
     pub(crate) popup: crate::popup::PopupState,
     /// Global shortcuts: what is registered, and presses not handled yet.
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
+    /// Recording a shortcut: which box is waiting for keys, and what it caught.
+    pub(crate) recorder: crate::shortcuts::RecorderState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -306,7 +297,6 @@ impl ShelfApp {
             clipboard: None,
             tab: Tab::History,
             textures: HashMap::new(),
-            recording: None,
             screenshot: screenshot.clone(),
             frames: 0,
             shot_requested: false,
@@ -330,10 +320,6 @@ impl ShelfApp {
             welcome: None,
             reset_dialog: None,
             undo: None,
-            recorded: None,
-            hotkeys_suspended: false,
-            rec_alive: false,
-            manual: crate::shortcuts::Manual::default(),
             min_size_sent: None,
             close_hint: false,
             updates: Default::default(),
@@ -354,6 +340,7 @@ impl ShelfApp {
             settings: Default::default(),
             popup: Default::default(),
             hotkeys: Default::default(),
+            recorder: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -541,7 +528,7 @@ impl ShelfApp {
 
     /// ⌘Z (Ctrl+Z) while "Undo" is offered, unless the person is editing text.
     pub(crate) fn undo_keys(&mut self, ctx: &egui::Context) {
-        if !self.undo_open(ctx) || self.recording.is_some() || self.dialog_open() {
+        if !self.undo_open(ctx) || self.recorder.key.is_some() || self.dialog_open() {
             return;
         }
         let (search_focused, search) = match (&self.popup.open, self.tab) {
@@ -1070,7 +1057,7 @@ impl ShelfApp {
     /// Keys for the lists outside History: none while a dialog is open or another text field is
     /// being edited; from the screen's search box the arrows and Enter still work (#34).
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
-        if self.recording.is_some()
+        if self.recorder.key.is_some()
             || self.confirm_clear
             || self.secrets.dialog.is_some()
             || self.settings.app_picker.is_some()
@@ -1093,7 +1080,7 @@ impl ShelfApp {
 
     /// Shortcuts that work on every screen of the window.
     fn global_keys(&mut self, ctx: &egui::Context) {
-        if self.recording.is_some() || self.dialog_open() {
+        if self.recorder.key.is_some() || self.dialog_open() {
             return;
         }
         let am = Modifiers::ALT | Modifiers::COMMAND;

@@ -95,8 +95,8 @@ impl ShelfApp {
     /// a banner, pasting blocked, and the Settings section.
     pub(crate) fn state_hooks(&mut self, ctx: &egui::Context) {
         if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
-            self.recording = Some(RecKey::Action(HotAction::Secrets));
-            self.rec_alive = true;
+            self.recorder.key = Some(RecKey::Action(HotAction::Secrets));
+            self.recorder.alive = true;
         }
         if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
             self.open_popup(ctx, crate::popup::PopupTab::History);

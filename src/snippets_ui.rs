@@ -402,7 +402,7 @@ impl ShelfApp {
         self.snippet_hooks(ctx, &folders);
         let pop_open = popover_open(ctx);
         // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colors on / off.
-        let (k_format, k_code) = if self.dialog_open() || self.recording.is_some() || pop_open {
+        let (k_format, k_code) = if self.dialog_open() || self.recorder.key.is_some() || pop_open {
             (false, false)
         } else {
             ctx.input_mut(|i| {
@@ -902,9 +902,9 @@ impl ShelfApp {
             Some("folder") => set_popover_open(ctx, true),
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
-                self.recording =
+                self.recorder.key =
                     Some(folder.map_or(RecKey::Action(HotAction::Snippets), RecKey::Folder));
-                self.rec_alive = true;
+                self.recorder.alive = true;
             }
             _ => {}
         }
@@ -1028,7 +1028,7 @@ impl ShelfApp {
         // first; egui keeps one such menu at a time, so the pop-over is not one of them.
         let nested_before = egui::Popup::is_any_open(&ctx);
         // The click (or Esc) that stops a recording doesn't close the pop-over too.
-        let recording_before = self.recording == Some(rec_key);
+        let recording_before = self.recorder.key == Some(rec_key);
         let asking_before = self.snippets.confirm_delete_folder.is_some();
         let pal = th::pal(&ctx);
         let popup_id = anchor.id.with("folder-popover");
@@ -1158,7 +1158,7 @@ impl ShelfApp {
                     }
                 }
             });
-        let recording = recording_before || self.recording == Some(rec_key);
+        let recording = recording_before || self.recorder.key == Some(rec_key);
         let rect = shown.as_ref().map(|r| r.response.rect);
         let (clicked, pointer) = ctx.input(|i| (i.pointer.any_click(), i.pointer.interact_pos()));
         let outside = clicked
@@ -1172,7 +1172,7 @@ impl ShelfApp {
             self.commit_folder_name(&ctx, esc);
             self.snippets.confirm_delete_folder = None;
             if recording {
-                self.recording = None;
+                self.recorder.key = None;
             }
         }
         set_popover_open(&ctx, !close);
@@ -2068,12 +2068,12 @@ mod tests {
         let id = folder(&app).id;
         open_popover(&ctx, &mut app, &mut t);
         // Start recording (as a click on the shortcut box does).
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         assert!(
-            app.hotkeys_suspended,
+            app.recorder.suspended,
             "global shortcuts are off while recording"
         );
         // A click far outside stops the recording but leaves the pop-over open.
@@ -2089,15 +2089,15 @@ mod tests {
             super::popover_open(&ctx),
             "the click that stops recording doesn't close the pop-over"
         );
-        assert_eq!(app.recording, None);
+        assert_eq!(app.recorder.key, None);
         // Esc while recording (the recorder takes it) leaves it open too.
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![key(egui::Key::Escape)], draw);
         assert!(super::popover_open(&ctx));
         // Not recording any more: the next click outside closes it, and the shortcuts resume.
-        app.recording = None;
+        app.recorder.key = None;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         t += 0.1;
@@ -2112,7 +2112,7 @@ mod tests {
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         assert!(
-            !app.hotkeys_suspended,
+            !app.recorder.suspended,
             "global shortcuts are back once the recorder is gone"
         );
     }
@@ -2126,8 +2126,8 @@ mod tests {
         let mut t = 1.0;
         let id = folder(&app).id;
         open_popover(&ctx, &mut app, &mut t);
-        app.recording = Some(RecKey::Folder(id));
-        app.rec_alive = true;
+        app.recorder.key = Some(RecKey::Folder(id));
+        app.recorder.alive = true;
         t += 0.1;
         frame(&ctx, &mut app, t, vec![], draw);
         super::set_popover_open(&ctx, false);
@@ -2135,8 +2135,8 @@ mod tests {
             t += 0.1;
             frame(&ctx, &mut app, t, vec![], draw);
         }
-        assert_eq!(app.recording, None);
-        assert!(!app.hotkeys_suspended);
+        assert_eq!(app.recorder.key, None);
+        assert!(!app.recorder.suspended);
     }
 
     /// Deleting a folder asks in place first (`02-07`): the first click only asks, Cancel keeps

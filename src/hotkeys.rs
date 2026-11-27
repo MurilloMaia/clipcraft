@@ -203,7 +203,7 @@ impl ShelfApp {
 
     pub(crate) fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {
         let ids: Vec<u32> = std::mem::take(&mut *self.hotkeys.pending.lock_or_recover());
-        if ids.is_empty() || self.recording.is_some() {
+        if ids.is_empty() || self.recorder.key.is_some() {
             return;
         }
         for id in ids {

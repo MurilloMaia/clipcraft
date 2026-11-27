@@ -24,6 +24,21 @@ use eframe::egui::{self, Key, Modifiers, RichText};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Recording a shortcut: which box is waiting for keys, and what it caught.
+#[derive(Default)]
+pub(crate) struct RecorderState {
+    /// Which shortcut is waiting for keys to be pressed.
+    pub(crate) key: Option<RecKey>,
+    /// A shortcut just captured for the box that is recording.
+    pub(crate) recorded: Option<String>,
+    /// The box that is recording was drawn this frame.
+    pub(crate) alive: bool,
+    /// Global shortcuts are switched off while a box is recording.
+    pub(crate) suspended: bool,
+    /// The by-hand shortcut builder (▾ next to each shortcut box).
+    pub(crate) manual: Manual,
+}
+
 /// Which shortcut box is waiting for keys.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum RecKey {
@@ -387,27 +402,27 @@ impl ShelfApp {
     pub(crate) fn capture_recording(&mut self, ctx: &egui::Context) {
         // The recording box wasn't drawn last frame (the screen changed): stop recording, so keys
         // are never swallowed with no box to receive them.
-        if self.recording.is_some() && !std::mem::take(&mut self.rec_alive) {
-            self.recording = None;
+        if self.recorder.key.is_some() && !std::mem::take(&mut self.recorder.alive) {
+            self.recorder.key = None;
         }
-        if self.recording.is_none() {
+        if self.recorder.key.is_none() {
             ACTIVE.store(false, Ordering::Relaxed);
             *SLOT.lock_or_recover() = None;
-            self.recorded = None;
-            if self.hotkeys_suspended {
-                self.hotkeys_suspended = false;
+            self.recorder.recorded = None;
+            if self.recorder.suspended {
+                self.recorder.suspended = false;
                 self.apply_hotkeys();
             }
             return;
         }
         ACTIVE.store(true, Ordering::Relaxed);
-        if !self.hotkeys_suspended {
-            self.hotkeys_suspended = true;
+        if !self.recorder.suspended {
+            self.recorder.suspended = true;
             self.suspend_hotkeys();
         }
         match poll(ctx) {
             Some(Captured::Cancel) => {
-                self.recording = None;
+                self.recorder.key = None;
                 ACTIVE.store(false, Ordering::Relaxed);
             }
             Some(Captured::Combo(text)) => {
@@ -416,7 +431,7 @@ impl ShelfApp {
                     println!("captured {text}");
                     std::process::exit(0);
                 }
-                self.recorded = Some(text);
+                self.recorder.recorded = Some(text);
             }
             None => {}
         }
@@ -436,7 +451,7 @@ impl ShelfApp {
         use crate::icons::Icon;
         use crate::theme::{self as th, Step, Weight, tok};
         use crate::widgets as w;
-        let recording = self.recording == Some(key);
+        let recording = self.recorder.key == Some(key);
         let mut changed = false;
         let pal = th::pal(ui.ctx());
         ui.horizontal(|ui| {
@@ -512,13 +527,13 @@ impl ShelfApp {
             );
             let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
             if r.clicked() {
-                self.recording = if recording { None } else { Some(key) };
-                self.rec_alive = true;
+                self.recorder.key = if recording { None } else { Some(key) };
+                self.recorder.alive = true;
             } else if recording {
-                self.rec_alive = true;
+                self.recorder.alive = true;
                 // Clicking anywhere else stops recording.
                 if r.clicked_elsewhere() {
-                    self.recording = None;
+                    self.recorder.key = None;
                 }
             }
             // "Type the shortcut": tick the modifiers and choose the key (07-10).
@@ -528,17 +543,21 @@ impl ShelfApp {
                     .ctx()
                     .data_mut(|d| d.remove_temp::<bool>(type_shortcut_hook_id()))
                     .is_some();
-            if let Some(text) =
-                type_shortcut_popover(ui, &button, type_shortcut_id(key), &mut self.manual, hook)
-            {
+            if let Some(text) = type_shortcut_popover(
+                ui,
+                &button,
+                type_shortcut_id(key),
+                &mut self.recorder.manual,
+                hook,
+            ) {
                 *value = text;
-                self.recording = None;
+                self.recorder.key = None;
                 changed = true;
             }
             if !value.is_empty() {
                 if w::ghost_icon_button(ui, Icon::Close, "Remove this shortcut").clicked() {
                     value.clear();
-                    self.recording = None;
+                    self.recorder.key = None;
                     changed = true;
                 }
             } else {
@@ -549,9 +568,9 @@ impl ShelfApp {
             }
         });
         if recording {
-            if let Some(text) = self.recorded.take() {
+            if let Some(text) = self.recorder.recorded.take() {
                 *value = text;
-                self.recording = None;
+                self.recorder.key = None;
                 changed = true;
             }
             let pal = th::pal(ui.ctx());

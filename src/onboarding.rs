@@ -276,7 +276,7 @@ impl ShelfApp {
         let pages = WelcomePage::all(mac);
         let modal_id = egui::Id::unique("welcome");
         // Enter and Esc belong to the shortcut box while it is recording.
-        let keys_free = self.recording.is_none();
+        let keys_free = self.recorder.key.is_none();
         th::dialog(ctx, modal_id).show(ctx, |ui| {
             // A 480 × 400 sheet (padding 20): the page, then the footer.
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
@@ -312,7 +312,7 @@ impl ShelfApp {
             }
         });
         if done {
-            self.recording = None;
+            self.recorder.key = None;
             let imported = {
                 let mut s = self.store.lock_or_recover();
                 let imported = wl.apply_choice(&mut s.settings);
