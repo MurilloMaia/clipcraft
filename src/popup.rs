@@ -536,7 +536,7 @@ impl ShelfApp {
             return Vec::new();
         };
         let q = pp.search.trim().to_string();
-        let query = self.search_cache.get(&q, self.search_mode);
+        let query = self.queries.cache.get(&q, self.queries.mode);
         let s = self.store.lock_or_recover();
         match pp.tab {
             PopupTab::History => {
@@ -1417,7 +1417,8 @@ impl ShelfApp {
         let left = left.max(tile_rect.right() + 8.0);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
         let q = self
-            .search_cache
+            .queries
+            .cache
             .get(if hidden { "" } else { query }, st.search_mode);
         let job = highlighted(
             &title,

@@ -6,6 +6,17 @@ use crate::platform;
 use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_secs};
 use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
+use std::collections::HashMap;
+
+/// Pictures handed to egui: history and snippet pictures, and app icons.
+#[derive(Default)]
+pub(crate) struct Media {
+    /// Pictures of history items and snippets by id, made smaller for the screen.
+    pub(crate) textures: HashMap<u64, egui::TextureHandle>,
+    /// App icons by path (None = this system gave none), and how many may still load this frame.
+    pub(crate) app_icons: HashMap<String, Option<egui::TextureHandle>>,
+    pub(crate) icon_budget: usize,
+}
 
 /// The dialogs drawn over the whole window, while open.
 #[derive(Default)]

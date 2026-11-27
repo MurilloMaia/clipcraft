@@ -16,7 +16,6 @@ use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui::{self, Key, Modifiers, TextureHandle, ViewportCommand};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -147,20 +146,12 @@ pub struct ShelfApp {
     pub(crate) store: Arc<Mutex<Store>>,
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
-    pub(crate) textures: HashMap<u64, TextureHandle>,
     pub(crate) screenshot: Option<PathBuf>,
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
     pub(crate) asked_permission: bool,
     pub(crate) paste_blocked: bool,
-    /// App icons by path (None = this system gave none), and how many may still load this frame.
-    pub(crate) app_icons: HashMap<String, Option<TextureHandle>>,
-    pub(crate) icon_budget: usize,
-    /// Search mode from Settings, copied here each frame (so searching never waits on a lock).
-    pub(crate) search_mode: store::SearchMode,
-    /// The searches compiled for the search texts in use, by (mode, text) (#131).
-    pub(crate) search_cache: crate::search::QueryCache,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
@@ -189,6 +180,10 @@ pub struct ShelfApp {
     pub(crate) window: crate::window::WindowState,
     /// The shell around the screens: the sidebar's form, the shortcut strip, and where the screen drawn this frame put its list.
     pub(crate) shell: crate::shell::ShellState,
+    /// Pictures handed to egui: history and snippet pictures, and app icons.
+    pub(crate) media: crate::views::Media,
+    /// The searches in use: the mode from Settings, and each search text compiled once.
+    pub(crate) queries: crate::search::Queries,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -265,17 +260,12 @@ impl ShelfApp {
             store: store.clone(),
             clipboard: None,
             tab: Tab::History,
-            textures: HashMap::new(),
             screenshot: screenshot.clone(),
             frames: 0,
             shot_requested: false,
             last_save: 0.0,
             asked_permission: false,
             paste_blocked: false,
-            app_icons: HashMap::new(),
-            icon_budget: 0,
-            search_mode: store::SearchMode::Mixed,
-            search_cache: crate::search::QueryCache::default(),
             updates: Default::default(),
             gallery: screenshot.is_some()
                 && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
@@ -293,6 +283,8 @@ impl ShelfApp {
             dialogs: Default::default(),
             window: Default::default(),
             shell: Default::default(),
+            media: Default::default(),
+            queries: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -776,14 +768,14 @@ impl ShelfApp {
         if path.is_empty() {
             return None;
         }
-        if let Some(t) = self.app_icons.get(path) {
+        if let Some(t) = self.media.app_icons.get(path) {
             return t.clone();
         }
-        if self.icon_budget == 0 {
+        if self.media.icon_budget == 0 {
             ctx.request_repaint();
             return None;
         }
-        self.icon_budget -= 1;
+        self.media.icon_budget -= 1;
         let tex = crate::platform::app_icon_rgba(path).map(|(w, h, rgba)| {
             let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
             ctx.load_texture(
@@ -792,12 +784,12 @@ impl ShelfApp {
                 egui::TextureOptions::LINEAR,
             )
         });
-        self.app_icons.insert(path.to_string(), tex.clone());
+        self.media.app_icons.insert(path.to_string(), tex.clone());
         tex
     }
 
     pub(crate) fn texture_for(&mut self, ctx: &egui::Context, id: u64) -> Option<TextureHandle> {
-        if let Some(t) = self.textures.get(&id) {
+        if let Some(t) = self.media.textures.get(&id) {
             return Some(t.clone());
         }
         let img = self.store.lock_or_recover().image(id)?;
@@ -815,7 +807,7 @@ impl ShelfApp {
             buf.as_raw(),
         );
         let tex = ctx.load_texture(format!("clip-{id}"), color, egui::TextureOptions::LINEAR);
-        self.textures.insert(id, tex.clone());
+        self.media.textures.insert(id, tex.clone());
         Some(tex)
     }
 
@@ -928,7 +920,7 @@ impl eframe::App for ShelfApp {
                 st.ui_scale,
             )
         };
-        self.search_mode = mode;
+        self.queries.mode = mode;
         if !crate::hooks::is_set("CLIPCRAFT_LANG") {
             crate::i18n::set_language(self.store.lock_or_recover().settings.language);
         }
@@ -955,7 +947,7 @@ impl eframe::App for ShelfApp {
             self.send_min_size(&ctx, scale);
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
-        self.icon_budget = 6;
+        self.media.icon_budget = 6;
         crate::theme::set_dialog_open(&ctx, self.dialog_open());
         crate::theme::track_hold(&ctx);
         self.capture_recording(&ctx);
