@@ -15,7 +15,7 @@ use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
-use eframe::egui::{self, Key, Modifiers, TextureHandle, ViewportCommand};
+use eframe::egui::{self, Key, Modifiers, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -410,7 +410,7 @@ impl ShelfApp {
             let hotkey = d.has_hotkey();
             self.offer_undo(ctx, crate::undo::Deleted::Snippet(d));
             if hotkey {
-                self.apply_hotkeys();
+                self.hotkeys.apply(&self.store);
             }
         }
     }
@@ -467,7 +467,7 @@ impl ShelfApp {
                     }
                     self.shell.scroll_to_sel = true;
                     if hotkey {
-                        self.apply_hotkeys();
+                        self.hotkeys.apply(&self.store);
                     }
                 }
                 ok
@@ -774,54 +774,6 @@ impl ShelfApp {
             self.toasts
                 .success(ctx, crate::i18n::t("Copied to clipboard"));
         }
-    }
-
-    /// An app's icon (loaded a few per frame so long lists stay smooth).
-    pub(crate) fn app_icon(&mut self, ctx: &egui::Context, path: &str) -> Option<TextureHandle> {
-        if path.is_empty() {
-            return None;
-        }
-        if let Some(t) = self.media.app_icons.get(path) {
-            return t.clone();
-        }
-        if self.media.icon_budget == 0 {
-            ctx.request_repaint();
-            return None;
-        }
-        self.media.icon_budget -= 1;
-        let tex = crate::platform::app_icon_rgba(path).map(|(w, h, rgba)| {
-            let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
-            ctx.load_texture(
-                format!("app-icon-{path}"),
-                img,
-                egui::TextureOptions::LINEAR,
-            )
-        });
-        self.media.app_icons.insert(path.to_string(), tex.clone());
-        tex
-    }
-
-    pub(crate) fn texture_for(&mut self, ctx: &egui::Context, id: u64) -> Option<TextureHandle> {
-        if let Some(t) = self.media.textures.get(&id) {
-            return Some(t.clone());
-        }
-        let img = self.store.lock_or_recover().image(id)?;
-        let (w, h, rgba) = (img.0, img.1, &img.2);
-        let buf = image::RgbaImage::from_raw(w as u32, h as u32, rgba.clone())?;
-        let max = 640;
-        let buf = if w > max || h > max {
-            let scale = max as f32 / (w.max(h) as f32);
-            image::imageops::thumbnail(&buf, (w as f32 * scale) as u32, (h as f32 * scale) as u32)
-        } else {
-            buf
-        };
-        let color = egui::ColorImage::from_rgba_unmultiplied(
-            [buf.width() as usize, buf.height() as usize],
-            buf.as_raw(),
-        );
-        let tex = ctx.load_texture(format!("clip-{id}"), color, egui::TextureOptions::LINEAR);
-        self.media.textures.insert(id, tex.clone());
-        Some(tex)
     }
 
     /// The newer version to point at (this session's check, or the one remembered in settings).

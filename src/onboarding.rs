@@ -383,7 +383,7 @@ impl ShelfApp {
                         s.settings.hotkey_history = value;
                         s.touch();
                     }
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                 }
             }
             // Same as Settings → Shortcuts: a shortcut that is taken or that the system refused
@@ -476,7 +476,7 @@ impl ShelfApp {
                 Ok(folders) => {
                     let r =
                         importer::merge_folders(&mut self.store.lock_or_recover(), folders, None);
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                     wl.message = Some(Ok(importer::imported_message(r, None)));
                 }
                 Err(e) => wl.message = Some(Err(e)),
@@ -714,7 +714,7 @@ impl ShelfApp {
         i18n::set_language(Language::System);
         self.window.applied_theme = None;
         self.window.applied_look = None;
-        self.apply_hotkeys();
+        self.hotkeys.apply(&self.store);
         self.settings.section = crate::settings_ui::Section::General;
         self.toasts.success(ctx, t("Factory settings restored"));
         if level == ResetLevel::Everything {

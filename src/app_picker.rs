@@ -362,7 +362,7 @@ impl ShelfApp {
                         for a in recent {
                             let k = key(a);
                             let already = is_excluded(a);
-                            let icon = self.app_icon(ui.ctx(), &a.path);
+                            let icon = self.media.app_icon(ui.ctx(), &a.path);
                             if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already)
                                 .clicked()
                                 && !already
@@ -401,7 +401,7 @@ impl ShelfApp {
                             for a in list {
                                 let k = key(a);
                                 let already = is_excluded(a);
-                                let icon = self.app_icon(ui.ctx(), &a.path);
+                                let icon = self.media.app_icon(ui.ctx(), &a.path);
                                 if Self::picker_row(ui, a, icon, pk.chosen.contains(&k), already)
                                     .clicked()
                                     && !already

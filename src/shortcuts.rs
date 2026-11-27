@@ -411,14 +411,14 @@ impl ShelfApp {
             self.recorder.recorded = None;
             if self.recorder.suspended {
                 self.recorder.suspended = false;
-                self.apply_hotkeys();
+                self.hotkeys.apply(&self.store);
             }
             return;
         }
         ACTIVE.store(true, Ordering::Relaxed);
         if !self.recorder.suspended {
             self.recorder.suspended = true;
-            self.suspend_hotkeys();
+            self.hotkeys.suspend();
         }
         match poll(ctx) {
             Some(Captured::Cancel) => {

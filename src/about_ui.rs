@@ -580,7 +580,7 @@ impl ShelfApp {
                 );
             }
         }
-        let active = self.hotkey_count();
+        let active = self.hotkeys.count();
         match &self.hotkeys.error {
             Some(e) => {
                 status(

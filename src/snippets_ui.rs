@@ -821,7 +821,7 @@ impl ShelfApp {
             self.snippets.sel_snippet = next;
         }
         if hotkeys_changed {
-            self.apply_hotkeys();
+            self.hotkeys.apply(&self.store);
         }
         if let Some(id) = detect_lang {
             let guess = self
@@ -946,7 +946,7 @@ impl ShelfApp {
                 );
                 // The shortcuts that came with the file work at once (none of them is taken).
                 if r.snippets > 0 || r.new_folders > 0 {
-                    self.apply_hotkeys();
+                    self.hotkeys.apply(&self.store);
                 }
                 (
                     ToastKind::Success,
@@ -1421,7 +1421,7 @@ impl ShelfApp {
                 }
                 match sn.image {
                     Some((pw, ph)) => {
-                        if let Some(tex) = self.texture_for(ctx, sn.id) {
+                        if let Some(tex) = self.media.texture(ctx, &self.store, sn.id) {
                             let sz = tex.size_vec2();
                             let s = (ui.available_width() / sz.x).min(1.0);
                             ui.image((tex.id(), sz * s));
@@ -1598,7 +1598,7 @@ impl ShelfApp {
         let p = ui.painter_at(rect);
         // A picture snippet shows the picture in its tile.
         if sn.image.is_some()
-            && let Some(tex) = self.texture_for(ctx, sn.id)
+            && let Some(tex) = self.media.texture(ctx, &self.store, sn.id)
         {
             let sz = tex.size_vec2();
             let s = (tile.width() / sz.x).max(tile.height() / sz.y);

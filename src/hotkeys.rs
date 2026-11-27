@@ -3,7 +3,7 @@
 
 use crate::app::{How, Pick, ShelfApp, Tab};
 use crate::platform;
-use crate::store;
+use crate::store::{self, Store};
 use crate::sync::LockExt;
 use eframe::egui;
 use global_hotkey::hotkey::HotKey;
@@ -28,6 +28,92 @@ impl Default for HotkeysState {
             global: None,
             error: None,
             pending: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
+
+impl HotkeysState {
+    /// Register every shortcut from Settings (and drop the old ones).
+    pub(crate) fn apply(&mut self, store: &Mutex<Store>) {
+        let Some(hk) = &mut self.global else {
+            return;
+        };
+        for (h, _) in hk.registered.drain(..) {
+            let _ = hk.manager.unregister(h);
+        }
+        // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
+        let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
+        {
+            let s = store.lock_or_recover();
+            let mut st = s.settings.clone();
+            for action in HotAction::ALL {
+                wanted.push((
+                    crate::i18n::t(action.label()).to_string(),
+                    action.setting(&mut st).trim().to_string(),
+                    HotTarget::Action(action),
+                ));
+            }
+            for f in &s.folders {
+                wanted.push((
+                    f.name.clone(),
+                    f.hotkey.trim().to_string(),
+                    HotTarget::Folder(f.id),
+                ));
+                for sn in &f.snippets {
+                    wanted.push((
+                        sn.title.clone(),
+                        sn.hotkey.trim().to_string(),
+                        HotTarget::Snippet(sn.id),
+                    ));
+                }
+            }
+        }
+        let mut errors = Vec::new();
+        let mut used: Vec<u32> = Vec::new();
+        for (label, text, target) in wanted {
+            if text.is_empty() {
+                continue;
+            }
+            match HotKey::from_str(&text) {
+                Ok(h) if used.contains(&h.id()) => {
+                    errors.push(crate::i18n::tf(
+                        "{}: {} is already used by another shortcut",
+                        &[&label, &platform::pretty_hotkey(&text)],
+                    ));
+                }
+                Ok(h) => match hk.manager.register(h) {
+                    Ok(()) => {
+                        used.push(h.id());
+                        hk.registered.push((h, target));
+                    }
+                    Err(e) => {
+                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
+                    }
+                },
+                Err(e) => errors.push(format!("{label}: {e}")),
+            }
+        }
+        self.error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("\n"))
+        };
+    }
+
+    /// How many global shortcuts are registered right now.
+    pub(crate) fn count(&self) -> usize {
+        self.global
+            .as_ref()
+            .map(|h| h.registered.len())
+            .unwrap_or(0)
+    }
+
+    /// Switch every global shortcut off (while a box records one).
+    pub(crate) fn suspend(&mut self) {
+        if let Some(hk) = &mut self.global {
+            for (h, _) in hk.registered.drain(..) {
+                let _ = hk.manager.unregister(h);
+            }
         }
     }
 }
@@ -97,7 +183,7 @@ impl ShelfApp {
                     manager,
                     registered: Vec::new(),
                 });
-                self.apply_hotkeys();
+                self.hotkeys.apply(&self.store);
             }
             Err(e) => {
                 self.hotkeys.error = Some(crate::i18n::tf(
@@ -114,91 +200,6 @@ impl ShelfApp {
                 ctx2.request_repaint();
             }
         }));
-    }
-
-    /// Register every shortcut from Settings (and drop the old ones).
-    pub(crate) fn apply_hotkeys(&mut self) {
-        let Some(hk) = &mut self.hotkeys.global else {
-            return;
-        };
-        for (h, _) in hk.registered.drain(..) {
-            let _ = hk.manager.unregister(h);
-        }
-        // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
-        let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
-        {
-            let s = self.store.lock_or_recover();
-            let mut st = s.settings.clone();
-            for action in HotAction::ALL {
-                wanted.push((
-                    crate::i18n::t(action.label()).to_string(),
-                    action.setting(&mut st).trim().to_string(),
-                    HotTarget::Action(action),
-                ));
-            }
-            for f in &s.folders {
-                wanted.push((
-                    f.name.clone(),
-                    f.hotkey.trim().to_string(),
-                    HotTarget::Folder(f.id),
-                ));
-                for sn in &f.snippets {
-                    wanted.push((
-                        sn.title.clone(),
-                        sn.hotkey.trim().to_string(),
-                        HotTarget::Snippet(sn.id),
-                    ));
-                }
-            }
-        }
-        let mut errors = Vec::new();
-        let mut used: Vec<u32> = Vec::new();
-        for (label, text, target) in wanted {
-            if text.is_empty() {
-                continue;
-            }
-            match HotKey::from_str(&text) {
-                Ok(h) if used.contains(&h.id()) => {
-                    errors.push(crate::i18n::tf(
-                        "{}: {} is already used by another shortcut",
-                        &[&label, &platform::pretty_hotkey(&text)],
-                    ));
-                }
-                Ok(h) => match hk.manager.register(h) {
-                    Ok(()) => {
-                        used.push(h.id());
-                        hk.registered.push((h, target));
-                    }
-                    Err(e) => {
-                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
-                    }
-                },
-                Err(e) => errors.push(format!("{label}: {e}")),
-            }
-        }
-        self.hotkeys.error = if errors.is_empty() {
-            None
-        } else {
-            Some(errors.join("\n"))
-        };
-    }
-
-    /// How many global shortcuts are registered right now.
-    pub(crate) fn hotkey_count(&self) -> usize {
-        self.hotkeys
-            .global
-            .as_ref()
-            .map(|h| h.registered.len())
-            .unwrap_or(0)
-    }
-
-    /// Switch every global shortcut off (while a box records one).
-    pub(crate) fn suspend_hotkeys(&mut self) {
-        if let Some(hk) = &mut self.hotkeys.global {
-            for (h, _) in hk.registered.drain(..) {
-                let _ = hk.manager.unregister(h);
-            }
-        }
     }
 
     pub(crate) fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {

@@ -516,7 +516,7 @@ impl ShelfApp {
         let revealed = self.history.reveal.contains_key(&c.id);
         let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
         let texture = if c.is_image() {
-            self.texture_for(ctx, c.id)
+            self.media.texture(ctx, &self.store, c.id)
         } else {
             None
         };

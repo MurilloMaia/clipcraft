@@ -7,6 +7,7 @@ use crate::store::{self, Clip, ClipData, Store, ThemeChoice, hash_image, now_sec
 use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Pictures handed to egui: history and snippet pictures, and app icons.
 #[derive(Default)]
@@ -16,6 +17,65 @@ pub(crate) struct Media {
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<egui::TextureHandle>>,
     pub(crate) icon_budget: usize,
+}
+
+impl Media {
+    /// An app's icon (loaded a few per frame so long lists stay smooth).
+    pub(crate) fn app_icon(
+        &mut self,
+        ctx: &egui::Context,
+        path: &str,
+    ) -> Option<egui::TextureHandle> {
+        if path.is_empty() {
+            return None;
+        }
+        if let Some(t) = self.app_icons.get(path) {
+            return t.clone();
+        }
+        if self.icon_budget == 0 {
+            ctx.request_repaint();
+            return None;
+        }
+        self.icon_budget -= 1;
+        let tex = crate::platform::app_icon_rgba(path).map(|(w, h, rgba)| {
+            let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+            ctx.load_texture(
+                format!("app-icon-{path}"),
+                img,
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        self.app_icons.insert(path.to_string(), tex.clone());
+        tex
+    }
+
+    pub(crate) fn texture(
+        &mut self,
+        ctx: &egui::Context,
+        store: &Mutex<Store>,
+        id: u64,
+    ) -> Option<egui::TextureHandle> {
+        if let Some(t) = self.textures.get(&id) {
+            return Some(t.clone());
+        }
+        let img = store.lock_or_recover().image(id)?;
+        let (w, h, rgba) = (img.0, img.1, &img.2);
+        let buf = image::RgbaImage::from_raw(w as u32, h as u32, rgba.clone())?;
+        let max = 640;
+        let buf = if w > max || h > max {
+            let scale = max as f32 / (w.max(h) as f32);
+            image::imageops::thumbnail(&buf, (w as f32 * scale) as u32, (h as f32 * scale) as u32)
+        } else {
+            buf
+        };
+        let color = egui::ColorImage::from_rgba_unmultiplied(
+            [buf.width() as usize, buf.height() as usize],
+            buf.as_raw(),
+        );
+        let tex = ctx.load_texture(format!("clip-{id}"), color, egui::TextureOptions::LINEAR);
+        self.textures.insert(id, tex.clone());
+        Some(tex)
+    }
 }
 
 /// The dialogs drawn over the whole window, while open.

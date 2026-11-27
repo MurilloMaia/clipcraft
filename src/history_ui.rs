@@ -1040,7 +1040,7 @@ impl ShelfApp {
         let painter = ui.painter_at(rect);
         let tile_rect = crate::widgets::row_tile_rect(rect);
         if c.is_image() {
-            if let Some(tex) = self.texture_for(ctx, c.id) {
+            if let Some(tex) = self.media.texture(ctx, &self.store, c.id) {
                 crate::detail::paint_tile(&painter, tile_rect, &Tile::Picture(&tex));
             }
         } else if let Tile::Swatch(col) = tile {

@@ -1270,10 +1270,12 @@ impl ShelfApp {
                     let title = crate::views::list_title(c, st, revealed, &self.secrets.names);
                     let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
                     let tile = match &c.data {
-                        ClipData::Image { .. } => match self.texture_for(ctx, c.id) {
-                            Some(tex) => TileFill::Picture(tex),
-                            None => TileFill::Icon(Icon::Image, TileKind::Neutral),
-                        },
+                        ClipData::Image { .. } => {
+                            match self.media.texture(ctx, &self.store, c.id) {
+                                Some(tex) => TileFill::Picture(tex),
+                                None => TileFill::Icon(Icon::Image, TileKind::Neutral),
+                            }
+                        }
                         ClipData::Secret { .. } => TileFill::Icon(Icon::Lock, TileKind::Secret),
                         ClipData::Text(_) => match crate::detail::text_tile(c) {
                             Tile::Swatch(col) if st.popup_color_swatch => TileFill::Swatch(col),
@@ -1317,7 +1319,7 @@ impl ShelfApp {
                     } else {
                         Icon::Snippet
                     };
-                    let tile = match (*image, self.texture_for(ctx, *id)) {
+                    let tile = match (*image, self.media.texture(ctx, &self.store, *id)) {
                         (true, Some(tex)) => TileFill::Picture(tex),
                         (true, None) => TileFill::Icon(Icon::Image, TileKind::Neutral),
                         _ => TileFill::Icon(icon, TileKind::Neutral),
@@ -1390,7 +1392,10 @@ impl ShelfApp {
         if let Entry::Clip(c) = e
             && st.popup_app_icons
             && c.secret_id().is_none()
-            && let Some(tex) = c.source.as_ref().and_then(|a| self.app_icon(ctx, &a.path))
+            && let Some(tex) = c
+                .source
+                .as_ref()
+                .and_then(|a| self.media.app_icon(ctx, &a.path))
         {
             let r =
                 Rect::from_center_size(tile_rect.right_bottom() - vec2(3.0, 3.0), vec2(12.0, 12.0));
@@ -1571,7 +1576,7 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         ui.spacing_mut().item_spacing.y = 12.0;
         let texture = if image {
-            self.texture_for(ctx, id)
+            self.media.texture(ctx, &self.store, id)
         } else {
             None
         };

@@ -1735,7 +1735,7 @@ impl ShelfApp {
                                         s.touch();
                                     }
                                     if hotkeys_changed {
-                                        self.apply_hotkeys();
+                                        self.hotkeys.apply(&self.store);
                                     }
                                 }
                             });
@@ -2032,7 +2032,7 @@ impl ShelfApp {
                     for (i, a) in st.excluded_apps.iter().enumerate() {
                         // Icon and name only (the id shows on hover).
                         let on = self.settings.exclude_sel == Some(i);
-                        let icon = self.app_icon(ui.ctx(), &a.path);
+                        let icon = self.media.app_icon(ui.ctx(), &a.path);
                         if Self::picker_row(ui, a, icon, on, false).clicked() {
                             self.settings.exclude_sel = Some(i);
                         }
