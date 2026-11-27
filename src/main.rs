@@ -2,8 +2,8 @@
 //!
 //! `main` reads the command line and starts [`app::ShelfApp`]:
 //! * `--screenshot <file.png>` draws the window with sample data (never the person's own),
-//!   saves one picture after a few frames and quits. The `CLIPCRAFT_*` variables read in
-//!   `app.rs` choose what the picture shows.
+//!   saves one picture after a few frames and quits. The `CLIPCRAFT_*` variables (read through
+//!   [`hooks`], and only in such a run) choose what the picture shows.
 //! * `--hidden` starts with the window hidden (used by "Open at login").
 //!
 //! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
@@ -20,6 +20,7 @@ mod code;
 mod db;
 mod detail;
 mod fonts;
+mod hooks;
 mod i18n;
 mod i18n_pt;
 mod icons;
@@ -58,11 +59,11 @@ fn main() -> eframe::Result {
         .and_then(|i| args.get(i + 1))
         .map(PathBuf::from);
     let start_hidden = args.iter().any(|a| a == "--hidden");
+    // The CLIPCRAFT_* review hooks are read only in a --screenshot run (#129).
+    hooks::enable(screenshot.is_some());
 
-    // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH, screenshot only).
-    let size = screenshot
-        .as_ref()
-        .and_then(|_| std::env::var("CLIPCRAFT_SIZE").ok())
+    // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH).
+    let size = hooks::var("CLIPCRAFT_SIZE")
         .and_then(|v| app::parse_size(&v))
         .unwrap_or([900.0, 600.0]);
     let mut viewport = egui::ViewportBuilder::default()
@@ -72,8 +73,8 @@ fn main() -> eframe::Result {
         .with_icon(std::sync::Arc::new(views::window_icon()));
 
     let mut options = eframe::NativeOptions::default();
-    // (The shortcut-capture self-test also opens without taking focus.)
-    if screenshot.is_some() || std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+    // (The shortcut-capture self-test, CLIPCRAFT_TEST_RECORD, is a --screenshot run too.)
+    if screenshot.is_some() {
         // Never steal focus from the person while a check takes a picture.
         viewport = viewport.with_active(false);
         #[cfg(target_os = "windows")]

@@ -295,7 +295,7 @@ pub fn install(ctx: &egui::Context) {
             };
             let captured = mac_capture(ev.keyCode(), m);
             // Test hook: CLIPCRAFT_TEST_RECORD prints what the system monitor caught and quits.
-            if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+            if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
                 println!(
                     "monitor caught key code {} with {:?} -> {:?}",
                     ev.keyCode(),
@@ -311,7 +311,7 @@ pub fn install(ctx: &egui::Context) {
             // Swallow the key: nothing else in the app should react to it.
             std::ptr::null_mut()
         });
-        if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+        if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
             ACTIVE.store(true, Ordering::Relaxed);
         }
         // The monitor stays for the life of the app.
@@ -402,7 +402,7 @@ impl ShelfApp {
             }
             Some(Captured::Combo(text)) => {
                 // Test hook: CLIPCRAFT_TEST_RECORD prints what was captured and quits.
-                if std::env::var_os("CLIPCRAFT_TEST_RECORD").is_some() {
+                if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
                     println!("captured {text}");
                     std::process::exit(0);
                 }

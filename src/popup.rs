@@ -353,7 +353,7 @@ impl ShelfApp {
                 s.settings.popup_last_pos,
             )
         };
-        let size = popup_size(preview && std::env::var_os("CLIPCRAFT_POPUP_DESC").is_none());
+        let size = popup_size(preview && !crate::hooks::is_set("CLIPCRAFT_POPUP_DESC"));
         let folder = self.popup_folder.take();
         self.popup = Some(Popup {
             tab,
@@ -408,9 +408,9 @@ impl ShelfApp {
     /// The check pictures' hooks (spec §8.2): CLIPCRAFT_POPUP_DESC starts on the first snippet
     /// with a description, CLIPCRAFT_SELECT_CODE on the first item shown as code,
     /// CLIPCRAFT_SELECT=text|image|temp|secret|color|link on the first item of that kind, and
-    /// CLIPCRAFT_SEARCH types into the search field (screenshot runs only, but POPUP_DESC).
+    /// CLIPCRAFT_SEARCH types into the search field (screenshot runs only, like every hook).
     fn popup_check_picture_hooks(&mut self) {
-        if std::env::var_os("CLIPCRAFT_POPUP_DESC").is_some() {
+        if crate::hooks::is_set("CLIPCRAFT_POPUP_DESC") {
             if let Some(p) = self.popup.as_mut() {
                 p.tab = PopupTab::Snippets;
                 p.preview = false;
@@ -425,12 +425,12 @@ impl ShelfApp {
         if self.screenshot.is_none() {
             return;
         }
-        if let (Ok(q), Some(p)) = (std::env::var("CLIPCRAFT_SEARCH"), self.popup.as_mut()) {
+        if let (Some(q), Some(p)) = (crate::hooks::var("CLIPCRAFT_SEARCH"), self.popup.as_mut()) {
             p.search = q;
         }
         // CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>: Settings → Pop-up → Pictures in
         // the list.
-        if let Ok(v) = std::env::var("CLIPCRAFT_POPUP_PICTURES") {
+        if let Some(v) = crate::hooks::var("CLIPCRAFT_POPUP_PICTURES") {
             let h = match v.as_str() {
                 "small" => Some(28),
                 "medium" => Some(40),
@@ -441,8 +441,8 @@ impl ShelfApp {
                 self.store.lock().unwrap().settings.popup_image_height = h;
             }
         }
-        let kind = std::env::var("CLIPCRAFT_SELECT").unwrap_or_default();
-        let code = std::env::var_os("CLIPCRAFT_SELECT_CODE").is_some();
+        let kind = crate::hooks::var("CLIPCRAFT_SELECT").unwrap_or_default();
+        let code = crate::hooks::is_set("CLIPCRAFT_SELECT_CODE");
         let at = self.popup_entries().iter().position(|e| match e {
             Entry::Clip(c) if code => c.lang.is_some(),
             Entry::Clip(c) => match kind.as_str() {
@@ -787,13 +787,13 @@ impl ShelfApp {
                 Some(Entry::Clip(c)) => (Some(c.id), false),
                 None => (None, false),
             };
-            let delay = if std::env::var_os("CLIPCRAFT_POPUP_DESC").is_some() {
+            let delay = if crate::hooks::is_set("CLIPCRAFT_POPUP_DESC") {
                 1
             } else {
                 st.popup_desc_secs
             };
             let mut rested = self.popup.as_mut().map(|p| p.rest(key, now)).unwrap_or(0.0);
-            if std::env::var("CLIPCRAFT_POPUP_DESC").is_ok_and(|v| v != "wait") {
+            if crate::hooks::var("CLIPCRAFT_POPUP_DESC").is_some_and(|v| v != "wait") {
                 rested += 60.0; // check pictures don't wait ("wait" keeps the real one-second wait)
             }
             let due = description_due(has_desc, delay, rested);

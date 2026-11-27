@@ -1,0 +1,193 @@
+//! The review hooks: `CLIPCRAFT_*` environment variables that choose what a check picture
+//! (`--screenshot`) shows, listed in docs/testing.md (#129).
+//!
+//! Every hook is read through [`var`] or [`is_set`], which answer nothing unless `main` opened
+//! the gate for a `--screenshot` run. So a variable left in the environment can't change a
+//! normal session: open another screen, force a language, or make the shortcut self-test
+//! (`CLIPCRAFT_TEST_RECORD`) quit the app on the next key press.
+//!
+//! The only variables read in every run are the real options in [`OPTIONS`]. The test below
+//! scans the source, so a new `CLIPCRAFT_*` read can't bypass the gate.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Real options, documented in docs/testing.md and read directly in every run (the list the
+/// test below checks against).
+#[cfg(test)]
+pub const OPTIONS: &[&str] = &[
+    // Another data folder (tests and check pictures always point it at a fresh folder).
+    "CLIPCRAFT_DATA_DIR",
+];
+
+/// Open only in a `--screenshot` run (set once by `main`).
+static SCREENSHOT: AtomicBool = AtomicBool::new(false);
+
+/// Called once by `main`: open the gate for a `--screenshot` run.
+pub fn enable(screenshot: bool) {
+    SCREENSHOT.store(screenshot, Ordering::Relaxed);
+}
+
+/// The value of hook `name` (None outside `--screenshot` runs, unset, or not UTF-8).
+pub fn var(name: &str) -> Option<String> {
+    if !SCREENSHOT.load(Ordering::Relaxed) {
+        return None;
+    }
+    std::env::var(name).ok()
+}
+
+/// Is hook `name` set (to anything)? Always false outside `--screenshot` runs.
+pub fn is_set(name: &str) -> bool {
+    SCREENSHOT.load(Ordering::Relaxed) && std::env::var_os(name).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// Read only by `cargo test` code (`#[cfg(test)]`), never by the app itself.
+    const TEST_ONLY: &[&str] = &[
+        // store.rs: the local-dates test runs itself in a subprocess per time zone.
+        "CLIPCRAFT_TEST_ZONE",
+        "CLIPCRAFT_TEST_PRINT",
+        // x11_front.rs: the X11 front-window test, run by CI under Xvfb.
+        "CLIPCRAFT_TEST_X11_FRONT",
+    ];
+
+    /// Environment reads whose name isn't a literal, outside this file: (file, argument).
+    /// None of them can name a `CLIPCRAFT_*` variable.
+    const NON_LITERAL_READS: &[(&str, &str)] = &[
+        // Windows: "ProgramFiles", "ProgramFiles(x86)" and "LOCALAPPDATA".
+        ("app_picker.rs", "v"),
+    ];
+
+    fn sources() -> Vec<(String, String)> {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+            .collect();
+        files.sort();
+        files
+            .into_iter()
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().to_string();
+                (name, std::fs::read_to_string(&p).unwrap())
+            })
+            .collect()
+    }
+
+    /// Every `"CLIPCRAFT_…"` string literal in `code`.
+    fn names(code: &str) -> BTreeSet<String> {
+        regex::Regex::new(r#""(CLIPCRAFT_[A-Z0-9_]+)""#)
+            .unwrap()
+            .captures_iter(code)
+            .map(|c| c[1].to_string())
+            .collect()
+    }
+
+    /// The argument of every `env::var(…)`, `env::var_os(…)` in `code`, as written.
+    fn env_reads(code: &str) -> Vec<String> {
+        regex::Regex::new(r"env::var(?:_os)?\s*\(\s*([^()]*?)\s*\)")
+            .unwrap()
+            .captures_iter(code)
+            .map(|c| c[1].to_string())
+            .collect()
+    }
+
+    /// The app (test code left out) reads a `CLIPCRAFT_*` variable from the environment only
+    /// through the `--screenshot` gate, or when it is a real option in `OPTIONS`; and every one
+    /// is documented in docs/testing.md.
+    #[test]
+    fn every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate() {
+        let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/testing.md"))
+            .unwrap();
+        let mut hooks = BTreeSet::new();
+        let mut everywhere = BTreeSet::new();
+        let mut problems = Vec::new();
+        for (file, src) in sources() {
+            if file == "hooks.rs" {
+                // The gate itself (and this test, with its made-up names).
+                continue;
+            }
+            everywhere.extend(names(&src));
+            let code = crate::i18n::coverage::code_only(&src);
+            for arg in env_reads(&code) {
+                let lit = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"'));
+                match lit {
+                    Some(name) if name.starts_with("CLIPCRAFT_") => {
+                        if !super::OPTIONS.contains(&name) {
+                            problems.push(format!(
+                                "{file}: reads {name} directly; use crate::hooks::var / is_set, \
+                                 or add it to OPTIONS if it is a real option"
+                            ));
+                        }
+                    }
+                    Some(_) => {}
+                    None if NON_LITERAL_READS.contains(&(file.as_str(), arg.as_str())) => {}
+                    None => problems.push(format!(
+                        "{file}: env::var({arg}) with a name that isn't a literal; read hooks \
+                         through crate::hooks::var"
+                    )),
+                }
+            }
+            hooks.extend(
+                names(&code)
+                    .into_iter()
+                    .filter(|n| !super::OPTIONS.contains(&n.as_str())),
+            );
+        }
+        for name in super::OPTIONS
+            .iter()
+            .copied()
+            .chain(hooks.iter().map(String::as_str))
+        {
+            if !docs.contains(&format!("`{name}")) {
+                problems.push(format!("{name} isn't documented in docs/testing.md"));
+            }
+        }
+        // What only test code reads must be in TEST_ONLY (and documented there too).
+        for name in &everywhere {
+            if !super::OPTIONS.contains(&name.as_str())
+                && !hooks.contains(name)
+                && !TEST_ONLY.contains(&name.as_str())
+            {
+                problems.push(format!("{name} is read only by tests; add it to TEST_ONLY"));
+            }
+        }
+        for name in TEST_ONLY {
+            if !docs.contains(&format!("`{name}")) {
+                problems.push(format!("{name} isn't documented in docs/testing.md"));
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        // The scan does find the hooks (it would pass vacuously otherwise).
+        for name in [
+            "CLIPCRAFT_TEST_RECORD",
+            "CLIPCRAFT_START_TAB",
+            "CLIPCRAFT_LANG",
+        ] {
+            assert!(hooks.contains(name), "{name} not found by the scan");
+        }
+    }
+
+    /// The scan's own pieces, on made-up source.
+    #[test]
+    fn the_scan_sees_direct_reads() {
+        let code = r#"let a = std::env::var("CLIPCRAFT_X").ok(); let b = std::env::var_os( k );"#;
+        assert_eq!(env_reads(code), vec![r#""CLIPCRAFT_X""#, "k"]);
+        assert_eq!(
+            names(code).into_iter().collect::<Vec<_>>(),
+            vec!["CLIPCRAFT_X".to_string()]
+        );
+    }
+
+    /// Outside a `--screenshot` run (as in every test: none opens the gate) a hook reads as
+    /// unset even when the variable is there (`PATH` always is).
+    #[test]
+    fn hooks_are_unset_without_screenshot() {
+        assert!(std::env::var_os("PATH").is_some());
+        assert_eq!(super::var("PATH"), None);
+        assert!(!super::is_set("PATH"));
+    }
+}

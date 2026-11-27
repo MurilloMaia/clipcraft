@@ -122,7 +122,7 @@ pub fn tn(n: usize, one: &str, other: &str) -> String {
 
 #[cfg(test)]
 #[path = "i18n_check.rs"]
-mod coverage;
+pub(crate) mod coverage;
 
 #[cfg(test)]
 mod tests {

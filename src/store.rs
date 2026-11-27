@@ -3,8 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use std::hash::Hasher;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,10 +15,29 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// The scheme of the content hashes saved in `Clip.hash` (#127), written to `history.db`'s
+/// `meta` table (`hash_scheme`) and to `history.json`. Scheme 1 (0.6.0 and earlier, no marker)
+/// was `std`'s `DefaultHasher`, whose algorithm may change between Rust releases. Scheme 2 is
+/// SipHash-1-3 with zero keys from the `siphasher` crate, over the byte layout spelled out in
+/// [`content_hasher`]'s callers: a fixed algorithm, and the one `DefaultHasher` has used so far,
+/// so the values 0.6.0 saved come out the same. On loading data without the marker, every hash
+/// that can be made again from what is saved (text and secret items) is made again.
+pub const HASH_SCHEME: u32 = 2;
+
+/// SipHash-1-3 with zero keys (see [`HASH_SCHEME`]). Integers are fed as 8 little-endian bytes
+/// and strings as their UTF-8 bytes and `0xff`: what `Hash` fed `DefaultHasher` on the 64-bit
+/// little-endian systems ClipCraft ships for.
+fn content_hasher(kind: u8) -> siphasher::sip::SipHasher13 {
+    let mut h = siphasher::sip::SipHasher13::new();
+    h.write(&[kind]);
+    h
+}
+
+/// The content hash of a text item.
 pub fn hash_text(t: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    0u8.hash(&mut h);
-    t.hash(&mut h);
+    let mut h = content_hasher(0);
+    h.write(t.as_bytes());
+    h.write(&[0xff]);
     h.finish()
 }
 
@@ -27,20 +45,39 @@ pub fn default_picture_name(width: usize, height: usize) -> String {
     crate::i18n::tf("Picture {} × {}", &[&width, &height])
 }
 
+/// The content hash of a saved secret's name-only item.
 pub fn secret_hash(id: u64) -> u64 {
-    let mut h = DefaultHasher::new();
-    2u8.hash(&mut h);
-    id.hash(&mut h);
+    let mut h = content_hasher(2);
+    h.write(&id.to_le_bytes());
     h.finish()
 }
 
+/// The content hash of a picture: its size, then its RGBA bytes (with their count first).
 pub fn hash_image(w: usize, hgt: usize, bytes: &[u8]) -> u64 {
-    let mut h = DefaultHasher::new();
-    1u8.hash(&mut h);
-    w.hash(&mut h);
-    hgt.hash(&mut h);
-    bytes.hash(&mut h);
+    let mut h = content_hasher(1);
+    h.write(&(w as u64).to_le_bytes());
+    h.write(&(hgt as u64).to_le_bytes());
+    h.write(&(bytes.len() as u64).to_le_bytes());
+    h.write(bytes);
     h.finish()
+}
+
+/// Make the content hashes again where what is saved allows it (text and secret items;
+/// a picture's pixels are not at hand, so its hash is kept). Returns how many changed.
+pub fn rehash_clips(clips: &mut [Clip]) -> usize {
+    let mut changed = 0;
+    for c in clips {
+        let h = match &c.data {
+            ClipData::Text(t) => hash_text(t),
+            ClipData::Secret { secret_id } => secret_hash(*secret_id),
+            ClipData::Image { .. } => continue,
+        };
+        if c.hash != h {
+            c.hash = h;
+            changed += 1;
+        }
+    }
+    changed
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +652,9 @@ impl Default for Settings {
 struct HistoryFile {
     next_id: u64,
     clips: Vec<Clip>,
+    /// The scheme of the clips' hashes ([`HASH_SCHEME`]); 0 (missing) for 0.6.0 and earlier.
+    #[serde(default)]
+    hash_scheme: u32,
 }
 
 pub struct Store {
@@ -658,6 +698,10 @@ pub struct Store {
     /// Compiled "ignore text matching" patterns, and the settings text they were built from.
     ignore_rx: Vec<regex::Regex>,
     ignore_rx_src: String,
+    /// Data files that are there but couldn't be read at start (permission denied, an I/O
+    /// error), with the system's words: this session uses the defaults in their place and never
+    /// writes them, so the next save can't replace what is in them.
+    pub unreadable: Vec<(&'static str, String)>,
 }
 
 impl Store {
@@ -687,7 +731,20 @@ impl Store {
             db: None,
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
+            unreadable: Vec::new(),
         }
+    }
+
+    /// `file` is there but couldn't be read (`e` is not NotFound): keep the defaults for this
+    /// session and never write it.
+    fn note_unreadable(&mut self, file: &'static str, e: &std::io::Error) {
+        eprintln!("{file} couldn't be read ({e}); it won't be saved over this session");
+        self.unreadable.push((file, e.to_string()));
+    }
+
+    /// May `file` be written? Not when it couldn't be read at start.
+    pub fn may_write(&self, file: &str) -> bool {
+        !self.unreadable.iter().any(|(f, _)| *f == file)
     }
 
     pub fn default_dir() -> Option<PathBuf> {
@@ -709,18 +766,22 @@ impl Store {
         let mut s = Self::empty(dir.clone());
         s.vault = crate::secrets::Vault::System;
         if let Some(dir) = &dir {
-            if let Ok(Some(v)) =
-                read_or_set_aside(dir, "secrets.json", |b| serde_json::from_slice(b).ok())
-            {
-                s.secrets = v;
+            match read_or_set_aside(dir, "secrets.json", |b| serde_json::from_slice(b).ok()) {
+                Ok(Some(v)) => s.secrets = v,
+                Ok(None) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => s.note_unreadable("secrets.json", &e),
             }
             let _ = std::fs::create_dir_all(dir.join("images"));
-            s.first_run = !dir.join("settings.json").exists();
-            if s.first_run {
-                s.settings = Settings::first_install();
-            }
-            if let Ok(Some(v)) = read_or_set_aside(dir, "settings.json", Settings::from_file) {
-                s.settings = v;
+            match read_or_set_aside(dir, "settings.json", Settings::from_file) {
+                Ok(Some(v)) => s.settings = v,
+                Ok(None) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    // No settings saved yet: a new install, so show the welcome.
+                    s.first_run = true;
+                    s.settings = Settings::first_install();
+                }
+                Err(e) => s.note_unreadable("settings.json", &e),
             }
             // History lives in SQLite (history.db). An older history.json is moved over once
             // and then kept aside as history.json.migrated.
@@ -734,7 +795,12 @@ impl Store {
                         {
                             s.clips = v.clips;
                             s.next_id = v.next_id.max(1);
-                            if db.sync(&s.clips, s.next_id).is_ok() {
+                            if v.hash_scheme < HASH_SCHEME {
+                                rehash_clips(&mut s.clips);
+                            }
+                            if db.sync(&s.clips, s.next_id).is_ok()
+                                && db.set_hash_scheme(HASH_SCHEME).is_ok()
+                            {
                                 let _ =
                                     std::fs::rename(&old_json, dir.join("history.json.migrated"));
                             }
@@ -742,17 +808,38 @@ impl Store {
                     } else if let Ok((clips, next_id)) = db.load() {
                         s.clips = clips;
                         s.next_id = next_id.max(1);
+                        if db.hash_scheme() < HASH_SCHEME {
+                            // Written by 0.6.0 or earlier: make the hashes again in the fixed
+                            // scheme, rewrite the rows that changed, then mark the database.
+                            rehash_clips(&mut s.clips);
+                            match db.sync(&s.clips, s.next_id) {
+                                Ok(_) => {
+                                    if let Err(e) = db.set_hash_scheme(HASH_SCHEME) {
+                                        eprintln!("could not mark the history's hashes: {e}");
+                                    }
+                                }
+                                Err(e) => eprintln!("could not update the history's hashes: {e}"),
+                            }
+                        }
                     }
                     s.db = Some(db);
                 }
                 Err(e) => {
                     // Couldn't open the database: keep using the plain file.
                     eprintln!("history database unavailable ({e}); using history.json");
-                    if let Ok(Some(v)) = read_or_set_aside(dir, "history.json", |b| {
+                    match read_or_set_aside(dir, "history.json", |b| {
                         serde_json::from_slice::<HistoryFile>(b).ok()
                     }) {
-                        s.clips = v.clips;
-                        s.next_id = v.next_id.max(1);
+                        Ok(Some(v)) => {
+                            s.clips = v.clips;
+                            s.next_id = v.next_id.max(1);
+                            if v.hash_scheme < HASH_SCHEME {
+                                rehash_clips(&mut s.clips);
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => s.note_unreadable("history.json", &e),
                     }
                 }
             }
@@ -761,7 +848,14 @@ impl Store {
             match read_or_set_aside(dir, "snippets.json", |b| serde_json::from_slice(b).ok()) {
                 Ok(Some(v)) => s.folders = v,
                 Ok(None) => {}
-                Err(_) => s.folders = starter_folders(&mut s.next_id),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    s.folders = starter_folders(&mut s.next_id);
+                }
+                Err(e) => {
+                    // As if it were missing for this session, but never saved over.
+                    s.note_unreadable("snippets.json", &e);
+                    s.folders = starter_folders(&mut s.next_id);
+                }
             }
         }
         for c in &s.clips {
@@ -821,7 +915,8 @@ impl Store {
             },
             None => false,
         };
-        if !synced {
+        // A file that couldn't be read at start is never written (see `unreadable`).
+        if !synced && self.may_write("history.json") {
             let file = HistoryFile {
                 next_id: self.next_id,
                 clips: self
@@ -830,24 +925,36 @@ impl Store {
                     .filter(|c| c.sensitive.is_none())
                     .cloned()
                     .collect(),
+                hash_scheme: HASH_SCHEME,
             };
             write_json(&dir.join("history.json"), &file);
         }
-        write_json(&dir.join("snippets.json"), &self.folders);
-        write_json(&dir.join("settings.json"), &self.settings);
+        if self.may_write("snippets.json") {
+            write_json(&dir.join("snippets.json"), &self.folders);
+        }
+        if self.may_write("settings.json") {
+            write_json(&dir.join("settings.json"), &self.settings);
+        }
         // Only names and dates; the values are in the system's secure store.
-        write_json(&dir.join("secrets.json"), &self.secrets);
+        if self.may_write("secrets.json") {
+            write_json(&dir.join("secrets.json"), &self.secrets);
+        }
     }
 
     /// Save a named secret into the secure store. Plain copies of it in the history are
     /// replaced by one entry that shows only the name (with a padlock).
     pub fn add_secret(&mut self, name: &str, value: &str) -> Result<u64, String> {
+        if !self.may_write("secrets.json") {
+            // Without the saved names, a new id could be one already used in the vault, and
+            // saving it would write over that secret's value.
+            return Err("secrets.json couldn't be read, so no secret can be added now".into());
+        }
         let id = self.new_id();
         self.vault.set(id, value)?;
         if self.fp_key.is_none() {
             self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
         }
-        let fp = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        let fp_mac = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
         let name = if name.trim().is_empty() {
             "Untitled secret"
         } else {
@@ -859,7 +966,8 @@ impl Store {
             created: now_secs(),
             last_used: 0,
             uses: 0,
-            fp,
+            fp: None,
+            fp_mac,
         });
         if !self.absorb_plain_copies() {
             self.add_secret_ref(id);
@@ -868,11 +976,36 @@ impl Store {
         Ok(id)
     }
 
-    /// Which saved secret this text is, if any.
-    pub fn secret_for_text(&self, text: &str) -> Option<u64> {
+    /// Which saved secret this text is, if any (its index), and through which scheme.
+    fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
         let key = self.fp_key?;
-        let fp = crate::secrets::fingerprint(&key, text);
-        self.secrets.iter().find(|x| x.fp == Some(fp)).map(|x| x.id)
+        if self.secrets.is_empty() {
+            return None;
+        }
+        let mac = crate::secrets::fingerprint(&key, text);
+        self.secrets
+            .iter()
+            .enumerate()
+            .find_map(|(i, x)| x.matches(&key, &mac, text).map(|m| (i, m)))
+    }
+
+    /// Which saved secret this text is, if any (without upgrading a 0.6.0 fingerprint).
+    #[cfg(test)]
+    pub fn secret_for_text(&self, text: &str) -> Option<u64> {
+        self.find_secret(text).map(|(i, _)| self.secrets[i].id)
+    }
+
+    /// Like [`Self::secret_for_text`]; and a secret recognized by its 0.6.0 fingerprint gets
+    /// the current one, now that its value is at hand (#127).
+    fn recognize_secret(&mut self, text: &str) -> Option<u64> {
+        let (i, how) = self.find_secret(text)?;
+        if how == crate::secrets::FpMatch::Legacy
+            && let Some(key) = self.fp_key
+        {
+            self.secrets[i].set_fingerprint(crate::secrets::fingerprint(&key, text));
+            self.touch();
+        }
+        Some(self.secrets[i].id)
     }
 
     /// Turn plain-text history items that equal a saved secret into its name-only entry
@@ -884,7 +1017,8 @@ impl Store {
         let mut changed = false;
         let mut i = 0;
         while i < self.clips.len() {
-            let sid = self.clips[i].text().and_then(|t| self.secret_for_text(t));
+            let text = self.clips[i].text().map(str::to_owned);
+            let sid = text.and_then(|t| self.recognize_secret(&t));
             if let Some(sid) = sid {
                 changed = true;
                 if self.clips.iter().any(|c| c.secret_id() == Some(sid)) {
@@ -906,29 +1040,30 @@ impl Store {
     }
 
     /// At start-up: load the fingerprint key from ClipCraft's folder and tidy the history.
-    /// This never opens the Keychain (so macOS never asks for a password when the app starts);
-    /// secrets without a fingerprint get one the first time they are used or shown.
+    /// This never opens the Keychain (so macOS never asks for a password when the app starts):
+    /// a secret without a fingerprint, or with only a 0.6.0 one, gets the current one the
+    /// first time it is used or shown (or, for a 0.6.0 one, when a plain copy matches it).
     pub fn init_fingerprints(&mut self) {
         let (key, new) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
         self.fp_key = Some(key);
-        if new && self.secrets.iter().any(|x| x.fp.is_some()) {
+        if new && self.secrets.iter().any(crate::secrets::SecretMeta::has_fingerprint) {
             // Made with an older key: they are refreshed as each secret is used.
             for x in &mut self.secrets {
-                x.fp = None;
+                x.clear_fingerprint();
             }
             self.touch();
         }
         self.absorb_plain_copies();
     }
 
-    /// Read a secret's value from the vault (only when the person uses or shows it),
-    /// filling in its fingerprint if it had none.
+    /// Read a secret's value from the vault (only when the person uses or shows it), filling
+    /// in its fingerprint if it had none, or only the 0.6.0 one.
     pub fn read_secret(&mut self, id: u64) -> Result<String, String> {
         let v = self.vault.get(id)?;
         if let (Some(key), Some(m)) = (self.fp_key, self.secrets.iter_mut().find(|x| x.id == id))
-            && m.fp.is_none()
+            && m.fp_mac.is_none()
         {
-            m.fp = Some(crate::secrets::fingerprint(&key, &v));
+            m.set_fingerprint(crate::secrets::fingerprint(&key, &v));
             self.absorb_plain_copies();
             self.touch();
         }
@@ -949,9 +1084,10 @@ impl Store {
         if self.fp_key.is_none() {
             self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
         }
-        let fp = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        let fp_mac = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
         if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
-            m.fp = fp;
+            m.fp = None;
+            m.fp_mac = fp_mac;
         }
         // Plain copies of the new value in the history now show as this secret.
         self.absorb_plain_copies();
@@ -1294,7 +1430,7 @@ impl Store {
             return false;
         }
         // A copy of a saved secret shows up by its name with a padlock, never as plain text.
-        if let Some(sid) = self.secret_for_text(&text) {
+        if let Some(sid) = self.recognize_secret(&text) {
             self.add_secret_ref(sid);
             return true;
         }
@@ -2155,6 +2291,320 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The content hashes are fixed (#127): these values were computed outside Rust (a Python
+    /// SipHash-1-3 with zero keys written from the paper, checked against its test vector, over
+    /// the same bytes), so a change of algorithm fails here.
+    #[test]
+    fn content_hashes_are_pinned() {
+        assert_eq!(hash_text("meeting notes"), 644_727_850_420_431_080);
+        assert_eq!(hash_text("old note"), 5_041_229_884_180_591_876);
+        assert_eq!(secret_hash(40), 14_133_258_160_708_312_891);
+        let px: Vec<u8> = (0..24).collect();
+        assert_eq!(hash_image(3, 2, &px), 11_774_531_605_988_737_272);
+    }
+
+    /// 0.6.0 computed these hashes with `DefaultHasher`; the fixed scheme gives the same values,
+    /// so hashes 0.6.0 saved (pictures' too, which can't be made again) still match. This
+    /// compares with `DefaultHasher` itself: if a later Rust changes it, this test (only) may
+    /// fail, and the pinned values above are what matters.
+    #[test]
+    fn content_hashes_match_what_0_6_0_saved() {
+        use std::hash::Hash;
+        let old_text = |t: &str| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            0u8.hash(&mut h);
+            t.hash(&mut h);
+            h.finish()
+        };
+        let old_secret = |id: u64| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            2u8.hash(&mut h);
+            id.hash(&mut h);
+            h.finish()
+        };
+        let old_image = |w: usize, hgt: usize, bytes: &[u8]| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            1u8.hash(&mut h);
+            w.hash(&mut h);
+            hgt.hash(&mut h);
+            bytes.hash(&mut h);
+            h.finish()
+        };
+        for t in ["", "meeting notes", "ünïcödé ✓", &"x".repeat(1000)] {
+            assert_eq!(hash_text(t), old_text(t), "{t:?}");
+        }
+        for id in [0, 1, 40, u64::MAX] {
+            assert_eq!(secret_hash(id), old_secret(id));
+        }
+        let px: Vec<u8> = (0..=255).cycle().take(4 * 7 * 5).collect();
+        assert_eq!(hash_image(7, 5, &px), old_image(7, 5, &px));
+        assert_eq!(hash_image(0, 0, &[]), old_image(0, 0, &[]));
+    }
+
+    /// A fresh data folder (tests only: never the person's own).
+    fn test_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A history.db as 0.6.0 wrote it: the schema frozen by hand, no `hash_scheme` in `meta`,
+    /// and the rows given (id, JSON) from the top of the list down.
+    fn write_0_6_0_history(dir: &std::path::Path, rows: &[(i64, &str)]) {
+        let conn = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+             CREATE INDEX clips_rank ON clips(rank);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta (key, value) VALUES ('next_id', '60');",
+        )
+        .unwrap();
+        for (i, (id, json)) in rows.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO clips (id, rank, data) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, 100 - i as i64, json],
+            )
+            .unwrap();
+        }
+    }
+
+    /// #127: a data folder written by 0.6.0 (old hashes in history.db, old fingerprints in
+    /// secrets.json, values literal here) keeps working after the upgrade. Copies already in
+    /// the history are still found (text, picture), copies of saved secrets are still shown by
+    /// name, and what is saved afterwards is in the new schemes, with their version markers.
+    /// The vault is the in-memory one: the system's is never opened.
+    #[test]
+    fn data_from_0_6_0_keeps_working_after_the_upgrade() {
+        let dir = test_dir("from-0.6.0");
+        std::fs::write(
+            dir.join("fingerprint.key"),
+            "0123456789abcdef-fedcba9876543210",
+        )
+        .unwrap();
+        // Fingerprints as 0.6.0 saved them (DefaultHasher; see secrets.rs's pinned values).
+        std::fs::write(
+            dir.join("secrets.json"),
+            r#"[
+  {"id": 40, "name": "Wi-Fi", "created": 1790000000, "last_used": 0, "uses": 0, "fp": 12294673658374257908},
+  {"id": 41, "name": "Router", "created": 1790000001, "last_used": 0, "uses": 0, "fp": 893591495573735227}
+]"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"settings_rev": 2}"#).unwrap();
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        write_0_6_0_history(
+            &dir,
+            &[
+                // 0.6.0's hash of "meeting notes".
+                (
+                    52,
+                    r#"{"id":52,"data":{"Text":"meeting notes"},"hash":644727850420431080,"created":1790000100}"#,
+                ),
+                // A hash that doesn't match its text (made by some other build): made again.
+                (
+                    51,
+                    r#"{"id":51,"data":{"Text":"old note"},"hash":1,"created":1790000050}"#,
+                ),
+                // A picture: its pixels aren't loaded, so its saved hash must stay as it was.
+                (
+                    50,
+                    r#"{"id":50,"data":{"Image":{"width":3,"height":2}},"hash":11774531605988737272,"created":1790000000}"#,
+                ),
+            ],
+        );
+
+        let mut s = Store::load_from(Some(dir.clone()));
+        // Never the system's vault in a test.
+        s.vault = crate::secrets::Vault::Memory(HashMap::from([
+            (40, "correct horse".to_string()),
+            (41, "router-pass".to_string()),
+        ]));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.clips[1].hash, hash_text("old note"), "remade on load");
+        assert_eq!(s.clips[2].hash, 11_774_531_605_988_737_272, "kept");
+        assert!(
+            s.secrets
+                .iter()
+                .all(|x| x.fp.is_some() && x.fp_mac.is_none()),
+            "starting up reads no secret value"
+        );
+
+        // Duplicates are still found: nothing new is added, the copy moves to the top.
+        s.add_text("old note".into());
+        s.add_text("meeting notes".into());
+        let px: Vec<u8> = (0..24).collect();
+        s.add_image(3, 2, px.clone(), hash_image(3, 2, &px));
+        assert_eq!(s.clips.len(), 3, "no duplicates");
+        assert!(s.clips[0].is_image());
+        assert_eq!(s.clips[1].text(), Some("meeting notes"));
+
+        // A plain copy of a saved secret is still recognized (by its 0.6.0 fingerprint),
+        // shown by name, and that secret now has the new fingerprint.
+        s.add_text("  correct horse\n".into());
+        assert_eq!(s.clips[0].secret_id(), Some(40));
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("  correct horse\n"))
+        );
+        let wifi = s.secrets.iter().find(|x| x.id == 40).unwrap();
+        assert_eq!(wifi.fp, None);
+        assert_eq!(
+            wifi.fp_mac.as_deref(),
+            Some("v2:e1a21ebb3a9f2f8f653bf27fde6796fd")
+        );
+        // A secret not copied or used keeps its 0.6.0 fingerprint, and still matches with it.
+        let router = s.secrets.iter().find(|x| x.id == 41).unwrap();
+        assert!(router.fp.is_some() && router.fp_mac.is_none());
+        assert_eq!(s.secret_for_text("router-pass"), Some(41));
+        s.save();
+
+        // Saved: the new schemes, with their markers; the old fingerprint only where the value
+        // hasn't been seen yet.
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("secrets.json")).unwrap()).unwrap();
+        assert_eq!(
+            saved[0]["fp_mac"],
+            serde_json::json!("v2:e1a21ebb3a9f2f8f653bf27fde6796fd")
+        );
+        assert!(saved[0].get("fp").is_none());
+        assert_eq!(saved[1]["fp"], serde_json::json!(893591495573735227u64));
+        assert!(saved[1].get("fp_mac").is_none());
+        let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
+        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        drop(db);
+        drop(s);
+
+        // After a restart: everything still recognized, and using the other secret upgrades it.
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::from([
+            (40, "correct horse".to_string()),
+            (41, "router-pass".to_string()),
+        ]));
+        assert_eq!(s.secret_for_text("correct horse"), Some(40));
+        assert_eq!(s.secret_for_text("router-pass"), Some(41));
+        assert_eq!(s.secret_for_text("something else"), None);
+        s.read_secret(41).unwrap();
+        let router = s.secrets.iter().find(|x| x.id == 41).unwrap();
+        assert!(router.fp.is_none());
+        assert!(
+            router
+                .fp_mac
+                .as_deref()
+                .is_some_and(|m| m.starts_with("v2:"))
+        );
+        assert_eq!(s.secret_for_text("router-pass"), Some(41));
+        let n = s.clips.len();
+        s.add_text("meeting notes".into());
+        assert_eq!(s.clips.len(), n, "still no duplicate after a restart");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new data folder is saved in the new schemes from the start.
+    #[test]
+    fn a_new_data_folder_is_saved_in_the_new_schemes() {
+        let dir = test_dir("new-schemes");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.add_text("hello".into());
+        s.add_secret("PIN", "1234").unwrap();
+        s.save();
+        let db = crate::db::HistoryDb::open(&dir.join("history.db")).unwrap();
+        assert_eq!(db.hash_scheme(), HASH_SCHEME);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("secrets.json")).unwrap()).unwrap();
+        assert!(
+            saved[0]["fp_mac"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("v2:"))
+        );
+        assert!(saved[0].get("fp").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A data file that is there but can't be read (here: mode 000) is never written over: the
+    /// session uses the defaults, says so, and the file is left byte for byte (#H5 follow-up).
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_data_files_are_never_written() {
+        use std::os::unix::fs::PermissionsExt;
+        for file in ["snippets.json", "secrets.json", "settings.json"] {
+            let dir = test_dir(&format!("mode-000-{file}"));
+            let content: &[u8] = match file {
+                "snippets.json" => {
+                    br#"[{"id": 3, "name": "Mine", "enabled": true, "snippets": []}]"#
+                }
+                "secrets.json" => br#"[{"id": 9, "name": "Wi-Fi", "created": 1}]"#,
+                _ => br#"{"max_history": 321, "settings_rev": 2}"#,
+            };
+            let path = dir.join(file);
+            std::fs::write(&path, content).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            if std::fs::read(&path).is_ok() {
+                // Running as root (as in a container): mode 000 doesn't stop reading.
+                eprintln!("skipped for {file}: mode 000 is readable by this user");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+
+            let mut s = Store::load_from(Some(dir.clone()));
+            s.vault = crate::secrets::Vault::Memory(HashMap::new());
+            assert_eq!(s.unreadable.len(), 1, "{file}");
+            assert_eq!(s.unreadable[0].0, file);
+            assert!(!s.may_write(file));
+            if file == "settings.json" {
+                assert!(
+                    !s.first_run,
+                    "the file is there, so it is not a new install"
+                );
+            }
+            assert!(
+                crate::app::unreadable_note(&s.unreadable).is_some_and(|(m, _)| m.contains(file))
+            );
+            if file == "secrets.json" {
+                assert!(
+                    s.add_secret("New", "value").is_err(),
+                    "could reuse a saved id"
+                );
+            }
+            // Change everything and save, twice.
+            s.add_text("a new copy".into());
+            s.settings.max_history = 77;
+            s.folders.clear();
+            s.touch();
+            s.save();
+            s.save();
+
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), content, "{file} untouched");
+            let names: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect();
+            assert!(
+                !names
+                    .iter()
+                    .any(|n| n.contains("unreadable") || n == &format!("{file}.tmp")),
+                "{file}: nothing set aside or left half-written: {names:?}"
+            );
+            // The other files are saved as usual.
+            for other in ["snippets.json", "secrets.json", "settings.json"] {
+                if other != file {
+                    assert!(dir.join(other).exists(), "{other} saved");
+                }
+            }
+            // Readable again: the next start loads it.
+            let s = Store::load_from(Some(dir.clone()));
+            assert!(s.unreadable.is_empty());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// A data folder as ClipCraft 0.4.3 wrote it (files frozen here by hand), loaded the way the
     /// app loads it (`Store::load_from`), with every stored time and every date made from it.
     /// Run only in the one-zone process.
@@ -2544,7 +2994,7 @@ mod tests {
             .iter()
             .find(|c| c.secret_id() == Some(id))
             .map(|c| c.id);
-        let old_fp = s.secrets[0].fp;
+        let old_fp = s.secrets[0].fp_mac.clone();
 
         s.change_secret_value(id, "new-pass-2").unwrap();
         assert_eq!(s.vault.get(id).unwrap(), "new-pass-2");
@@ -2553,7 +3003,7 @@ mod tests {
         assert_eq!(s.secrets[0].name, "Wi-Fi at home");
         assert_eq!((s.secrets[0].created, s.secrets[0].uses), (created, uses));
         assert_ne!(
-            s.secrets[0].fp, old_fp,
+            s.secrets[0].fp_mac, old_fp,
             "the fingerprint follows the new value"
         );
         assert!(s.secret_pinned(id), "the pin in the history stays");
@@ -2657,7 +3107,7 @@ mod tests {
         let mut s = Store::empty(None);
         let id = s.add_secret("boleto", "12345 67890").unwrap();
         // Simulate a secret saved by an older version (no fingerprint) and a plain copy.
-        s.secrets[0].fp = None;
+        s.secrets[0].clear_fingerprint();
         s.clips.clear();
         s.add_text("12345 67890".into());
         // Starting up doesn't read the vault, so the plain copy stays until the secret is used…

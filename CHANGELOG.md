@@ -10,6 +10,25 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Fixed
+- **Saved hashes no longer depend on the Rust version that built ClipCraft.** The hashes in
+  `history.db` that find a copy already in your history are now SipHash-1-3 with fixed keys,
+  which gives the same values 0.6.0 saved, so nothing is copied twice after the upgrade. The
+  fingerprints in `secrets.json` that recognize a copy of a saved secret are now HMAC-SHA256
+  with your existing `fingerprint.key`; a new key comes from the system's secure random
+  source. Fingerprints saved by 0.6.0 still work: each secret gets its new one the next time
+  you use it or copy it, and the history's hashes are updated the first time it opens. Both
+  files now record which scheme they use. (#127)
+- **A data file ClipCraft can't read is no longer replaced.** If `snippets.json`,
+  `secrets.json` or `settings.json` is there but can't be opened (no permission, a disk
+  error), ClipCraft now uses the defaults for that session, says once that the file couldn't
+  be read, and leaves the file as it is. Before, the next save wrote the defaults over it.
+- **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
+  environment could change a normal session: open another screen, switch to Portuguese, or
+  (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without
+  `--screenshot`, and a test checks every variable the code reads. `CLIPCRAFT_DATA_DIR` still
+  works as before. (#129)
+
 ## [0.6.0] - 2026-11-26
 
 ClipCraft has a new look, "Slate". When you open it, the first thing you will notice is a

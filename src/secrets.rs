@@ -16,22 +16,110 @@ pub struct SecretMeta {
     pub last_used: u64,
     #[serde(default)]
     pub uses: u32,
-    /// Keyed fingerprint of the value, so a copy of it can be recognized in the history.
-    /// The key is kept apart, in `fingerprint.key` (readable by its owner only, see
-    /// [`local_fingerprint_key`]), so this alone reveals nothing.
-    #[serde(default)]
+    /// Fingerprint of the value in the 0.6.0 scheme ([`legacy_fingerprint`]). Kept only until
+    /// the current one ([`Self::fp_mac`]) is known: making that needs the value, which is read
+    /// from the vault only when the secret is used, or seen when a plain copy matches this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fp: Option<u64>,
+    /// Keyed fingerprint of the value in the current scheme ([`fingerprint`]), so a copy of it
+    /// can be recognized in the history: `"v2:"` (the scheme's version) and 32 hex digits. The
+    /// key is kept apart, in `fingerprint.key` (readable by its owner only, see
+    /// [`local_fingerprint_key`]), so this alone reveals nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fp_mac: Option<String>,
 }
 
+impl SecretMeta {
+    /// Is `text` this secret's value, as far as its stored fingerprint tells? `mac` is
+    /// `fingerprint(key, text)`, made once by the caller for all secrets. Says which scheme
+    /// matched, so a match on the 0.6.0 one can be upgraded.
+    pub fn matches(&self, key: &FpKey, mac: &str, text: &str) -> Option<FpMatch> {
+        if self.fp_mac.as_deref() == Some(mac) {
+            Some(FpMatch::Current)
+        } else if self.fp_mac.is_none()
+            && self.fp.is_some()
+            && self.fp == Some(legacy_fingerprint(key, text))
+        {
+            Some(FpMatch::Legacy)
+        } else {
+            None
+        }
+    }
+
+    /// Store the current fingerprint and drop the 0.6.0 one.
+    pub fn set_fingerprint(&mut self, mac: String) {
+        self.fp_mac = Some(mac);
+        self.fp = None;
+    }
+
+    /// Has it a fingerprint in either scheme? (Without one it gets one the next time its value
+    /// is read.)
+    pub fn has_fingerprint(&self) -> bool {
+        self.fp_mac.is_some() || self.fp.is_some()
+    }
+
+    /// Forget both fingerprints (they were made with a key that is gone).
+    pub fn clear_fingerprint(&mut self) {
+        self.fp_mac = None;
+        self.fp = None;
+    }
+}
+
+/// Which stored fingerprint recognized a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FpMatch {
+    /// `fp_mac`, the current scheme.
+    Current,
+    /// `fp`, the 0.6.0 scheme: store the current one, now that the value is known.
+    Legacy,
+}
+
+/// The fingerprint key: 128 random bits, saved as two 64-bit hex numbers in `fingerprint.key`
+/// (the format 0.6.0 reads too).
 pub type FpKey = [u64; 2];
 
-/// Fingerprint of a secret value (whitespace around it is ignored).
-pub fn fingerprint(key: &FpKey, text: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut h);
-    "clipcraft-secret-fp".hash(&mut h);
-    text.trim().hash(&mut h);
+/// The current fingerprint scheme's version, written before its digits.
+pub const FP_SCHEME: &str = "v2";
+
+/// Fingerprint of a secret value (whitespace around it is ignored), scheme 2 (#127):
+/// HMAC-SHA256 (RFC 2104 over FIPS 180-4) keyed with the 16 bytes of `key` (each half
+/// little-endian), over `clipcraft-secret-fp-v2`, a zero byte and the trimmed text. The first
+/// 128 bits are kept, as lowercase hex after `"v2:"`. Both algorithms are fixed by their
+/// standards, so the value never depends on the Rust release that built the app.
+pub fn fingerprint(key: &FpKey, text: &str) -> String {
+    use hmac::{KeyInit, Mac};
+    let mut k = [0u8; 16];
+    k[..8].copy_from_slice(&key[0].to_le_bytes());
+    k[8..].copy_from_slice(&key[1].to_le_bytes());
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&k).expect("HMAC takes any key size");
+    mac.update(b"clipcraft-secret-fp-v2\0");
+    mac.update(text.trim().as_bytes());
+    let out = mac.finalize().into_bytes();
+    let mut s = String::with_capacity(FP_SCHEME.len() + 33);
+    s.push_str(FP_SCHEME);
+    s.push(':');
+    for b in &out[..16] {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// The 0.6.0 fingerprint (scheme 1), kept only to recognize values fingerprinted by 0.6.0 and
+/// earlier. Those used `DefaultHasher`, which is SipHash-1-3 with zero keys, fed the key array
+/// (its length, 2, then both halves), `clipcraft-secret-fp` and the trimmed text, each string
+/// followed by `0xff` as `Hash for str` writes it. That byte stream is spelled out here and
+/// hashed with the `siphasher` crate, so the result no longer depends on what `DefaultHasher`
+/// does in a later Rust release.
+pub fn legacy_fingerprint(key: &FpKey, text: &str) -> u64 {
+    use std::hash::Hasher;
+    let mut h = siphasher::sip::SipHasher13::new();
+    h.write(&2u64.to_le_bytes());
+    h.write(&key[0].to_le_bytes());
+    h.write(&key[1].to_le_bytes());
+    h.write(b"clipcraft-secret-fp");
+    h.write(&[0xff]);
+    h.write(text.trim().as_bytes());
+    h.write(&[0xff]);
     h.finish()
 }
 
@@ -46,7 +134,7 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
         ])
     };
     let Some(dir) = dir else {
-        return ([random_u64(), random_u64()], true);
+        return (random_key().unwrap_or_else(session_only_key), true);
     };
     let path = dir.join("fingerprint.key");
     if let Some(k) = std::fs::read_to_string(&path)
@@ -56,7 +144,11 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
     {
         return (k, false);
     }
-    let key = [random_u64(), random_u64()];
+    // Only when there is no usable key: an existing one is kept (and is what scheme 2 uses), so
+    // the fingerprints made with it stay valid.
+    let Some(key) = random_key() else {
+        return (session_only_key(), true);
+    };
     let _ = std::fs::create_dir_all(dir);
     if write_private(&path, format!("{:016x}-{:016x}", key[0], key[1]).as_bytes()).is_ok() {
         #[cfg(unix)]
@@ -83,16 +175,37 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     options.open(path)?.write_all(bytes)
 }
 
-fn random_u64() -> u64 {
+/// A new fingerprint key from the operating system's random source (`getrandom`, made for
+/// keys). None if that source failed.
+fn random_key() -> Option<FpKey> {
+    let mut b = [0u8; 16];
+    if let Err(e) = getrandom::fill(&mut b) {
+        eprintln!("no random source for the fingerprint key ({e}); using one for this session");
+        return None;
+    }
+    let (lo, hi) = b.split_at(8);
+    Some([
+        u64::from_le_bytes(lo.try_into().ok()?),
+        u64::from_le_bytes(hi.try_into().ok()?),
+    ])
+}
+
+/// A key for this session only, should the system's random source fail: never saved, so it
+/// can't become the long-lived key.
+fn session_only_key() -> FpKey {
     use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    h.finish()
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let state = std::collections::hash_map::RandomState::new();
+    let part = |i: u8| {
+        let mut h = state.build_hasher();
+        h.write_u8(i);
+        h.write_u128(now);
+        h.finish()
+    };
+    [part(0), part(1)]
 }
 
 /// The account name of a secret in the secure store. Saved secrets are found by this and
@@ -164,6 +277,87 @@ mod tests {
         assert_eq!(super::SERVICE, "ClipCraft");
         assert_eq!(super::account(42), "secret-42");
         assert_eq!(super::account(u64::MAX), "secret-18446744073709551615");
+    }
+
+    const KEY: super::FpKey = [0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210];
+
+    /// The fingerprint schemes are fixed (#127). These values were computed outside Rust
+    /// (Python: `hmac` with `hashlib.sha256`, and a SipHash-1-3 written from the paper and checked
+    /// against its test vector), so a change of algorithm or of the bytes fed to it fails here.
+    #[test]
+    fn fingerprints_are_pinned() {
+        assert_eq!(
+            super::fingerprint(&KEY, "correct horse"),
+            "v2:e1a21ebb3a9f2f8f653bf27fde6796fd"
+        );
+        assert_eq!(
+            super::fingerprint(&KEY, " correct horse\n"),
+            super::fingerprint(&KEY, "correct horse"),
+            "whitespace around the value is ignored"
+        );
+        assert_ne!(
+            super::fingerprint(&[KEY[0], KEY[1] ^ 1], "correct horse"),
+            super::fingerprint(&KEY, "correct horse"),
+            "another key, another fingerprint"
+        );
+        assert_eq!(
+            super::legacy_fingerprint(&KEY, "correct horse"),
+            12_294_673_658_374_257_908
+        );
+        assert_eq!(
+            super::legacy_fingerprint(&KEY, "router-pass"),
+            893_591_495_573_735_227
+        );
+    }
+
+    /// `legacy_fingerprint` gives what 0.6.0 saved: its code, copied here as it was, run on
+    /// `DefaultHasher`. If a later Rust changes `DefaultHasher`, this test (only) may fail;
+    /// the pinned values above are what matters then.
+    #[test]
+    fn legacy_fingerprint_is_what_0_6_0_saved() {
+        fn fingerprint_0_6_0(key: &super::FpKey, text: &str) -> u64 {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            key.hash(&mut h);
+            "clipcraft-secret-fp".hash(&mut h);
+            text.trim().hash(&mut h);
+            h.finish()
+        }
+        for key in [KEY, [0, 0], [u64::MAX, 1]] {
+            for text in ["", "correct horse", "  pädd wörd ✓ \t", &"y".repeat(300)] {
+                assert_eq!(
+                    super::legacy_fingerprint(&key, text),
+                    fingerprint_0_6_0(&key, text),
+                    "{key:?} {text:?}"
+                );
+            }
+        }
+    }
+
+    /// A secret saved by 0.6.0 matches by its old fingerprint until the new one is stored;
+    /// after that only the new one counts.
+    #[test]
+    fn a_0_6_0_fingerprint_matches_until_upgraded() {
+        let mut m: super::SecretMeta = serde_json::from_str(
+            r#"{"id": 40, "name": "Wi-Fi", "created": 1, "fp": 12294673658374257908}"#,
+        )
+        .unwrap();
+        let mac = super::fingerprint(&KEY, "correct horse");
+        assert_eq!(
+            m.matches(&KEY, &mac, "correct horse"),
+            Some(super::FpMatch::Legacy)
+        );
+        let other = super::fingerprint(&KEY, "wrong");
+        assert_eq!(m.matches(&KEY, &other, "wrong"), None);
+        m.set_fingerprint(mac.clone());
+        assert_eq!(
+            m.matches(&KEY, &mac, "correct horse"),
+            Some(super::FpMatch::Current)
+        );
+        assert_eq!(m.fp, None);
+        let json = serde_json::to_value(&m).unwrap();
+        assert_eq!(json["fp_mac"], serde_json::json!(mac));
+        assert!(json.get("fp").is_none(), "{json}");
     }
 
     #[test]

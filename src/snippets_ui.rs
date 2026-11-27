@@ -842,7 +842,7 @@ impl ShelfApp {
             return;
         }
         ctx.data_mut(|d| d.insert_temp(hooks_key(), true));
-        let var = |k: &str| std::env::var(k).ok();
+        let var = crate::hooks::var;
         let folder = if self.snip_all {
             None
         } else {
