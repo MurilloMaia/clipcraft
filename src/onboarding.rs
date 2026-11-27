@@ -387,7 +387,7 @@ impl ShelfApp {
             }
             // Same as Settings → Shortcuts: a shortcut that is taken or that the system refused
             // is said here, not only later in Settings.
-            if let Some(e) = &self.hotkey_error {
+            if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
         });

@@ -9,6 +9,28 @@ use eframe::egui;
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+
+/// Global shortcuts: what is registered, and presses not handled yet.
+pub(crate) struct HotkeysState {
+    /// The system's shortcut manager and what is registered with it (None: no manager, as in
+    /// a `--screenshot` run or when the system has none).
+    pub(crate) global: Option<Hotkeys>,
+    /// Shortcuts that couldn't be registered: the sentence the banners and Settings show.
+    pub(crate) error: Option<String>,
+    /// Ids of shortcuts pressed since the last frame, pushed by the system's callback.
+    pub(crate) pending: Arc<Mutex<Vec<u32>>>,
+}
+
+impl Default for HotkeysState {
+    fn default() -> Self {
+        Self {
+            global: None,
+            error: None,
+            pending: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+}
 
 /// What a global shortcut does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -71,20 +93,20 @@ impl ShelfApp {
     pub(crate) fn install_hotkeys(&mut self, ctx: &egui::Context) {
         match GlobalHotKeyManager::new() {
             Ok(manager) => {
-                self.hotkeys = Some(Hotkeys {
+                self.hotkeys.global = Some(Hotkeys {
                     manager,
                     registered: Vec::new(),
                 });
                 self.apply_hotkeys();
             }
             Err(e) => {
-                self.hotkey_error = Some(crate::i18n::tf(
+                self.hotkeys.error = Some(crate::i18n::tf(
                     "Global shortcuts are unavailable here: {}",
                     &[&e],
                 ));
             }
         }
-        let pending = self.pending_hotkeys.clone();
+        let pending = self.hotkeys.pending.clone();
         let ctx2 = ctx.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
             if e.state == HotKeyState::Pressed {
@@ -96,7 +118,9 @@ impl ShelfApp {
 
     /// Register every shortcut from Settings (and drop the old ones).
     pub(crate) fn apply_hotkeys(&mut self) {
-        let Some(hk) = &mut self.hotkeys else { return };
+        let Some(hk) = &mut self.hotkeys.global else {
+            return;
+        };
         for (h, _) in hk.registered.drain(..) {
             let _ = hk.manager.unregister(h);
         }
@@ -152,7 +176,7 @@ impl ShelfApp {
                 Err(e) => errors.push(format!("{label}: {e}")),
             }
         }
-        self.hotkey_error = if errors.is_empty() {
+        self.hotkeys.error = if errors.is_empty() {
             None
         } else {
             Some(errors.join("\n"))
@@ -162,6 +186,7 @@ impl ShelfApp {
     /// How many global shortcuts are registered right now.
     pub(crate) fn hotkey_count(&self) -> usize {
         self.hotkeys
+            .global
             .as_ref()
             .map(|h| h.registered.len())
             .unwrap_or(0)
@@ -169,7 +194,7 @@ impl ShelfApp {
 
     /// Switch every global shortcut off (while a box records one).
     pub(crate) fn suspend_hotkeys(&mut self) {
-        if let Some(hk) = &mut self.hotkeys {
+        if let Some(hk) = &mut self.hotkeys.global {
             for (h, _) in hk.registered.drain(..) {
                 let _ = hk.manager.unregister(h);
             }
@@ -177,12 +202,12 @@ impl ShelfApp {
     }
 
     pub(crate) fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {
-        let ids: Vec<u32> = std::mem::take(&mut *self.pending_hotkeys.lock_or_recover());
+        let ids: Vec<u32> = std::mem::take(&mut *self.hotkeys.pending.lock_or_recover());
         if ids.is_empty() || self.recording.is_some() {
             return;
         }
         for id in ids {
-            let target = self.hotkeys.as_ref().and_then(|h| {
+            let target = self.hotkeys.global.as_ref().and_then(|h| {
                 h.registered
                     .iter()
                     .find(|(k, _)| k.id() == id)

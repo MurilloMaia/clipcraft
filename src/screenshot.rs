@@ -113,7 +113,7 @@ impl ShelfApp {
             }
             match crate::hooks::var("CLIPCRAFT_BANNER").as_deref() {
                 Some("shortcuts") => {
-                    self.hotkey_error = Some(crate::i18n::tf(
+                    self.hotkeys.error = Some(crate::i18n::tf(
                         "Global shortcuts are unavailable here: {}",
                         &[&SAMPLE_ERROR],
                     ));

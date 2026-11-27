@@ -11,7 +11,6 @@
 //! `--screenshot` runs.
 
 use crate::history_ui::history_search_id;
-use crate::hotkeys::Hotkeys;
 use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
 use crate::platform;
 use crate::shortcuts::RecKey;
@@ -150,11 +149,8 @@ pub struct ShelfApp {
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
     pub(crate) textures: HashMap<u64, TextureHandle>,
-    pub(crate) hotkeys: Option<Hotkeys>,
-    pub(crate) hotkey_error: Option<String>,
     /// Which shortcut is waiting for keys to be pressed.
     pub(crate) recording: Option<RecKey>,
-    pub(crate) pending_hotkeys: Arc<Mutex<Vec<u32>>>,
     pub(crate) screenshot: Option<PathBuf>,
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
@@ -231,6 +227,8 @@ pub struct ShelfApp {
     pub(crate) settings: crate::settings_ui::SettingsState,
     /// The quick pop-up's state.
     pub(crate) popup: crate::popup::PopupState,
+    /// Global shortcuts: what is registered, and presses not handled yet.
+    pub(crate) hotkeys: crate::hotkeys::HotkeysState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -308,10 +306,7 @@ impl ShelfApp {
             clipboard: None,
             tab: Tab::History,
             textures: HashMap::new(),
-            hotkeys: None,
-            hotkey_error: None,
             recording: None,
-            pending_hotkeys: Arc::new(Mutex::new(Vec::new())),
             screenshot: screenshot.clone(),
             frames: 0,
             shot_requested: false,
@@ -358,6 +353,7 @@ impl ShelfApp {
             secrets: Default::default(),
             settings: Default::default(),
             popup: Default::default(),
+            hotkeys: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);

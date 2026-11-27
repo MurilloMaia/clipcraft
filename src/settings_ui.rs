@@ -1747,7 +1747,7 @@ impl ShelfApp {
         group(ui, "Shortcut");
         row(ui, "Open ClipCraft", |ui| {
             self.shortcut_field(ui, st, HotAction::History);
-            if let Some(e) = &self.hotkey_error {
+            if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
             note(
@@ -2252,7 +2252,7 @@ impl ShelfApp {
         for action in HotAction::ALL {
             row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
         }
-        if let Some(e) = &self.hotkey_error {
+        if let Some(e) = &self.hotkeys.error {
             w::status(ui, StatusKind::Danger, e);
         }
         note(

@@ -867,10 +867,10 @@ impl ShelfApp {
                 self.toggle_saving(ctx, true);
             }
             true
-        } else if let Some(e) = self.hotkey_error.clone() {
+        } else if let Some(e) = self.hotkeys.error.clone() {
             // No shortcut works at all, or some could not be set: the first problem, and where
             // to fix it.
-            let text = if self.hotkeys.is_none() {
+            let text = if self.hotkeys.global.is_none() {
                 t("Global shortcuts are unavailable").to_string()
             } else {
                 e.lines().next().unwrap_or_default().to_string()

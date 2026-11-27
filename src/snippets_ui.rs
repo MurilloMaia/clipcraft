@@ -1094,7 +1094,7 @@ impl ShelfApp {
                     out.hotkeys_changed = true;
                 }
                 // "… is already used by another shortcut" shows here, under the recorder.
-                if let Some(e) = &self.hotkey_error {
+                if let Some(e) = &self.hotkeys.error {
                     w::status(ui, w::StatusKind::Danger, e);
                 }
                 if let Some(f) = folder {
@@ -1315,7 +1315,7 @@ impl ShelfApp {
                     out.hotkeys_changed = true;
                 }
                 // "… is already used by another shortcut" (the Folder pop-over shows it while open).
-                if let (Some(e), false) = (&self.hotkey_error, popover_open(ctx)) {
+                if let (Some(e), false) = (&self.hotkeys.error, popover_open(ctx)) {
                     w::status(ui, w::StatusKind::Danger, e);
                 }
                 ui.add_space(4.0);

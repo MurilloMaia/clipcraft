@@ -576,7 +576,7 @@ impl ShelfApp {
             }
         }
         let active = self.hotkey_count();
-        match &self.hotkey_error {
+        match &self.hotkeys.error {
             Some(e) => {
                 status(
                     ui,
@@ -727,7 +727,7 @@ impl ShelfApp {
                     crate::platform::can_paste(),
                     if self.tray.is_some() { "on" } else { "off" },
                     active,
-                    self.hotkey_error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
+                    self.hotkeys.error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
                     if in_db { "database" } else { "file" },
                     human_size(disk),
                 );
