@@ -1615,6 +1615,8 @@ pub struct BannerResponse {
     pub response: Response,
     /// Its text button was pressed.
     pub action: bool,
+    /// Its second text button ([`banner_with`]) was pressed.
+    pub link: bool,
     /// It is open (when it has more to show).
     pub open: bool,
 }
@@ -1629,6 +1631,21 @@ pub fn banner(
     icon: Icon,
     text: &str,
     action: Option<&str>,
+    more: Option<&mut dyn FnMut(&mut Ui)>,
+) -> BannerResponse {
+    banner_with(ui, kind, icon, text, action, None, more)
+}
+
+/// [`banner`] with a second text button, `link` (translated), left of `action`: the Start
+/// fresh banner's "What happened?" (docs/specs/tours.md §3.6). `BannerResponse::link` says
+/// it was pressed.
+pub fn banner_with(
+    ui: &mut Ui,
+    kind: BannerKind,
+    icon: Icon,
+    text: &str,
+    action: Option<&str>,
+    link: Option<&str>,
     more: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> BannerResponse {
     let pal = th::pal(ui.ctx());
@@ -1646,6 +1663,7 @@ pub fn banner(
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     let width = ui.available_width();
     let mut action_clicked = false;
+    let mut link_clicked = false;
     let inner = egui::Frame::new()
         .fill(pal.surface)
         .corner_radius(cr(tok::R_BADGE))
@@ -1674,6 +1692,11 @@ pub fn banner(
                         open = !open;
                     }
                 }
+                right = r.rect.left() - 4.0;
+            }
+            if let Some(l) = link {
+                let r = text_button(&mut row_ui, l, None);
+                link_clicked = r.clicked();
                 right = r.rect.left() - 4.0;
             }
             icons::paint_at(
@@ -1729,6 +1752,7 @@ pub fn banner(
     BannerResponse {
         response: inner.response,
         action: action_clicked,
+        link: link_clicked,
         open,
     }
 }

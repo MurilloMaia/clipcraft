@@ -759,17 +759,22 @@ impl ShelfApp {
             } else {
                 t("Couldn't read the history.")
             };
-            if banner(
+            // "What happened?": the tour about it, whenever the banner shows (tours spec §3.6).
+            let tour = self.unreadable_offer();
+            let b = crate::widgets::banner_with(
                 ui,
                 BannerKind::Danger,
                 Icon::Warning,
                 text,
                 start_fresh,
+                tour.map(|_| t("What happened?")),
                 None,
-            )
-            .action
-            {
+            );
+            if b.action {
                 self.ask_set_history_aside();
+            }
+            if let Some(tour) = tour.filter(|_| b.link) {
+                self.start_tour(ctx, tour, None);
             }
             true
         } else if self.clipboard.paste_blocked && !platform::can_paste() {

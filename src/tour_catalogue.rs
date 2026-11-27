@@ -22,6 +22,29 @@ use eframe::egui;
 /// Every tour of the catalogue, in the §2.1 rank.
 pub static TOURS: [&Tour; 1] = [&WELCOME];
 
+/// Every tour the app can offer or open, in the §2.1 rank: the catalogue's and, in tests, the
+/// ones a test added (`tests::add_test_tour`), which stand in for a catalogue tour of the
+/// same key.
+pub fn tours() -> Vec<&'static Tour> {
+    #[allow(unused_mut, reason = "tests add their own tours")]
+    let mut all: Vec<&'static Tour> = Vec::new();
+    #[cfg(test)]
+    tests::EXTRA.with(|e| all.extend(e.borrow().iter().copied()));
+    for t in TOURS {
+        if !all.iter().any(|a| a.id == t.id) {
+            all.push(t);
+        }
+    }
+    let rank = |t: &&Tour| TourId::ALL.iter().position(|id| *id == t.id);
+    all.sort_by_key(rank);
+    all
+}
+
+/// The tour `id`, if the catalogue has it (yet: T7–T9 add most of them).
+pub fn find(id: TourId) -> Option<&'static Tour> {
+    tours().into_iter().find(|t| t.id == id)
+}
+
 // ------------------------------------------------------------------ welcome (§7.3)
 
 /// `welcome`: Welcome to ClipCraft (practice, 6 steps, about 1 minute). The welcome sheet's
@@ -335,7 +358,7 @@ impl ShelfApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::tests::{app_frame, test_app};
     use crate::i18n::Language;
@@ -345,6 +368,18 @@ mod tests {
     use egui::{Vec2, vec2};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
+
+    thread_local! {
+        /// The tours this test added to the catalogue (each test runs on its own thread).
+        pub(crate) static EXTRA: std::cell::RefCell<Vec<&'static Tour>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Add `tour` to the catalogue for this test: how the tours of T7–T9 will plug into the
+    /// offers, the hub and the hooks, before they exist.
+    pub(crate) fn add_test_tour(tour: &'static Tour) {
+        EXTRA.with(|e| e.borrow_mut().push(tour));
+    }
 
     const WIDE: Vec2 = vec2(1100.0, 680.0);
     const NARROW: Vec2 = vec2(760.0, 480.0);
@@ -784,7 +819,7 @@ mod tests {
 
     /// A real store in a fresh data folder of its own (never the person's): history with a
     /// pinned item and a picture, snippet folders, a secret in a memory vault, saved.
-    fn real_store(name: &str) -> (PathBuf, Store) {
+    pub(crate) fn real_store(name: &str) -> (PathBuf, Store) {
         let dir = crate::store::tests::test_dir(name);
         let mut s = Store::load_from(Some(dir.clone()));
         s.vault = crate::secrets::Vault::memory(std::collections::HashMap::new());
@@ -803,7 +838,7 @@ mod tests {
         (dir, s)
     }
 
-    fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    pub(crate) fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         let mut out = Vec::new();
         let mut todo = vec![dir.to_path_buf()];
         while let Some(d) = todo.pop() {
@@ -823,7 +858,7 @@ mod tests {
 
     /// The person's data in memory: history, snippets, secrets (names and values), every
     /// setting but the tours' own progress, the next id and the flags.
-    fn data(s: &Store) -> String {
+    pub(crate) fn data(s: &Store) -> String {
         let values: Vec<(u64, String)> = s
             .secrets
             .iter()
@@ -923,7 +958,7 @@ mod tests {
     }
 
     /// The welcome tour, left unfinished, is offered once more on a new install (§3.8), and
-    /// never once an offer of it was turned down, it was finished, or offers are off.
+    /// never once an offer of it was shown or turned down, it was finished, or offers are off.
     #[test]
     fn an_unfinished_welcome_is_offered_once_more() {
         let mut st = crate::tours::ToursState {
@@ -941,6 +976,11 @@ mod tests {
             r.offers_ignored = 1;
         }
         assert!(!ignored.offer_welcome_again(), "turned down once: no more");
+        // "Once more" means once: shown and not answered (the screen left, the app quit)
+        // ends it too, so it can't come a third time.
+        let mut shown = st.clone();
+        assert!(shown.offer_shown(&WELCOME, 2));
+        assert!(!shown.offer_welcome_again(), "shown once: no more");
         let mut off = st.clone();
         off.offers = false;
         assert!(!off.offer_welcome_again());

@@ -1528,6 +1528,23 @@ fn lowering_id() -> egui::Id {
     egui::Id::unique("settings-lowering-confirm")
 }
 
+/// Is "Lower the history limit?" / "Remove old items?" open (the tour offer card waits)?
+pub(crate) fn lowering_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<Lowering>(lowering_id()).is_some())
+}
+
+/// Open "Lower the history limit?" for `change`, as typing a lower limit would (tests).
+#[cfg(test)]
+pub(crate) fn ask_lowering(ctx: &egui::Context, change: Lowering) {
+    ctx.data_mut(|d| d.insert_temp(lowering_id(), change));
+}
+
+/// Close it, as Cancel would (tests).
+#[cfg(test)]
+pub(crate) fn close_lowering(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Lowering>(lowering_id()));
+}
+
 /// "Export history…": write the saved text items (`Store::history_export`) to `path`. The
 /// store is locked only to build the file, not to write it.
 pub(crate) fn export_history(
