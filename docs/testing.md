@@ -73,6 +73,9 @@ also be listed on this page.
 - `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
   states.
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_PRACTICE=1` starts in practice mode with no tour (docs/specs/tours.md §5.6): the
+  practice banner, "Practice mode — sample items only" in the status bar, the Sample badges and
+  read-only Settings.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
   permission), as after choosing an item without it: the History banner, Settings → General
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:

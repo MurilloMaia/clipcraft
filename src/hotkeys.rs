@@ -20,6 +20,10 @@ pub(crate) struct HotkeysState {
     pub(crate) error: Option<String>,
     /// Ids of shortcuts pressed since the last frame, pushed by the system's callback.
     pub(crate) pending: Arc<Mutex<Vec<u32>>>,
+    /// Tests: every `apply`, with the shortcuts it wanted (practice mode must register the
+    /// real store's, docs/specs/tours.md §9.3).
+    #[cfg(test)]
+    pub(crate) applied: Vec<Vec<(String, HotTarget)>>,
 }
 
 impl Default for HotkeysState {
@@ -28,46 +32,59 @@ impl Default for HotkeysState {
             global: None,
             error: None,
             pending: Arc::new(Mutex::new(Vec::new())),
+            #[cfg(test)]
+            applied: Vec::new(),
         }
     }
 }
 
+/// Everything in `s` that has a shortcut: the app's own actions, snippet folders and single
+/// snippets, as (label, shortcut text, what it does). The text may be empty.
+pub(crate) fn wanted(s: &Store) -> Vec<(String, String, HotTarget)> {
+    let mut wanted = Vec::new();
+    let mut st = s.settings.clone();
+    for action in HotAction::ALL {
+        wanted.push((
+            crate::i18n::t(action.label()).to_string(),
+            action.setting(&mut st).trim().to_string(),
+            HotTarget::Action(action),
+        ));
+    }
+    for f in &s.folders {
+        wanted.push((
+            f.name.clone(),
+            f.hotkey.trim().to_string(),
+            HotTarget::Folder(f.id),
+        ));
+        for sn in &f.snippets {
+            wanted.push((
+                sn.title.clone(),
+                sn.hotkey.trim().to_string(),
+                HotTarget::Snippet(sn.id),
+            ));
+        }
+    }
+    wanted
+}
+
 impl HotkeysState {
-    /// Register every shortcut from Settings (and drop the old ones).
+    /// Register every shortcut from Settings (and drop the old ones). The app always passes
+    /// the real store (`ShelfApp::apply_hotkeys`), also in practice mode.
     pub(crate) fn apply(&mut self, store: &Mutex<Store>) {
+        #[cfg(test)]
+        self.applied.push(
+            wanted(&store.lock_or_recover())
+                .into_iter()
+                .map(|(_, text, target)| (text, target))
+                .collect(),
+        );
         let Some(hk) = &mut self.global else {
             return;
         };
         for (h, _) in hk.registered.drain(..) {
             let _ = hk.manager.unregister(h);
         }
-        // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
-        let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
-        {
-            let s = store.lock_or_recover();
-            let mut st = s.settings.clone();
-            for action in HotAction::ALL {
-                wanted.push((
-                    crate::i18n::t(action.label()).to_string(),
-                    action.setting(&mut st).trim().to_string(),
-                    HotTarget::Action(action),
-                ));
-            }
-            for f in &s.folders {
-                wanted.push((
-                    f.name.clone(),
-                    f.hotkey.trim().to_string(),
-                    HotTarget::Folder(f.id),
-                ));
-                for sn in &f.snippets {
-                    wanted.push((
-                        sn.title.clone(),
-                        sn.hotkey.trim().to_string(),
-                        HotTarget::Snippet(sn.id),
-                    ));
-                }
-            }
-        }
+        let wanted = wanted(&store.lock_or_recover());
         let mut errors = Vec::new();
         let mut used: Vec<u32> = Vec::new();
         for (label, text, target) in wanted {
@@ -174,6 +191,13 @@ pub struct Hotkeys {
 }
 
 impl ShelfApp {
+    /// Register the global shortcuts again, from the real store: in practice mode the sample
+    /// folders' shortcuts must never replace the person's own (docs/specs/tours.md §4.2).
+    pub(crate) fn apply_hotkeys(&mut self) {
+        let real = Arc::clone(self.real_store());
+        self.hotkeys.apply(&real);
+    }
+
     /// Start global shortcuts: register those in Settings, and hear their presses (handled in
     /// the next frame, by `handle_global_hotkeys`).
     pub(crate) fn install_hotkeys(&mut self, ctx: &egui::Context) {
@@ -183,7 +207,7 @@ impl ShelfApp {
                     manager,
                     registered: Vec::new(),
                 });
-                self.hotkeys.apply(&self.store);
+                self.apply_hotkeys();
             }
             Err(e) => {
                 self.hotkeys.error = Some(crate::i18n::tf(
@@ -214,6 +238,12 @@ impl ShelfApp {
                     .find(|(k, _)| k.id() == id)
                     .map(|(_, a)| *a)
             });
+            // In practice mode only the shortcuts a tour step can wait for open the pop-up on
+            // the practice store. Any other leaves the tour first (it can be resumed), then
+            // acts on the real store (docs/specs/tours.md §4.3).
+            if target.is_some() && self.practising() && !crate::practice::kept_in_practice(target) {
+                self.leave_practice_keeping_place();
+            }
             let action = match target {
                 Some(HotTarget::Action(a)) => Some(a),
                 Some(HotTarget::Folder(fid)) => {

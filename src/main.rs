@@ -34,6 +34,7 @@ mod monitor;
 mod onboarding;
 mod platform;
 mod popup;
+mod practice;
 mod save;
 mod screenshot;
 mod search;

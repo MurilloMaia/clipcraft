@@ -85,7 +85,11 @@ impl ShelfApp {
         }
         // Nothing stays shown for the next time the window opens.
         self.mask_all();
-        let hide_dock = self.store.lock_or_recover().settings.hide_dock_in_tray;
+        let hide_dock = self
+            .real_store()
+            .lock_or_recover()
+            .settings
+            .hide_dock_in_tray;
         platform::hide(
             ctx,
             self.window.tray.is_some(),
@@ -95,7 +99,8 @@ impl ShelfApp {
 
     pub(crate) fn ensure_tray(&mut self) {
         if self.window.tray.is_none() {
-            match crate::tray::Tray::new(self.store.lock_or_recover().settings.tray_icon_style) {
+            let style = self.real_store().lock_or_recover().settings.tray_icon_style;
+            match crate::tray::Tray::new(style) {
                 Ok(t) => {
                     self.window.tray = Some(t);
                     self.window.tray_error = None;
@@ -112,11 +117,13 @@ impl ShelfApp {
     }
 
     /// Create or remove the tray icon to match settings, refresh its menu and act on its clicks.
+    /// The menu always lists the real store, also in practice mode, and a click on it leaves
+    /// practice mode first (docs/specs/tours.md §4.2, §4.6).
     pub(crate) fn handle_tray(&mut self, ctx: &egui::Context) {
         if self.screenshot.is_some() {
             return;
         }
-        let want = self.store.lock_or_recover().settings.show_tray;
+        let want = self.real_store().lock_or_recover().settings.show_tray;
         if want {
             self.ensure_tray();
         } else if self.window.tray.is_some() {
@@ -124,11 +131,15 @@ impl ShelfApp {
             platform::show(ctx);
         }
         let newer = self.update_available().map(|r| r.version);
+        let real = Arc::clone(self.real_store());
         if let Some(t) = &mut self.window.tray {
-            t.refresh(&mut self.store.lock_or_recover(), newer.as_deref());
+            t.refresh(&mut real.lock_or_recover(), newer.as_deref());
         }
 
         let ids: Vec<String> = std::mem::take(&mut *self.window.pending_tray.lock_or_recover());
+        if self.practising() && ids.iter().any(|id| crate::tray::parse(id).is_some()) {
+            self.leave_practice_keeping_place();
+        }
         for id in ids {
             let Some(action) = crate::tray::parse(&id) else {
                 continue;
@@ -155,11 +166,11 @@ impl ShelfApp {
                     self.show_full(ctx);
                 }
                 Action::IgnoreNext => {
-                    let mut s = self.store.lock_or_recover();
+                    let mut s = self.real_store().lock_or_recover();
                     s.ignore_next = !s.ignore_next;
                 }
                 Action::TogglePause => {
-                    let mut s = self.store.lock_or_recover();
+                    let mut s = self.real_store().lock_or_recover();
                     s.paused = !s.paused;
                 }
                 Action::Clear => self.request_clear(ctx),
@@ -177,7 +188,7 @@ impl ShelfApp {
     /// Hand the theme to egui and the native title bar when it changes (spec §3.2, §5.2).
     pub(crate) fn follow_theme(&mut self, ctx: &egui::Context) {
         let look = {
-            let s = self.store.lock_or_recover();
+            let s = self.real_store().lock_or_recover();
             (s.settings.theme, s.settings.color_theme)
         };
         let x11 = crate::platform::x11_session();
@@ -209,13 +220,13 @@ impl ShelfApp {
     pub(crate) fn keep_running_when_closed(&mut self, ctx: &egui::Context) {
         // Keep watching in the background when the window is closed, like a menu-bar helper.
         if ctx.input(|i| i.viewport().close_requested())
-            && self.store.lock_or_recover().settings.close_to_tray
+            && self.real_store().lock_or_recover().settings.close_to_tray
             && !self.window.quitting
             && self.screenshot.is_none()
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             let first = self.popup.open.is_none() && {
-                let mut s = self.store.lock_or_recover();
+                let mut s = self.real_store().lock_or_recover();
                 let first = first_close(&mut s.settings);
                 if first {
                     s.touch();
