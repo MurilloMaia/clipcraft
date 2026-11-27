@@ -10,42 +10,43 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
-### Changed
-- **Searching a long history in Pattern or Mixed mode is faster.** The pattern is compiled
-  once per search text instead of once for every item on every frame; results and highlights
-  are the same. Check pictures (`--screenshot`) now pin the clock (`CLIPCRAFT_NOW`), so two
-  pictures of the same screen are identical. (#131)
-- **Saving no longer holds up the window or the clipboard watcher (#126).** Changes are
-  written to disk on a thread of their own, while the window keeps drawing and new copies keep
-  coming in; a snippets, settings or secrets file that didn't change isn't written again.
-  Reading, saving and deleting a secret in the system vault (which may ask for your password)
-  and reading or clearing the clipboard no longer block the rest of the app either. Quitting
-  still waits for the last changes to be written. File formats are unchanged.
-- **For contributors: each screen keeps its own state (#125).** `app.rs` no longer holds the
-  state of every screen: History, Snippets, Secrets, Settings, the pop-up, toasts, dialogs,
-  global shortcuts, the window and check pictures each have a state struct next to the code
-  that draws them, and the History screen, global shortcuts, the window and tray, and the
-  `--screenshot` hooks moved out of `app.rs` into their own files. Nothing changes for you:
-  every screen draws the same, pixel for pixel. ARCHITECTURE.md ("State and screens") has the
-  layout.
+## [0.6.2] - 2026-11-27
+
+This release makes saving quieter and sturdier. Nothing needs to be set up again, and your
+history, snippets, secrets and settings are stored exactly as before.
 
 ### Fixed
-- **One unexpected error no longer takes ClipCraft down (#126).** A problem while one part of
-  the app was working with your data (say, an odd item on the clipboard) used to make every
-  later step fail, close the window and skip the save on quit. ClipCraft now carries on, keeps
-  watching the clipboard, and still saves.
-- **Failed writes are no longer silent (#128).** When changes can't be saved (a full disk, a
-  read-only folder), ClipCraft now says so once, keeps them, and tries again a few seconds
-  later. This covers the history, snippets, settings, the names of your secrets, pictures and
-  the fingerprint key. "Export history…" shows an error when the file can't be written. Data
-  files are now synced to disk before they replace the old ones, so a power cut can't leave an
-  empty file. Errors inside the app are now typed instead of plain text. Messages and file
-  formats are unchanged.
-- **A fingerprint key saved late is no longer treated as this session's only.** When the key
-  couldn't be written at start and two saves wrote at nearly the same moment (quitting during
-  a save), ClipCraft could decide the key wasn't saved although the file held it, and keep the
-  fingerprints of that session unsaved. A file that already holds this exact key now counts as
-  written; a different or unreadable key file is still never written over. (PR #142 review)
+- **The window never pauses to save.** Saving now happens in the background: the window keeps
+  drawing and new copies keep coming in while your changes are written to disk. Reading or
+  saving a secret in the system vault (which may ask for your password) and reading the
+  clipboard no longer hold up the rest of the app either. A snippets, settings or secrets file
+  that didn't change isn't written again. (#126)
+- **A failed save is no longer silent, and it is tried again.** When your changes can't be
+  saved (a full disk, a read-only folder), ClipCraft tells you once, keeps the changes, and
+  tries again every few seconds until it works. This covers the history, snippets, settings,
+  the names of your secrets, pictures and the fingerprint key. "Export history…" now says so
+  when the file can't be written. Files are also flushed to disk before they replace the old
+  ones, so a power cut can't leave an empty file. (#128)
+- **Changes are never lost when you quit.** Quitting waits until your last changes are on
+  disk, even if a save was still running in the background. (#126)
+- **One unexpected error no longer takes ClipCraft down.** A problem in one part of the app
+  (say, an odd item on the clipboard) used to make every later step fail, close the window and
+  skip the save on quit. ClipCraft now carries on, keeps watching the clipboard, and still
+  saves. (#126)
+- **The fingerprint key is no longer wrongly kept for one session only.** When the key
+  couldn't be written at start and two saves ran at nearly the same moment (for example,
+  quitting during a save), ClipCraft could decide the key wasn't saved although the file held
+  it. A key file that holds this exact key now counts as saved; a different or unreadable key
+  file is still never written over. (#143)
+
+### Changed
+- **Searching a long history in Pattern or Mixed mode is faster.** The pattern is worked out
+  once per search instead of once for every item; the results and highlights are the same.
+  (#131)
+- **For contributors: the code is reorganised.** Each screen now keeps its own state next to
+  the code that draws it, `app.rs` is split into smaller files, errors are typed, and
+  `--screenshot` pictures pin the clock (`CLIPCRAFT_NOW`) so two pictures of the same screen
+  are identical. Nothing changes for you. ARCHITECTURE.md has the details. (#125, #128, #131)
 
 ## [0.6.1] - 2026-11-27
 
