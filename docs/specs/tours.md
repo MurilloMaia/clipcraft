@@ -613,7 +613,7 @@ pub struct Tour {
     pub id: TourId,
     pub key: &'static str,          // "welcome", "import-export": the stored id
     pub rev: u32,                   // catalogue revision it appeared or was rewritten in (§8.3)
-    pub sandbox: Sandbox,           // Practice or Real (§4.1)
+    pub sandbox: SandboxKind,       // Practice or Real (§4.1); `Sandbox` is practice mode's state (§4.2)
     pub offer_on: Option<Trigger>,  // the contextual offer's trigger, if any (§3.6)
     pub when: fn(&Ctx) -> bool,     // shown at all? (e.g. start-fresh only while stuck)
     pub steps: &'static [Step],
@@ -630,13 +630,16 @@ pub struct Step {
     pub copy: fn(&Ctx) -> StepCopy, // title, body, "try" line; per OS and state
 }
 
-pub enum Wait { Next, Event(EventMatch), Any(&'static [EventMatch]), Poll(fn(&ShelfApp) -> bool) }
+pub enum Wait { Next, Event(EventMatch), Any(&'static [EventMatch]), Poll(Condition) }
+pub enum Condition { CanPaste, Narrow, ClearDialogOpen }   // checked by the app (§3.5)
 
 pub enum Phase { Waiting, Done, Shown }   // Shown: done by Show me
 
-pub struct Run { tour: TourId, step: usize, phase: Phase, done_steps: u64 /* bit set */ }
+pub struct Run { tour: TourId, step: usize, phase: Phase, done_steps: u64 /* bit set */,
+                 target: Option<u64> /* the item this step's setup chose, if any */ }
 
-pub enum Input { Event(TourEvent), Next, Back, ShowMe, SkipStep, SkipTour, Leave, StopOffers }
+pub enum Input { Event(TourEvent), Holds(Condition), Next, Back, ShowMe, SkipStep, SkipTour,
+                 Leave, StopOffers }
 
 pub enum Effect { None, RunSetup(usize), RunShowMe(usize), Finished(Outcome), Left { step: usize } }
 pub enum Outcome { Done, Skipped }
@@ -658,7 +661,11 @@ pub enum Outcome { Done, Skipped }
 ```
 
 - A tour counts as Done when its last step's Next is pressed, whether its steps were done,
-  shown or skipped. The hub shows a check either way.
+  shown or skipped. The hub shows a check either way. "Skip this step" on a waiting last step
+  also finishes it as Done: there is always a way on.
+- Back moves to the previous step in its starting phase (Waiting, or Done for a Look step) and
+  returns `RunSetup`. Its bit in `done_steps` stays set: what was done stays done.
+- The run has no clock. Only an `Input` changes it, so no step moves on by itself (§6.5).
 - A tour counts as Skipped only through "Skip the tour" (or "Don't show tours again").
 - Leave (×, or Esc from the card) keeps the step for Resume. The hub shows "Step 3 of 5".
 
@@ -693,7 +700,7 @@ choke point that already exists. Whether a key, a click or a menu did it doesn't
 | `PopupTabChanged(PopupTab)` | The pop-up's History / Snippets switch and ⇥ | |
 | `PopupClosed` | `dismiss_popup`, `restore_full_layout` | |
 | `Picked { from: Window \| Popup \| Tray, how: How, kind }` | `ShelfApp::pick` (simulated in practice mode, §4.3) | `kind`: Clip, Snippet, Secret |
-| `CopySeen { clip_id }` | Practice mode's mirror (§4.4); real tours: the store's `version` changing with a new top item | Never from ClipCraft's own writes |
+| `CopySeen { saved, recopy, reason }` | Practice mode's mirror (§4.4); real tours: the store's `version` changing with a new top item | Never from ClipCraft's own writes |
 | `Pinned(id)` / `Unpinned(id)` | `toggle_pin`, Secrets' Pin in history | |
 | `SearchTyped { len }` | `search_box` (History) and the pop-up's search, when the text changes | Waits use `len >= 2` |
 | `FilterChosen(Filter)` | `NavSel::apply`, the narrow filter button | |
@@ -717,7 +724,9 @@ choke point that already exists. Whether a key, a click or a menu did it doesn't
 | `WindowHidden` / `WindowShown(from)` | `hide_window`, `show_full` | `from`: Tray, Hotkey, Other |
 | `ShortcutRecorded(RecKey)` | `RecorderState::record_field` returning true | |
 
-`Wait::Poll` covers states rather than actions. It is polled once per frame while waiting:
+`Wait::Poll(Condition)` covers states rather than actions. `tours.rs` doesn't see `ShelfApp`, so
+the app checks the waited-for `Condition` once per frame while waiting and feeds
+`Input::Holds(c)` when it is true:
 
 - the paste permission: `platform::can_paste()`, checked at most once a second, since it's an
   FFI call;
@@ -1709,7 +1718,8 @@ pub tours: crate::tours::ToursState,
 #[serde(default)]
 pub struct ToursState {
     /// Welcome, contextual and "new" offers. The hub always works. Default: true.
-    #[serde(deserialize_with = "lenient")]
+    /// A bad value is read as true, not as `bool`'s default (`lenient_offers`).
+    #[serde(deserialize_with = "lenient_offers")]
     pub offers: bool,
     /// The catalogue revision this install started at: Some(0) for a new install (every tour
     /// is new to them), Some(CATALOGUE_REV) for an install that existed before tours. None
@@ -1729,8 +1739,8 @@ pub struct ToursState {
 /// (a record from a later build, such as a `state` this build doesn't know). The UI treats a
 /// `Raw` record as NotStarted for display, but never overwrites it unless the person starts,
 /// skips or finishes that tour here.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]   // written untagged; read by its own Deserialize: Known only for an object
 pub enum Slot {
     Known(TourRecord),
     Raw(serde_json::Value),
@@ -1791,14 +1801,17 @@ but a settings change must not stop loading):
 - **Leniency is per part, not for the whole field.** If the whole `tours` field were read with
   one lenient call, a single record with a `state` from a later build would reset every record,
   and the next save would write that loss back. Instead it is read in layers:
-  - **Each record:** `Slot` is `#[serde(untagged)]`, so a record that doesn't read as a
-    `TourRecord` is kept as `Slot::Raw(Value)` and saved again exactly as written. The other
+  - **Each record:** `Slot` has its own `Deserialize`, so a record that isn't an object, or
+    doesn't read as a `TourRecord`, is kept as `Slot::Raw(Value)` and saved again exactly as
+    written. (A derived untagged read would also read a struct from a JSON array, field by
+    field.) A record that does read keeps only the fields this build knows. The other
     records load normally.
   - **Each other field** (`offers`, `start_rev`, `announced_rev`, and `records` as a whole
     when it isn't even an object) uses `lenient`, so a bad value costs only that field.
+    `offers` uses `lenient_offers`, so a bad value falls back to on, the field's default.
   - **The whole field:** `lenient_state` remains the outer net, for a `tours` that isn't an
-    object at all. It gives `ToursState::default()` for that field only, never `None` for the
-    whole file.
+    object at all (a string, a number, an array). It gives `ToursState::default()` for that
+    field only, never `None` for the whole file.
 
   The precedent is `theme::lenient_color_theme`, for the same reason: a failed `Settings` parse
   would set `settings.json` aside as unreadable.
@@ -1818,7 +1831,8 @@ store, so progress survives leaving practice mode.
 
 **Restore factory settings:**
 
-- The "Settings" level keeps `tours` (it is help progress, not a preference).
+- The "Settings" and "Settings and the history" levels keep `tours` (it is help progress, not a
+  preference).
 - "Everything" resets it, and then sets `start_rev = Some(0)` so tours are offered as on a new
   install.
 
@@ -1917,7 +1931,8 @@ The state machine is pure, so these tests need no egui:
 - `resume_with_an_unknown_step_key_starts_at_one`
 - `skip_tour_records_skipped`, `dont_show_again_records_skipped_and_turns_offers_off`
 - `the_last_next_records_done_whatever_was_shown_or_skipped`
-- `no_step_advances_without_input`: run 10,000 `tick`s with no input, and nothing changes
+- `no_step_advances_without_input`: the run has no clock, so 10,000 frames of no input, or of
+  events and conditions the step doesn't wait for, change nothing
   (the "no time pressure" guarantee, §6.5).
 - **Offers:**
   - `offers_follow_the_rules`: off when `offers` is false, when the tour started, after two
