@@ -213,6 +213,10 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
+    // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
+    if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {
+        s.settings.popup_preview = false;
+    }
     // A long history, to check that History stays quick (#65).
     if let Some(n) = crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
     {
@@ -390,6 +394,7 @@ impl ShelfApp {
             }
             // Slate P6: CLIPCRAFT_WELCOME_PAGE=1|2|3 and CLIPCRAFT_OPEN_POPOVER=type-shortcut.
             crate::onboarding::apply_welcome_hooks(self, ctx, crate::hooks::var);
+            self.tour_hooks(ctx);
             // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
             // that update-check state, with no network (#74).
             if let Some(st) = crate::hooks::var("CLIPCRAFT_UPDATE")
@@ -399,6 +404,34 @@ impl ShelfApp {
                 self.updates = Arc::new(Mutex::new(st));
             }
         }
+    }
+
+    /// Check pictures only (tours spec §9.1): CLIPCRAFT_OPEN_TOUR=<tour>[:<step>] starts that
+    /// tour at that step (a 1-based number or the step's key; the first by default), after
+    /// every earlier step's setup, and CLIPCRAFT_TOUR_PHASE=waiting|done|shown shows the step
+    /// in that phase (`done`: as if its event had come; `shown`: after Show me).
+    fn tour_hooks(&mut self, ctx: &egui::Context) {
+        let Some(value) = crate::hooks::var("CLIPCRAFT_OPEN_TOUR") else {
+            return;
+        };
+        let (key, step) = match value.split_once(':') {
+            Some((k, s)) => (k.trim(), Some(s.trim())),
+            None => (value.trim(), None),
+        };
+        let Some(tour) = crate::tour_ui::catalogue(key) else {
+            eprintln!("CLIPCRAFT_OPEN_TOUR: no tour \"{key}\"");
+            return;
+        };
+        let at = step.map_or(Some(0), |s| tour_step_index(tour, s));
+        let Some(at) = at else {
+            eprintln!(
+                "CLIPCRAFT_OPEN_TOUR: \"{key}\" has no step \"{}\"",
+                step.unwrap_or("")
+            );
+            return;
+        };
+        let phase = crate::hooks::var("CLIPCRAFT_TOUR_PHASE");
+        self.open_tour_at(ctx, tour, at, phase.as_deref().map(str::trim));
     }
 
     /// Check pictures only (CLIPCRAFT_TOAST): keep a success, info or error toast, or the
@@ -507,6 +540,14 @@ impl ShelfApp {
                 }
             }
         }
+    }
+}
+
+/// The step `CLIPCRAFT_OPEN_TOUR` names: a 1-based number or a step key.
+pub(crate) fn tour_step_index(tour: &crate::tours::Tour, step: &str) -> Option<usize> {
+    match step.parse::<usize>() {
+        Ok(n) => (1..=tour.steps.len()).contains(&n).then(|| n - 1),
+        Err(_) => tour.steps.iter().position(|s| s.key == step),
     }
 }
 

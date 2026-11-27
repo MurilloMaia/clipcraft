@@ -963,6 +963,11 @@ impl ShelfApp {
                                 crate::shell::pad_for_strip(ui);
                             });
                     });
+                crate::tour_ui::register_rect(
+                    ui,
+                    crate::tour_ui::Anchor::PopupList,
+                    list.inner_rect,
+                );
                 // The row cut off at the bottom fades out, so the list says it goes on (#36).
                 // It never covers the selected row (a tall picture row at the end stays readable).
                 th::bottom_fade_keeping(ui, &list, pal.window, sel_rect);

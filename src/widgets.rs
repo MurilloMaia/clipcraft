@@ -1481,6 +1481,35 @@ pub fn chord(ui: &mut Ui, keys: &[&str]) {
     });
 }
 
+/// The height of the page dots' row.
+pub const DOTS_H: f32 = 12.0;
+
+/// Progress dots (the welcome's pages, a tour's steps): the current one a 16 × 6 accent pill,
+/// the others 6-point dots in `text_tertiary`. One node for a screen reader, named `spoken`
+/// ("Page 2 of 3", "Step 2 of 6").
+pub fn page_dots(ui: &mut Ui, n: usize, current: usize, spoken: &str) -> Response {
+    let pal = th::pal(ui.ctx());
+    let width = (n as f32 - 1.0) * 10.0 + 16.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, DOTS_H), Sense::hover());
+    let mut x = rect.left();
+    for i in 0..n {
+        if i == current {
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(x, rect.center().y - 3.0), vec2(16.0, 6.0)),
+                egui::CornerRadius::same(3),
+                pal.accent_fill,
+            );
+            x += 20.0;
+        } else {
+            ui.painter()
+                .circle_filled(pos2(x + 3.0, rect.center().y), 3.0, pal.text_tertiary);
+            x += 10.0;
+        }
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, spoken));
+    resp
+}
+
 /// The shortcut badge shown while ⌘ / Ctrl is held: `surface` text on `text_primary`, 16 high,
 /// radius 4, centred on `center` (as a widget, for the gallery; the window's own badges are
 /// placed by `theme::paint_hint`).

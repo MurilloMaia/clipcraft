@@ -1919,4 +1919,60 @@ pub const PT: &[(&str, &str)] = &[
         "In the window, the first deletes the item from the history after using it; the second pastes it and then deletes it. Turn them on in Advanced.",
         "Na janela, o primeiro apaga o item do histórico depois de usá-lo; o segundo cola e depois apaga. Ligue-os em Avançado.",
     ),
+    // Tours: the coach-mark card (docs/specs/tours.md §7.2) and the overlay's demo tour.
+    ("Tour: {}, step {} of {}", "Tour: {}, passo {} de {}"),
+    ("{} of {}", "{} de {}"),
+    ("Step {} of {}", "Passo {} de {}"),
+    ("Tour options", "Opções do tour"),
+    ("Skip the tour", "Pular o tour"),
+    ("Don't show tours again", "Não mostrar mais tours"),
+    ("Skip this step", "Pular este passo"),
+    ("Show me", "Mostre para mim"),
+    ("Done", "Concluir"),
+    ("Less", "Menos"),
+    ("Done. {} {}", "Pronto. {} {}"),
+    (
+        "Press F6 to go to the tour.",
+        "Pressione F6 para ir ao tour.",
+    ),
+    (
+        "Practice mode · sample items",
+        "Modo de prática · itens de exemplo",
+    ),
+    ("Try it: press", "Tente: pressione"),
+    ("A look around", "Uma volta pelo app"),
+    ("This is your history", "Este é o seu histórico"),
+    (
+        "Everything you copy shows up here, newest first.",
+        "Tudo o que você copia aparece aqui, do mais novo para o mais antigo.",
+    ),
+    ("Keep what you reuse", "Guarde o que você reutiliza"),
+    (
+        "Pin an item to keep it at the top.",
+        "Fixe um item para mantê-lo no topo.",
+    ),
+    ("Pinned. It stays at the top.", "Fixado. Ele fica no topo."),
+    (
+        "What you use less often waits here: save to Secrets, make temporary, add to Snippets.",
+        "O que você usa menos fica aqui: salvar em Secrets, tornar temporário, adicionar aos Snippets.",
+    ),
+    (
+        "“Keep pinned, clear the rest” removes everything except what you pinned.",
+        "“Manter fixados, limpar o resto” remove tudo, menos o que você fixou.",
+    ),
+    ("Open it from anywhere", "Abra de qualquer lugar"),
+    (
+        "This shortcut opens ClipCraft from any app.",
+        "Este atalho abre o ClipCraft em qualquer app.",
+    ),
+    ("The pop-up", "O pop-up"),
+    (
+        "Use ↑ ↓ and press ⏎, or click an item.",
+        "Use ↑ ↓ e pressione ⏎, ou clique num item.",
+    ),
+    ("That's the tour", "Fim do tour"),
+    (
+        "Every part of ClipCraft will have a short tour like this one.",
+        "Cada parte do ClipCraft vai ter um tour curto como este.",
+    ),
 ];

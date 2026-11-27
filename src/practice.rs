@@ -625,17 +625,20 @@ mod tests {
             key: "delete-one",
             kind: StepKind::Do,
             wait: Wait::Next,
+            ..Step::BLANK
         },
         Step {
             key: "undo",
             kind: StepKind::Do,
             wait: Wait::Next,
+            ..Step::BLANK
         },
     ];
 
     /// A practice tour for the tests (the catalogue comes with T4 and T7–T9).
     static DELETE: Tour = Tour {
         id: TourId::Delete,
+        title: || "Delete, undo and clear",
         rev: 1,
         sandbox: SandboxKind::Practice,
         offer_on: None,

@@ -180,37 +180,11 @@ fn small(ui: &mut egui::Ui, text: &str) {
 }
 
 /// The height of the page dots' row.
-const DOTS_H: f32 = 12.0;
+const DOTS_H: f32 = w::DOTS_H;
 
-/// The page dots: the current one a 16 × 6 accent pill, the others 6-point dots.
+/// The page dots, read as "Page 2 of 3".
 fn page_dots(ui: &mut egui::Ui, n: usize, current: usize) -> egui::Response {
-    let pal = th::pal(ui.ctx());
-    let width = (n as f32 - 1.0) * 10.0 + 16.0;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, DOTS_H), egui::Sense::hover());
-    let mut x = rect.left();
-    for i in 0..n {
-        if i == current {
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(x, rect.center().y - 3.0),
-                    egui::vec2(16.0, 6.0),
-                ),
-                egui::CornerRadius::same(3),
-                pal.accent_fill,
-            );
-            x += 20.0;
-        } else {
-            ui.painter().circle_filled(
-                egui::pos2(x + 3.0, rect.center().y),
-                3.0,
-                pal.text_tertiary,
-            );
-            x += 10.0;
-        }
-    }
-    let label = tf("Page {} of {}", &[&(current + 1), &n]);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-    resp
+    w::page_dots(ui, n, current, &tf("Page {} of {}", &[&(current + 1), &n]))
 }
 
 /// What the welcome's footer drew.

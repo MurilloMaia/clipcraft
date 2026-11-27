@@ -13,6 +13,7 @@ use crate::icons::Icon;
 use crate::store::{self, Clip, ClipData, Folder, now_secs};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
+use crate::tour_ui::{Anchor, TourAnchor};
 use crate::widgets::{self, BadgeKind, Kind, MenuFlags, TileKind};
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
@@ -199,11 +200,13 @@ pub(crate) fn action_row(
         let pin = if pinned { "Unpin" } else { "Pin" };
         if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false)
             .hint("⌘", "P")
+            .tour_anchor(Anchor::DetailPin)
             .clicked()
         {
             press.pin = true;
         }
-        let button = widgets::icon_button(ui, Icon::More, "More actions");
+        let button =
+            widgets::icon_button(ui, Icon::More, "More actions").tour_anchor(Anchor::DetailMore);
         egui::Popup::menu(&button)
             .frame(widgets::menu_frame(&pal))
             .info(egui::UiStackInfo::new(egui::UiKind::Menu))
@@ -907,6 +910,7 @@ impl ShelfApp {
                     Some(&sc("⌘", "S")),
                     MenuFlags::default(),
                 )
+                .tour_anchor(Anchor::DetailSaveToSecrets)
                 .on_hover_text(t("Keep it in your system's secure vault under a name"))
                 .clicked()
                 {

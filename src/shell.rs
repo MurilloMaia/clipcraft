@@ -659,16 +659,21 @@ pub fn status_contents(ui: &mut Ui, m: &StatusModel) -> StatusOut {
                     .allocate_exact_size(vec2(tok::CONTROL_H, tok::CONTROL_H), Sense::hover())
                     .0;
                 if !m.hotkey.is_empty() {
-                    ui.scope(|ui| {
+                    let keys = ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.x = tok::SPACE[0];
                         for k in crate::views::hotkey_keys(&m.hotkey).iter().rev() {
                             widgets::keycap(ui, k);
                         }
                     });
-                    ui.label(
+                    let label = ui.label(
                         egui::RichText::new(t("Open from any app"))
                             .font(th::font_at(ui.ctx(), Step::Caption, Weight::Regular))
                             .color(pal.text_tertiary),
+                    );
+                    crate::tour_ui::register_rect(
+                        ui,
+                        crate::tour_ui::Anchor::StatusHotkey,
+                        keys.response.rect.union(label.rect),
                     );
                 }
                 ui.min_rect()
