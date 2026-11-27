@@ -7,6 +7,40 @@ use crate::platform;
 use crate::store;
 use crate::sync::LockExt;
 use eframe::egui::{self, ViewportCommand};
+use std::sync::{Arc, Mutex};
+
+/// The window and the tray: what was last sent to the system, and the tray icon.
+pub(crate) struct WindowState {
+    /// The tray (menu-bar) icon, while shown.
+    pub(crate) tray: Option<crate::tray::Tray>,
+    /// The tray icon couldn't be created: the sentence the banner shows.
+    pub(crate) tray_error: Option<String>,
+    /// Ids of tray menu items chosen since the last frame, pushed by the tray's callback.
+    pub(crate) pending_tray: Arc<Mutex<Vec<String>>>,
+    /// Quitting was asked for (⌘Q): the close button's "keep running" doesn't apply.
+    pub(crate) quitting: bool,
+    /// The minimum window size last sent (points), see `min_inner_size`.
+    pub(crate) min_size_sent: Option<egui::Vec2>,
+    /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
+    /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
+    pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
+    /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
+    pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            tray: None,
+            tray_error: None,
+            pending_tray: Arc::new(Mutex::new(Vec::new())),
+            quitting: false,
+            min_size_sent: None,
+            applied_theme: None,
+            applied_look: None,
+        }
+    }
+}
 
 /// The window is being closed while "keep running" is on: is this the first time? Marks it as
 /// told, so "ClipCraft is still running" is shown once only.
@@ -52,19 +86,23 @@ impl ShelfApp {
         // Nothing stays shown for the next time the window opens.
         self.mask_all();
         let hide_dock = self.store.lock_or_recover().settings.hide_dock_in_tray;
-        platform::hide(ctx, self.tray.is_some(), self.tray.is_some() && hide_dock);
+        platform::hide(
+            ctx,
+            self.window.tray.is_some(),
+            self.window.tray.is_some() && hide_dock,
+        );
     }
 
     pub(crate) fn ensure_tray(&mut self) {
-        if self.tray.is_none() {
+        if self.window.tray.is_none() {
             match crate::tray::Tray::new(self.store.lock_or_recover().settings.tray_icon_style) {
                 Ok(t) => {
-                    self.tray = Some(t);
-                    self.tray_error = None;
+                    self.window.tray = Some(t);
+                    self.window.tray_error = None;
                 }
                 Err(e) => {
                     eprintln!("tray icon error: {e}");
-                    self.tray_error = Some(crate::i18n::tf(
+                    self.window.tray_error = Some(crate::i18n::tf(
                         "The tray icon couldn't be created: {}",
                         &[&e.to_string()],
                     ));
@@ -81,16 +119,16 @@ impl ShelfApp {
         let want = self.store.lock_or_recover().settings.show_tray;
         if want {
             self.ensure_tray();
-        } else if self.tray.is_some() {
-            self.tray = None;
+        } else if self.window.tray.is_some() {
+            self.window.tray = None;
             platform::show(ctx);
         }
         let newer = self.update_available().map(|r| r.version);
-        if let Some(t) = &mut self.tray {
+        if let Some(t) = &mut self.window.tray {
             t.refresh(&mut self.store.lock_or_recover(), newer.as_deref());
         }
 
-        let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock_or_recover());
+        let ids: Vec<String> = std::mem::take(&mut *self.window.pending_tray.lock_or_recover());
         for id in ids {
             let Some(action) = crate::tray::parse(&id) else {
                 continue;
@@ -144,14 +182,14 @@ impl ShelfApp {
         };
         let x11 = crate::platform::x11_session();
         let (theme, color) = look;
-        if self.applied_theme.map(|k| (k.theme, k.color)) != Some(look) {
+        if self.window.applied_theme.map(|k| (k.theme, k.color)) != Some(look) {
             ctx.set_theme(crate::settings_ui::egui_theme(theme, color));
         }
         // On X11 the System card pins the base egui resolved, so a later change of the system's
         // theme (once egui hears of it) changes the key and the title bar follows (spec §5.2).
         let key =
             crate::settings_ui::title_bar_key(theme, color, x11, ctx.theme() == egui::Theme::Dark);
-        if self.applied_theme != Some(key) {
+        if self.window.applied_theme != Some(key) {
             // The native title bar follows the card: System hands it back to the system (so
             // macOS keeps following the system's appearance), the others pin their base.
             ctx.send_viewport_cmd(ViewportCommand::SetTheme(
@@ -162,7 +200,7 @@ impl ShelfApp {
                     ctx.theme() == egui::Theme::Dark,
                 ),
             ));
-            self.applied_theme = Some(key);
+            self.window.applied_theme = Some(key);
         }
     }
 
@@ -172,7 +210,7 @@ impl ShelfApp {
         // Keep watching in the background when the window is closed, like a menu-bar helper.
         if ctx.input(|i| i.viewport().close_requested())
             && self.store.lock_or_recover().settings.close_to_tray
-            && !self.quitting
+            && !self.window.quitting
             && self.screenshot.is_none()
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -201,8 +239,8 @@ impl ShelfApp {
         // and when the pop-up (whose own minimum is smaller) hands the window back.
         let monitor = ctx.input(|i| i.viewport().monitor_size);
         let min = min_inner_size(scale, monitor);
-        if self.min_size_sent != Some(min) {
-            self.min_size_sent = Some(min);
+        if self.window.min_size_sent != Some(min) {
+            self.window.min_size_sent = Some(min);
             ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min));
         }
     }

@@ -537,7 +537,11 @@ impl ShelfApp {
                 });
             }
         }
-        match (&self.tray_error, st.show_tray, self.tray.is_some()) {
+        match (
+            &self.window.tray_error,
+            st.show_tray,
+            self.window.tray.is_some(),
+        ) {
             (Some(e), _, _) => {
                 status(ui, StatusKind::Warning, e, None);
             }
@@ -725,7 +729,7 @@ impl ShelfApp {
                     st.open_mode,
                     st.auto_paste,
                     crate::platform::can_paste(),
-                    if self.tray.is_some() { "on" } else { "off" },
+                    if self.window.tray.is_some() { "on" } else { "off" },
                     active,
                     self.hotkeys.error.as_ref().map(|e| format!(" (errors: {e})")).unwrap_or_default(),
                     if in_db { "database" } else { "file" },

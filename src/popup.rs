@@ -407,6 +407,7 @@ impl ShelfApp {
                 .map(|(x, y)| pos2(x, y))
                 .or_else(|| screen.map(center_of)),
             PopupPosition::MenuIcon => self
+                .window
                 .tray
                 .as_ref()
                 .and_then(|t| t.icon_rect(ppp))
@@ -509,7 +510,7 @@ impl ShelfApp {
         ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(FULL_MIN));
         // The window's own minimum (it grows with the interface size) is sent again next frame.
-        self.min_size_sent = None;
+        self.window.min_size_sent = None;
         let rect = self.popup.saved_geom.unwrap_or(egui::Rect::from_min_size(
             pos2(120.0, 120.0),
             vec2(900.0, 600.0),

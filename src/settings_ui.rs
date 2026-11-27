@@ -1710,7 +1710,9 @@ impl ShelfApp {
                                             self.settings.section = Section::Shortcuts;
                                         }
                                     }
-                                    Section::Menu => menu(ui, &mut st, self.tray_error.as_deref()),
+                                    Section::Menu => {
+                                        menu(ui, &mut st, self.window.tray_error.as_deref());
+                                    }
                                     Section::Types => types(ui, &mut st),
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),

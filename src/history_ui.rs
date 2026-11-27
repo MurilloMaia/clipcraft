@@ -889,7 +889,7 @@ impl ShelfApp {
                 self.settings.section = crate::settings_ui::Section::Shortcuts;
             }
             true
-        } else if let Some(e) = self.tray_error.clone() {
+        } else if let Some(e) = self.window.tray_error.clone() {
             if banner(
                 ui,
                 BannerKind::Warning,

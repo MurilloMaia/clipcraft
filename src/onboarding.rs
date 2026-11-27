@@ -509,7 +509,11 @@ impl ShelfApp {
             return;
         }
         let hotkey = self.store.lock_or_recover().settings.hotkey_history.clone();
-        let text = close_hint_text(cfg!(target_os = "macos"), self.tray.is_some(), &hotkey);
+        let text = close_hint_text(
+            cfg!(target_os = "macos"),
+            self.window.tray.is_some(),
+            &hotkey,
+        );
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
         let mut quit = false;
@@ -539,7 +543,7 @@ impl ShelfApp {
         }
         if quit {
             self.dialogs.close_hint = false;
-            self.quitting = true;
+            self.window.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if hide {
             self.dialogs.close_hint = false;
@@ -707,8 +711,8 @@ impl ShelfApp {
             );
         }
         i18n::set_language(Language::System);
-        self.applied_theme = None;
-        self.applied_look = None;
+        self.window.applied_theme = None;
+        self.window.applied_look = None;
         self.apply_hotkeys();
         self.settings.section = crate::settings_ui::Section::General;
         self.toast(ctx, t("Factory settings restored"));

@@ -119,7 +119,7 @@ impl ShelfApp {
                     ));
                 }
                 Some("tray") => {
-                    self.tray_error = Some(crate::i18n::tf(
+                    self.window.tray_error = Some(crate::i18n::tf(
                         "The tray icon couldn't be created: {}",
                         &[&SAMPLE_ERROR],
                     ));

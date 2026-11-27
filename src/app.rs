@@ -152,13 +152,6 @@ pub struct ShelfApp {
     pub(crate) frames: u32,
     pub(crate) shot_requested: bool,
     pub(crate) last_save: f64,
-    /// The theme fields last handed to egui and the title bar (spec §3.2), with the base egui
-    /// resolved where the title bar needs it (`settings_ui::title_bar_key`).
-    pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
-    pub(crate) tray: Option<crate::tray::Tray>,
-    pub(crate) tray_error: Option<String>,
-    pub(crate) pending_tray: Arc<Mutex<Vec<String>>>,
-    pub(crate) quitting: bool,
     pub(crate) asked_permission: bool,
     pub(crate) paste_blocked: bool,
     /// The selection moved with the keyboard: scroll it into view this frame.
@@ -170,10 +163,6 @@ pub struct ShelfApp {
     pub(crate) search_mode: store::SearchMode,
     /// The searches compiled for the search texts in use, by (mode, text) (#131).
     pub(crate) search_cache: crate::search::QueryCache,
-    /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
-    pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
-    /// The minimum window size last sent (points), see `min_inner_size`.
-    pub(crate) min_size_sent: Option<egui::Vec2>,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
@@ -207,6 +196,8 @@ pub struct ShelfApp {
     pub(crate) toasts: crate::toast::ToastState,
     /// The dialogs drawn over the whole window, while open.
     pub(crate) dialogs: crate::views::Dialogs,
+    /// The window and the tray: what was last sent to the system, and the tray icon.
+    pub(crate) window: crate::window::WindowState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -288,11 +279,6 @@ impl ShelfApp {
             frames: 0,
             shot_requested: false,
             last_save: 0.0,
-            applied_theme: None,
-            tray: None,
-            tray_error: None,
-            pending_tray: Arc::new(Mutex::new(Vec::new())),
-            quitting: false,
             asked_permission: false,
             paste_blocked: false,
             scroll_to_sel: false,
@@ -300,8 +286,6 @@ impl ShelfApp {
             icon_budget: 0,
             search_mode: store::SearchMode::Mixed,
             search_cache: crate::search::QueryCache::default(),
-            applied_look: None,
-            min_size_sent: None,
             updates: Default::default(),
             gallery: screenshot.is_some()
                 && crate::hooks::var("CLIPCRAFT_GALLERY").as_deref() == Some("1"),
@@ -321,6 +305,7 @@ impl ShelfApp {
             recorder: Default::default(),
             toasts: Default::default(),
             dialogs: Default::default(),
+            window: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -354,11 +339,11 @@ impl ShelfApp {
             crate::monitor::spawn(store, ctx.clone());
             app.install_hotkeys(&ctx);
             crate::shortcuts::install(&ctx);
-            crate::tray::install_handlers(app.pending_tray.clone(), ctx.clone());
+            crate::tray::install_handlers(app.window.pending_tray.clone(), ctx.clone());
             if settings.show_tray {
                 app.ensure_tray();
             }
-            if start_hidden || (settings.start_in_tray && app.tray.is_some()) {
+            if start_hidden || (settings.start_in_tray && app.window.tray.is_some()) {
                 app.hide_window(&ctx);
             }
         }
@@ -972,8 +957,8 @@ impl eframe::App for ShelfApp {
             );
         }
         crate::icons::set_use_emoji(&ctx, emoji);
-        if self.applied_look != Some((prefs.color, prefs.accent)) {
-            self.applied_look = Some((prefs.color, prefs.accent));
+        if self.window.applied_look != Some((prefs.color, prefs.accent)) {
+            self.window.applied_look = Some((prefs.color, prefs.accent));
             crate::theme::apply_style(&ctx);
         }
         let scale = scale.clamp(0.8, 1.4);
@@ -1084,7 +1069,7 @@ impl ShelfApp {
             });
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q)) && self.screenshot.is_none()
         {
-            self.quitting = true;
+            self.window.quitting = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         let mut jump = None;
