@@ -1242,7 +1242,7 @@ impl ShelfApp {
 
     /// Add a history item to the snippet folder that is selected (or the first one).
     pub(crate) fn save_clip_as_snippet(&mut self, ctx: &egui::Context, id: u64) {
-        let folder = self.sel_folder;
+        let folder = self.snippets.sel_folder;
         self.add_clip_to_folder(ctx, id, folder);
     }
 
@@ -1260,9 +1260,9 @@ impl ShelfApp {
         };
         match added {
             Some((sid, fid, name)) => {
-                self.sel_folder = Some(fid);
-                self.snip_all = false;
-                self.sel_snippet = Some(sid);
+                self.snippets.sel_folder = Some(fid);
+                self.snippets.all = false;
+                self.snippets.sel_snippet = Some(sid);
                 self.toast(ctx, crate::i18n::tf("Added to “{}”", &[&name]));
             }
             None => self.toast_error(

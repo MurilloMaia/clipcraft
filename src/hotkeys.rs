@@ -197,9 +197,9 @@ impl ShelfApp {
                         self.open_popup_folder(ctx, fid);
                     } else {
                         self.tab = Tab::Snippets;
-                        self.snip_all = false;
-                        self.sel_folder = Some(fid);
-                        self.sel_snippet = None;
+                        self.snippets.all = false;
+                        self.snippets.sel_folder = Some(fid);
+                        self.snippets.sel_snippet = None;
                         self.show_full(ctx);
                     }
                     continue;

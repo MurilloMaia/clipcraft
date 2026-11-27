@@ -1108,8 +1108,8 @@ impl ShelfApp {
         NavSel {
             tab: self.tab,
             filter: self.history.filter,
-            snip_all: self.snip_all,
-            sel_folder: self.sel_folder,
+            snip_all: self.snippets.all,
+            sel_folder: self.snippets.sel_folder,
             section: self.settings_section,
         }
     }
@@ -1120,8 +1120,8 @@ impl ShelfApp {
         let fx = sel.apply(target);
         self.tab = sel.tab;
         self.history.filter = sel.filter;
-        self.snip_all = sel.snip_all;
-        self.sel_folder = sel.sel_folder;
+        self.snippets.all = sel.snip_all;
+        self.snippets.sel_folder = sel.sel_folder;
         self.settings_section = sel.section;
         if fx.focus_search {
             self.history.focus_search = true;
@@ -1129,7 +1129,7 @@ impl ShelfApp {
         if fx.reset_selection {
             match target {
                 NavTarget::Filter(_) => self.history.selected = None,
-                _ => self.sel_snippet = None,
+                _ => self.snippets.sel_snippet = None,
             }
         }
         if fx.stop_recording {
@@ -1165,8 +1165,11 @@ impl ShelfApp {
             filter_counts,
             folders,
             all_hotkey: s.settings.hotkey_snippets.clone(),
-            snip_all: self.snip_all || s.folders.is_empty(),
-            sel_folder: self.sel_folder.or_else(|| s.folders.first().map(|f| f.id)),
+            snip_all: self.snippets.all || s.folders.is_empty(),
+            sel_folder: self
+                .snippets
+                .sel_folder
+                .or_else(|| s.folders.first().map(|f| f.id)),
             secrets: s.secrets.len(),
             section: self.settings_section,
             update,
@@ -1203,7 +1206,7 @@ impl ShelfApp {
                     saving,
                     icons,
                     keys,
-                    std::mem::take(&mut self.reveal_folder),
+                    std::mem::take(&mut self.snippets.reveal_folder),
                 );
                 // The hairline on its right edge.
                 let ppp = ui.ctx().pixels_per_point();

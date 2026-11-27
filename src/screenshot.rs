@@ -154,7 +154,7 @@ impl ShelfApp {
                 .flat_map(|f| f.snippets.iter())
                 .find(|sn| sn.lang.is_some())
             {
-                self.sel_snippet = Some(sn.id);
+                self.snippets.sel_snippet = Some(sn.id);
             }
         }
         // Or on the first item of a kind: CLIPCRAFT_SELECT=text, image, temp, secret, color or link

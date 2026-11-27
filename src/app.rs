@@ -150,8 +150,6 @@ pub struct ShelfApp {
     pub(crate) clipboard: Option<arboard::Clipboard>,
     pub(crate) tab: Tab,
     pub(crate) textures: HashMap<u64, TextureHandle>,
-    pub(crate) sel_folder: Option<u64>,
-    pub(crate) sel_snippet: Option<u64>,
     pub(crate) hotkeys: Option<Hotkeys>,
     pub(crate) hotkey_error: Option<String>,
     /// Which shortcut is waiting for keys to be pressed.
@@ -209,14 +207,8 @@ pub struct ShelfApp {
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     pub(crate) welcome: Option<crate::onboarding::Welcome>,
     pub(crate) reset_dialog: Option<crate::onboarding::ResetDialog>,
-    /// Snippets screen: showing every folder at once, and its search text.
-    pub(crate) snip_all: bool,
-    pub(crate) snip_search: String,
     /// The folder the pop-up should open on (set just before opening it).
     pub(crate) popup_folder: Option<u64>,
-    pub(crate) confirm_delete_folder: Option<u64>,
-    /// The snippet waiting for a second "Delete" (or ⌘⌫) to be deleted.
-    pub(crate) confirm_delete_snippet: Option<u64>,
     /// The last deleted history item or snippet, while "Undo" is offered.
     pub(crate) undo: Option<crate::undo::Undo>,
     /// A shortcut just captured for the box that is recording.
@@ -245,8 +237,6 @@ pub struct ShelfApp {
     pub(crate) content_left: f32,
     /// The sidebar is its rail (a narrow window): the screens show their pop-up buttons.
     pub(crate) rail: bool,
-    /// ← → chose another snippet folder: the sidebar scrolls it into view.
-    pub(crate) reveal_folder: bool,
     /// The list column of the screen drawn this frame (History's), where toasts are centred;
     /// None: the whole content area (spec §4.13).
     pub(crate) toast_column: Option<egui::Rect>,
@@ -258,6 +248,8 @@ pub struct ShelfApp {
     pub(crate) save_error_shown: bool,
     /// The History screen's state.
     pub(crate) history: crate::history_ui::HistoryState,
+    /// The Snippets screen's state.
+    pub(crate) snippets: crate::snippets_ui::SnippetsState,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -335,8 +327,6 @@ impl ShelfApp {
             clipboard: None,
             tab: Tab::History,
             textures: HashMap::new(),
-            sel_folder: None,
-            sel_snippet: None,
             hotkeys: None,
             hotkey_error: None,
             recording: None,
@@ -379,11 +369,7 @@ impl ShelfApp {
             applied_look: None,
             welcome: None,
             reset_dialog: None,
-            snip_all: false,
-            snip_search: String::new(),
             popup_folder: None,
-            confirm_delete_folder: None,
-            confirm_delete_snippet: None,
             undo: None,
             recorded: None,
             hotkeys_suspended: false,
@@ -401,11 +387,11 @@ impl ShelfApp {
             strip_on: false,
             content_left: 0.0,
             rail: false,
-            reveal_folder: false,
             toast_column: None,
             unreadable_note: true,
             save_error_shown: false,
             history: Default::default(),
+            snippets: Default::default(),
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -421,8 +407,8 @@ impl ShelfApp {
         {
             let s = store.lock_or_recover();
             app.history.selected = s.clips.first().map(|c| c.id);
-            app.sel_folder = s.folders.first().map(|f| f.id);
-            app.sel_snippet = s
+            app.snippets.sel_folder = s.folders.first().map(|f| f.id);
+            app.snippets.sel_snippet = s
                 .folders
                 .first()
                 .and_then(|f| f.snippets.first())
@@ -519,7 +505,7 @@ impl ShelfApp {
     /// Delete a snippet (after it was confirmed) and offer "Undo" for a few seconds.
     pub(crate) fn delete_snippet(&mut self, ctx: &egui::Context, id: u64) {
         let taken = self.store.lock_or_recover().take_snippet(id);
-        self.confirm_delete_snippet = None;
+        self.snippets.confirm_delete_snippet = None;
         if let Some(d) = taken {
             let hotkey = d.has_hotkey();
             self.offer_undo(ctx, crate::undo::Deleted::Snippet(d));
@@ -572,9 +558,9 @@ impl ShelfApp {
                 let (id, folder, hotkey) = (d.id(), d.folder_id(), d.has_hotkey());
                 let ok = self.store.lock_or_recover().restore_snippet(d);
                 if ok {
-                    self.sel_snippet = Some(id);
-                    if !self.snip_all {
-                        self.sel_folder = Some(folder);
+                    self.snippets.sel_snippet = Some(id);
+                    if !self.snippets.all {
+                        self.snippets.sel_folder = Some(folder);
                     }
                     self.scroll_to_sel = true;
                     if hotkey {
@@ -603,7 +589,7 @@ impl ShelfApp {
             ),
             (None, Tab::Snippets) => (
                 ctx.memory(|m| m.has_focus(crate::snippets_ui::snippet_search_id())),
-                self.snip_search.as_str(),
+                self.snippets.search.as_str(),
             ),
             (None, _) => (
                 ctx.memory(|m| m.has_focus(history_search_id())),
@@ -1127,7 +1113,7 @@ impl ShelfApp {
         let (id, search) = match self.tab {
             Tab::Snippets => (
                 Some(crate::snippets_ui::snippet_search_id()),
-                self.snip_search.as_str(),
+                self.snippets.search.as_str(),
             ),
             Tab::Secrets => (
                 Some(crate::secrets_ui::secret_search_id()),
