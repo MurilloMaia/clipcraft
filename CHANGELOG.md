@@ -15,8 +15,18 @@ the installers and attaches them to a draft release on GitHub for review.
   once per search text instead of once for every item on every frame; results and highlights
   are the same. Check pictures (`--screenshot`) now pin the clock (`CLIPCRAFT_NOW`), so two
   pictures of the same screen are identical. (#131)
+- **Saving no longer holds up the window or the clipboard watcher (#126).** Changes are
+  written to disk on a thread of their own, while the window keeps drawing and new copies keep
+  coming in; a snippets, settings or secrets file that didn't change isn't written again.
+  Reading, saving and deleting a secret in the system vault (which may ask for your password)
+  and reading or clearing the clipboard no longer block the rest of the app either. Quitting
+  still waits for the last changes to be written. File formats are unchanged.
 
 ### Fixed
+- **One unexpected error no longer takes ClipCraft down (#126).** A problem while one part of
+  the app was working with your data (say, an odd item on the clipboard) used to make every
+  later step fail, close the window and skip the save on quit. ClipCraft now carries on, keeps
+  watching the clipboard, and still saves.
 - **Failed writes are no longer silent (#128).** When changes can't be saved (a full disk, a
   read-only folder), ClipCraft now says so once, keeps them, and tries again a few seconds
   later. This covers the history, snippets, settings, the names of your secrets, pictures and

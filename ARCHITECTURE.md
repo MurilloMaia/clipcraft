@@ -22,7 +22,12 @@ async runtime: one UI thread, a few plain background threads, and one shared `St
   │ polls every 500 ms       │   ctx.request_repaint │ reads the store every frame   │
   └──────────────────────────┘                       └──────────────────────────────┘
                  │                                       │
-                 └────────────── Store::save() ──────────┘
+                 └── Store::save_in_background() ────────┘
+                       (a snapshot, under the lock)
+                                     │
+                                     ▼
+                     save.rs: "store-save" thread
+                     writes with the store unlocked
                                      │
           ┌──────────────────────────┼───────────────────────────┐
           ▼                          ▼                           ▼
@@ -49,7 +54,9 @@ module of `i18n`).
 
 | Module | What it does |
 | --- | --- |
-| `store.rs` | The data model (`Store`, `Clip`, `Folder`, `Settings`), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`) and saving (`Store::save`). |
+| `store.rs` | The data model (`Store`, `Clip`, `Folder`, `Settings`), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
+| `save.rs` | Writing a save with the store unlocked: the snapshot (`SaveJob`), the files on disk behind their own lock (`Disk`), the `store-save` thread (`Saver`) and `save_now` for the final save. |
+| `sync.rs` | `LockExt::lock_or_recover`, the one way every `Mutex` is locked: it survives a thread that panicked while holding it. |
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
@@ -102,24 +109,25 @@ module of `i18n`).
    clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`). If the
    hash differs from `Store::last_seen`, it is a new copy. Whatever is on the clipboard at
    start-up counts as already seen.
-2. **Decide.** Under the store lock, the watcher checks whether to skip the copy: saving
-   paused, an excluded app in front (`platform::frontmost_app`), or a copy marked transient or
-   from another device (`platform::clipboard_marks`). It also records "Last copy" for the
-   status bar.
+2. **Decide.** The watcher reads the clipboard's marks (`platform::clipboard_marks`) with the
+   store unlocked, then, under the store lock, checks whether to skip the copy: saving paused,
+   an excluded app in front (`platform::frontmost_app`), or a copy marked transient or from
+   another device. It also records "Last copy" for the status bar.
 3. **Add.** `Store::add_text_marked` applies the text rules (ignore patterns, a copy of a saved
    secret shows only its name, duplicates follow the duplicate settings) and runs `detect_sensitive`. Card
    numbers, passwords and API keys become temporary items with an expiry time.
-   `Store::add_image` writes the picture to `images/<id>.png` straight away. Either call marks
-   the store dirty (`touch`), and the watcher calls `ctx.request_repaint()`.
+   `Store::add_image` keeps the picture in memory, and the next save writes `images/<id>.png`.
+   Either call marks the store dirty (`touch`), and the watcher calls `ctx.request_repaint()`.
 4. **Expire.** Each loop also runs `Store::expire`, removes temporary items whose time is up,
-   and clears the system clipboard if it still holds an expired secret. This runs on the
-   watcher thread so it works while the window is hidden.
+   and then, with the store unlocked, clears the system clipboard if it still holds an expired
+   secret. This runs on the watcher thread so it works while the window is hidden.
 5. **Draw.** `ShelfApp` locks the store when it draws a screen and reads it directly. Each screen
    is an `impl ShelfApp` block in its own module.
-6. **Save.** The UI thread saves every 2 seconds when the store is dirty. The watcher also
-   saves a dirty store on each pass, because a hidden window doesn't draw frames.
-   `before_quit` saves on exit. `Store::save` syncs history rows
-   to `history.db` and writes the JSON files (see below). See "Errors" for a save that fails.
+6. **Save.** The UI thread asks for a save every 2 seconds when the store is dirty, and the
+   watcher on each pass, because a hidden window doesn't draw frames. Neither writes: see
+   "Saving" below. `before_quit` saves on exit, and returns once it is written. A save syncs
+   history rows to `history.db`, writes pictures, and writes the JSON files that changed. See
+   "Errors" for a save that fails.
 
 Pasting goes the other way. The UI writes the chosen item to the clipboard and sets
 `Store::last_seen` to its hash (`ShelfApp::set_clipboard_text`), so the watcher doesn't
@@ -131,6 +139,7 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | --- | --- | --- |
 | UI (main) | eframe | Every frame, and for every user action. |
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
+| `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
 | short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
 
@@ -138,20 +147,78 @@ Global shortcut and tray events arrive on callbacks that only push an id into a 
 `Arc<Mutex<Vec<_>>>` (`pending_hotkeys`, `pending_tray`) and request a repaint. The UI thread
 handles them in its next frame.
 
-The `Store` is shared as `Arc<Mutex<Store>>` (`std::sync::Mutex`). Locks are meant to be
-short and scoped. Known problems are tracked openly:
+The `Store` is shared as `Arc<Mutex<Store>>` (`std::sync::Mutex`). Locks are short and
+scoped, and slow work happens with the store unlocked (#126):
 
-- **Poisoning ([#126](https://github.com/MurilloMaia/clipcraft/issues/126)).** Almost every
-  call site uses `.lock().unwrap()`. A panic while the lock is held, for example on the watcher thread,
-  poisons the mutex, and every later lock panics too, including the save on quit.
-- **Slow work under the lock (also #126).** The watcher saves to disk, writes images and reads
-  or clears the clipboard while it holds the store lock, so a slow disk can stall a frame.
-- **`ShelfApp` is a god object ([#125](https://github.com/MurilloMaia/clipcraft/issues/125)).**
-  One struct holds the state of every screen, and `app.rs` is the largest file. The plan is to
-  move state into per-screen structs, one group per pull request.
+- **Poisoning.** Every lock goes through `sync::LockExt::lock_or_recover` (never
+  `.lock().unwrap()`; `clippy::unwrap_used` is on outside tests). If a thread panics while
+  holding a lock, the next lock takes the data it left, clears the poison flag and logs it
+  once, so the window, the watcher and the final save on quit carry on. The watcher also
+  catches a panic in one pass and goes on with the next, and the save thread counts a panic
+  while writing as a failed save (`SaveFailure::Panicked`) and tries again.
+- **Disk.** No save writes under the store lock: see "Saving" below. Pictures are written
+  and deleted by the save too, not when they are copied.
+- **Keychain.** The vault (`secrets::Vault`) is cheap to clone. The app reads, writes and
+  deletes secret values through `store::read_secret_in`, `use_secret_in`, `add_secret_in`,
+  `change_secret_value_in` and `delete_secret_in`: under the lock they take what they need
+  (the id, a copy of the vault), let go, ask the vault (which may wait on a password prompt),
+  then lock again to record the result.
+- **Clipboard.** The watcher reads and clears the system clipboard and reads its marks with the
+  store unlocked; the UI writes the clipboard first and then locks to set `last_seen`.
+- **Exports.** "Export history…", the snippets export and the backup build the file under the
+  lock and write it after.
 
-The background for both is in [docs/reviews/code-review-2026-11.md](docs/reviews/code-review-2026-11.md)
-(findings H1 and H2).
+Still done with the store locked, on purpose: loading a picture that isn't in memory yet
+(`Store::image`, the first time a thumbnail is drawn), and two rare actions the person starts
+and waits for: "Set the old history aside…" (it holds the disk lock too, so no save runs
+while files move) and a factory reset's new fingerprint key.
+
+**Lock order.** A thread may hold several locks only in this order, and never takes an
+earlier one while holding a later one:
+
+1. the store (`Arc<Mutex<Store>>`);
+2. the disk (`save::Disk`, inside the store as `Store::disk`);
+3. the save thread's slot (`Saver`), and the memory-only vault's map (tests and check
+   pictures).
+
+The save thread holds the disk lock while writing and takes the store lock only after
+letting it go. `update::finish` takes the store lock and the update-state lock one after
+the other, never nested. The other locks (`pending_hotkeys`, `pending_tray`, the update state, the app picker, the
+shortcut recorder, the X11 connection, the time-zone cache) are leaves like those in 3: one
+may be taken while the store is locked, but nothing else is locked while one is held.
+
+One known problem is tracked openly: **`ShelfApp` is a god object
+([#125](https://github.com/MurilloMaia/clipcraft/issues/125)).** One struct holds the state
+of every screen, and `app.rs` is the largest file. The plan is to move state into per-screen
+structs, one group per pull request. The background is in
+[docs/reviews/code-review-2026-11.md](docs/reviews/code-review-2026-11.md) (finding H1; H2 and
+H3 are the locking work above).
+
+### Saving
+
+A save has three steps (`save.rs`):
+
+1. **Snapshot**, under the store lock: `Store::begin_save` clones what goes to disk (the
+   history without its temporary items, the snippets, settings and secret names, the pictures
+   still to write or delete, a fingerprint key still to write) and numbers it. For 10,000
+   items this takes well under a millisecond; the store counts as saved (`dirty` is false)
+   from here, and a change meanwhile marks it dirty again.
+2. **Write**, with the store unlocked: `SaveJob::run` takes the disk lock and writes:
+   pictures, then `history.db`, then each JSON file whose content changed since its last
+   successful write (a hash per file), then the key.
+3. **Result**, under the store lock: `Store::finish_save` records failures (`save_error`,
+   `dirty` again, the retry time) and which pictures are on disk now.
+
+`Store::save_in_background` (the UI tick and the watcher) takes the snapshot and hands it
+to the `store-save` thread, which keeps only the newest one waiting. `save::save_now` runs all
+three steps on the calling thread: `before_quit` uses it, so the final save is on disk
+before the app exits, after any save the thread is writing. `Store::save` does the same with
+the store already borrowed (tests).
+
+**Order.** Save numbers only grow, and the disk remembers the newest one it wrote. A job that
+isn't newer is skipped (`superseded`): a newer snapshot has everything an older one had, so a
+newer state is never overwritten by an older one, whichever thread runs it. A factory reset
+skips every save taken before it (`Store::drop_pending_saves`).
 
 ## Persistence and the data files
 
@@ -166,9 +233,9 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   A `history.db` that is there but can't be opened (no permission, not a database, locked), or
   can't be read to the end (`HistoryDb::load` fails on any bad row: an SQLite error, a value of
   the wrong type, JSON that isn't an item, a row keyed by another id than its item's), is
-  listed in `Store::unreadable` like the JSON files below. `Store::db` stays None: the
+  listed in `Store::unreadable` like the JSON files below. No database is opened (`Store::has_history_db` is false): the
   session keeps its history in memory, nothing is written to the file, and no `history.json`
-  is written in its place (`Store::save` never writes one). The file isn't renamed either, so
+  is written in its place (a save never writes one). The file isn't renamed either, so
   it is used again as soon as it reads, with nothing lost (#135). A `history.db` that isn't
   there is made new. The next id is always above every stored id, and above every picture in
   `images/` (named by id), so a new item can't take a stored row's id or write over a picture
@@ -230,7 +297,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   and then renamed over the old one. A file that is present but can't be parsed is kept aside
   as `<name>.unreadable-<time>`, so it isn't replaced by defaults on the next save. A file that
   is present but can't be read at all (no permission, an I/O error: anything but NotFound) is
-  listed in `Store::unreadable`. That session uses the defaults in its place and `Store::save`
+  listed in `Store::unreadable`. That session uses the defaults in its place and a save
   never writes it. An error toast says so once, on the first frame drawn
   (`app::unreadable_note`, worded then, in the window's language). For these files it says
   changes aren't saved until ClipCraft restarts (only permissions or the disk make them
@@ -255,10 +322,11 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
 
 **A write that fails is never dropped (#128).**
 
-- **`Store::save`.** Every file it writes is written in full. A failure in one doesn't stop
-  the others: `history.db`, the three JSON files, pictures still to be written, and a
-  fingerprint key still to be written. `write_json` writes to `<name>.tmp`, calls
-  `sync_all`, then renames over the file, so a power cut leaves the old file or the new one.
+- **A save** (see "Saving"). A failure in one write doesn't stop the others: pictures still
+  to be written, `history.db`, the JSON files that changed, and a fingerprint key still to be
+  written. `save::write_atomic` writes to `<name>.tmp`, calls `sync_all`, then renames over
+  the file, so a power cut leaves the old file or the new one. A JSON file that failed is
+  written again by the next save, changed or not.
   `HistoryDb::sync` updates what it knows to be on disk only after the commit, so a failed
   sync is written again in full by the next one.
 - **On failure** the store stays `dirty`, `Store::save_error` keeps the system's words, and
@@ -266,8 +334,9 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
   both use it). `ShelfApp::note_save_error` shows one error toast per run of failures
   ("Couldn't save your changes. ClipCraft will keep trying."). A save that works clears it.
 - **Pictures** go through `Store::put_image`, whether copied, made into a snippet, restored by
-  Undo or imported. A picture whose file can't be written stays in memory and in
-  `unsaved_images`, and the next save writes it.
+  Undo or imported: kept in memory, and written by the next save. A picture whose file can't
+  be written stays in memory and in `image_ops`, and the save after tries again. A deleted
+  picture's file is removed by the next save the same way.
 - **The fingerprint key.** If a new key can't be written (`secrets::KeyOrigin::Unsaved`), it
   works like `SessionOnly`: no fingerprint made with it is saved. The next save tries again
   (`secrets::save_fingerprint_key`), but never over a key file that holds a key by then or
