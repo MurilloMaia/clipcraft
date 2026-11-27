@@ -54,14 +54,19 @@ impl HistoryDb {
         })
     }
 
-    pub fn is_empty(&self) -> bool {
+    /// Whether the table has no rows. An error is an error, never "empty": an empty database
+    /// takes in an old `history.json`, which must not happen to one that couldn't be read.
+    pub fn is_empty(&self) -> rusqlite::Result<bool> {
         self.conn
             .query_row("SELECT COUNT(*) FROM clips", [], |r| r.get::<_, i64>(0))
             .map(|n| n == 0)
-            .unwrap_or(true)
     }
 
-    /// All saved items, top of the list first, and the next id to use.
+    /// All saved items, top of the list first, and the next id to use (above every stored id
+    /// and `meta.next_id`), so a new item never takes a stored row's id. Every row must read:
+    /// an SQLite error, a value of the wrong type, JSON that isn't an item, or a row keyed by
+    /// another id than its item's fails the whole load, and the caller must then not write to
+    /// this database (see `Store::load_history`).
     pub fn load(&mut self) -> rusqlite::Result<(Vec<Clip>, u64)> {
         let mut stmt = self
             .conn
@@ -76,12 +81,19 @@ impl HistoryDb {
         let mut clips = Vec::new();
         for row in rows {
             let (id, rank, data) = row?;
-            if let Ok(c) = serde_json::from_str::<Clip>(&data) {
-                self.saved.insert(id as u64, row_hash(&data, rank));
-                self.ranks.insert(id as u64, rank);
-                self.next_rank = self.next_rank.max(rank + 1);
-                clips.push(c);
+            let bad = |e: Box<dyn std::error::Error + Send + Sync>| {
+                rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, e)
+            };
+            let c = serde_json::from_str::<Clip>(&data).map_err(|e| bad(e.into()))?;
+            if c.id != id as u64 {
+                // Written as one, keyed as another: saving would put it in a second row and
+                // delete this one.
+                return Err(bad(format!("row {id} holds item {}", c.id).into()));
             }
+            self.saved.insert(id as u64, row_hash(&data, rank));
+            self.ranks.insert(id as u64, rank);
+            self.next_rank = self.next_rank.max(rank + 1);
+            clips.push(c);
         }
         let next_id: u64 = self
             .conn
@@ -92,6 +104,9 @@ impl HistoryDb {
             .and_then(|v| v.parse().ok())
             .unwrap_or(1);
         self.saved_next_id = next_id;
+        // Above every stored id, whatever `meta.next_id` says: every row was loaded, and each
+        // row's key is its item's id (checked above).
+        let next_id = clips.iter().map(|c| c.id + 1).fold(next_id, u64::max);
         Ok((clips, next_id))
     }
 
@@ -287,7 +302,7 @@ mod tests {
         }
 
         let mut db = HistoryDb::open(&path).unwrap();
-        assert!(!db.is_empty());
+        assert!(!db.is_empty().unwrap());
         let (loaded, next_id) = db.load().unwrap();
         let want: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
         let got: Vec<&str> = loaded.iter().filter_map(|c| c.text()).collect();
