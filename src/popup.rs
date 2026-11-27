@@ -12,6 +12,7 @@ use crate::detail::{GAP, PAD, Tile};
 use crate::icons::Icon;
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Highlight, PopupPosition};
+use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, alpha, tok};
 use crate::widgets::{self, BadgeKind, Kind, RowSpec, TileKind};
 use eframe::egui::{
@@ -346,7 +347,7 @@ impl ShelfApp {
             self.saved_geom = ctx.input(|i| i.viewport().outer_rect).or(self.saved_geom);
         }
         let (preview, position, last) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (
                 s.settings.popup_preview,
                 s.settings.popup_position,
@@ -438,7 +439,7 @@ impl ShelfApp {
                 other => other.parse().ok(),
             };
             if let Some(h) = h {
-                self.store.lock().unwrap().settings.popup_image_height = h;
+                self.store.lock_or_recover().settings.popup_image_height = h;
             }
         }
         let kind = crate::hooks::var("CLIPCRAFT_SELECT").unwrap_or_default();
@@ -476,7 +477,7 @@ impl ShelfApp {
         // may have pushed the window left from the screen's edge; that push is not part of where
         // the person put it.
         if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             let x = r.min.x
                 - if closed.auto_side {
                     closed.side_shift
@@ -517,7 +518,7 @@ impl ShelfApp {
         };
         let q = pp.search.trim().to_string();
         let query = self.search_cache.get(&q, self.search_mode);
-        let s = self.store.lock().unwrap();
+        let s = self.store.lock_or_recover();
         match pp.tab {
             PopupTab::History => {
                 let ordered: Vec<&Clip> = s.ordered();
@@ -577,8 +578,7 @@ impl ShelfApp {
     fn popup_folder_name(&self) -> Option<String> {
         let id = self.popup.as_ref()?.folder?;
         self.store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .folders
             .iter()
             .find(|f| f.id == id)
@@ -615,7 +615,7 @@ impl ShelfApp {
             pp.rest_since = now;
         }
         {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             s.settings.popup_preview = on;
             s.touch();
         }
@@ -679,7 +679,7 @@ impl ShelfApp {
     pub(crate) fn popup_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let pal = th::pal(ctx);
         let st = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
             s.settings.clone()
         };
@@ -2065,7 +2065,7 @@ mod tests {
         }
 
         fn has_clip(app: &ShelfApp, id: u64) -> bool {
-            app.store.lock().unwrap().clips.iter().any(|c| c.id == id)
+            app.store.lock_or_recover().clips.iter().any(|c| c.id == id)
         }
 
         /// The pop-up's keys, through the whole frame (keys, list, detail panel): ↓ moves, Tab
@@ -2100,8 +2100,7 @@ mod tests {
             frame(&ctx, &mut app, 1.4, vec![press(Key::P, Modifiers::COMMAND)]);
             assert!(
                 app.store
-                    .lock()
-                    .unwrap()
+                    .lock_or_recover()
                     .clips
                     .iter()
                     .any(|c| c.id == id && c.pinned),
@@ -2186,14 +2185,14 @@ mod tests {
         fn save_opens_the_dialog_and_enter_closes_the_popup() {
             let ctx = crate::theme::a11y_check::context();
             let mut app = opened(&ctx, PopupTab::History);
-            let secrets = app.store.lock().unwrap().secrets.len();
+            let secrets = app.store.lock_or_recover().secrets.len();
             let (at, _) = first_text(&app);
             app.popup.as_mut().unwrap().sel = at;
             frame(&ctx, &mut app, 1.1, vec![press(Key::S, Modifiers::COMMAND)]);
             assert!(app.popup.is_none(), "the dialog belongs to the full window");
             assert!(app.secret_dialog.is_some(), "⌘S opens the Save dialog");
             assert_eq!(
-                app.store.lock().unwrap().secrets.len(),
+                app.store.lock_or_recover().secrets.len(),
                 secrets,
                 "never saved without the dialog"
             );
@@ -2218,7 +2217,7 @@ mod tests {
             let ctx = crate::theme::a11y_check::context();
             let mut app = opened(&ctx, PopupTab::Snippets);
             let (word, id) = {
-                let s = app.store.lock().unwrap();
+                let s = app.store.lock_or_recover();
                 s.folders
                     .iter()
                     .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
@@ -2242,8 +2241,7 @@ mod tests {
 
             let folder = app
                 .store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .folders
                 .iter()
                 .find(|f| f.snippets.len() > 1)
@@ -2289,11 +2287,10 @@ mod tests {
                 .unwrap();
             app.popup.as_mut().unwrap().sel = secret_at;
             let nodes = frame(&ctx, &mut app, 1.1, vec![]);
-            let st = app.store.lock().unwrap().settings.clone();
+            let st = app.store.lock_or_recover().settings.clone();
             let names: std::collections::HashMap<u64, String> = app
                 .store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .secrets
                 .iter()
                 .map(|x| (x.id, x.name.clone()))
@@ -2321,7 +2318,7 @@ mod tests {
             assert_eq!(selected, 1, "one row is selected");
             let text = spoken(&nodes);
             let values: Vec<String> = {
-                let s = app.store.lock().unwrap();
+                let s = app.store.lock_or_recover();
                 s.secrets
                     .iter()
                     .map(|m| s.vault.get(m.id).unwrap())
@@ -2352,8 +2349,8 @@ mod tests {
         fn keyboard_scrolling_lands_on_rows_of_any_height() {
             let ctx = crate::theme::a11y_check::context();
             let mut app = app(&ctx, Tab::History);
-            app.store.lock().unwrap().settings.popup_image_height = 72;
-            app.store.lock().unwrap().settings.popup_preview = false;
+            app.store.lock_or_recover().settings.popup_image_height = 72;
+            app.store.lock_or_recover().settings.popup_preview = false;
             app.open_popup(&ctx, PopupTab::History);
             frame(&ctx, &mut app, 1.0, vec![]);
             let n = app.popup_entries().len();
@@ -2430,8 +2427,8 @@ mod tests {
         fn bottom_fade_leaves_the_selected_row_readable() {
             let ctx = crate::theme::a11y_check::context();
             let mut app = app(&ctx, Tab::History);
-            app.store.lock().unwrap().settings.popup_image_height = 72;
-            app.store.lock().unwrap().settings.popup_preview = false;
+            app.store.lock_or_recover().settings.popup_image_height = 72;
+            app.store.lock_or_recover().settings.popup_preview = false;
             app.open_popup(&ctx, PopupTab::History);
             frame(&ctx, &mut app, 1.0, vec![]);
             let n = app.popup_entries().len();

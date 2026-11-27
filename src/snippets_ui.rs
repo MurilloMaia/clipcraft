@@ -8,6 +8,7 @@ use crate::app::{HotAction, How, ListKeys, Pick, RecKey, ShelfApp, Tab};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::store::{Folder, Snippet};
+use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
 use crate::widgets::{self as w, Kind, RowSpec, TileKind};
@@ -312,13 +313,13 @@ fn delete_folder_question(empty: bool) -> &'static str {
 }
 
 /// Write `folders` to `path` as ClipCraft's JSON export (read back by `importer`), each picture
-/// snippet with its picture (#120).
+/// snippet with its picture (#120). The store is locked only to build the file, not to write it.
 pub(crate) fn export_to(
     path: &std::path::Path,
-    store: &crate::store::Store,
+    store: &std::sync::Mutex<crate::store::Store>,
     folders: &[Folder],
 ) -> std::io::Result<()> {
-    let bytes = crate::importer::export_json(store, folders)?;
+    let bytes = crate::importer::export_json(&store.lock_or_recover(), folders)?;
     std::fs::write(path, bytes)
 }
 
@@ -360,7 +361,7 @@ struct PopoverOut {
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (folders, general_hotkey, auto_paste) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (
                 s.folders.clone(),
                 s.settings.hotkey_snippets.clone(),
@@ -755,7 +756,7 @@ impl ShelfApp {
         }
         if new_snippet {
             let folder = if self.snip_all { None } else { self.sel_folder };
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             let id = s.add_text_snippet(folder, t("New snippet"), "");
             let fid = s.snippet(id).map(|(f, _)| f.id);
             drop(s);
@@ -778,8 +779,7 @@ impl ShelfApp {
         if let Some(id) = detect_lang {
             let guess = self
                 .store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .snippet(id)
                 .and_then(|(_, sn)| crate::code::detect(&sn.content));
             match guess {
@@ -794,7 +794,7 @@ impl ShelfApp {
             }
         }
         if let Some((id, lang)) = set_lang {
-            self.store.lock().unwrap().set_snippet_lang(id, lang);
+            self.store.lock_or_recover().set_snippet_lang(id, lang);
             toast = Some(match lang {
                 Some(l) => (
                     ToastKind::Success,
@@ -806,7 +806,7 @@ impl ShelfApp {
         }
         if let Some(id) = format_now {
             let (is_code, result) = {
-                let mut s = self.store.lock().unwrap();
+                let mut s = self.store.lock_or_recover();
                 let is_code = s.snippet(id).is_some_and(|(_, sn)| sn.lang.is_some());
                 (is_code, s.format_snippet(id))
             };
@@ -890,7 +890,7 @@ impl ShelfApp {
         Some(match crate::importer::read_snippets_file(&path) {
             Ok(found) => {
                 let r = crate::importer::merge_folders(
-                    &mut self.store.lock().unwrap(),
+                    &mut self.store.lock_or_recover(),
                     found,
                     into.map(|f| f.id),
                 );
@@ -921,7 +921,7 @@ impl ShelfApp {
         let path = rfd::FileDialog::new()
             .set_file_name(file_name)
             .save_file()?;
-        let done = export_to(&path, &self.store.lock().unwrap(), folders);
+        let done = export_to(&path, &self.store, folders);
         Some(match done {
             Ok(()) => (ToastKind::Success, t("Snippets exported").to_string(), None),
             Err(e) => (
@@ -1036,7 +1036,7 @@ impl ShelfApp {
                     match folder {
                         Some(f) => self.edit_folder(f.id, |x| x.hotkey = hk.clone()),
                         None => {
-                            let mut s = self.store.lock().unwrap();
+                            let mut s = self.store.lock_or_recover();
                             s.settings.hotkey_snippets = hk.clone();
                             s.touch();
                         }
@@ -1069,7 +1069,7 @@ impl ShelfApp {
                     }
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…").clicked()
                     {
-                        let all = self.store.lock().unwrap().folders.clone();
+                        let all = self.store.lock_or_recover().folders.clone();
                         out.toast = match folder {
                             Some(f) => {
                                 let one: Vec<Folder> =
@@ -1128,7 +1128,7 @@ impl ShelfApp {
 
     /// Delete a folder and its snippets (after it was confirmed in place).
     pub(crate) fn delete_folder(&mut self, id: u64) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         let ids: Vec<u64> = s
             .folders
             .iter()
@@ -1435,7 +1435,7 @@ impl ShelfApp {
 
     /// Make a folder and show it (⇧⌘N, the sidebar's "New folder").
     pub(crate) fn new_folder(&mut self) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         let id = s.new_id();
         s.folders.push(Folder {
             id,
@@ -1452,7 +1452,7 @@ impl ShelfApp {
     }
 
     fn edit_snippet(&mut self, id: u64, f: impl FnOnce(&mut Snippet)) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         if let Some(sn) = s
             .folders
             .iter_mut()
@@ -1465,7 +1465,7 @@ impl ShelfApp {
     }
 
     fn edit_folder(&mut self, id: u64, f: impl FnOnce(&mut Folder)) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         if let Some(x) = s.folders.iter_mut().find(|x| x.id == id) {
             f(x);
         }
@@ -1473,7 +1473,7 @@ impl ShelfApp {
     }
 
     fn move_snippet(&mut self, id: u64, to_folder: u64) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         let mut taken = None;
         for f in &mut s.folders {
             if let Some(pos) = f.snippets.iter().position(|x| x.id == id) {
@@ -1687,6 +1687,7 @@ mod placeholder_tests {
 #[cfg(test)]
 pub(crate) mod screen_tests {
     use crate::app::{ShelfApp, Tab};
+    use crate::sync::LockExt;
     use eframe::egui::{self, accesskit};
 
     /// The app as a check picture builds it: `Store` sample data with `Vault::Memory`, never the
@@ -1700,7 +1701,7 @@ pub(crate) mod screen_tests {
         );
         assert!(
             matches!(
-                app.store.lock().unwrap().vault,
+                app.store.lock_or_recover().vault,
                 crate::secrets::Vault::Memory(_)
             ),
             "tests never use the system vault"
@@ -1818,6 +1819,7 @@ pub(crate) mod screen_tests {
 mod tests {
     use super::screen_tests::*;
     use crate::app::{RecKey, ShelfApp, Tab};
+    use crate::sync::LockExt;
     use eframe::egui;
 
     fn draw(app: &mut ShelfApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1828,8 +1830,7 @@ mod tests {
     fn folder(app: &ShelfApp) -> crate::store::Folder {
         let id = app.sel_folder.unwrap();
         app.store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .folders
             .iter()
             .find(|f| f.id == id)
@@ -1839,8 +1840,7 @@ mod tests {
 
     fn folder_named(app: &ShelfApp, id: u64) -> String {
         app.store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .folders
             .iter()
             .find(|f| f.id == id)
@@ -1972,8 +1972,7 @@ mod tests {
         // time the pop-over closes.
         let other = app
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .folders
             .iter()
             .find(|f| f.id != before.id)
@@ -2108,8 +2107,7 @@ mod tests {
         );
         assert!(
             app.store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .folders
                 .iter()
                 .any(|x| x.id == f.id),
@@ -2132,8 +2130,7 @@ mod tests {
         assert!(super::popover_open(&ctx), "Cancel keeps the pop-over open");
         assert!(
             app.store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .folders
                 .iter()
                 .any(|x| x.id == f.id)
@@ -2153,7 +2150,7 @@ mod tests {
         );
         t += 0.1;
         frame(&ctx, &mut app, t, vec![click(buttons[1].0)], draw);
-        let s = app.store.lock().unwrap();
+        let s = app.store.lock_or_recover();
         assert!(
             !s.folders.iter().any(|x| x.id == f.id),
             "the folder is gone"
@@ -2193,18 +2190,18 @@ mod tests {
             Some(sn.id),
             "the first click asks"
         );
-        assert!(app.store.lock().unwrap().snippet(sn.id).is_some());
+        assert!(app.store.lock_or_recover().snippet(sn.id).is_some());
         let buttons = all_named(&nodes, label);
         assert_eq!(buttons.len(), 2);
         t += 0.1;
         frame(&ctx, &mut app, t, vec![click(buttons[1].0)], draw);
         assert!(
-            app.store.lock().unwrap().snippet(sn.id).is_none(),
+            app.store.lock_or_recover().snippet(sn.id).is_none(),
             "the question's button deletes it"
         );
         assert!(app.undo.is_some(), "and Undo is offered");
         app.undo_delete(&ctx);
-        let s = app.store.lock().unwrap();
+        let s = app.store.lock_or_recover();
         let (back_folder, back) = s.snippet(sn.id).expect("Undo brings it back");
         assert_eq!(back_folder.id, f.id);
         assert_eq!(back.hotkey, sn.hotkey);
@@ -2249,7 +2246,8 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("one.json");
         let folders = crate::views::demo_store().folders;
-        super::export_to(&path, &crate::views::demo_store(), &folders[..1]).unwrap();
+        let store = std::sync::Mutex::new(crate::views::demo_store());
+        super::export_to(&path, &store, &folders[..1]).unwrap();
         let back = crate::importer::read_snippets_file(&path).unwrap().folders;
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].name, folders[0].name);
@@ -2270,13 +2268,15 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("replies.json");
-        let mut store = crate::views::demo_store();
+        let store = crate::views::demo_store();
         let first = store.folders[0].clone();
         assert!(
             !first.hotkey.is_empty(),
             "the sample folder has a shortcut to collide with"
         );
-        super::export_to(&path, &store, std::slice::from_ref(&first)).unwrap();
+        let locked = std::sync::Mutex::new(store);
+        super::export_to(&path, &locked, std::slice::from_ref(&first)).unwrap();
+        let mut store = locked.into_inner().unwrap();
         let folders_before = store.folders.len();
         let snippets_before = store.folders[0].snippets.len();
         let shortcuts = |s: &crate::store::Store| {

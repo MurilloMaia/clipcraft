@@ -44,7 +44,7 @@ fn ico_bytes(sizes: &[u32]) -> Vec<u8> {
 }
 
 fn write(path: &Path, bytes: &[u8]) {
-    std::fs::create_dir_all(path.parent().unwrap()).expect("create dir");
+    std::fs::create_dir_all(path.parent().expect("a file in a folder")).expect("create dir");
     std::fs::write(path, bytes).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
 }
 

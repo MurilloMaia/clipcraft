@@ -1017,7 +1017,10 @@ fn format_sql(code: &str, indent: usize) -> String {
                 }
             }
         }
-        let ch = rest.chars().next().unwrap();
+        // (`rest` isn't empty: the loop checks.)
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
         out.push(ch);
         rest = &rest[ch.len_utf8()..];
     }

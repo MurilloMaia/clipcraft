@@ -1,0 +1,2 @@
+# `clippy::unwrap_used` (Cargo.toml) is for the app code: tests may unwrap.
+allow-unwrap-in-tests = true

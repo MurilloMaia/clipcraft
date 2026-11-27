@@ -6,6 +6,7 @@
 //! general way to tell there: `crate::platform::front_app_support` reports that instead.
 
 use crate::store::AppRef;
+use crate::sync::LockExt;
 use std::sync::Mutex;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
@@ -45,9 +46,7 @@ fn connect() -> Option<X> {
 }
 
 fn with_x<T>(f: impl FnOnce(&X) -> Result<T, Box<dyn std::error::Error>>) -> Option<T> {
-    let mut guard = CONN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = CONN.lock_or_recover();
     if guard.is_none() {
         *guard = connect();
     }

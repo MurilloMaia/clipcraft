@@ -12,6 +12,7 @@
 
 use crate::platform;
 use crate::store::{self, Clip, ClipData, Sensitive, Store, hash_image, hash_text, now_secs};
+use crate::sync::LockExt;
 use crate::theme::Named as _;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, RichText, Sense,
@@ -935,11 +936,11 @@ impl ShelfApp {
         {
             app.filter = f;
         }
-        crate::i18n::set_language(store.lock().unwrap().settings.language);
+        crate::i18n::set_language(store.lock_or_recover().settings.language);
         if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
             crate::i18n::set_language(crate::i18n::Language::Portuguese);
         }
-        if (screenshot.is_none() && store.lock().unwrap().first_run)
+        if (screenshot.is_none() && store.lock_or_recover().first_run)
             || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
         {
             app.open_welcome();
@@ -990,7 +991,7 @@ impl ShelfApp {
                 .unwrap_or(""),
         );
         {
-            let s = store.lock().unwrap();
+            let s = store.lock_or_recover();
             app.selected = s.clips.first().map(|c| c.id);
             app.sel_folder = s.folders.first().map(|f| f.id);
             app.sel_snippet = s
@@ -1066,8 +1067,7 @@ impl ShelfApp {
                 Some("secret") => match app.selected {
                     Some(id)
                         if store
-                            .lock()
-                            .unwrap()
+                            .lock_or_recover()
                             .clips
                             .iter()
                             .any(|c| c.id == id && c.text().is_some()) =>
@@ -1093,6 +1093,8 @@ impl ShelfApp {
         if screenshot.is_none() {
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
             app.clipboard = arboard::Clipboard::new().ok();
+            // Saves are written on their own thread, with the store unlocked (#126).
+            crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
             crate::monitor::spawn(store, ctx.clone());
             match GlobalHotKeyManager::new() {
                 Ok(manager) => {
@@ -1113,7 +1115,7 @@ impl ShelfApp {
             let ctx2 = ctx.clone();
             GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
                 if e.state == HotKeyState::Pressed {
-                    pending.lock().unwrap().push(e.id);
+                    pending.lock_or_recover().push(e.id);
                     ctx2.request_repaint();
                 }
             }));
@@ -1138,7 +1140,7 @@ impl ShelfApp {
         // Everything that has a shortcut: the app's own actions, snippet folders, single snippets.
         let mut wanted: Vec<(String, String, HotTarget)> = Vec::new();
         {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             let mut st = s.settings.clone();
             for action in HotAction::ALL {
                 wanted.push((
@@ -1213,7 +1215,7 @@ impl ShelfApp {
 
     /// Clear the history now, or ask first when Settings says so.
     pub(crate) fn request_clear(&mut self, ctx: &egui::Context) {
-        if self.store.lock().unwrap().settings.confirm_clear {
+        if self.store.lock_or_recover().settings.confirm_clear {
             self.confirm_clear = true;
             self.tab = Tab::History;
             self.show_full(ctx);
@@ -1228,7 +1230,7 @@ impl ShelfApp {
         // "This can't be undone": a deletion from just before can't come back either.
         self.undo = None;
         let wipe = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             s.clear(keep_pinned);
             s.settings.clear_system_clipboard
         };
@@ -1236,7 +1238,7 @@ impl ShelfApp {
             if let Some(cb) = &mut self.clipboard {
                 let _ = cb.clear();
             }
-            self.store.lock().unwrap().last_seen = 0;
+            self.store.lock_or_recover().last_seen = 0;
         }
     }
 
@@ -1245,12 +1247,16 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
-        let mut s = self.store.lock().unwrap();
-        if s.settings.clear_on_quit {
-            s.clear(true);
+        {
+            let mut s = self.store.lock_or_recover();
+            if s.settings.clear_on_quit {
+                s.clear(true);
+            }
         }
-        // Nothing can be shown any more; `save` has logged what failed.
-        if let Err(e) = s.save() {
+        // Written here, before returning (so before the app exits), with the store unlocked: a
+        // save the save thread is writing finishes first, and one still waiting is skipped.
+        // Nothing can be shown any more; the save has logged what failed.
+        if let Err(e) = crate::save::save_now(&self.store) {
             eprintln!("quitting with unsaved changes: {e}");
         }
     }
@@ -1266,7 +1272,7 @@ impl ShelfApp {
 
     /// Delete a history item, whichever way it was asked for, and offer "Undo" for a few seconds.
     pub(crate) fn delete_clip(&mut self, ctx: &egui::Context, id: u64) {
-        let taken = self.store.lock().unwrap().take_clip(id);
+        let taken = self.store.lock_or_recover().take_clip(id);
         self.reveal.remove(&id);
         if let Some(d) = taken {
             self.offer_undo(ctx, crate::undo::Deleted::Clip(d));
@@ -1275,7 +1281,7 @@ impl ShelfApp {
 
     /// Delete a snippet (after it was confirmed) and offer "Undo" for a few seconds.
     pub(crate) fn delete_snippet(&mut self, ctx: &egui::Context, id: u64) {
-        let taken = self.store.lock().unwrap().take_snippet(id);
+        let taken = self.store.lock_or_recover().take_snippet(id);
         self.confirm_delete_snippet = None;
         if let Some(d) = taken {
             let hotkey = d.has_hotkey();
@@ -1288,8 +1294,11 @@ impl ShelfApp {
 
     fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
-        let undo =
-            crate::undo::Undo::new(deleted, ctx.input(|i| i.time), &self.store.lock().unwrap());
+        let undo = crate::undo::Undo::new(
+            deleted,
+            ctx.input(|i| i.time),
+            &self.store.lock_or_recover(),
+        );
         self.undo = Some(undo);
         // The undo toast takes the place of whatever toast was showing.
         self.toast = None;
@@ -1308,8 +1317,7 @@ impl ShelfApp {
                 "undo" if self.undo.is_none() && self.frames > 2 => {
                     let id = self
                         .store
-                        .lock()
-                        .unwrap()
+                        .lock_or_recover()
                         .clips
                         .iter()
                         .find(|c| !c.pinned)
@@ -1352,7 +1360,7 @@ impl ShelfApp {
     }
 
     fn undo_open_for(&self, u: &crate::undo::Undo, ctx: &egui::Context) -> bool {
-        u.open(ctx.input(|i| i.time), &self.store.lock().unwrap())
+        u.open(ctx.input(|i| i.time), &self.store.lock_or_recover())
     }
 
     /// Bring the last deleted item or snippet back, as it was.
@@ -1364,7 +1372,7 @@ impl ShelfApp {
         let back = match u.deleted {
             crate::undo::Deleted::Clip(d) => {
                 let id = d.id();
-                let ok = self.store.lock().unwrap().restore_clip(d);
+                let ok = self.store.lock_or_recover().restore_clip(d);
                 if ok {
                     self.selected = Some(id);
                     self.scroll_to_sel = true;
@@ -1373,7 +1381,7 @@ impl ShelfApp {
             }
             crate::undo::Deleted::Snippet(d) => {
                 let (id, folder, hotkey) = (d.id(), d.folder_id(), d.has_hotkey());
-                let ok = self.store.lock().unwrap().restore_snippet(d);
+                let ok = self.store.lock_or_recover().restore_snippet(d);
                 if ok {
                     self.sel_snippet = Some(id);
                     if !self.snip_all {
@@ -1427,7 +1435,7 @@ impl ShelfApp {
             self.revealed_secret = None;
             return;
         }
-        let v = self.store.lock().unwrap().read_secret(id);
+        let v = crate::store::read_secret_in(&self.store, id);
         match v {
             Ok(v) => {
                 self.revealed_secret = Some((id, v));
@@ -1473,7 +1481,7 @@ impl ShelfApp {
             return self.screenshot.is_some();
         };
         if cb.set_text(text.to_string()).is_ok() {
-            self.store.lock().unwrap().last_seen = hash_text(text);
+            self.store.lock_or_recover().last_seen = hash_text(text);
             true
         } else {
             false
@@ -1484,7 +1492,7 @@ impl ShelfApp {
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         self.flash = Some((id, ctx.input(|i| i.time)));
         let (data, img) = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
                 return;
             };
@@ -1498,7 +1506,7 @@ impl ShelfApp {
         let ok = match &data {
             ClipData::Text(t) => {
                 let ok = self.set_clipboard_text(t);
-                self.store.lock().unwrap().mark_used(id);
+                self.store.lock_or_recover().mark_used(id);
                 ok
             }
             ClipData::Image { .. } => {
@@ -1514,7 +1522,7 @@ impl ShelfApp {
                         .get_image()
                         .ok()
                         .map(|b| hash_image(b.width, b.height, &b.bytes));
-                    let mut s = self.store.lock().unwrap();
+                    let mut s = self.store.lock_or_recover();
                     s.mark_used(id);
                     if let Some(h) = back {
                         s.last_seen = h;
@@ -1534,11 +1542,11 @@ impl ShelfApp {
     /// Copy a saved secret (and paste it if asked). The clipboard is wiped again after the
     /// temporary time, and the copy never enters the history.
     pub(crate) fn use_secret(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
-        let value = self.store.lock().unwrap().use_secret(id);
+        let value = crate::store::use_secret_in(&self.store, id);
         match value {
             Ok(v) => {
                 if self.set_clipboard_text(&v) {
-                    let mut s = self.store.lock().unwrap();
+                    let mut s = self.store.lock_or_recover();
                     if s.settings.clear_clipboard_on_expire {
                         let at = now_secs() + s.settings.sensitive_ttl_secs as u64;
                         s.clipboard_wipes.push((hash_text(&v), at));
@@ -1560,7 +1568,7 @@ impl ShelfApp {
     /// The one way every screen uses an item (see `How`).
     pub(crate) fn pick(&mut self, ctx: &egui::Context, item: Pick, how: How) {
         let paste = match how {
-            How::Use => self.store.lock().unwrap().settings.auto_paste,
+            How::Use => self.store.lock_or_recover().settings.auto_paste,
             How::CopyOnly => false,
             How::Paste => true,
         };
@@ -1583,7 +1591,7 @@ impl ShelfApp {
     /// Use a snippet by id: text (with placeholders filled) or a picture.
     pub(crate) fn use_snippet_id(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         let (content, image) = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             let found = s
                 .snippet(id)
                 .map(|(_, sn)| (sn.content.clone(), sn.image.is_some()));
@@ -1618,7 +1626,7 @@ impl ShelfApp {
                     ok = cb.set_image(data).is_ok();
                     // Remember what is on the clipboard so it isn't recorded as a new copy.
                     if let Ok(back) = cb.get_image() {
-                        self.store.lock().unwrap().last_seen =
+                        self.store.lock_or_recover().last_seen =
                             hash_image(back.width, back.height, &back.bytes);
                     }
                 }
@@ -1648,7 +1656,7 @@ impl ShelfApp {
     }
 
     fn after_use(&mut self, ctx: &egui::Context, paste: bool) {
-        let hide = self.store.lock().unwrap().settings.hide_after_use;
+        let hide = self.store.lock_or_recover().settings.hide_after_use;
         if paste && self.screenshot.is_none() && !platform::can_paste() {
             // Without the system permission the key press would silently do nothing.
             if !self.asked_permission {
@@ -1707,7 +1715,7 @@ impl ShelfApp {
         if let Some(t) = self.textures.get(&id) {
             return Some(t.clone());
         }
-        let img = self.store.lock().unwrap().image(id)?;
+        let img = self.store.lock_or_recover().image(id)?;
         let (w, h, rgba) = (img.0, img.1, &img.2);
         let buf = image::RgbaImage::from_raw(w as u32, h as u32, rgba.clone())?;
         let max = 640;
@@ -1732,16 +1740,15 @@ impl ShelfApp {
         }
         // Nothing stays shown for the next time the window opens.
         self.mask_all();
-        let hide_dock = self.store.lock().unwrap().settings.hide_dock_in_tray;
+        let hide_dock = self.store.lock_or_recover().settings.hide_dock_in_tray;
         platform::hide(ctx, self.tray.is_some(), self.tray.is_some() && hide_dock);
     }
 
     /// The newer version to point at (this session's check, or the one remembered in settings).
     pub(crate) fn update_available(&self) -> Option<crate::update::Release> {
-        let known = self.store.lock().unwrap().settings.update_known.clone();
+        let known = self.store.lock_or_recover().settings.update_known.clone();
         self.updates
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .available(known.as_ref())
             .cloned()
     }
@@ -1756,7 +1763,7 @@ impl ShelfApp {
 
     fn ensure_tray(&mut self) {
         if self.tray.is_none() {
-            match crate::tray::Tray::new(self.store.lock().unwrap().settings.tray_icon_style) {
+            match crate::tray::Tray::new(self.store.lock_or_recover().settings.tray_icon_style) {
                 Ok(t) => {
                     self.tray = Some(t);
                     self.tray_error = None;
@@ -1777,7 +1784,7 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
-        let want = self.store.lock().unwrap().settings.show_tray;
+        let want = self.store.lock_or_recover().settings.show_tray;
         if want {
             self.ensure_tray();
         } else if self.tray.is_some() {
@@ -1786,10 +1793,10 @@ impl ShelfApp {
         }
         let newer = self.update_available().map(|r| r.version);
         if let Some(t) = &mut self.tray {
-            t.refresh(&mut self.store.lock().unwrap(), newer.as_deref());
+            t.refresh(&mut self.store.lock_or_recover(), newer.as_deref());
         }
 
-        let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock().unwrap());
+        let ids: Vec<String> = std::mem::take(&mut *self.pending_tray.lock_or_recover());
         for id in ids {
             let Some(action) = crate::tray::parse(&id) else {
                 continue;
@@ -1816,11 +1823,11 @@ impl ShelfApp {
                     self.show_full(ctx);
                 }
                 Action::IgnoreNext => {
-                    let mut s = self.store.lock().unwrap();
+                    let mut s = self.store.lock_or_recover();
                     s.ignore_next = !s.ignore_next;
                 }
                 Action::TogglePause => {
-                    let mut s = self.store.lock().unwrap();
+                    let mut s = self.store.lock_or_recover();
                     s.paused = !s.paused;
                 }
                 Action::Clear => self.request_clear(ctx),
@@ -1836,7 +1843,7 @@ impl ShelfApp {
     }
 
     fn handle_global_hotkeys(&mut self, ctx: &egui::Context) {
-        let ids: Vec<u32> = std::mem::take(&mut *self.pending_hotkeys.lock().unwrap());
+        let ids: Vec<u32> = std::mem::take(&mut *self.pending_hotkeys.lock_or_recover());
         if ids.is_empty() || self.recording.is_some() {
             return;
         }
@@ -1852,7 +1859,7 @@ impl ShelfApp {
                 Some(HotTarget::Folder(fid)) => {
                     // A folder's own shortcut opens the same thing the general snippets shortcut
                     // does ("Shortcut opens" in Settings), just on that folder.
-                    if self.store.lock().unwrap().settings.open_mode == store::OpenMode::Popup {
+                    if self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup {
                         self.open_popup_folder(ctx, fid);
                     } else {
                         self.tab = Tab::Snippets;
@@ -1871,7 +1878,7 @@ impl ShelfApp {
                 None => None,
             };
             let popup_mode =
-                self.store.lock().unwrap().settings.open_mode == store::OpenMode::Popup;
+                self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
             match action {
                 Some(HotAction::History) if popup_mode => {
                     self.open_popup(ctx, crate::popup::PopupTab::History);
@@ -1931,7 +1938,7 @@ impl eframe::App for ShelfApp {
         }
 
         let look = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (s.settings.theme, s.settings.color_theme)
         };
         let x11 = crate::platform::x11_session();
@@ -1959,13 +1966,13 @@ impl eframe::App for ShelfApp {
 
         // Keep watching in the background when the window is closed, like a menu-bar helper.
         if ctx.input(|i| i.viewport().close_requested())
-            && self.store.lock().unwrap().settings.close_to_tray
+            && self.store.lock_or_recover().settings.close_to_tray
             && !self.quitting
             && self.screenshot.is_none()
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             let first = self.popup.is_none() && {
-                let mut s = self.store.lock().unwrap();
+                let mut s = self.store.lock_or_recover();
                 let first = first_close(&mut s.settings);
                 if first {
                     s.touch();
@@ -1983,11 +1990,9 @@ impl eframe::App for ShelfApp {
         let now = ctx.input(|i| i.time);
         if self.screenshot.is_none() && now - self.last_save > 2.0 {
             self.last_save = now;
-            let mut s = self.store.lock().unwrap();
-            if s.save_due(now_secs()) {
-                // A failure is kept in `save_error` and shown below.
-                let _ = s.save();
-            }
+            // Written by the save thread; a failure is kept in `save_error` and shown below
+            // (the thread wakes the window when it is done).
+            self.store.lock_or_recover().save_in_background(now_secs());
         }
         if self.screenshot.is_none() {
             self.note_save_error(ctx);
@@ -1998,8 +2003,7 @@ impl eframe::App for ShelfApp {
         // Countdown labels for private items need a tick every second.
         let has_expiring = self
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .clips
             .iter()
             .any(|c| c.expires_at.is_some());
@@ -2044,7 +2048,7 @@ impl eframe::App for ShelfApp {
         // Once, when the window is first drawn (not while it starts hidden in the tray).
         if std::mem::take(&mut self.unreadable_note) {
             let note = {
-                let s = self.store.lock().unwrap();
+                let s = self.store.lock_or_recover();
                 unreadable_note(&s.unreadable, s.newer_history.as_deref())
             };
             if let Some((msg, detail)) = note {
@@ -2068,7 +2072,7 @@ impl eframe::App for ShelfApp {
             }
         }
         let (reduce, mode, prefs, emoji, scale) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             let st = &s.settings;
             let prefs = crate::theme::Prefs {
                 color: st.color_theme,
@@ -2088,13 +2092,13 @@ impl eframe::App for ShelfApp {
         };
         self.search_mode = mode;
         if !crate::hooks::is_set("CLIPCRAFT_LANG") {
-            crate::i18n::set_language(self.store.lock().unwrap().settings.language);
+            crate::i18n::set_language(self.store.lock_or_recover().settings.language);
         }
         // Appearance: hand the choices to the drawing code; restyle egui when the colour theme or
         // the accent changes.
         crate::theme::set_prefs(&ctx, prefs);
         {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             crate::theme::set_hint_prefs(
                 &ctx,
                 s.settings.shortcut_badges,
@@ -2213,7 +2217,7 @@ impl ShelfApp {
     /// Choosing an item while holding a modifier key (Settings → Advanced). Returns true if handled.
     fn modified_use(&mut self, ctx: &egui::Context, id: u64, alt: bool, shift: bool) -> bool {
         let (alt_on, shift_on) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
         };
         if alt && alt_on {
@@ -2366,8 +2370,7 @@ impl ShelfApp {
         if let Some(id) = self.selected {
             let secret = self
                 .store
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .clips
                 .iter()
                 .find(|c| c.id == id)
@@ -2479,7 +2482,7 @@ impl ShelfApp {
             self.history_keys(ctx);
         }
         let (clips, settings, paused) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             self.secret_names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
             (
                 s.ordered().into_iter().cloned().collect::<Vec<Clip>>(),
@@ -2745,7 +2748,7 @@ impl ShelfApp {
         use crate::widgets::{BannerKind, banner};
         let t = crate::i18n::t;
         let stuck = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             s.history_can_be_set_aside()
                 .then_some(s.newer_history.is_some())
         };
@@ -3129,7 +3132,7 @@ impl ShelfApp {
 
     /// Make an item temporary (it deletes itself after the time in Settings), or keep it.
     pub(crate) fn toggle_temporary(&mut self, id: u64) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         let ttl = s.settings.sensitive_ttl_secs as u64;
         if let Some(x) = s.clips.iter_mut().find(|x| x.id == id) {
             if x.secret_id().is_some() || x.is_image() {
@@ -3150,7 +3153,7 @@ impl ShelfApp {
     /// Open "Save to Secrets" for a text item, with a suggested name.
     pub(crate) fn save_clip_to_secrets(&mut self, id: u64) {
         let found = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             s.clips.iter().find(|c| c.id == id).and_then(|c| {
                 c.text().map(|t| {
                     let name = match c.sensitive {
@@ -3187,7 +3190,7 @@ impl ShelfApp {
         folder: Option<u64>,
     ) {
         let added = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             s.add_snippet_from_clip(clip_id, folder)
                 .and_then(|sid| s.snippet(sid).map(|(f, _)| (sid, f.id, f.name.clone())))
         };
@@ -3209,7 +3212,7 @@ impl ShelfApp {
     /// Show a text item as code (in the default or guessed language), or back as plain text.
     pub(crate) fn toggle_code(&mut self, ctx: &egui::Context, id: u64) {
         let found = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             s.clips
                 .iter()
                 .find(|c| c.id == id && c.sensitive.is_none())
@@ -3233,7 +3236,7 @@ impl ShelfApp {
         id: u64,
         lang: Option<crate::code::Lang>,
     ) {
-        self.store.lock().unwrap().set_clip_lang(id, lang);
+        self.store.lock_or_recover().set_clip_lang(id, lang);
         match lang {
             Some(l) => self.toast(ctx, crate::i18n::tf("Shown as {} code", &[&l.name()])),
             None => self.toast_info(ctx, crate::i18n::t("Shown as plain text")),
@@ -3244,8 +3247,7 @@ impl ShelfApp {
     pub(crate) fn detect_clip_lang(&mut self, ctx: &egui::Context, id: u64) {
         let guess = self
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .clips
             .iter()
             .find(|c| c.id == id)
@@ -3262,7 +3264,7 @@ impl ShelfApp {
     /// Run the standard formatter on a code item.
     pub(crate) fn format_clip(&mut self, ctx: &egui::Context, id: u64) {
         let (is_code, result) = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             let is_code = s.clips.iter().any(|c| c.id == id && c.lang.is_some());
             (is_code, s.format_clip(id))
         };
@@ -3282,7 +3284,7 @@ impl ShelfApp {
     }
 
     pub(crate) fn toggle_pin(&mut self, id: u64) {
-        let mut s = self.store.lock().unwrap();
+        let mut s = self.store.lock_or_recover();
         if let Some(c) = s.clips.iter_mut().find(|c| c.id == id) {
             c.pinned = !c.pinned;
             if c.pinned {
@@ -3843,7 +3845,7 @@ mod tests {
         let mut app = test_app(&ctx);
         app.note_save_error(&ctx);
         assert!(app.toast.is_none(), "nothing failed");
-        app.store.lock().unwrap().save_error = Some("settings.json: Permission denied".into());
+        app.store.lock_or_recover().save_error = Some("settings.json: Permission denied".into());
         app.note_save_error(&ctx);
         let toast = app.toast.take().unwrap();
         assert_eq!(toast.kind, crate::toast::ToastKind::Error);
@@ -3857,9 +3859,9 @@ mod tests {
         );
         app.note_save_error(&ctx);
         assert!(app.toast.is_none(), "not again while it keeps failing");
-        app.store.lock().unwrap().save_error = None;
+        app.store.lock_or_recover().save_error = None;
         app.note_save_error(&ctx);
-        app.store.lock().unwrap().save_error = Some("snippets.json: No space left".into());
+        app.store.lock_or_recover().save_error = Some("snippets.json: No space left".into());
         app.note_save_error(&ctx);
         assert!(
             app.toast.take().is_some(),
@@ -3880,7 +3882,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("history.json");
         if crate::store::tests::make_read_only(&dir) {
-            let done = crate::settings_ui::export_history(&app.store.lock().unwrap(), &path);
+            let done = crate::settings_ui::export_history(&app.store, &path);
             assert!(done.is_err());
             app.history_exported(&ctx, done);
             let toast = app.toast.take().unwrap();
@@ -3893,7 +3895,7 @@ mod tests {
             assert!(!path.exists());
             crate::store::tests::make_writable(&dir);
         }
-        let done = crate::settings_ui::export_history(&app.store.lock().unwrap(), &path);
+        let done = crate::settings_ui::export_history(&app.store, &path);
         assert!(done.is_ok());
         app.history_exported(&ctx, done);
         assert!(app.toast.is_none());
@@ -4030,7 +4032,7 @@ mod tests {
                     let ctx = crate::theme::a11y_check::context();
                     let mut app = test_app(&ctx);
                     {
-                        let mut s = app.store.lock().unwrap();
+                        let mut s = app.store.lock_or_recover();
                         s.settings.language = lang;
                         s.settings.ui_scale = zoom;
                     }
@@ -4236,14 +4238,13 @@ mod tests {
         );
         let secrets = app
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .secrets
             .iter()
             .map(|x| x.id)
             .collect::<Vec<_>>();
         for sid in secrets {
-            let value = app.store.lock().unwrap().read_secret(sid).unwrap();
+            let value = app.store.lock_or_recover().read_secret(sid).unwrap();
             assert!(
                 nodes.iter().all(|(_, n)| !n.contains(&value)),
                 "a secret's value is never in the tree"

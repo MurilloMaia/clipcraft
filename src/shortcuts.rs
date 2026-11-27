@@ -18,6 +18,7 @@
 use crate::app::{RecKey, ShelfApp};
 use crate::i18n::t;
 use crate::platform;
+use crate::sync::LockExt;
 use eframe::egui::{self, Key, Modifiers, RichText};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -305,7 +306,7 @@ pub fn install(ctx: &egui::Context) {
                 std::process::exit(0);
             }
             if let Some(c) = captured {
-                *SLOT.lock().unwrap() = Some(c);
+                *SLOT.lock_or_recover() = Some(c);
             }
             ctx.request_repaint();
             // Swallow the key: nothing else in the app should react to it.
@@ -332,7 +333,7 @@ pub fn install(ctx: &egui::Context) {
 /// is one, else the window's own key events (including copy / cut / paste, which arrive as
 /// their own kind of event). Also removes key events so nothing else reacts while recording.
 fn poll(ctx: &egui::Context) -> Option<Captured> {
-    let from_monitor = SLOT.lock().unwrap().take();
+    let from_monitor = SLOT.lock_or_recover().take();
     let from_window = ctx.input_mut(|i| {
         let m = i.modifiers;
         let found = i.events.iter().find_map(|e| match e {
@@ -382,7 +383,7 @@ impl ShelfApp {
         }
         if self.recording.is_none() {
             ACTIVE.store(false, Ordering::Relaxed);
-            *SLOT.lock().unwrap() = None;
+            *SLOT.lock_or_recover() = None;
             self.recorded = None;
             if self.hotkeys_suspended {
                 self.hotkeys_suspended = false;

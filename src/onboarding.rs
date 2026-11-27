@@ -6,6 +6,7 @@ use crate::app::{HotAction, RecKey, ShelfApp};
 use crate::i18n::{self, Language, t, tf};
 use crate::importer::{self, ClipyPrefs};
 use crate::store::{self, SensitiveAction, Settings};
+use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
@@ -311,7 +312,7 @@ impl ShelfApp {
         if done {
             self.recording = None;
             let imported = {
-                let mut s = self.store.lock().unwrap();
+                let mut s = self.store.lock_or_recover();
                 let imported = wl.apply_choice(&mut s.settings);
                 if imported {
                     s.trim();
@@ -322,7 +323,7 @@ impl ShelfApp {
             if imported {
                 self.toast(ctx, t("Settings brought over from Clipy"));
             }
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             s.first_run = false;
             s.touch();
         } else {
@@ -334,7 +335,7 @@ impl ShelfApp {
     fn welcome_start(&mut self, ui: &mut egui::Ui, wl: &mut Welcome) {
         let pal = th::pal(ui.ctx());
         let (lang, hotkey) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (s.settings.language, s.settings.hotkey_history.clone())
         };
         th::dialog_title(ui, t("Welcome to ClipCraft"));
@@ -349,7 +350,7 @@ impl ShelfApp {
             let langs: Vec<(Language, &str)> =
                 Language::CHOICES.iter().map(|l| (*l, l.label())).collect();
             if w::segmented(ui, &mut l, &langs) {
-                let mut s = self.store.lock().unwrap();
+                let mut s = self.store.lock_or_recover();
                 s.settings.language = l;
                 s.touch();
                 i18n::set_language(l);
@@ -375,7 +376,7 @@ impl ShelfApp {
                 let mut value = hotkey.clone();
                 if self.record_field(ui, RecKey::Action(HotAction::History), &mut value, 220.0) {
                     {
-                        let mut s = self.store.lock().unwrap();
+                        let mut s = self.store.lock_or_recover();
                         s.settings.hotkey_history = value;
                         s.touch();
                     }
@@ -394,7 +395,7 @@ impl ShelfApp {
     /// Mac, and only when Clipy's settings file was found; closed and unticked by default).
     fn welcome_privacy(&mut self, ui: &mut egui::Ui, wl: &mut Welcome, mac: bool) {
         let (privacy, updates) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (privacy_line(&s.settings), updates_line(&s.settings))
         };
         th::dialog_title(ui, t("Private by default"));
@@ -470,7 +471,8 @@ impl ShelfApp {
         {
             match importer::read_snippets_file(&path) {
                 Ok(folders) => {
-                    let r = importer::merge_folders(&mut self.store.lock().unwrap(), folders, None);
+                    let r =
+                        importer::merge_folders(&mut self.store.lock_or_recover(), folders, None);
                     self.apply_hotkeys();
                     wl.message = Some(Ok(importer::imported_message(r, None)));
                 }
@@ -504,7 +506,7 @@ impl ShelfApp {
         if !self.close_hint {
             return;
         }
-        let hotkey = self.store.lock().unwrap().settings.hotkey_history.clone();
+        let hotkey = self.store.lock_or_recover().settings.hotkey_history.clone();
         let text = close_hint_text(cfg!(target_os = "macos"), self.tray.is_some(), &hotkey);
         let modal_id = egui::Id::unique("close-hint");
         let mut hide = false;
@@ -601,7 +603,7 @@ impl ShelfApp {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Save a backup first…").clicked()
                     && let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
-                        let json = importer::backup_json(&self.store.lock().unwrap());
+                        let json = importer::backup_json(&self.store.lock_or_recover());
                         match std::fs::write(&path, json) {
                             Ok(()) => self.toast(ctx, t("Backup saved")),
                             Err(e) => self.toast_error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
@@ -647,34 +649,47 @@ impl ShelfApp {
         // Asks the system (Reduce motion), so it is done before taking the store's lock.
         let fresh = Settings::first_install();
         {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             was_login = s.settings.launch_at_login;
             s.settings = fresh;
             if level != ResetLevel::Settings {
                 s.clear(false);
             }
             if level == ResetLevel::Everything {
-                let ids: Vec<u64> = s.secrets.iter().map(|x| x.id).collect();
-                for id in ids {
-                    // A secret the vault won't delete stays in the list, and is said below.
-                    if let Err(e) = s.delete_secret(id) {
-                        vault_error.get_or_insert(e);
-                    }
-                }
                 s.folders = store::starter_folders(&mut s.next_id);
-                if let Some(dir) = s.data_dir.clone() {
-                    let _ = std::fs::remove_file(dir.join("fingerprint.key"));
-                }
-                s.fp_key = None;
-                s.init_fingerprints();
                 s.recent_apps.clear();
                 s.first_run = true;
             }
             s.paused = false;
             s.touch();
-            // A failure is kept in `save_error` and shown like any other failed save.
-            let _ = s.save();
         }
+        if level == ResetLevel::Everything {
+            // The vault is asked with the store unlocked (#126). A secret the vault won't
+            // delete stays in the list, and is said below.
+            let ids: Vec<u64> = self
+                .store
+                .lock_or_recover()
+                .secrets
+                .iter()
+                .map(|x| x.id)
+                .collect();
+            for id in ids {
+                if let Err(e) = store::delete_secret_in(&self.store, id) {
+                    vault_error.get_or_insert(e);
+                }
+            }
+            let mut s = self.store.lock_or_recover();
+            // A save taken before the reset must not write the old key's fingerprints, nor
+            // anything else from before, after the new key (this waits for one being written).
+            s.drop_pending_saves();
+            if let Some(dir) = s.data_dir.clone() {
+                let _ = std::fs::remove_file(dir.join("fingerprint.key"));
+            }
+            s.fp_key = None;
+            s.init_fingerprints();
+        }
+        // A failure is kept in `save_error` and shown like any other failed save.
+        let _ = crate::save::save_now(&self.store);
         if let Some(e) = vault_error {
             self.toast_error(
                 ctx,

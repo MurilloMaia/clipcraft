@@ -11,6 +11,7 @@
 use crate::app::{How, LangChoice, Pick, ShelfApp, enter_label, second_use};
 use crate::icons::Icon;
 use crate::store::{self, Clip, ClipData, Folder, now_secs};
+use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::widgets::{self, BadgeKind, Kind, MenuFlags, TileKind};
 use eframe::egui::{
@@ -692,7 +693,7 @@ impl ShelfApp {
                         )
                     });
                     if r.inner.changed() {
-                        self.store.lock().unwrap().rename_clip(c.id, &name);
+                        self.store.lock_or_recover().rename_clip(c.id, &name);
                     }
                 });
             }
@@ -887,8 +888,7 @@ impl ShelfApp {
         let text = c.text().is_some();
         let folders: Vec<(u64, String)> = self
             .store
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .folders
             .iter()
             .map(|f| (f.id, f.name.clone()))
@@ -975,7 +975,7 @@ impl ShelfApp {
                     )
                     .clicked()
                     {
-                        let mut s = store.lock().unwrap();
+                        let mut s = store.lock_or_recover();
                         let id = s.new_id();
                         s.folders.push(Folder {
                             id,

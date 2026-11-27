@@ -10,6 +10,7 @@ use crate::app::{Filter, ShelfApp, Tab};
 use crate::i18n::{t, tf, tn};
 use crate::icons::Icon;
 use crate::settings_ui::Section;
+use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets;
 use eframe::egui::{
@@ -1141,7 +1142,7 @@ impl ShelfApp {
     /// Everything the sidebar shows, from the store and the screens' state.
     pub(crate) fn nav_model(&self) -> NavModel {
         let update = self.update_available().is_some();
-        let s = self.store.lock().unwrap();
+        let s = self.store.lock_or_recover();
         let filter_counts = Filter::ALL
             .iter()
             .map(|f| (*f, s.clips.iter().filter(|c| f.matches(c)).count()))
@@ -1176,7 +1177,7 @@ impl ShelfApp {
         let pal = th::pal(ui.ctx());
         let entries = nav_entries(&self.nav_model());
         let (saving, icons) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             (!s.paused, s.settings.tab_icons)
         };
         let keys = self.recording.is_none() && !self.dialog_open();
@@ -1229,7 +1230,7 @@ impl ShelfApp {
     /// in a toast, as it always did; the row shows it.
     pub(crate) fn toggle_saving(&mut self, ctx: &egui::Context, toast: bool) {
         let paused = {
-            let mut s = self.store.lock().unwrap();
+            let mut s = self.store.lock_or_recover();
             s.paused = !s.paused;
             s.paused
         };
@@ -1247,7 +1248,7 @@ impl ShelfApp {
     pub(crate) fn status_bar(&mut self, ui: &mut Ui) -> Rect {
         let pal = th::pal(ui.ctx());
         let model = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             StatusModel {
                 left: status_left(
                     self.tab,
@@ -1328,7 +1329,7 @@ impl ShelfApp {
             th::set_hint_block(ctx, None);
             return;
         }
-        let auto_paste = self.store.lock().unwrap().settings.auto_paste;
+        let auto_paste = self.store.lock_or_recover().settings.auto_paste;
         // The list screens' note: the number keys paste the rows (whose keycaps show now).
         let note = (self.tab != Tab::Settings).then(|| strip_note(auto_paste));
         let extras = StripExtras {

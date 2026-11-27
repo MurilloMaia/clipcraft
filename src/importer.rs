@@ -809,13 +809,17 @@ mod tests {
             std::fs::create_dir_all(d.join("images")).unwrap(); // as Store::load does
             Store::empty(Some(d))
         };
-        let files = |s: &Store| {
+        // Pictures are written (and deleted) by a save, so each look at the folder saves first.
+        let files = |s: &mut Store| {
+            s.save().unwrap();
             std::fs::read_dir(s.data_dir.as_ref().unwrap().join("images"))
                 .unwrap()
                 .count()
         };
-        let pixels =
-            |s: &Store, id: u64| image::open(s.image_path(id).unwrap()).unwrap().to_rgba8();
+        let pixels = |s: &mut Store, id: u64| {
+            s.save().unwrap();
+            image::open(s.image_path(id).unwrap()).unwrap().to_rgba8()
+        };
         let picture_of = |f: &Folder| {
             f.snippets
                 .iter()
@@ -856,7 +860,7 @@ mod tests {
             fp: None,
             fp_mac: None,
         });
-        let original = pixels(&a, pic);
+        let original = pixels(&mut a, pic);
         assert_eq!(original.as_raw(), &rgba);
 
         // Export, delete the folder (its picture file goes too), import: the picture comes back
@@ -875,7 +879,7 @@ mod tests {
         a.remove_snippet(pic);
         a.remove_snippet(text);
         a.folders.retain(|f| f.id != fid);
-        let before = files(&a);
+        let before = files(&mut a);
         let r = merge_folders(&mut a, read_snippets_file(&export).unwrap(), None);
         assert_eq!(
             r,
@@ -889,17 +893,18 @@ mod tests {
         let back = picture_of(a.folders.last().unwrap());
         assert_ne!(back.id, pic, "a fresh id");
         assert_eq!(back.image, Some((3, 2)));
+        a.save().unwrap();
         assert!(
             a.image_path(back.id).unwrap().exists(),
             "images/<new id>.png is written"
         );
-        assert_eq!(pixels(&a, back.id), original, "the same pixels");
+        assert_eq!(pixels(&mut a, back.id), original, "the same pixels");
         assert_eq!(
             a.image(back.id).unwrap().2,
             rgba,
             "and the same picture in memory"
         );
-        assert_eq!(files(&a), before + 1);
+        assert_eq!(files(&mut a), before + 1);
         assert_eq!(
             a.folders.last().unwrap().hotkey,
             "CmdOrCtrl+Alt+P",
@@ -908,13 +913,13 @@ mod tests {
 
         // Export → import twice more: nothing doubles, no picture file is left behind.
         let snippets = |s: &Store| s.folders.iter().map(|f| f.snippets.len()).sum::<usize>();
-        let (folders_now, snippets_now, files_now) = (a.folders.len(), snippets(&a), files(&a));
+        let (folders_now, snippets_now, files_now) = (a.folders.len(), snippets(&a), files(&mut a));
         for _ in 0..2 {
             let again = write("again.json", &export_json(&a, &a.folders).unwrap());
             let r = merge_folders(&mut a, read_snippets_file(&again).unwrap(), None);
             assert_eq!((r.new_folders, r.snippets, r.cleared_shortcuts), (0, 0, 0));
             assert_eq!(
-                (a.folders.len(), snippets(&a), files(&a)),
+                (a.folders.len(), snippets(&a), files(&mut a)),
                 (folders_now, snippets_now, files_now)
             );
         }
@@ -932,7 +937,7 @@ mod tests {
         let r = merge_folders(&mut a, read, None);
         assert_eq!((r.new_folders, r.snippets), (1, 2));
         assert_eq!(picture_of(a.folders.last().unwrap()).image, Some((3, 2)));
-        assert_eq!(files(&a), files_now, "no picture to write");
+        assert_eq!(files(&mut a), files_now, "no picture to write");
 
         // A full backup: its snippets (and folders) come in, with their pictures, and nothing
         // else: no history, settings or secret names.
@@ -946,15 +951,15 @@ mod tests {
             "snippets only"
         );
         let restored = picture_of(c.folders.iter().find(|f| f.name == "Pictures").unwrap());
-        assert_eq!(pixels(&c, restored.id), original);
-        assert_eq!(files(&c), 1, "the one picture that had its data");
+        assert_eq!(pixels(&mut c, restored.id), original);
+        assert_eq!(files(&mut c), 1, "the one picture that had its data");
         // The backup again, with the folder's name in other capitals: no duplicates.
         c.folders
             .iter_mut()
             .for_each(|f| f.name = f.name.to_uppercase());
         let r = merge_folders(&mut c, read_snippets_file(&backup).unwrap(), None);
         assert_eq!((r.new_folders, r.snippets), (0, 0));
-        assert_eq!(files(&c), 1);
+        assert_eq!(files(&mut c), 1);
         // And into the store it came from: all already there.
         let r = merge_folders(&mut a, read_snippets_file(&backup).unwrap(), None);
         assert_eq!((r.new_folders, r.snippets), (0, 0));

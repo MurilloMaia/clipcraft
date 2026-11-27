@@ -5,6 +5,7 @@
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
+use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, CornerRadius, Margin, RichText, Sense, pos2, vec2};
@@ -198,7 +199,7 @@ fn notes_as_text(md: &str) -> String {
 /// `[words](link)` → the words.
 fn markdown_link() -> &'static regex::Regex {
     static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RX.get_or_init(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap())
+    RX.get_or_init(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("a fixed, valid pattern"))
 }
 
 /// "Your library right now" as a two-column definition list: (label, number) pairs, the label
@@ -255,7 +256,7 @@ impl ShelfApp {
         st: &crate::store::Settings,
     ) {
         let pal = th::pal(ctx);
-        let state = self.updates.lock().unwrap().clone();
+        let state = self.updates.lock_or_recover().clone();
         let newer = state.available(st.update_known.as_ref()).cloned();
         let last = if state.finished_at > 0 {
             state.finished_at
@@ -364,7 +365,7 @@ impl ShelfApp {
     pub(crate) fn about(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let pal = th::pal(ctx);
         let (stats, st, paused, place, data_dir, in_db) = {
-            let s = self.store.lock().unwrap();
+            let s = self.store.lock_or_recover();
             let most_used = s
                 .clips
                 .iter()
@@ -405,7 +406,7 @@ impl ShelfApp {
                 s.paused,
                 s.vault.place(),
                 s.data_dir.clone(),
-                s.db.is_some(),
+                s.has_history_db(),
             )
         };
         // Disk use is measured every few seconds, not every frame.
@@ -491,7 +492,7 @@ impl ShelfApp {
             )
         };
         if status(ui, kind, text, paused.then_some("Resume")) {
-            self.store.lock().unwrap().paused = false;
+            self.store.lock_or_recover().paused = false;
         }
         if cfg!(target_os = "macos") {
             let ok = crate::platform::can_paste();

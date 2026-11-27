@@ -5,8 +5,12 @@ fn main() {
     use core_graphics::event::{CGEvent, CGEventFlags};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     let args: Vec<String> = std::env::args().collect();
-    let pid: i32 = args[1].parse().unwrap();
-    let code: u16 = args[2].parse().unwrap();
+    let pid: i32 = args[1]
+        .parse()
+        .expect("usage: post_key <pid> <keycode> [mods]");
+    let code: u16 = args[2]
+        .parse()
+        .expect("usage: post_key <pid> <keycode> [mods]");
     let mods = args.get(3).cloned().unwrap_or_default();
     let mut flags = CGEventFlags::empty();
     if mods.contains('c') {
@@ -21,9 +25,9 @@ fn main() {
     if mods.contains('m') {
         flags |= CGEventFlags::CGEventFlagCommand;
     }
-    let src = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).unwrap();
+    let src = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).expect("event source");
     for down in [true, false] {
-        let ev = CGEvent::new_keyboard_event(src.clone(), code, down).unwrap();
+        let ev = CGEvent::new_keyboard_event(src.clone(), code, down).expect("key event");
         ev.set_flags(flags);
         ev.post_to_pid(pid);
         std::thread::sleep(std::time::Duration::from_millis(30));

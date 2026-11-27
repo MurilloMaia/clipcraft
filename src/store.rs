@@ -1,6 +1,7 @@
 //! Data model: clipboard history, snippet folders and settings, plus saving to disk
 //! and the sensitive-content detector (card numbers, passwords, secret keys).
 
+use crate::sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::Hasher;
@@ -62,6 +63,9 @@ pub enum SaveFailure {
     Image { id: u64, source: image::ImageError },
     #[error("fingerprint.key: {0}")]
     Key(#[source] std::io::Error),
+    /// The save thread panicked while writing (the next save tries again).
+    #[error("the save stopped unexpectedly")]
+    Panicked,
 }
 
 /// What [`Store::save`] couldn't write. The store stays dirty, so the next save tries again.
@@ -774,8 +778,11 @@ pub struct Store {
     pub ignore_next: bool,
     /// What happened to the last copy (for the Exclude apps page).
     pub last_copy: LastCopy,
-    /// The history database (None in memory-only stores, or if it couldn't be opened).
-    pub db: Option<crate::db::HistoryDb>,
+    /// The history database and what is known of the files on disk, behind their own lock so
+    /// a save writes with the store unlocked (see `save.rs`).
+    pub(crate) disk: Arc<std::sync::Mutex<crate::save::Disk>>,
+    /// `disk` has a history database open (kept here so drawing never waits for a save).
+    history_open: bool,
     /// Compiled "ignore text matching" patterns, and the settings text they were built from.
     ignore_rx: Vec<regex::Regex>,
     ignore_rx_src: String,
@@ -786,8 +793,18 @@ pub struct Store {
     /// history.db was saved by a newer ClipCraft (the reason, in the system's words): this
     /// session keeps history in memory and never writes it (said in the start-up toast).
     pub newer_history: Option<String>,
-    /// Pictures kept in `images` whose file couldn't be written yet: the next save tries again.
-    unsaved_images: std::collections::BTreeSet<u64>,
+    /// Pictures whose file the next save writes or deletes, with the change number of that
+    /// request (a newer request for the same picture replaces it).
+    image_ops: std::collections::BTreeMap<u64, (u64, crate::save::ImageOp)>,
+    /// The last change number given to `image_ops`.
+    image_change: u64,
+    /// The last save number given out by [`Store::begin_save`], and the newest one whose
+    /// result [`Store::finish_save`] took.
+    pub(crate) save_seq: u64,
+    pub(crate) finished_seq: u64,
+    /// The background save thread, once started (`save::Saver::spawn`). Without it,
+    /// [`Store::save_in_background`] saves in place.
+    pub(crate) saver: Option<crate::save::Saver>,
     /// The fingerprint key couldn't be written (`KeyOrigin::Unsaved`): the next save tries again.
     unsaved_key: bool,
     /// What the last save couldn't write, in the system's words (None: everything it had to
@@ -813,7 +830,7 @@ impl Store {
             clears: 0,
             expired_hashes: Vec::new(),
             secrets: Vec::new(),
-            vault: crate::secrets::Vault::Memory(HashMap::new()),
+            vault: crate::secrets::Vault::memory(HashMap::new()),
             clipboard_wipes: Vec::new(),
             fp_key: None,
             fp_key_session_only: false,
@@ -822,12 +839,17 @@ impl Store {
             copy_source: None,
             ignore_next: false,
             last_copy: LastCopy::default(),
-            db: None,
+            disk: Arc::default(),
+            history_open: false,
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
             unreadable: Vec::new(),
             newer_history: None,
-            unsaved_images: std::collections::BTreeSet::new(),
+            image_ops: std::collections::BTreeMap::new(),
+            image_change: 0,
+            save_seq: 0,
+            finished_seq: 0,
+            saver: None,
             unsaved_key: false,
             save_error: None,
             retry_at: 0,
@@ -977,7 +999,13 @@ impl Store {
                 Err(e) => return self.note_unreadable("history.db", &e),
             }
         }
-        self.db = Some(db);
+        self.disk.lock_or_recover().db = Some(db);
+        self.history_open = true;
+    }
+
+    /// Is a history database open (false: the history is kept in memory only)?
+    pub fn has_history_db(&self) -> bool {
+        self.history_open
     }
 
     /// Can "Set the old history aside and start fresh…" be offered? Only when history.db is
@@ -1005,8 +1033,14 @@ impl Store {
             return Err(SetAsideError::NoDataFolder);
         };
         // No connection may hold the files while they move (there is none when the history
-        // couldn't be read, but make sure).
-        self.db = None;
+        // couldn't be read, but make sure). The disk lock is held to the end, so no save
+        // writes meanwhile.
+        let disk = self.disk.clone();
+        let mut disk = disk.lock_or_recover();
+        // No snapshot taken before now may write into the new database afterwards.
+        disk.skip_up_to(self.save_seq);
+        disk.db = None;
+        self.history_open = false;
         let name = Self::history_aside_name(secs);
         let path = dir.join("history.db");
         let aside = dir.join(&name);
@@ -1050,7 +1084,8 @@ impl Store {
         // A new database, with this session's items in it.
         let mut db = crate::db::HistoryDb::open(&path)?;
         db.sync(&self.clips, self.next_id)?;
-        self.db = Some(db);
+        disk.db = Some(db);
+        self.history_open = true;
         self.touch();
         Ok(name)
     }
@@ -1106,83 +1141,131 @@ impl Store {
         self.dirty && now >= self.retry_at
     }
 
-    /// Write what changed to disk. What couldn't be written (a full disk, a read-only folder)
-    /// is returned and kept in `save_error`, and the store stays dirty, so the next save tries
-    /// all of it again. A file that couldn't be read at start is never written (see
-    /// `unreadable`).
+    /// Write what changed to disk, on this thread, with the store borrowed: tests and tools.
+    /// The app saves through [`Store::save_in_background`] and [`crate::save::save_now`], which
+    /// write with the store unlocked. What couldn't be written (a full disk, a read-only
+    /// folder) is returned and kept in `save_error`, and the store stays dirty, so the next
+    /// save tries all of it again. A file that couldn't be read at start is never written
+    /// (see `unreadable`).
     pub fn save(&mut self) -> Result<(), SaveError> {
+        match self.begin_save() {
+            Some(job) => {
+                let out = job.run();
+                self.finish_save(out)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// If a save is due ([`Store::save_due`]), hand a snapshot to the save thread, which writes
+    /// it with the store unlocked; a failure ends up in `save_error`. Cheap: the caller may hold
+    /// the lock. Without a save thread (not started, or couldn't be), saves in place.
+    pub fn save_in_background(&mut self, now: u64) {
+        if !self.save_due(now) {
+            return;
+        }
+        match self.saver.clone() {
+            Some(saver) => {
+                if let Some(job) = self.begin_save() {
+                    saver.submit(job);
+                }
+            }
+            None => {
+                let _ = self.save();
+            }
+        }
+    }
+
+    /// Step 1 of a save (see `save.rs`): a snapshot of everything that goes to disk, numbered
+    /// after every earlier one. The store counts as saved from here (`dirty` is false) until
+    /// [`Store::finish_save`] says otherwise; a change meanwhile marks it dirty again. None
+    /// without a data folder (a memory-only store): nothing to write.
+    pub fn begin_save(&mut self) -> Option<crate::save::SaveJob> {
+        use crate::save::JsonFile;
         let Some(dir) = self.data_dir.clone() else {
             self.dirty = false;
-            return Ok(());
+            return None;
         };
-        // If the folder can't be made, the writes below say why.
-        let _ = std::fs::create_dir_all(&dir);
-        let mut failed = Vec::new();
-        // Sensitive items live in memory only and are never written to disk. Without a
-        // database (history.db unreadable, or couldn't be made) the history stays in memory:
-        // no history.json is written in its place, as that would be taken into an empty
-        // database later as if it were an old history.
-        if let Some(db) = &mut self.db
-            && let Err(e) = db.sync(&self.clips, self.next_id)
-        {
-            failed.push(SaveFailure::History(e));
-        }
-        let mut json = |file: &'static str, r: std::io::Result<()>| {
-            if let Err(source) = r {
-                failed.push(SaveFailure::File { file, source });
-            }
-        };
+        self.dirty = false;
+        self.save_seq += 1;
+        let mut files = Vec::new();
         if self.may_write("snippets.json") {
-            json(
-                "snippets.json",
-                write_json(&dir.join("snippets.json"), &self.folders),
-            );
+            files.push(JsonFile::Snippets(self.folders.clone()));
         }
         if self.may_write("settings.json") {
-            json(
-                "settings.json",
-                write_json(&dir.join("settings.json"), &self.settings),
-            );
+            files.push(JsonFile::Settings(Box::new(self.settings.clone())));
         }
         // Only names and dates; the values are in the system's secure store.
         if self.may_write("secrets.json") {
-            json(
-                "secrets.json",
-                write_json(&dir.join("secrets.json"), &self.secrets),
-            );
+            files.push(JsonFile::Secrets(self.secrets.clone()));
         }
-        let pending: Vec<u64> = self.unsaved_images.iter().copied().collect();
-        for id in pending {
-            match self.write_image(id) {
-                Ok(()) => {
-                    self.unsaved_images.remove(&id);
-                }
-                Err(source) => failed.push(SaveFailure::Image { id, source }),
-            }
-        }
-        if self.unsaved_key
-            && let Some(key) = self.fp_key
-        {
-            match crate::secrets::save_fingerprint_key(&dir, &key) {
-                Ok(written) => {
-                    self.unsaved_key = false;
-                    // Written now: fingerprints made with it may be saved from here on.
-                    // Otherwise the file holds another key now, and it stays this session's.
-                    self.fp_key_session_only = !written;
-                }
-                Err(e) => failed.push(SaveFailure::Key(e)),
-            }
-        }
-        self.saved(failed)
+        Some(crate::save::SaveJob {
+            seq: self.save_seq,
+            dir,
+            disk: self.disk.clone(),
+            // Sensitive items live in memory only and are never written to disk.
+            clips: self
+                .clips
+                .iter()
+                .filter(|c| c.sensitive.is_none())
+                .cloned()
+                .collect(),
+            next_id: self.next_id,
+            files,
+            images: self
+                .image_ops
+                .iter()
+                .map(|(id, (change, op))| (*id, *change, op.clone()))
+                .collect(),
+            key: self.fp_key.filter(|_| self.unsaved_key),
+        })
     }
 
-    /// Record how a save went: done, or what failed (logged once, kept for the toast).
+    /// Step 3 of a save: take what [`crate::save::SaveJob::run`] did. A superseded job wrote
+    /// nothing, and the newer one reports instead. A result older than one already taken
+    /// still says which pictures and key are on disk, but not whether saving works: the newer
+    /// result said that (so an old failure can't show the toast after a newer save worked).
+    pub fn finish_save(&mut self, out: crate::save::SaveOutcome) -> Result<(), SaveError> {
+        if out.superseded {
+            return Ok(());
+        }
+        let stale = out.seq < self.finished_seq;
+        self.finished_seq = self.finished_seq.max(out.seq);
+        for (id, change) in out.images_done {
+            // Unless the picture was asked for again since (put back, or deleted).
+            if self.image_ops.get(&id).is_some_and(|(c, _)| *c == change) {
+                self.image_ops.remove(&id);
+            }
+        }
+        if let Some((key, written)) = out.key
+            && self.unsaved_key
+            && self.fp_key == Some(key)
+        {
+            self.unsaved_key = false;
+            // Written now: fingerprints made with it may be saved from here on.
+            // Otherwise the file holds another key now, and it stays this session's.
+            self.fp_key_session_only = !written;
+        }
+        if stale {
+            return Ok(());
+        }
+        self.saved(out.failed)
+    }
+
+    /// No save taken before now writes anything (a factory reset starts over); the store is
+    /// marked dirty, so the next save writes what it holds now. Waits for a save being written.
+    pub(crate) fn drop_pending_saves(&mut self) {
+        self.disk.lock_or_recover().skip_up_to(self.save_seq);
+        self.dirty = true;
+    }
+
+    /// Record how a save went: done, or what failed (logged once, kept for the toast). On
+    /// success `dirty` is left as it is: a change made while writing still needs a save.
     fn saved(&mut self, failed: Vec<SaveFailure>) -> Result<(), SaveError> {
         if failed.is_empty() {
             if self.save_error.take().is_some() {
                 eprintln!("saved again after the failure above");
             }
-            self.dirty = false;
             self.retry_at = 0;
             return Ok(());
         }
@@ -1197,43 +1280,39 @@ impl Store {
         Err(e)
     }
 
-    /// Keep picture `id` in memory and write it to `images/<id>.png`. If that fails, it is
-    /// kept for the next save to write (and that save reports the failure).
+    /// Keep picture `id` in memory; the next save writes it to `images/<id>.png` (and, if that
+    /// fails, the one after, reporting the failure).
     pub(crate) fn put_image(&mut self, id: u64, img: Arc<(usize, usize, Vec<u8>)>) {
-        self.images.insert(id, img);
-        if let Err(e) = self.write_image(id) {
-            eprintln!("images/{id}.png couldn't be written ({e}); will try again");
-            self.unsaved_images.insert(id);
+        self.images.insert(id, img.clone());
+        if self.data_dir.is_some() {
+            self.image_change += 1;
+            self.image_ops
+                .insert(id, (self.image_change, crate::save::ImageOp::Write(img)));
             self.dirty = true;
         }
     }
 
-    /// Write picture `id` from memory to its file (nothing to do without a data folder, or
-    /// when it is no longer in memory).
-    fn write_image(&self, id: u64) -> Result<(), image::ImageError> {
-        let (Some(path), Some(img)) = (self.image_path(id), self.images.get(&id)) else {
-            return Ok(());
-        };
-        let Some(buf) = image::RgbaImage::from_raw(img.0 as u32, img.1 as u32, img.2.clone())
-        else {
-            return Ok(());
-        };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        buf.save(path)
-    }
-
     /// Save a named secret into the secure store. Plain copies of it in the history are
     /// replaced by one entry that shows only the name (with a padlock).
+    /// (The app calls [`add_secret_in`], which asks the vault with the store unlocked.)
     pub fn add_secret(&mut self, name: &str, value: &str) -> Result<u64, SecretError> {
+        let id = self.new_secret_id()?;
+        self.vault.set(id, value)?;
+        Ok(self.secret_added(id, name, value))
+    }
+
+    /// The id for a new secret, if one may be added.
+    fn new_secret_id(&mut self) -> Result<u64, SecretError> {
         if !self.may_write("secrets.json") {
             // Without the saved names, a new id could be one already used in the vault, and
             // saving it would write over that secret's value.
             return Err(SecretError::NamesUnreadable);
         }
-        let id = self.new_id();
-        self.vault.set(id, value)?;
+        Ok(self.new_id())
+    }
+
+    /// The vault holds secret `id` now: list it under `name`.
+    fn secret_added(&mut self, id: u64, name: &str, value: &str) -> u64 {
         if self.fp_key.is_none() {
             self.init_fingerprint_key();
         }
@@ -1258,7 +1337,7 @@ impl Store {
             self.add_secret_ref(id);
         }
         self.touch();
-        Ok(id)
+        id
     }
 
     /// Which saved secret this text is, if any (its index), and through which scheme.
@@ -1379,31 +1458,51 @@ impl Store {
 
     /// Read a secret's value from the vault (only when the person uses or shows it), filling
     /// in its fingerprint if it had none, or only the 0.6.0 one.
+    /// (The app calls [`read_secret_in`], which asks the vault with the store unlocked.)
+    #[cfg(test)]
     pub fn read_secret(&mut self, id: u64) -> Result<String, SecretError> {
         let v = self.vault.get(id)?;
+        self.secret_was_read(id, &v);
+        Ok(v)
+    }
+
+    /// Secret `id` was read from the vault: fill in its fingerprint if it had none.
+    fn secret_was_read(&mut self, id: u64, v: &str) {
         if let (Some(key), Some(m)) = (
             self.lasting_fp_key(),
             self.secrets.iter_mut().find(|x| x.id == id),
         ) && m.fp_mac.is_none()
         {
-            m.set_fingerprint(crate::secrets::fingerprint(&key, &v));
+            m.set_fingerprint(crate::secrets::fingerprint(&key, v));
             self.absorb_plain_copies();
             self.touch();
         }
-        Ok(v)
     }
 
     /// Write a new value for an existing secret ("Change value…", #61). The name, dates, use
     /// count and its history entry (with its pin) stay as they are: only the value in the vault
     /// and its fingerprint change. Nothing changes if the vault refuses the new value.
+    /// (The app calls [`change_secret_value_in`], which asks the vault with the store unlocked.)
+    #[cfg(test)]
     pub fn change_secret_value(&mut self, id: u64, value: &str) -> Result<(), SecretError> {
+        self.may_change_secret(id, value)?;
+        self.vault.set(id, value)?;
+        self.secret_value_changed(id, value);
+        Ok(())
+    }
+
+    fn may_change_secret(&self, id: u64, value: &str) -> Result<(), SecretError> {
         if !self.secrets.iter().any(|x| x.id == id) {
             return Err(SecretError::Unknown);
         }
         if value.is_empty() {
             return Err(SecretError::EmptyValue);
         }
-        self.vault.set(id, value)?;
+        Ok(())
+    }
+
+    /// The vault holds a new value for secret `id` now.
+    fn secret_value_changed(&mut self, id: u64, value: &str) {
         if self.fp_key.is_none() {
             self.init_fingerprint_key();
         }
@@ -1418,29 +1517,42 @@ impl Store {
         // Plain copies of the new value in the history now show as this secret.
         self.absorb_plain_copies();
         self.touch();
+    }
+
+    /// (The app calls [`delete_secret_in`], which asks the vault with the store unlocked.)
+    #[cfg(test)]
+    pub fn delete_secret(&mut self, id: u64) -> Result<(), SecretError> {
+        self.vault.delete(id)?;
+        self.secret_deleted(id);
         Ok(())
     }
 
-    pub fn delete_secret(&mut self, id: u64) -> Result<(), SecretError> {
-        self.vault.delete(id)?;
+    /// The vault no longer holds secret `id`.
+    fn secret_deleted(&mut self, id: u64) {
         self.secrets.retain(|x| x.id != id);
         self.clips.retain(|c| c.secret_id() != Some(id));
         self.touch();
-        Ok(())
     }
 
     /// Read a secret's value and count it as used.
+    #[cfg(test)]
     pub fn use_secret(&mut self, id: u64) -> Result<String, SecretError> {
         let v = self.read_secret(id)?;
-        if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
-            m.uses += 1;
-            m.last_used = now_secs();
-        }
+        self.secret_used(id);
+        Ok(v)
+    }
+
+    /// Count secret `id` as used (nothing, if it is no longer saved).
+    fn secret_used(&mut self, id: u64) {
+        let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) else {
+            return;
+        };
+        m.uses += 1;
+        m.last_used = now_secs();
         if self.settings.sort_by == SortBy::LastUsed {
             self.add_secret_ref(id);
         }
         self.touch();
-        Ok(v)
     }
 
     /// A snippet by id, with the folder it is in.
@@ -1725,6 +1837,12 @@ impl Store {
         if let Some(i) = self.images.get(&id) {
             return Some(i.clone());
         }
+        // Not written yet, or deleted and its file not yet removed.
+        match self.image_ops.get(&id) {
+            Some((_, crate::save::ImageOp::Write(img))) => return Some(img.clone()),
+            Some((_, crate::save::ImageOp::Delete)) => return None,
+            None => {}
+        }
         let path = self.image_path(id)?;
         let img = image::open(path).ok()?.to_rgba8();
         let entry = Arc::new((img.width() as usize, img.height() as usize, img.into_raw()));
@@ -1899,11 +2017,14 @@ impl Store {
         }
     }
 
+    /// Drop picture `id` from memory; the next save deletes its file.
     fn forget_image(&mut self, id: u64) {
         self.images.remove(&id);
-        self.unsaved_images.remove(&id);
-        if let Some(p) = self.image_path(id) {
-            let _ = std::fs::remove_file(p);
+        if self.data_dir.is_some() {
+            self.image_change += 1;
+            self.image_ops
+                .insert(id, (self.image_change, crate::save::ImageOp::Delete));
+            self.dirty = true;
         }
     }
 
@@ -2062,6 +2183,77 @@ impl Store {
     }
 }
 
+// The vault calls the app makes (#126). The system's store can be slow or wait on a password
+// prompt, so each of these takes what it needs under the store lock, lets go, asks the vault
+// through a copy of it, then locks again to record the result.
+
+/// [`Store::read_secret`], with the store unlocked while the vault is read.
+pub fn read_secret_in(store: &std::sync::Mutex<Store>, id: u64) -> Result<String, SecretError> {
+    let vault = store.lock_or_recover().vault.clone();
+    let v = vault.get(id)?;
+    store.lock_or_recover().secret_was_read(id, &v);
+    Ok(v)
+}
+
+/// Read a secret's value and count it as used, with the store unlocked while the vault is read.
+pub fn use_secret_in(store: &std::sync::Mutex<Store>, id: u64) -> Result<String, SecretError> {
+    let vault = store.lock_or_recover().vault.clone();
+    let v = vault.get(id)?;
+    let mut s = store.lock_or_recover();
+    // Deleted while the vault was asked (the store was unlocked): not used, then.
+    if !s.secrets.iter().any(|x| x.id == id) {
+        return Err(SecretError::Unknown);
+    }
+    s.secret_was_read(id, &v);
+    s.secret_used(id);
+    Ok(v)
+}
+
+/// [`Store::add_secret`], with the store unlocked while the vault is written.
+pub fn add_secret_in(
+    store: &std::sync::Mutex<Store>,
+    name: &str,
+    value: &str,
+) -> Result<u64, SecretError> {
+    let (id, vault) = {
+        let mut s = store.lock_or_recover();
+        (s.new_secret_id()?, s.vault.clone())
+    };
+    vault.set(id, value)?;
+    Ok(store.lock_or_recover().secret_added(id, name, value))
+}
+
+/// [`Store::change_secret_value`], with the store unlocked while the vault is written.
+pub fn change_secret_value_in(
+    store: &std::sync::Mutex<Store>,
+    id: u64,
+    value: &str,
+) -> Result<(), SecretError> {
+    let vault = {
+        let s = store.lock_or_recover();
+        s.may_change_secret(id, value)?;
+        s.vault.clone()
+    };
+    vault.set(id, value)?;
+    let mut s = store.lock_or_recover();
+    // Deleted while the vault was written (the store was unlocked): leave no value behind.
+    if !s.secrets.iter().any(|x| x.id == id) {
+        drop(s);
+        let _ = vault.delete(id);
+        return Err(SecretError::Unknown);
+    }
+    s.secret_value_changed(id, value);
+    Ok(())
+}
+
+/// [`Store::delete_secret`], with the store unlocked while the vault deletes it.
+pub fn delete_secret_in(store: &std::sync::Mutex<Store>, id: u64) -> Result<(), SecretError> {
+    let vault = store.lock_or_recover().vault.clone();
+    vault.delete(id)?;
+    store.lock_or_recover().secret_deleted(id);
+    Ok(())
+}
+
 /// Read `dir/name` and `parse` it. Err: the file couldn't be read (usually: it isn't there).
 /// Ok(None): it was read but isn't valid; it is renamed to `name.unreadable-<seconds>` and
 /// left in the folder, so the next save can't overwrite what may still be recovered from it.
@@ -2081,20 +2273,6 @@ fn read_or_set_aside<T>(
         Err(e) => eprintln!("{name} couldn't be read, nor kept aside: {e}"),
     }
     Ok(None)
-}
-
-/// Write `value` to `path` as JSON: into `path.tmp` first, synced to the disk, then renamed
-/// over `path`, so a crash or a power cut leaves the old file or the new one, never a part or
-/// an empty one. On failure `path` is as it was.
-fn write_json<T: Serialize>(path: &std::path::Path, value: &T) -> std::io::Result<()> {
-    use std::io::Write;
-    let bytes = serde_json::to_vec_pretty(value)?;
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
-    f.write_all(&bytes)?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)
 }
 
 /// Whether "Remove items older than `days` days" removes this item (0 days: never).
@@ -2183,9 +2361,7 @@ pub fn local_zone() -> jiff::tz::TimeZone {
     // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
     // TZ isn't parsed again for every date on screen.
     static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
-    let mut fallback = FALLBACK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut fallback = FALLBACK.lock_or_recover();
     if let Some((at, tz)) = &*fallback
         && at.elapsed() < Duration::from_secs(300)
     {
@@ -2663,7 +2839,7 @@ pub(crate) mod tests {
     }
 
     /// A fresh data folder (tests only: never the person's own).
-    fn test_dir(name: &str) -> std::path::PathBuf {
+    pub(crate) fn test_dir(name: &str) -> std::path::PathBuf {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
             .join(format!("{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2739,7 +2915,7 @@ pub(crate) mod tests {
 
         let mut s = Store::load_from(Some(dir.clone()));
         // Never the system's vault in a test.
-        s.vault = crate::secrets::Vault::Memory(HashMap::from([
+        s.vault = crate::secrets::Vault::memory(HashMap::from([
             (40, "correct horse".to_string()),
             (41, "router-pass".to_string()),
         ]));
@@ -2801,7 +2977,7 @@ pub(crate) mod tests {
 
         // After a restart: everything still recognized, and using the other secret upgrades it.
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::from([
+        s.vault = crate::secrets::Vault::memory(HashMap::from([
             (40, "correct horse".to_string()),
             (41, "router-pass".to_string()),
         ]));
@@ -2829,7 +3005,7 @@ pub(crate) mod tests {
     fn a_new_data_folder_is_saved_in_the_new_schemes() {
         let dir = test_dir("new-schemes");
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         s.add_text("hello".into());
         s.add_secret("PIN", "1234").unwrap();
         s.save().unwrap();
@@ -2877,7 +3053,7 @@ pub(crate) mod tests {
             }
 
             let mut s = Store::load_from(Some(dir.clone()));
-            s.vault = crate::secrets::Vault::Memory(HashMap::from([
+            s.vault = crate::secrets::Vault::memory(HashMap::from([
                 (40, "correct horse".to_string()),
                 (41, "router-pass".to_string()),
             ]));
@@ -2907,7 +3083,7 @@ pub(crate) mod tests {
             let mut s = Store::load_from(Some(dir.clone()));
             assert!(s.unreadable.is_empty());
             assert_eq!(s.secret_for_text("router-pass"), Some(41));
-            s.vault = crate::secrets::Vault::Memory(HashMap::from([
+            s.vault = crate::secrets::Vault::memory(HashMap::from([
                 (40, "correct horse".to_string()),
                 (id, "new value".to_string()),
             ]));
@@ -2951,7 +3127,7 @@ pub(crate) mod tests {
             }
 
             let mut s = Store::load_from(Some(dir.clone()));
-            s.vault = crate::secrets::Vault::Memory(HashMap::new());
+            s.vault = crate::secrets::Vault::memory(HashMap::new());
             assert_eq!(s.unreadable.len(), 1, "{file}");
             assert_eq!(s.unreadable[0].0, file);
             assert!(!s.may_write(file));
@@ -3010,7 +3186,7 @@ pub(crate) mod tests {
     fn history_db_with(name: &str, n: usize, text_len: usize) -> std::path::PathBuf {
         let dir = test_dir(name);
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         s.settings.max_history = 10_000;
         for i in 0..n {
             s.add_text(format!("saved {i} {}", "x".repeat(text_len)));
@@ -3032,13 +3208,13 @@ pub(crate) mod tests {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         let mut s = Store::load_from(Some(dir.to_path_buf()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(
             s.unreadable.iter().any(|(f, _)| *f == "history.db"),
             "{what}: {:?}",
             s.unreadable
         );
-        assert!(s.db.is_none(), "{what}: no database to write to");
+        assert!(!s.has_history_db(), "{what}: no database to write to");
         assert!(
             crate::app::unreadable_note(&s.unreadable, None)
                 .is_some_and(|(m, _)| m.contains("history.db")),
@@ -3105,7 +3281,7 @@ pub(crate) mod tests {
         // Readable again: the next start has every saved item, and none of that session's.
         let s = Store::load_from(Some(dir.clone()));
         assert!(s.unreadable.is_empty());
-        assert!(s.db.is_some());
+        assert!(s.has_history_db());
         let texts: Vec<&str> = s.clips.iter().filter_map(|c| c.text()).collect();
         assert_eq!(texts.len(), 5);
         assert!(texts.iter().all(|t| t.starts_with("saved ")), "{texts:?}");
@@ -3237,7 +3413,7 @@ pub(crate) mod tests {
         };
         let max = stored.iter().map(|(id, _)| *id).max().unwrap() as u64;
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
         assert!(s.next_id > max, "next id {} vs {max}", s.next_id);
         for i in 0..5 {
@@ -3273,8 +3449,8 @@ pub(crate) mod tests {
             .unwrap();
         let content = std::fs::read(&path).unwrap();
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
-        assert!(s.db.is_none());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
+        assert!(!s.has_history_db());
         assert!(s.clips.is_empty());
         assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
         let why = s.newer_history.clone().expect("noted");
@@ -3403,7 +3579,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join("images").join("500.png"), b"old picture").unwrap();
 
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(s.history_can_be_set_aside());
         assert!(
             s.next_id > 500,
@@ -3434,7 +3610,7 @@ pub(crate) mod tests {
             b"old picture"
         );
         assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
-        assert!(s.db.is_some());
+        assert!(s.has_history_db());
         assert!(
             !s.history_can_be_set_aside(),
             "offered only while it can't be used"
@@ -3480,7 +3656,7 @@ pub(crate) mod tests {
             .unwrap();
         let content = std::fs::read(&path).unwrap();
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(s.newer_history.is_some());
         assert!(s.history_can_be_set_aside());
         s.add_text("this session".into());
@@ -3501,11 +3677,11 @@ pub(crate) mod tests {
     fn setting_history_aside_is_refused_when_not_needed_or_the_name_is_taken() {
         let dir = history_db_with("history-db-set-aside-refused", 3, 0);
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(!s.history_can_be_set_aside());
         let before = names_in(&dir);
         assert!(s.set_history_aside(5).is_err());
-        assert!(s.db.is_some(), "the working database stays open");
+        assert!(s.has_history_db(), "the working database stays open");
         assert_eq!(names_in(&dir), before);
         drop(s);
 
@@ -3514,7 +3690,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join("history.db-wal"), b"log").unwrap();
         std::fs::write(dir.join("history.db.unreadable-7-wal"), b"someone else's").unwrap();
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         let before = names_in(&dir);
         assert!(s.set_history_aside(7).is_err());
         assert_eq!(names_in(&dir), before, "nothing moved");
@@ -3582,7 +3758,7 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = test_dir("save-read-only");
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         s.save().unwrap();
         // secrets.json can't be read this session: it must never be written.
         let secrets = dir.join("secrets.json");
@@ -3656,13 +3832,25 @@ pub(crate) mod tests {
         let mut s = Store::load_from(Some(dir.clone()));
         s.add_text("first".into());
         s.save().unwrap();
-        s.db.as_ref().unwrap().fail_writes(true);
+        s.disk
+            .lock()
+            .unwrap()
+            .db
+            .as_ref()
+            .unwrap()
+            .fail_writes(true);
         s.add_text("second".into());
         let e = s.save().unwrap_err();
         assert!(matches!(e.0.as_slice(), [SaveFailure::History(_)]), "{e:?}");
         assert!(s.dirty);
         assert!(s.save_error.as_deref().unwrap().starts_with("history.db: "));
-        s.db.as_ref().unwrap().fail_writes(false);
+        s.disk
+            .lock()
+            .unwrap()
+            .db
+            .as_ref()
+            .unwrap()
+            .fail_writes(false);
         s.save().unwrap();
         drop(s);
         let s = Store::load_from(Some(dir.clone()));
@@ -3731,7 +3919,7 @@ pub(crate) mod tests {
             return;
         }
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(
             s.save_error
                 .as_deref()
@@ -3771,9 +3959,9 @@ pub(crate) mod tests {
     fn a_missing_history_db_is_made_new() {
         let dir = test_dir("history-db-missing");
         let mut s = Store::load_from(Some(dir.clone()));
-        s.vault = crate::secrets::Vault::Memory(HashMap::new());
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
         assert!(s.unreadable.is_empty(), "{:?}", s.unreadable);
-        assert!(s.db.is_some());
+        assert!(s.has_history_db());
         assert!(dir.join("history.db").exists());
         s.add_text("first".into());
         s.touch();
