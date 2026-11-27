@@ -606,6 +606,11 @@ pub struct Settings {
     /// The newer release the last check found, kept so About and the quiet indicator still
     /// show it after a restart. Cleared when a check says the app is up to date.
     pub update_known: Option<crate::update::Release>,
+    /// In-app tours (added in 0.7, docs/specs/tours.md §8): progress, offers and the catalogue
+    /// revisions. Read leniently, part by part: a part this build can't read keeps its default
+    /// (or, for one tour's record, its raw value) and never fails the settings file.
+    #[serde(deserialize_with = "crate::tours::lenient_state")]
+    pub tours: crate::tours::ToursState,
 }
 
 impl Settings {
@@ -726,6 +731,7 @@ impl Default for Settings {
             check_updates: true,
             update_last_check: 0,
             update_known: None,
+            tours: crate::tours::ToursState::default(),
         }
     }
 }
@@ -903,6 +909,13 @@ impl Store {
                     s.settings = Settings::first_install();
                 }
                 Err(e) => s.note_unreadable("settings.json", &e),
+            }
+            // The catalogue revision this install started at, set once (tours spec §8.2): a
+            // new install starts at 0, so every tour is new to it; one from before tours at the
+            // current revision, so nothing old is offered as new.
+            if s.settings.tours.start_rev.is_none() {
+                s.settings.tours.start_rev = Some(crate::tours::start_rev_for(s.first_run));
+                s.touch();
             }
             s.load_history(dir);
             // Starter snippets come in the computer's language.

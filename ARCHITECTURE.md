@@ -67,6 +67,7 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `importer.rs` | Clipy import (settings and exported snippets) and backups. |
 | `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
+| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for), the state machine (`Run::apply`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`). The overlay, practice mode and the tours themselves come later in the rollout. |
 
 **Screens**
 
@@ -357,7 +358,10 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   because a new id could be one the vault already uses.
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
   read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
-  versions.
+  versions. A field whose value a later version may change shape reads leniently
+  (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
+  costs only that field, never the whole file. In `tours`, a single tour's record this build
+  can't read is kept as written and saved back unchanged.
 - **Never written:** temporary (sensitive) items, and secret values.
 
 ## Errors

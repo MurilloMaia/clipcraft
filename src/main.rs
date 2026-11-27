@@ -47,6 +47,7 @@ mod store;
 mod sync;
 mod theme;
 mod toast;
+mod tours;
 mod tray;
 mod undo;
 mod update;

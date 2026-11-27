@@ -654,7 +654,10 @@ impl ShelfApp {
         {
             let mut s = self.store.lock_or_recover();
             was_login = s.settings.launch_at_login;
+            // Tour progress is help, not a preference: only "Everything" resets it (tours §8.1).
+            let tours = std::mem::take(&mut s.settings.tours);
             s.settings = fresh;
+            s.settings.tours = tours.after_reset(level == ResetLevel::Everything);
             if level != ResetLevel::Settings {
                 s.clear(false);
             }
