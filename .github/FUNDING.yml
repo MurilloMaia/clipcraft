@@ -1,0 +1,9 @@
+# Sponsor button on the repository page. Everything is commented out on purpose: the owner
+# decides whether to accept sponsorship and through which platform. Uncomment and fill in a
+# line to turn the button on. See:
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+
+# github: [your-github-username]
+# ko_fi: your-ko-fi-name
+# liberapay: your-liberapay-name
+# custom: ["https://example.com/donate"]

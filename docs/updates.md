@@ -82,5 +82,5 @@ links. Any other link in the answer is dropped.
 ## Checking it by hand
 
 `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` with `--screenshot` renders each
-state without any network (see the README). The tests in `src/update.rs` use only a fake
+state without any network (see [testing.md](testing.md)). The tests in `src/update.rs` use only a fake
 feed on `127.0.0.1`.
