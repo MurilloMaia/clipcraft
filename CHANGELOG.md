@@ -10,6 +10,12 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Changed
+
+- A new app icon: a clipboard on a blue glass tile, in Slate's colours, with sharp hand-drawn
+  versions for the small sizes (16 to 48 px) on every system. Linux gets the 22 and 24 px sizes
+  and a scalable icon; Windows gets every size it asks for (16 to 256 px).
+
 ## [0.6.2] - 2026-11-27
 
 This release makes saving quieter and sturdier. Nothing needs to be set up again, and your

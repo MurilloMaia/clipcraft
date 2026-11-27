@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ClipCraft icon, hand-tuned for 48 px (Windows Explorer, freedesktop 48): clipcraft-32.svg
+     at 1.5x with every edge snapped back onto the pixel grid, so the rows stay 3 px bars.
+     Same colours as clipcraft.svg. Rendered at 1:1 by examples/make_icons.rs. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <path id="body" transform="scale(1.5)" d="M31 16 L30.97 21.92 L30.88 23.8 L30.74 25.15 L30.53 26.21 L30.26 27.1 L29.93 27.86 L29.53 28.5 L29.06 29.06 L28.5 29.53 L27.86 29.93 L27.1 30.26 L26.21 30.53 L25.15 30.74 L23.8 30.88 L21.92 30.97 L16 31 L10.08 30.97 L8.2 30.88 L6.85 30.74 L5.79 30.53 L4.9 30.26 L4.14 29.93 L3.5 29.53 L2.94 29.06 L2.47 28.5 L2.07 27.86 L1.74 27.1 L1.47 26.21 L1.26 25.15 L1.12 23.8 L1.03 21.92 L1 16 L1.03 10.08 L1.12 8.2 L1.26 6.85 L1.47 5.79 L1.74 4.9 L2.07 4.14 L2.47 3.5 L2.94 2.94 L3.5 2.47 L4.14 2.07 L4.9 1.74 L5.79 1.47 L6.85 1.26 L8.2 1.12 L10.08 1.03 L16 1 L21.92 1.03 L23.8 1.12 L25.15 1.26 L26.21 1.47 L27.1 1.74 L27.86 2.07 L28.5 2.47 L29.06 2.94 L29.53 3.5 L29.93 4.14 L30.26 4.9 L30.53 5.79 L30.74 6.85 L30.88 8.2 L30.97 10.08Z"/>
+    <clipPath id="inside"><use href="#body"/></clipPath>
+    <linearGradient id="tile" x1="0" y1="1.5" x2="0" y2="46.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DB0FF"/>
+      <stop offset="0.4" stop-color="#1F5FD0"/>
+      <stop offset="1" stop-color="#1B55BD"/>
+    </linearGradient>
+  </defs>
+  <use href="#body" fill="url(#tile)"/>
+  <rect x="1" y="1.5" width="46" height="1.5" fill="#FFFFFF" fill-opacity="0.35" clip-path="url(#inside)"/>
+  <rect x="12" y="12" width="24" height="30" rx="3.5" fill="#FFFFFF"/>
+  <rect x="15" y="18" width="18" height="9" rx="2" fill="#DCE8FB"/>
+  <rect x="17" y="20" width="3" height="5" rx="1.5" fill="#1F5FD0"/>
+  <rect x="22" y="21" width="9" height="3" fill="#1B55BD"/>
+  <rect x="22" y="30" width="10" height="3" fill="#9DA6B5"/>
+  <rect x="22" y="36" width="7" height="3" fill="#9DA6B5"/>
+  <rect x="18" y="7" width="12" height="8" rx="3" fill="#14181F"/>
+  <rect x="22" y="10" width="4" height="2" rx="1" fill="#7DB0FF"/>
+</svg>

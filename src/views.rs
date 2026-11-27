@@ -724,11 +724,11 @@ pub(crate) fn update_dot_at(p: &egui::Painter, center: egui::Pos2, pal: &crate::
 }
 
 pub fn window_icon() -> egui::IconData {
-    let n = 64;
+    let icon = crate::app_icon::window();
     egui::IconData {
-        rgba: crate::app_icon::rgba(n),
-        width: n,
-        height: n,
+        rgba: icon.rgba,
+        width: icon.size,
+        height: icon.size,
     }
 }
 

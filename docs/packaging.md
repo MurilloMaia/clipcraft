@@ -7,7 +7,8 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 ## macOS
 
 `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
-`dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel). It signs in
+`dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel, `OUT_DIR=<dir>`
+for another folder). It signs in
 one of three modes, and logs which:
 
 - **Developer ID** when `APPLE_SIGNING_IDENTITY` is set (plus notarization). This is for
@@ -66,5 +67,50 @@ in `.github/workflows/ci.yml`).
   `Cargo.toml`, and push a tag `v<version>`. `.github/workflows/release.yml` checks that the
   tag, `Cargo.toml` and the changelog agree, builds every installer and attaches them to a
   **draft** GitHub release. Nothing is published until someone presses "Publish release".
-- The app icon is drawn in `src/app_icon.rs`; `scripts/make-icons.sh` regenerates
-  `assets/icons/` from it.
+- The app icon is described in [App icon](#app-icon) below.
+
+## App icon
+
+The icon is drawn as SVG in `assets/icons/`, and every bitmap is generated from it:
+
+- `clipcraft.svg` is the master: a 1024 px canvas on the macOS grid (824 px continuous-corner
+  body, 100 px margin, drop shadow). Its colours are Slate tokens.
+- `clipcraft-16.svg`, `-20`, `-22`, `-24`, `-32`, `-40` and `-48` are hand-tuned versions for
+  those sizes: drawn on their own pixel grid with fewer details, so nothing blurs.
+
+After changing any of them, run:
+
+```bash
+scripts/make-icons.sh
+```
+
+It renders with resvg (a dev-dependency, so the output is the same on every system) and
+writes:
+
+| File | Sizes | Used by |
+|---|---|---|
+| `png/<n>.png` | 16, 22, 24, 32, 48, 64, 128, 256, 512 | Linux: cargo-packager installs each as `hicolor/<n>x<n>/apps/clipcraft.png`. The window icon and the Windows/Linux tray icon embed `256.png` (macOS) or `48.png`, and `32.png` |
+| `clipcraft.svg` (as is) | scalable | Linux: `hicolor/scalable/apps/clipcraft.svg`, through `files` in the deb and AppImage settings |
+| `clipcraft.ico` | 16, 20, 24, 32, 40, 48, 64, 256 | Windows: the NSIS installer. A tight crop of the master (no margin or shadow), BMP images below 256 px |
+| `clipcraft.icns` | 16 to 1024 (10 slots) | macOS: the .app (needs `iconutil`, so macOS only) |
+
+`src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
+no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
+
+To check a build: `iconutil -c iconset ClipCraft.app/Contents/Resources/clipcraft.icns -o x.iconset`
+and `sips -g pixelWidth -g hasAlpha x.iconset/*`.
+
+Not done yet:
+
+- **macOS 26 dark and tinted icons.** These need an Icon Composer `.icon` file compiled by
+  `xcrun actool` into `Assets.car` (plus `CFBundleIconName` in `Info.plist`; keep the .icns
+  for macOS 11 to 15). Make the `.icon` in Icon Composer from layers of the master: the blue
+  body as the background fill, and the board, rows and clip as separate SVG layers, so the
+  system can draw the glass, dark (a dark body with the same board) and tinted (monochrome)
+  versions itself. Then run
+  `xcrun actool --compile <Resources> --app-icon ClipCraft --platform macosx --minimum-deployment-target 11.0 --output-partial-info-plist icon.plist ClipCraft.icon`
+  in `scripts/package-macos.sh` after cargo-packager. On the Mac this was written on, `actool`
+  failed to start (Xcode wanted `xcodebuild -runFirstLaunch`), so it could not be checked.
+- **Windows .exe icon.** The executable has no icon resource, so Explorer and the Start menu
+  shortcut show the generic one (the taskbar uses the window icon). Embedding `clipcraft.ico`
+  needs a Windows build step (for example `embed-resource` in a `build.rs`).
