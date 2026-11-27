@@ -34,6 +34,10 @@ pub(crate) struct ClipboardState {
     pub(crate) asked_permission: bool,
     /// Pasting into another app was blocked by the system: the banners say how to allow it.
     pub(crate) paste_blocked: bool,
+    /// How many times ClipCraft wrote or cleared the system clipboard this session (text,
+    /// picture or clear, counted past the practice-mode guards): practice mode keeps it at 0,
+    /// which its tests check (docs/specs/tours.md §9.3).
+    pub(crate) writes: u32,
 }
 
 /// The screens of the full window, in the sidebar's order.
@@ -194,6 +198,10 @@ pub struct ShelfApp {
     pub(crate) recorder: crate::shortcuts::RecorderState,
     pub(crate) window: crate::window::WindowState,
     pub(crate) shot: crate::screenshot::CheckRun,
+
+    /// Practice mode (docs/specs/tours.md §4.2): while a practice tour runs, `store` is a
+    /// memory-only copy with sample items, and this holds the real one.
+    pub(crate) practice: Option<crate::practice::Sandbox>,
 }
 
 /// The error toast for data files that couldn't be read at start, and for a history saved by a
@@ -303,6 +311,7 @@ impl ShelfApp {
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             ),
             clipboard: Default::default(),
+            practice: None,
         };
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
@@ -327,6 +336,10 @@ impl ShelfApp {
             app.select_hooks(&s);
         }
         app.dialog_hooks(&ctx);
+        // Check pictures of practice mode on its own: the banner, the title and the badges.
+        if crate::hooks::is_set("CLIPCRAFT_PRACTICE") {
+            app.enter_practice(&ctx, None);
+        }
 
         if screenshot.is_none() {
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
@@ -360,7 +373,8 @@ impl ShelfApp {
         }
     }
 
-    /// Clear the history (and the system clipboard too, if Settings says so).
+    /// Clear the history (and the system clipboard too, if Settings says so). In practice mode
+    /// it clears the practice store, and never the system clipboard (docs/specs/tours.md §4.3).
     pub(crate) fn clear_history(&mut self, keep_pinned: bool) {
         // "This can't be undone": a deletion from just before can't come back either.
         self.toasts.undo = None;
@@ -369,7 +383,8 @@ impl ShelfApp {
             s.clear(keep_pinned);
             s.settings.clear_system_clipboard
         };
-        if wipe {
+        if wipe && !self.practising() {
+            self.clipboard.writes += 1;
             if let Some(cb) = &mut self.clipboard.system {
                 let _ = cb.clear();
             }
@@ -377,8 +392,12 @@ impl ShelfApp {
         }
     }
 
-    /// Save (and clear first if "Clear history when ClipCraft quits" is on).
+    /// Save (and clear first if "Clear history when ClipCraft quits" is on). Practice mode is
+    /// left first, keeping the tour's place, so what is cleared and saved is the real store.
     pub(crate) fn before_quit(&mut self) {
+        if self.practising() {
+            self.leave_practice_keeping_place();
+        }
         if self.screenshot.is_some() {
             return;
         }
@@ -413,7 +432,7 @@ impl ShelfApp {
             let hotkey = d.has_hotkey();
             self.offer_undo(ctx, crate::undo::Deleted::Snippet(d));
             if hotkey {
-                self.hotkeys.apply(&self.store);
+                self.apply_hotkeys();
             }
         }
     }
@@ -470,7 +489,7 @@ impl ShelfApp {
                     }
                     self.shell.scroll_to_sel = true;
                     if hotkey {
-                        self.hotkeys.apply(&self.store);
+                        self.apply_hotkeys();
                     }
                 }
                 ok
@@ -564,7 +583,13 @@ impl ShelfApp {
         }
     }
 
+    /// Put `text` on the system clipboard. Never in practice mode (docs/specs/tours.md §4.3):
+    /// `pick` doesn't get here then, and this says no, quietly, in case something else does.
     pub(crate) fn set_clipboard_text(&mut self, text: &str) -> bool {
+        if self.practising() {
+            return false;
+        }
+        self.clipboard.writes += 1;
         let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
         };
@@ -574,6 +599,29 @@ impl ShelfApp {
         } else {
             false
         }
+    }
+
+    /// Put a picture on the system clipboard, and remember it as seen so it isn't recorded as
+    /// a new copy. Never in practice mode, like `set_clipboard_text`.
+    pub(crate) fn set_clipboard_image(&mut self, img: &(usize, usize, Vec<u8>)) -> bool {
+        if self.practising() {
+            return false;
+        }
+        self.clipboard.writes += 1;
+        let Some(cb) = &mut self.clipboard.system else {
+            return self.screenshot.is_some();
+        };
+        let data = arboard::ImageData {
+            width: img.0,
+            height: img.1,
+            bytes: std::borrow::Cow::Owned(img.2.clone()),
+        };
+        let ok = cb.set_image(data).is_ok();
+        if let Ok(back) = cb.get_image() {
+            self.store.lock_or_recover().last_seen =
+                hash_image(back.width, back.height, &back.bytes);
+        }
+        ok
     }
 
     /// Put a history item back on the clipboard, and optionally paste it.
@@ -597,27 +645,14 @@ impl ShelfApp {
                 self.store.lock_or_recover().mark_used(id);
                 ok
             }
-            ClipData::Image { .. } => {
-                let mut ok = self.screenshot.is_some();
-                if let (Some(cb), Some(img)) = (&mut self.clipboard.system, img) {
-                    let data = arboard::ImageData {
-                        width: img.0,
-                        height: img.1,
-                        bytes: std::borrow::Cow::Owned(img.2.clone()),
-                    };
-                    ok = cb.set_image(data).is_ok();
-                    let back = cb
-                        .get_image()
-                        .ok()
-                        .map(|b| hash_image(b.width, b.height, &b.bytes));
-                    let mut s = self.store.lock_or_recover();
-                    s.mark_used(id);
-                    if let Some(h) = back {
-                        s.last_seen = h;
-                    }
+            ClipData::Image { .. } => match img {
+                Some(img) => {
+                    let ok = self.set_clipboard_image(&img);
+                    self.store.lock_or_recover().mark_used(id);
+                    ok
                 }
-                ok
-            }
+                None => self.screenshot.is_some(),
+            },
             ClipData::Secret { .. } => false,
         };
         if !ok {
@@ -655,6 +690,10 @@ impl ShelfApp {
 
     /// The one way every screen uses an item (see `How`).
     pub(crate) fn pick(&mut self, ctx: &egui::Context, item: Pick, how: How) {
+        // Practice mode only pretends: no clipboard, no key press (docs/specs/tours.md §4.3).
+        if self.practising() {
+            return self.practice_pick(ctx, item, how);
+        }
         let paste = match how {
             How::Use => self.store.lock_or_recover().settings.auto_paste,
             How::CopyOnly => false,
@@ -704,21 +743,7 @@ impl ShelfApp {
         };
         match image {
             Some((true, img)) => {
-                let mut ok = self.screenshot.is_some();
-                if let Some(cb) = &mut self.clipboard.system {
-                    let data = arboard::ImageData {
-                        width: img.0,
-                        height: img.1,
-                        bytes: std::borrow::Cow::Owned(img.2.clone()),
-                    };
-                    ok = cb.set_image(data).is_ok();
-                    // Remember what is on the clipboard so it isn't recorded as a new copy.
-                    if let Ok(back) = cb.get_image() {
-                        self.store.lock_or_recover().last_seen =
-                            hash_image(back.width, back.height, &back.bytes);
-                    }
-                }
-                if ok {
+                if self.set_clipboard_image(&img) {
                     self.after_use(ctx, paste);
                 } else {
                     self.toasts.clipboard_error(ctx);
@@ -748,6 +773,10 @@ impl ShelfApp {
     }
 
     fn after_use(&mut self, ctx: &egui::Context, paste: bool) {
+        // Never a key press into another app in practice mode (`pick` doesn't get here then).
+        if self.practising() {
+            return;
+        }
         let hide = self.store.lock_or_recover().settings.hide_after_use;
         if paste && self.screenshot.is_none() && !platform::can_paste() {
             // Without the system permission the key press would silently do nothing.
@@ -781,7 +810,12 @@ impl ShelfApp {
 
     /// The newer version to point at (this session's check, or the one remembered in settings).
     pub(crate) fn update_available(&self) -> Option<crate::update::Release> {
-        let known = self.store.lock_or_recover().settings.update_known.clone();
+        let known = self
+            .real_store()
+            .lock_or_recover()
+            .settings
+            .update_known
+            .clone();
         self.updates
             .lock_or_recover()
             .available(known.as_ref())
@@ -793,7 +827,7 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
-        crate::update::check_now(self.updates.clone(), self.store.clone(), ctx.clone());
+        crate::update::check_now(self.updates.clone(), self.real_store().clone(), ctx.clone());
     }
 }
 
@@ -801,6 +835,8 @@ impl eframe::App for ShelfApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
+        // Practice mode: the real store's flags and copies, and the samples' own expiry.
+        self.practice_logic();
 
         if self.popup.show_in > 0 {
             self.popup.show_in -= 1;
@@ -833,8 +869,11 @@ impl eframe::App for ShelfApp {
         if self.screenshot.is_none() && now - self.last_save > 2.0 {
             self.last_save = now;
             // Written by the save thread; a failure is kept in `save_error` and shown below
-            // (the thread wakes the window when it is done).
-            self.store.lock_or_recover().save_in_background(now_secs());
+            // (the thread wakes the window when it is done). Always the real store: a practice
+            // one has nothing to save.
+            self.real_store()
+                .lock_or_recover()
+                .save_in_background(now_secs());
         }
         if self.screenshot.is_none() {
             self.note_save_error(ctx);
@@ -861,7 +900,7 @@ impl eframe::App for ShelfApp {
         // Once, when the window is first drawn (not while it starts hidden in the tray).
         if std::mem::take(&mut self.toasts.unreadable_note) {
             let note = {
-                let s = self.store.lock_or_recover();
+                let s = self.real_store().lock_or_recover();
                 unreadable_note(&s.unreadable, s.newer_history.as_deref())
             };
             if let Some((msg, detail)) = note {
@@ -942,6 +981,7 @@ impl eframe::App for ShelfApp {
         self.shell.rail = mode == crate::shell::SidebarMode::Rail;
         let keyboard_button = self.status_bar(ui);
         self.sidebar(ui, mode);
+        self.practice_banner(ui);
         let content = ui.available_rect_before_wrap();
         self.shell.toast_column = None;
         match self.tab {

@@ -9,14 +9,10 @@
 //! * T4, T7–T9: the tours themselves (the catalogue), each step's `setup` and `show_me`, the
 //!   per-tour and per-step `when`, and the `observe(TourEvent::…)` calls that emit events.
 //!
-//! The one place this module is wired in today is [`ToursState`], the `tours` field of
-//! [`crate::store::Settings`], with `start_rev` set once by `Store::load_from` (§8.2).
-
-#![allow(
-    dead_code,
-    reason = "T1 of the tours rollout: the engine lands before the overlay, practice mode and \
-              the tours that use it (docs/specs/tours.md §10)"
-)]
+//! It is wired in through [`ToursState`], the `tours` field of [`crate::store::Settings`] (with
+//! `start_rev` set once by `Store::load_from`, §8.2), and through practice mode (`practice.rs`),
+//! which runs a [`Tour`], records its [`Progress`] when left from outside, and reports the
+//! [`TourEvent`]s it notices.
 
 use crate::app::{How, Tab};
 use crate::history_ui::Filter;
@@ -33,12 +29,14 @@ pub const CATALOGUE_REV: u32 = 1;
 
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub const RETIRED: &[&str] = &[];
 
 // ------------------------------------------------------------------ the catalogue's types
 
 /// One tour per user flow (§2.1), in rank order. The stored id is [`TourId::key`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum TourId {
     Welcome,
     Popup,
@@ -66,6 +64,7 @@ pub enum TourId {
     Menu,
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl TourId {
     /// Every tour, in the §2.1 rank (the hub's order inside each group).
     pub const ALL: [TourId; 24] = [
@@ -136,6 +135,7 @@ impl TourId {
 /// Named `SandboxKind` because practice mode's own state, which holds the real store while the
 /// practice one is swapped in (§4.2, T3), is the `Sandbox`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum SandboxKind {
     /// On a memory-only copy with sample items: the tours that act on items.
     Practice,
@@ -146,6 +146,7 @@ pub enum SandboxKind {
 /// What first shows a tour's contextual offer (§3.6). The app maps each to the moment it
 /// happens (T6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Trigger {
     /// A screen or a Settings section is opened.
     TabOpened(Tab),
@@ -162,6 +163,7 @@ pub enum Trigger {
 
 /// A tour: a short, ordered list of steps about one flow.
 #[derive(Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub struct Tour {
     pub id: TourId,
     /// The catalogue revision it appeared or was last rewritten in (§8.3).
@@ -181,6 +183,7 @@ impl Tour {
 
 /// The three kinds of step (§3.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum StepKind {
     /// Just shows something: it starts done, and its primary button is Next.
     Look,
@@ -193,6 +196,7 @@ pub enum StepKind {
 
 /// One step of a tour.
 #[derive(Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub struct Step {
     /// Stored for Resume ("press-shortcut"). Never renamed, like the tour keys.
     pub key: &'static str,
@@ -203,6 +207,7 @@ pub struct Step {
 
 /// What completes a step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Wait {
     /// Nothing: a Look step.
     Next,
@@ -215,6 +220,7 @@ pub enum Wait {
     Poll(Condition),
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl Wait {
     fn completed_by(self, input: &Input, target: Option<u64>) -> bool {
         match (self, input) {
@@ -228,6 +234,7 @@ impl Wait {
 
 /// The states a step can wait for (§3.5, `Wait::Poll`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Condition {
     /// ClipCraft may paste (`platform::can_paste`, checked at most once a second).
     CanPaste,
@@ -241,6 +248,7 @@ pub enum Condition {
 
 /// Where an item was used from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum PickedFrom {
     Window,
     Popup,
@@ -269,6 +277,7 @@ pub enum NotSaved {
 
 /// Where the hidden window was shown from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum ShownFrom {
     Tray,
     Hotkey,
@@ -278,6 +287,7 @@ pub enum ShownFrom {
 /// The settings rows a step can wait on (`SettingChanged`). T2's `SettingsRow` anchor uses the
 /// same enum.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum SettingKey {
     SaveText,
     CodeAutoDetect,
@@ -287,6 +297,7 @@ pub enum SettingKey {
 /// What the app's own action functions report (§3.5). The app pushes them with
 /// `tours.observe(…)` at each choke point, whether a key, a click or a menu did it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum TourEvent {
     HotkeyPressed(HotAction),
     FolderHotkey,
@@ -346,6 +357,7 @@ pub enum TourEvent {
 
 /// Which item an id-carrying event must be about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum IdMatch {
     /// Any item: detection is generous (§3.3).
     Any,
@@ -353,6 +365,7 @@ pub enum IdMatch {
     Target,
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl IdMatch {
     fn matches(self, id: u64, target: Option<u64>) -> bool {
         match (self, target) {
@@ -365,6 +378,7 @@ impl IdMatch {
 /// What a step waits for: one [`TourEvent`] kind, with optional conditions on what it
 /// carries. A `None` accepts any value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum EventMatch {
     HotkeyPressed(Option<HotAction>),
     FolderHotkey,
@@ -416,10 +430,12 @@ pub enum EventMatch {
 }
 
 /// `want` is None (anything) or equal to `got`.
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 fn opt<T: PartialEq>(want: Option<T>, got: T) -> bool {
     want.is_none_or(|w| w == got)
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl EventMatch {
     /// Does `e` complete a wait for this? `target` is the item the step's setup chose.
     pub fn matches(self, e: &TourEvent, target: Option<u64>) -> bool {
@@ -479,6 +495,7 @@ impl EventMatch {
 
 /// Where the current step is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Phase {
     /// Waiting for the step's action.
     Waiting,
@@ -490,6 +507,7 @@ pub enum Phase {
 
 /// What reaches the state machine: the app's events, the card's buttons, and polled states.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Input {
     Event(TourEvent),
     /// A [`Condition`] the app found true this frame.
@@ -507,6 +525,7 @@ pub enum Input {
 
 /// What the app does after a transition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Effect {
     None,
     /// Run this step's setup: the run moved to it.
@@ -523,6 +542,7 @@ pub enum Effect {
 
 /// How a finished tour ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub enum Outcome {
     /// The last step's Next was pressed, whether its steps were done, shown or skipped.
     Done,
@@ -533,6 +553,7 @@ pub enum Outcome {
 /// A tour being taken. It holds no reference to the catalogue: every call is given the
 /// [`Tour`] it runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 pub struct Run {
     tour: TourId,
     step: usize,
@@ -544,6 +565,7 @@ pub struct Run {
     target: Option<u64>,
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl Run {
     /// Starts `tour` at its first step. The app runs the returned setup.
     pub fn start(tour: &Tour) -> (Run, Effect) {
@@ -821,6 +843,7 @@ pub fn start_rev_for(first_run: bool) -> u32 {
     if first_run { 0 } else { CATALOGUE_REV }
 }
 
+#[allow(dead_code, reason = "used by the overlay and tours (T2, T4, T7–T9)")]
 impl ToursState {
     /// The record of `tour`, if one was read and understood.
     pub fn record(&self, tour: TourId) -> Option<&TourRecord> {

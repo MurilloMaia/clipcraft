@@ -411,7 +411,7 @@ impl ShelfApp {
             self.recorder.recorded = None;
             if self.recorder.suspended {
                 self.recorder.suspended = false;
-                self.hotkeys.apply(&self.store);
+                self.apply_hotkeys();
             }
             return;
         }

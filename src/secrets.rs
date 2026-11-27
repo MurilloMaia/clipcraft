@@ -353,6 +353,25 @@ impl Vault {
         }
     }
 
+    /// Give the values new ids (`map`: old id → new id; ids not in it keep theirs). Only a
+    /// memory-only vault can be renumbered: practice mode keeps its sample secrets apart from
+    /// the person's this way (docs/specs/tours.md §4.2). The system's store is never touched,
+    /// and answers false.
+    pub fn rekey(&self, map: &HashMap<u64, u64>) -> bool {
+        match self {
+            Vault::System => false,
+            Vault::Memory(m) => {
+                let mut m = m.lock_or_recover();
+                let old = std::mem::take(&mut *m);
+                *m = old
+                    .into_iter()
+                    .map(|(k, v)| (map.get(&k).copied().unwrap_or(k), v))
+                    .collect();
+                true
+            }
+        }
+    }
+
     pub fn place(&self) -> &'static str {
         match self {
             Vault::Memory(_) => crate::i18n::t("memory only (sample data)"),

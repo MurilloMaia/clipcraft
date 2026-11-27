@@ -546,7 +546,8 @@ impl ShelfApp {
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New folder").hint("⇧⌘", "N").clicked() {
                         new_folder = true;
                     }
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…").on_hover_text(t("ClipCraft .json or Clipy's exported .xml")).clicked() {
+                    let practising = self.practising();
+                    if crate::practice::guard(ui, practising, |ui| w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…").on_hover_text(t("ClipCraft .json or Clipy's exported .xml"))).clicked() {
                         toast = self.import_snippets(None);
                     }
                 });
@@ -821,7 +822,7 @@ impl ShelfApp {
             self.snippets.sel_snippet = next;
         }
         if hotkeys_changed {
-            self.hotkeys.apply(&self.store);
+            self.apply_hotkeys();
         }
         if let Some(id) = detect_lang {
             let guess = self
@@ -933,6 +934,9 @@ impl ShelfApp {
         &mut self,
         into: Option<&Folder>,
     ) -> Option<(ToastKind, String, Option<String>)> {
+        if self.practising() {
+            return Some(crate::practice::blocked_toast());
+        }
         let path = rfd::FileDialog::new()
             .add_filter("Snippets", &["json", "xml"])
             .pick_file()?;
@@ -946,7 +950,7 @@ impl ShelfApp {
                 );
                 // The shortcuts that came with the file work at once (none of them is taken).
                 if r.snippets > 0 || r.new_folders > 0 {
-                    self.hotkeys.apply(&self.store);
+                    self.apply_hotkeys();
                 }
                 (
                     ToastKind::Success,
@@ -968,6 +972,9 @@ impl ShelfApp {
         folders: &[Folder],
         file_name: &str,
     ) -> Option<(ToastKind, String, Option<String>)> {
+        if self.practising() {
+            return Some(crate::practice::blocked_toast());
+        }
         let path = rfd::FileDialog::new()
             .set_file_name(file_name)
             .save_file()?;
@@ -1111,13 +1118,19 @@ impl ShelfApp {
                 hairline(ui);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…")
-                        .on_hover_text(t("ClipCraft .json or Clipy's exported .xml"))
-                        .clicked()
+                    let practising = self.practising();
+                    if crate::practice::guard(ui, practising, |ui| {
+                        w::button_icon(ui, Kind::Secondary, Some(Icon::Import), "Import…")
+                            .on_hover_text(t("ClipCraft .json or Clipy's exported .xml"))
+                    })
+                    .clicked()
                     {
                         out.toast = self.import_snippets(folder);
                     }
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…").clicked()
+                    if crate::practice::guard(ui, practising, |ui| {
+                        w::button_icon(ui, Kind::Secondary, Some(Icon::Export), "Export…")
+                    })
+                    .clicked()
                     {
                         let all = self.store.lock_or_recover().folders.clone();
                         out.toast = match folder {
