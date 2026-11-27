@@ -89,7 +89,7 @@ writes:
 
 | File | Sizes | Used by |
 |---|---|---|
-| `png/<n>.png` | 16, 22, 24, 32, 48, 64, 128, 256, 512 | Linux: cargo-packager installs each as `hicolor/<n>x<n>/apps/clipcraft.png`. The window icon and the Windows/Linux tray icon embed `256.png` (macOS) or `48.png`, and `32.png` |
+| `png/<n>.png` | 16, 22, 24, 32, 48, 64, 128, 256, 512 | Linux: cargo-packager installs each as `hicolor/<n>x<n>/apps/clipcraft.png`. The window icon and the Windows/Linux tray icon embed `256.png` (macOS) or `48.png`, and `32.png`; the icon on Settings → About also embeds `128.png` (it draws whichever of these fits its pixel size best) |
 | `clipcraft.svg` (as is) | scalable | Linux: `hicolor/scalable/apps/clipcraft.svg`, through `files` in the deb and AppImage settings |
 | `clipcraft.ico` | 16, 20, 24, 32, 40, 48, 64, 256 | Windows: the NSIS installer. A tight crop of the master (no margin or shadow), BMP images below 256 px |
 | `clipcraft.icns` | 16 to 1024 (10 slots) | macOS: the .app (needs `iconutil`, so macOS only) |

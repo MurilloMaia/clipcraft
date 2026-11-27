@@ -1,8 +1,11 @@
 //! The ClipCraft icon inside the app: the window icon (also the Dock icon when the binary runs
-//! outside ClipCraft.app) and the colour tray icon on Windows and Linux.
+//! outside ClipCraft.app), the colour tray icon on Windows and Linux, and the icon beside the
+//! name on Settings → About.
 //!
-//! Both are PNGs from `assets/icons/png/`, rendered from the SVG artwork in `assets/icons/` by
+//! All are PNGs from `assets/icons/png/`, rendered from the SVG artwork in `assets/icons/` by
 //! `scripts/make-icons.sh` (see `src/icon_render.rs`), so they always match the installers.
+
+use eframe::egui;
 
 /// macOS: the master with Apple's margin and shadow, like every other Dock icon. Elsewhere the
 /// hand-tuned 48 px icon, which fills its square and stays sharp when the system shrinks it.
@@ -14,6 +17,96 @@ const WINDOW_PNG: &[u8] = include_bytes!("../assets/icons/png/48.png");
 /// The tray shows the hand-tuned 32 px icon (the system scales it to 16 to 24 px).
 #[cfg(not(target_os = "macos"))]
 const TRAY_PNG: &[u8] = include_bytes!("../assets/icons/png/32.png");
+
+/// The master at 128 px, for the About icon at 2x (and at 1x on macOS, where the hand-tuned 48 px
+/// icon isn't embedded).
+const PNG_128: &[u8] = include_bytes!("../assets/icons/png/128.png");
+
+/// How much of its square the blue body fills, across: the master's 824 of 1024 px (the rest is
+/// the macOS margin and shadow), the hand-tuned 48 px icon's 45 of 48. The About icon's body
+/// fills its square like the hand-tuned one, whichever PNG draws it.
+const MASTER_BODY: f32 = 824.0 / 1024.0;
+const SMALL_BODY: f32 = 45.0 / 48.0;
+
+/// One embedded PNG the app can draw in its own window.
+struct Art {
+    png: &'static [u8],
+    px: u32,
+    body: f32,
+}
+
+/// What the About icon can be drawn from, smallest first: the PNG already embedded for the
+/// window icon, plus the 128 px one.
+#[cfg(target_os = "macos")]
+const ART: [Art; 2] = [
+    Art {
+        png: PNG_128,
+        px: 128,
+        body: MASTER_BODY,
+    },
+    Art {
+        png: WINDOW_PNG,
+        px: 256,
+        body: MASTER_BODY,
+    },
+];
+#[cfg(not(target_os = "macos"))]
+const ART: [Art; 2] = [
+    Art {
+        png: WINDOW_PNG,
+        px: 48,
+        body: SMALL_BODY,
+    },
+    Art {
+        png: PNG_128,
+        px: 128,
+        body: MASTER_BODY,
+    },
+];
+
+/// The art for an icon `size` points square at `ppp` pixels per point: the smallest PNG with at
+/// least as many pixels as it takes on screen (so it is only ever made smaller), else the
+/// biggest. Returns its index in `ART` and the side of the square to draw that PNG in, in points
+/// (bigger than `size` for the master, whose margin and shadow then fall outside `size`).
+fn pick(size: f32, ppp: f32) -> (usize, f32) {
+    let side = |a: &Art| size * SMALL_BODY / a.body;
+    let i = ART
+        .iter()
+        .position(|a| a.px as f32 + 0.5 >= side(a) * ppp)
+        .unwrap_or(ART.len() - 1);
+    (i, side(&ART[i]))
+}
+
+/// The ClipCraft icon, `size` points square (Settings → About). Its PNG is chosen for the
+/// screen's pixels per point and made into a texture once.
+pub fn badge(ui: &mut egui::Ui, size: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let ctx = ui.ctx().clone();
+    let (i, side) = pick(size, ctx.pixels_per_point());
+    let id = egui::Id::unique("clipcraft-app-icon").with(i);
+    let tex = ctx
+        .data(|d| d.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let icon = decode(ART[i].png);
+            let n = icon.size as usize;
+            let tex = ctx.load_texture(
+                format!("clipcraft-app-icon-{}", ART[i].px),
+                egui::ColorImage::from_rgba_unmultiplied([n, n], &icon.rgba),
+                egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+            );
+            ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+            tex
+        });
+    // The master's margin and shadow fall outside `rect`, so every PNG shows the same body.
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    ui.painter().image(
+        tex.id(),
+        egui::Rect::from_center_size(rect.center(), egui::vec2(side, side)),
+        uv,
+        egui::Color32::WHITE,
+    );
+    resp
+}
 
 /// A square image as straight (not premultiplied) RGBA.
 pub struct Rgba {
@@ -61,6 +154,63 @@ mod tests {
     fn window_icon_is_the_packaged_icon() {
         let size = if cfg!(target_os = "macos") { 256 } else { 48 };
         check(&window(), size);
+    }
+
+    /// The body's width along the middle row (alpha over half), as a share of the square.
+    fn body_share(icon: &Rgba) -> f32 {
+        let n = icon.size;
+        let solid = (0..n)
+            .filter(|&x| icon.rgba[(((n / 2) * n + x) * 4 + 3) as usize] > 127)
+            .count();
+        solid as f32 / n as f32
+    }
+
+    #[test]
+    fn about_art_is_what_it_claims() {
+        for a in &ART {
+            let icon = decode(a.png);
+            assert_eq!(icon.size, a.px);
+            let share = body_share(&icon);
+            assert!(
+                (share - a.body).abs() < 1.5 / a.px as f32,
+                "{} px: the body fills {share} of the square, not {}",
+                a.px,
+                a.body
+            );
+        }
+        assert!(ART.windows(2).all(|w| w[0].px < w[1].px), "smallest first");
+    }
+
+    #[test]
+    fn about_icon_is_never_drawn_bigger_than_its_png() {
+        for ppp in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0] {
+            let (i, side) = pick(48.0, ppp);
+            assert!(
+                ART[i].px as f32 + 0.5 >= side * ppp,
+                "{ppp}x: {} px drawn at {} px",
+                ART[i].px,
+                side * ppp
+            );
+            assert!(
+                (side * ART[i].body - 45.0).abs() < 0.01,
+                "the same 45-point body at {ppp}x"
+            );
+        }
+        // Past the biggest PNG, the biggest one.
+        assert_eq!(pick(48.0, 8.0).0, ART.len() - 1);
+    }
+
+    #[test]
+    fn about_icon_picks_the_closest_png() {
+        let px = |ppp| ART[pick(48.0, ppp).0].px;
+        if cfg!(target_os = "macos") {
+            assert_eq!(px(1.0), 128);
+            assert_eq!(px(2.0), 128);
+            assert_eq!(px(3.0), 256);
+        } else {
+            assert_eq!(px(1.0), 48, "the hand-tuned icon, at 1:1");
+            assert_eq!(px(2.0), 128);
+        }
     }
 
     #[cfg(not(target_os = "macos"))]

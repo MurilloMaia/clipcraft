@@ -2,7 +2,7 @@
 //!
 //! Shared by `examples/make_icons.rs`, which writes the files, and the tests, which check that
 //! the committed files still match the SVGs. It renders with resvg, a dev-dependency, so none
-//! of this is in the app itself (the app only embeds two of the PNGs, see `app_icon.rs`).
+//! of this is in the app itself (the app embeds only a few of the PNGs, see `app_icon.rs`).
 //!
 //! Which artwork makes which size:
 //! - 16, 20, 22, 24, 32, 40 and 48 px have their own hand-tuned files (`clipcraft-<n>.svg`),

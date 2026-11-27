@@ -425,9 +425,7 @@ impl ShelfApp {
         ui.add_space(12.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-            ui.painter().rect_filled(r, CornerRadius::same(10), pal.accent_fill);
-            crate::icons::paint_at(ui.painter(), Icon::Clipboard, r.center(), 24.0, pal.accent_on_fill);
+            crate::app_icon::badge(ui, 48.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new("ClipCraft").font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold)).color(pal.text_primary));
