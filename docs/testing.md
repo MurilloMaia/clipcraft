@@ -125,7 +125,11 @@ also be listed on this page.
   them, so none of them touches the real store. The tours are `welcome` (steps `history`,
   `copy-something`, `open-anywhere`, `pick-one`, `pin`, `help`; with `CLIPCRAFT_BANNER=shortcuts`
   step 3 shows its "shortcuts unavailable" words, and with `CLIPCRAFT_PASTE_BLOCKED=1` step 4's
-  success line says macOS doesn't let ClipCraft paste) and the overlay's `demo` (steps `list`,
+  success line says macOS doesn't let ClipCraft paste), `popup` (`open-popup`, `type-to-find`,
+  `snippets-tab`, `paste-or-copy`; steps 2–4 in the pop-up), `history` (`choose-item`,
+  `use-it`, `quick-numbers`, `every-key`), `search` (`search`, `letters-in-order`, `one-kind`,
+  `clear-it`), `pins` (`pick-reused`, `pin-it`, `all-pins`), `temporary` (`spotted`, `peek`,
+  `keep`, `you-decide`) and the overlay's `demo` (steps `list`,
   `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows the card beside
   a row, a detail button, an item in the open More menu, a button inside "Clear history?", the
   status bar, the pop-up, and centred with no anchor.
