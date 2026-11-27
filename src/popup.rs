@@ -1153,6 +1153,21 @@ impl ShelfApp {
                     )
                 }
             };
+        // Practice mode's sample items and snippets say so (docs/specs/tours.md §5.6).
+        let sample = self.is_sample(match e {
+            Entry::Clip(c) => c.id,
+            Entry::Snippet { id, .. } => *id,
+        });
+        let badge = if sample {
+            Some(crate::i18n::t("Sample"))
+        } else {
+            badge
+        };
+        let spoken = if sample {
+            crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
+        };
         let (icon, kind) = match &tile {
             TileFill::Icon(i, k) => (*i, *k),
             _ => (Icon::Text, TileKind::Neutral),
