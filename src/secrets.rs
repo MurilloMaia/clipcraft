@@ -123,31 +123,58 @@ pub fn legacy_fingerprint(key: &FpKey, text: &str) -> u64 {
     h.finish()
 }
 
+/// Where the fingerprint key of this session comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyOrigin {
+    /// Read from `fingerprint.key`: the saved fingerprints were made with it.
+    Saved,
+    /// Made now (there was no usable key file): fingerprints saved before can't be checked.
+    New,
+    /// For this session only, never saved: `fingerprint.key` is there but couldn't be read
+    /// (the system's words here), or there is no random source. The saved fingerprints may
+    /// still be right, so they are kept, and none made with this key may be saved.
+    SessionOnly(String),
+}
+
 /// The key for value fingerprints, kept in ClipCraft's own folder (readable only by you), so
-/// starting the app never has to open the Keychain. Returns (key, newly made).
-pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
-    let parse = |v: &str| -> Option<FpKey> {
-        let (a, b) = v.trim().split_once('-')?;
+/// starting the app never has to open the Keychain. Returns the key and where it comes from.
+pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, KeyOrigin) {
+    let parse = |v: &[u8]| -> Option<FpKey> {
+        let (a, b) = std::str::from_utf8(v).ok()?.trim().split_once('-')?;
         Some([
             u64::from_str_radix(a, 16).ok()?,
             u64::from_str_radix(b, 16).ok()?,
         ])
     };
     let Some(dir) = dir else {
-        return (random_key().unwrap_or_else(session_only_key), true);
+        return (
+            random_key().unwrap_or_else(session_only_key),
+            KeyOrigin::New,
+        );
     };
     let path = dir.join("fingerprint.key");
-    if let Some(k) = std::fs::read_to_string(&path)
-        .ok()
-        .as_deref()
-        .and_then(parse)
-    {
-        return (k, false);
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            if let Some(k) = parse(&bytes) {
+                return (k, KeyOrigin::Saved);
+            }
+            // Read, but not a key: nothing can be checked with it, so a new one replaces it.
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            // There, but unreadable (no permission, an I/O error): it may well be fine, and
+            // every saved fingerprint was made with it. Never write over it.
+            eprintln!("fingerprint.key couldn't be read ({e}); using a key for this session only");
+            return (session_only_key(), KeyOrigin::SessionOnly(e.to_string()));
+        }
     }
     // Only when there is no usable key: an existing one is kept (and is what scheme 2 uses), so
     // the fingerprints made with it stay valid.
     let Some(key) = random_key() else {
-        return (session_only_key(), true);
+        return (
+            session_only_key(),
+            KeyOrigin::SessionOnly("no random source".into()),
+        );
     };
     let _ = std::fs::create_dir_all(dir);
     if write_private(&path, format!("{:016x}-{:016x}", key[0], key[1]).as_bytes()).is_ok() {
@@ -158,7 +185,7 @@ pub fn local_fingerprint_key(dir: Option<&std::path::Path>) -> (FpKey, bool) {
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
     }
-    (key, true)
+    (key, KeyOrigin::New)
 }
 
 /// Write `bytes` to `path`, a new file being readable by its owner only from the start (Unix
@@ -370,8 +397,8 @@ mod tests {
         let _ = std::fs::write(dir.join("fingerprint.key"), "not a key");
         let (k1, new1) = super::local_fingerprint_key(Some(&dir));
         let (k2, new2) = super::local_fingerprint_key(Some(&dir));
-        assert!(new1);
-        assert!(!new2);
+        assert_eq!(new1, super::KeyOrigin::New);
+        assert_eq!(new2, super::KeyOrigin::Saved);
         assert_eq!(k1, k2);
         #[cfg(unix)]
         {
@@ -408,8 +435,11 @@ mod tests {
         super::write_private(&path, b"x").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"x");
         let (k, new) = super::local_fingerprint_key(Some(&dir));
-        assert!(new);
-        assert_eq!(super::local_fingerprint_key(Some(&dir)), (k, false));
+        assert_eq!(new, super::KeyOrigin::New);
+        assert_eq!(
+            super::local_fingerprint_key(Some(&dir)),
+            (k, super::KeyOrigin::Saved)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

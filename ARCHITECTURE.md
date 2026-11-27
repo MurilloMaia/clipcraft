@@ -201,8 +201,11 @@ A named secret is split in two:
 - **The fingerprint (#127)** is HMAC-SHA256 (the `hmac` and `sha2` crates) keyed with the 128
   bits of `fingerprint.key`, cut to 128 bits and stored as `fp_mac: "v2:<hex>"`. The `v2:`
   prefix records the scheme. A new key comes from the system's random source (`getrandom`),
-  and only when there is no usable key. An existing key is kept, in the same file format, so
-  0.6.0 can still read it. 0.6.0 stored a `DefaultHasher` fingerprint in `fp`. That can't be
+  and only when there is no key file or it doesn't hold a key. An existing key is kept, in the
+  same file format, so 0.6.0 can still read it. A key file that is there but can't be read is
+  never replaced: that session uses a key of its own (`secrets::KeyOrigin::SessionOnly`),
+  keeps the saved fingerprints, saves none made with that key, and lists `fingerprint.key` in
+  `Store::unreadable` for the start-up toast. 0.6.0 stored a `DefaultHasher` fingerprint in `fp`. That can't be
   made again without the value, which lives only in the vault. So `fp` stays, and still
   matches through `secrets::legacy_fingerprint` (the same bytes, hashed with `siphasher`),
   until the value is at hand. That happens when the secret is used or revealed

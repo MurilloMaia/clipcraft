@@ -23,6 +23,9 @@ the installers and attaches them to a draft release on GitHub for review.
   `secrets.json` or `settings.json` is there but can't be opened (no permission, a disk
   error), ClipCraft now uses the defaults for that session, says once that the file couldn't
   be read, and leaves the file as it is. Before, the next save wrote the defaults over it.
+  The same goes for `fingerprint.key`: an unreadable one is no longer replaced, and the saved
+  fingerprints of your secrets are kept, so copies of them are recognized again once the file
+  can be read.
 - **Test hooks only work in `--screenshot` runs.** A `CLIPCRAFT_*` variable left in your
   environment could change a normal session: open another screen, switch to Portuguese, or
   (`CLIPCRAFT_TEST_RECORD`) quit on the next key press. They are now ignored without

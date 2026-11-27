@@ -683,6 +683,9 @@ pub struct Store {
     pub clipboard_wipes: Vec<(u64, u64)>,
     /// Key for recognizing secret values (from the vault).
     pub fp_key: Option<crate::secrets::FpKey>,
+    /// `fp_key` is for this session only (`fingerprint.key` couldn't be read): no fingerprint
+    /// made with it is saved, since it wouldn't match once the file reads again.
+    fp_key_session_only: bool,
     /// Apps seen in front lately (for the Exclude list), newest first; not saved.
     pub recent_apps: Vec<AppRef>,
     /// No settings were saved yet: show the welcome.
@@ -723,6 +726,7 @@ impl Store {
             vault: crate::secrets::Vault::Memory(HashMap::new()),
             clipboard_wipes: Vec::new(),
             fp_key: None,
+            fp_key_session_only: false,
             recent_apps: Vec::new(),
             first_run: false,
             copy_source: None,
@@ -952,9 +956,11 @@ impl Store {
         let id = self.new_id();
         self.vault.set(id, value)?;
         if self.fp_key.is_none() {
-            self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
+            self.init_fingerprint_key();
         }
-        let fp_mac = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        let fp_mac = self
+            .lasting_fp_key()
+            .map(|k| crate::secrets::fingerprint(&k, value));
         let name = if name.trim().is_empty() {
             "Untitled secret"
         } else {
@@ -1000,7 +1006,7 @@ impl Store {
     fn recognize_secret(&mut self, text: &str) -> Option<u64> {
         let (i, how) = self.find_secret(text)?;
         if how == crate::secrets::FpMatch::Legacy
-            && let Some(key) = self.fp_key
+            && let Some(key) = self.lasting_fp_key()
         {
             self.secrets[i].set_fingerprint(crate::secrets::fingerprint(&key, text));
             self.touch();
@@ -1044,8 +1050,7 @@ impl Store {
     /// a secret without a fingerprint, or with only a 0.6.0 one, gets the current one the
     /// first time it is used or shown (or, for a 0.6.0 one, when a plain copy matches it).
     pub fn init_fingerprints(&mut self) {
-        let (key, new) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
-        self.fp_key = Some(key);
+        let new = self.init_fingerprint_key();
         if new
             && self
                 .secrets
@@ -1061,12 +1066,38 @@ impl Store {
         self.absorb_plain_copies();
     }
 
+    /// Load (or make) the fingerprint key into `fp_key`. True if it was made now, so the
+    /// fingerprints saved before can't be checked. A `fingerprint.key` that is there but can't
+    /// be read is left as it is, and listed in `unreadable` (said in the start-up toast): this
+    /// session uses a key of its own and saves no fingerprint made with it, so the saved ones
+    /// keep working once the file reads again.
+    fn init_fingerprint_key(&mut self) -> bool {
+        use crate::secrets::KeyOrigin;
+        let (key, origin) = crate::secrets::local_fingerprint_key(self.data_dir.as_deref());
+        self.fp_key = Some(key);
+        self.fp_key_session_only = matches!(origin, KeyOrigin::SessionOnly(_));
+        self.unreadable.retain(|(f, _)| *f != "fingerprint.key");
+        if let KeyOrigin::SessionOnly(why) = &origin
+            && self.data_dir.is_some()
+        {
+            self.unreadable.push(("fingerprint.key", why.clone()));
+        }
+        origin == KeyOrigin::New
+    }
+
+    /// The fingerprint key, if fingerprints made with it may be saved (see `fp_key_session_only`).
+    fn lasting_fp_key(&self) -> Option<crate::secrets::FpKey> {
+        self.fp_key.filter(|_| !self.fp_key_session_only)
+    }
+
     /// Read a secret's value from the vault (only when the person uses or shows it), filling
     /// in its fingerprint if it had none, or only the 0.6.0 one.
     pub fn read_secret(&mut self, id: u64) -> Result<String, String> {
         let v = self.vault.get(id)?;
-        if let (Some(key), Some(m)) = (self.fp_key, self.secrets.iter_mut().find(|x| x.id == id))
-            && m.fp_mac.is_none()
+        if let (Some(key), Some(m)) = (
+            self.lasting_fp_key(),
+            self.secrets.iter_mut().find(|x| x.id == id),
+        ) && m.fp_mac.is_none()
         {
             m.set_fingerprint(crate::secrets::fingerprint(&key, &v));
             self.absorb_plain_copies();
@@ -1087,9 +1118,12 @@ impl Store {
         }
         self.vault.set(id, value)?;
         if self.fp_key.is_none() {
-            self.fp_key = Some(crate::secrets::local_fingerprint_key(self.data_dir.as_deref()).0);
+            self.init_fingerprint_key();
         }
-        let fp_mac = self.fp_key.map(|k| crate::secrets::fingerprint(&k, value));
+        // (None with a session-only key: the new value gets its fingerprint when next used.)
+        let fp_mac = self
+            .lasting_fp_key()
+            .map(|k| crate::secrets::fingerprint(&k, value));
         if let Some(m) = self.secrets.iter_mut().find(|x| x.id == id) {
             m.fp = None;
             m.fp_mac = fp_mac;
@@ -2528,6 +2562,84 @@ mod tests {
         );
         assert!(saved[0].get("fp").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `fingerprint.key` that is there but can't be read (here: mode 000, and write-only) is
+    /// never replaced, and the fingerprints made with it are kept: the session uses a key of
+    /// its own, saves no fingerprint made with it, and says the file couldn't be read. Once the
+    /// file is readable again, every secret is recognized as before.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_fingerprint_key_is_kept_with_its_fingerprints() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o000, 0o200] {
+            let dir = test_dir(&format!("fp-key-{mode:o}"));
+            let key_text = "0123456789abcdef-fedcba9876543210";
+            let key = [0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210];
+            let path = dir.join("fingerprint.key");
+            std::fs::write(&path, key_text).unwrap();
+            let mac = crate::secrets::fingerprint(&key, "correct horse");
+            std::fs::write(
+                dir.join("secrets.json"),
+                format!(
+                    r#"[{{"id": 40, "name": "Wi-Fi", "created": 1, "fp_mac": "{mac}"}},
+                        {{"id": 41, "name": "Router", "created": 2, "fp": 893591495573735227}}]"#
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            if std::fs::read(&path).is_ok() {
+                eprintln!("skipped for mode {mode:o}: readable by this user (root?)");
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+
+            let mut s = Store::load_from(Some(dir.clone()));
+            s.vault = crate::secrets::Vault::Memory(HashMap::from([
+                (40, "correct horse".to_string()),
+                (41, "router-pass".to_string()),
+            ]));
+            assert!(
+                s.unreadable.iter().any(|(f, _)| *f == "fingerprint.key"),
+                "said once, in the start-up toast"
+            );
+            assert_eq!(s.secrets[0].fp_mac.as_deref(), Some(mac.as_str()), "kept");
+            assert_eq!(s.secrets[1].fp, Some(893_591_495_573_735_227), "kept");
+            // Using a secret, adding one and changing one save no fingerprint made with the
+            // session's key.
+            s.read_secret(41).unwrap();
+            let id = s.add_secret("New", "new value").unwrap();
+            s.change_secret_value(40, "correct horse").unwrap();
+            assert_eq!(s.secrets[1].fp, Some(893_591_495_573_735_227));
+            let new = s.secrets.iter().find(|x| x.id == id).unwrap();
+            assert!(!new.has_fingerprint());
+            s.save();
+
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                key_text,
+                "key untouched"
+            );
+            // Readable again: the saved fingerprints still match.
+            let mut s = Store::load_from(Some(dir.clone()));
+            assert!(s.unreadable.is_empty());
+            assert_eq!(s.secret_for_text("router-pass"), Some(41));
+            s.vault = crate::secrets::Vault::Memory(HashMap::from([
+                (40, "correct horse".to_string()),
+                (id, "new value".to_string()),
+            ]));
+            assert_eq!(
+                s.secret_for_text("correct horse"),
+                None,
+                "value changed: refilled on use"
+            );
+            s.read_secret(40).unwrap();
+            s.read_secret(id).unwrap();
+            assert_eq!(s.secret_for_text("correct horse"), Some(40));
+            assert_eq!(s.secret_for_text("new value"), Some(id));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A data file that is there but can't be read (here: mode 000) is never written over: the
