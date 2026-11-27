@@ -83,7 +83,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
     let (clear_mods, clear_key) = crate::app::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
-    let delete = crate::app::take_list_keys(
+    let delete = crate::history_ui::take_list_keys(
         ctx,
         popup_search_id(),
         search,
@@ -912,7 +912,7 @@ impl ShelfApp {
                         egui::Frame::new()
                             .inner_margin(egui::Margin::same(2))
                             .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.y = crate::app::ROW_GAP;
+                                ui.spacing_mut().item_spacing.y = crate::history_ui::ROW_GAP;
                                 if entries.is_empty() {
                                     self.popup_empty(ui, tab, &query, folder_name.is_some());
                                 }

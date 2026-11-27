@@ -20,6 +20,7 @@ mod code;
 mod db;
 mod detail;
 mod fonts;
+mod history_ui;
 mod hooks;
 mod i18n;
 mod i18n_pt;

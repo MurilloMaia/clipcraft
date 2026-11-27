@@ -6,7 +6,8 @@
 //! says what the sidebar holds, `sidebar_contents` and `status_contents` draw it, `NavSel::apply`
 //! is what choosing an item does, and the `ShelfApp` methods at the end glue them to the app.
 
-use crate::app::{Filter, ShelfApp, Tab};
+use crate::app::{ShelfApp, Tab};
+use crate::history_ui::Filter;
 use crate::i18n::{t, tf, tn};
 use crate::icons::Icon;
 use crate::settings_ui::Section;
@@ -272,7 +273,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
         match tab {
             Tab::History => {
                 for &(f, n) in &m.filter_counts {
-                    if !crate::app::chip_shown(f, n, m.filter) {
+                    if !crate::history_ui::chip_shown(f, n, m.filter) {
                         continue;
                     }
                     let mut c = NavEntry::new(NavTarget::Filter(f), f.icon(), t(f.label()));
@@ -2253,7 +2254,7 @@ mod tests {
                                 // Reveal from the second frame on, once the strip's height is known.
                                 let reveal = (i >= 1).then_some(target);
                                 if virtual_rows {
-                                    crate::app::virtual_list(
+                                    crate::history_ui::virtual_list(
                                         ui,
                                         "strip-list",
                                         &heights,
