@@ -10,6 +10,18 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-28
+
+This release fixes where the full window opens after a tour. Nothing needs to be set up again,
+and your history, snippets, secrets and settings are untouched.
+
+### Fixed
+- **The full window keeps its own place after a practice tour.** Pressing a snippet-folder
+  shortcut while a tour's practice pop-up was showing used to save the pop-up's place and size
+  as the full window's, so the window opened small and in the wrong spot next time. Now the
+  window stays a pop-up while your real data comes back, and the full window keeps its own
+  place and size. (#190)
+
 ## [0.7.0] - 2026-11-27
 
 This release completes the in-app tours: Settings → Help now has 24 tours, one for every flow
