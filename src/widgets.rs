@@ -1329,6 +1329,12 @@ pub fn popover_frame(pal: &Pal) -> egui::Frame {
     dialog_frame(pal).inner_margin(egui::Margin::same(16))
 }
 
+/// The room inside a [`popover_frame`] that is `outer` wide: less its 16-point margins and its
+/// 1-point border on each side.
+pub fn popover_inner_width(outer: f32) -> f32 {
+    outer - 2.0 * (16.0 + 1.0)
+}
+
 /// A pop-over anchored under `anchor` (toggled by clicking it), `width` wide (`POPOVER_W` or
 /// `POPOVER_W_WIDE`). It closes on Esc and on a click outside, except while `keep_open` (a
 /// shortcut is being recorded inside it).
@@ -1479,6 +1485,18 @@ pub fn chord(ui: &mut Ui, keys: &[&str]) {
             keycap(ui, k);
         }
     });
+}
+
+/// How wide [`chord`] draws `keys`.
+pub fn chord_width(ui: &Ui, keys: &[&str]) -> f32 {
+    let caps: f32 = keys
+        .iter()
+        .map(|k| {
+            let g = galley(ui, k, font(ui, Step::Caption, Weight::Medium));
+            (g.size().x + 8.0).max(tok::KEYCAP_H)
+        })
+        .sum();
+    caps + 2.0 * keys.len().saturating_sub(1) as f32
 }
 
 /// The height of the page dots' row.

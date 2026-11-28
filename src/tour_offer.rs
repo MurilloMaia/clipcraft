@@ -489,7 +489,7 @@ fn draw_offer(
         .accessible_name(tf("Tour offer: {}", &[&name]))
         .show(ctx, |ui| {
             w::popover_frame(&pal).show(ui, |ui| {
-                let inner = width - 32.0;
+                let inner = w::popover_inner_width(width);
                 ui.set_width(inner);
                 ui.spacing_mut().item_spacing.y = 6.0;
                 // ⓘ, the title (and New), then × at the right edge.
