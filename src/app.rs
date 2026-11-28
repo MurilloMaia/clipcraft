@@ -406,6 +406,9 @@ impl ShelfApp {
         if self.practising() {
             self.leave_practice_keeping_place();
         }
+        // A Real tour (settings, the tray) keeps its place too, and whatever settings the person
+        // changed in it are kept and saved as any change is (docs/specs/tours.md §4.5, §4.6).
+        self.keep_real_tours_place();
         if self.screenshot.is_some() {
             return;
         }
@@ -840,11 +843,24 @@ impl ShelfApp {
 
     /// "Check for updates" (About, tray menu): in the background; About shows the answer.
     pub(crate) fn check_for_updates(&mut self, ctx: &egui::Context) {
+        // Never asked by a tour itself (the `updates` tour only points at the check).
+        if self.tours.acting {
+            return;
+        }
+        #[cfg(test)]
+        UPDATE_CHECKS.with(|n| n.set(n.get() + 1));
         if self.screenshot.is_some() {
             return;
         }
         crate::update::check_now(self.updates.clone(), self.real_store().clone(), ctx.clone());
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Update checks asked for (tests only: a test app never reaches the network, since it is a
+    /// `--screenshot` app, but the count shows whether a check was asked at all).
+    pub(crate) static UPDATE_CHECKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl eframe::App for ShelfApp {
@@ -973,6 +989,12 @@ impl eframe::App for ShelfApp {
         self.media.icon_budget = 6;
         crate::theme::set_dialog_open(&ctx, self.dialog_open());
         crate::theme::track_hold(&ctx);
+        // The badges show while ⌘ (Ctrl) is held on its own: the `shortcuts` tour waits for it.
+        let held = crate::theme::hold(&ctx).active();
+        if held && !self.tours.held {
+            self.tours.observe(crate::tours::TourEvent::HintsShown);
+        }
+        self.tours.held = held;
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         self.note_tab_change();

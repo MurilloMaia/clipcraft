@@ -135,8 +135,20 @@ also be listed on this page.
   shortcut), `delete` (`delete-one`, `undo`, `clear-all`, `on-a-schedule`; step 2 deletes a
   sample to have an Undo to show, and step 3 with `CLIPCRAFT_TOUR_PHASE=shown` opens "Clear
   history?"), `detail` (`everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up`;
-  step 2 shown opens the More menu), `pictures` (`pictures-too`, `name-it`, `only-pictures`)
-  and the overlay's `demo` (steps `list`,
+  step 2 shown opens the More menu), `pictures` (`pictures-too`, `name-it`, `only-pictures`),
+  the Real tours, which run on the app itself and never in practice mode: `privacy`
+  (`pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved`), `appearance`
+  (`pick-theme`, `pick-accent`, `language`, `bigger-or-calmer`; step 2 is skipped for a theme
+  with its own accent), `shortcuts` (`hold-to-see`, `keep-on-screen`, `change-any`), `tray`
+  (`close-it`, `bring-it-back`, `quit-for-real`; steps 1 and 2 only with "keep running" on),
+  `import-export` (`bring-in`, `take-out`, `history-file`, `before-reset`), `popup-options`
+  (`where-it-opens`, `what-it-shows`, `popup-or-window`), `updates` (`new-versions`,
+  `your-choice`), `health` (`is-it-working`, `fix-it`, `support-details`), `reset`
+  (`a-little-or-a-lot`, `keep-a-copy`, `everything`), `start-fresh` (`couldnt-read`,
+  `what-still-works`, `start-fresh`, `getting-it-back`; only with `CLIPCRAFT_HISTORY=unreadable`
+  or `newer`, otherwise it doesn't open), `types` (`whats-saved`, `marked-private` on macOS,
+  `spot-code`), `order` (`what-comes-first`, `copying-the-same`) and `menu` (`the-icon`,
+  `how-much`, `snippets-in-menu`), and the overlay's `demo` (steps `list`,
   `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows the card beside
   a row, a detail button, an item in the open More menu, a button inside "Clear history?", the
   status bar, the pop-up, and centred with no anchor.
@@ -147,6 +159,9 @@ also be listed on this page.
   trigger names, as on a new install with offers on and the tour not started. For `welcome`
   it is the "Finish the welcome tour?" card of a welcome tour left unfinished in an earlier
   run (at step 2, or the step `CLIPCRAFT_TOURS=welcome=<n>` sets).
+  `CLIPCRAFT_OPEN_TOUR=putback:<tour>` shows the last step of a settings tour (`appearance`,
+  `shortcuts`, `popup-options`, `types`, `order`, `menu`) with its put-back card (§4.5), two of
+  the tour's own settings changed since it started.
 - `CLIPCRAFT_TOURS=<key>=<state>,…` seeds the tours' progress for the hub and the status bar's
   Help dot (docs/specs/tours.md §9.1): `done`, `skipped`, a step number (in progress at that
   step), `new` (a new install: every tour not started shows New) or `updated` (done before the

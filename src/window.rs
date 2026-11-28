@@ -80,6 +80,10 @@ pub fn parse_size(v: &str) -> Option<[f32; 2]> {
 
 impl ShelfApp {
     pub(crate) fn hide_window(&mut self, ctx: &egui::Context) {
+        // The window itself going away (closed, or Esc), not the pop-up stepping aside.
+        if self.popup.open.is_none() {
+            self.tours.observe(crate::tours::TourEvent::WindowHidden);
+        }
         if self.screenshot.is_some() {
             return;
         }
@@ -154,7 +158,7 @@ impl ShelfApp {
                         _ => Tab::History,
                     };
                     self.history.focus_search = true;
-                    self.show_full(ctx);
+                    self.show_full_from(ctx, crate::tours::ShownFrom::Tray);
                 }
                 // Both open Settings → About, where the answer shows (never a pop-up).
                 Action::ShowUpdate | Action::CheckUpdates => {
@@ -163,15 +167,20 @@ impl ShelfApp {
                     }
                     self.tab = Tab::Settings;
                     self.settings.section = crate::settings_ui::Section::About;
-                    self.show_full(ctx);
+                    self.show_full_from(ctx, crate::tours::ShownFrom::Tray);
                 }
                 Action::IgnoreNext => {
                     let mut s = self.real_store().lock_or_recover();
                     s.ignore_next = !s.ignore_next;
                 }
                 Action::TogglePause => {
-                    let mut s = self.real_store().lock_or_recover();
-                    s.paused = !s.paused;
+                    let paused = {
+                        let mut s = self.real_store().lock_or_recover();
+                        s.paused = !s.paused;
+                        s.paused
+                    };
+                    self.tours
+                        .observe(crate::tours::TourEvent::SavingToggled(paused));
                 }
                 Action::Clear => self.request_clear(ctx),
                 Action::Quit => {

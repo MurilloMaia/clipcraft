@@ -550,8 +550,16 @@ impl ShelfApp {
 
     /// Open the full ClipCraft window (leaving pop-up mode if needed).
     pub(crate) fn show_full(&mut self, ctx: &egui::Context) {
+        self.show_full_from(ctx, crate::tours::ShownFrom::Other);
+    }
+
+    /// [`ShelfApp::show_full`], saying where it was asked from (the tray tour waits for it,
+    /// docs/specs/tours.md §7.4).
+    pub(crate) fn show_full_from(&mut self, ctx: &egui::Context, from: crate::tours::ShownFrom) {
         self.restore_full_layout(ctx);
         platform::show(ctx);
+        self.tours
+            .observe(crate::tours::TourEvent::WindowShown(from));
     }
 
     fn popup_entries(&self) -> Vec<Entry> {

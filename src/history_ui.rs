@@ -795,6 +795,17 @@ impl ShelfApp {
                 tour.map(|_| t("What happened?")),
                 None,
             );
+            // The `start-fresh` tour points at the banner, and at Start fresh… (never pressing it).
+            let _ = crate::tour_ui::TourAnchor::tour_anchor(
+                b.response.clone(),
+                crate::tour_ui::Anchor::Banner,
+            );
+            if let Some(r) = b.action_button.clone() {
+                let _ = crate::tour_ui::TourAnchor::tour_anchor(
+                    r,
+                    crate::tour_ui::Anchor::BannerAction,
+                );
+            }
             if b.action {
                 self.ask_set_history_aside();
             }

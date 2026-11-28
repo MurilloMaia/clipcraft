@@ -739,8 +739,9 @@ impl ShelfApp {
 
     /// Put things back as they were on first install, at the chosen level.
     pub(crate) fn factory_reset(&mut self, ctx: &egui::Context, level: ResetLevel) {
-        // Never in practice mode (docs/specs/tours.md §4.3): Settings is read-only then.
-        if self.practising() {
+        // Never in practice mode (docs/specs/tours.md §4.3): Settings is read-only then. Never
+        // by a tour itself either (`reset` only points at the button).
+        if self.practising() || self.tours.acting {
             return;
         }
         // Nothing deleted before the reset comes back after it.

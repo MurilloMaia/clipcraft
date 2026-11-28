@@ -1152,11 +1152,14 @@ mod tests {
     fn the_first_close_offers_its_tour_in_the_dialog() {
         let (ctx, mut app) = new_install();
         app.dialogs.close_hint = true;
-        assert!(
-            !has(&frames(&ctx, &mut app, 2), "Show me how it works"),
-            "no such tour yet"
-        );
         add_test_tour(&TRAY);
+        // `new_install` marked the catalogue's own tray tour done; this one stands in for it.
+        app.store
+            .lock_or_recover()
+            .settings
+            .tours
+            .records
+            .remove(TRAY.key());
         assert!(has(&frames(&ctx, &mut app, 2), "Show me how it works"));
         app.store.lock_or_recover().settings.tours.offers = false;
         assert!(
@@ -1184,7 +1187,6 @@ mod tests {
             .push(("history.db", "file is not a database".into()));
         let nodes = frames(&ctx, &mut app, 2);
         assert!(has(&nodes, "Start fresh…"));
-        assert!(!has(&nodes, "What happened?"), "no such tour yet");
         add_test_tour(&START_FRESH);
         app.store.lock_or_recover().settings.tours.offers = false;
         assert!(has(&frames(&ctx, &mut app, 2), "What happened?"));

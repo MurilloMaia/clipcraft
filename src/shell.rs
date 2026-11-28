@@ -1345,6 +1345,8 @@ impl ShelfApp {
             s.paused
         };
         self.store.lock_or_recover().paused = paused;
+        self.tours
+            .observe(crate::tours::TourEvent::SavingToggled(paused));
         if toast {
             let msg = if paused {
                 "Paused: new copies aren't saved"
@@ -1583,6 +1585,9 @@ impl ShelfApp {
             .inner;
         if clicked {
             self.shell.strip_on = !self.shell.strip_on;
+            if self.shell.strip_on {
+                self.tours.observe(crate::tours::TourEvent::StripOpened);
+            }
         }
     }
 }

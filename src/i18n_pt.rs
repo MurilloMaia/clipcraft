@@ -2551,4 +2551,366 @@ pub const PT: &[(&str, &str)] = &[
         "Escolha Imagens para ver só imagens.",
     ),
     ("These are your pictures.", "Estas são as suas imagens."),
+    // Tours batch C (T9, docs/specs/tours.md §7.4): the Real tours and the put-back card.
+    ("Keep them", "Manter"),
+    ("Put back what I had", "Voltar ao que eu tinha"),
+    (
+        "You changed {} setting during this tour.",
+        "Você mudou {} configuração durante este tour.",
+    ),
+    (
+        "You changed {} settings during this tour.",
+        "Você mudou {} configurações durante este tour.",
+    ),
+    (
+        "That's where it is. Nothing was changed.",
+        "É aqui que fica. Nada foi mudado.",
+    ),
+    ("Decide what is saved", "Decida o que é salvo"),
+    (
+        "Turn this off and ClipCraft stops saving copies until you turn it on again.",
+        "Desligue isto e o ClipCraft para de salvar cópias até você ligar de novo.",
+    ),
+    (
+        "Try it: click Saving copies, or press",
+        "Tente: clique em Salvando cópias ou pressione",
+    ),
+    (
+        "That's the switch. Nothing was changed.",
+        "Esse é o botão. Nada foi mudado.",
+    ),
+    (
+        "Saving again. New copies are saved.",
+        "Salvando de novo. Cópias novas são salvas.",
+    ),
+    ("Skip just one", "Pule só uma"),
+    (
+        "The menu-bar menu has Ignore next copy, for one private copy.",
+        "O menu da barra de menus tem Ignorar a próxima cópia, para uma cópia particular.",
+    ),
+    (
+        "The tray menu has Ignore next copy, for one private copy.",
+        "O menu da bandeja tem Ignorar a próxima cópia, para uma cópia particular.",
+    ),
+    ("Never from these apps", "Nunca destes apps"),
+    (
+        "List apps whose copies ClipCraft should ignore.",
+        "Liste os apps cujas cópias o ClipCraft deve ignorar.",
+    ),
+    (
+        "Text you never want saved",
+        "Texto que você nunca quer salvo",
+    ),
+    (
+        "Skip one-time codes, long numbers or your own patterns.",
+        "Pule códigos de uso único, números longos ou os seus próprios padrões.",
+    ),
+    ("Make it look right", "Deixe com a sua cara"),
+    ("Pick a theme", "Escolha um tema"),
+    (
+        "Seven looks, including High contrast. The preview changes as you choose.",
+        "Sete visuais, incluindo Alto contraste. A prévia muda enquanto você escolhe.",
+    ),
+    ("Try it: click a theme.", "Tente: clique num tema."),
+    ("That's your new look.", "Esse é o seu novo visual."),
+    ("Pick an accent", "Escolha uma cor de destaque"),
+    (
+        "The accent colors buttons and selection. Some themes bring their own.",
+        "A cor de destaque pinta botões e seleção. Alguns temas trazem a sua própria.",
+    ),
+    ("Try it: click a color.", "Tente: clique numa cor."),
+    (
+        "Done. Buttons and selection use it now.",
+        "Pronto. Botões e seleção usam essa cor agora.",
+    ),
+    ("Your language", "O seu idioma"),
+    (
+        "English, Português, or match your system.",
+        "English, Português, ou o mesmo do sistema.",
+    ),
+    ("Bigger or calmer", "Maior ou mais calmo"),
+    (
+        "Interface size makes everything larger. Reduce motion keeps things still.",
+        "Tamanho da interface deixa tudo maior. Reduzir movimento deixa tudo parado.",
+    ),
+    ("Reduce motion", "Reduzir movimento"),
+    ("Keys and shortcuts", "Teclas e atalhos"),
+    ("Hold to see keys", "Segure para ver as teclas"),
+    (
+        "Hold {} on any screen. Every button shows its key.",
+        "Segure {} em qualquer tela. Cada botão mostra a sua tecla.",
+    ),
+    ("Try it: hold", "Tente: segure"),
+    (
+        "Hold it any time, and the keys show on the buttons.",
+        "Segure quando quiser, e as teclas aparecem nos botões.",
+    ),
+    (
+        "Those are the keys. Let go to hide them.",
+        "Essas são as teclas. Solte para escondê-las.",
+    ),
+    ("Keep them on screen", "Deixe na tela"),
+    (
+        "This button keeps the list of keys open.",
+        "Este botão deixa a lista de teclas aberta.",
+    ),
+    (
+        "Try it: click the keyboard button.",
+        "Tente: clique no botão do teclado.",
+    ),
+    (
+        "The list stays open until you click it again.",
+        "A lista fica aberta até você clicar de novo.",
+    ),
+    ("Change any shortcut", "Mude qualquer atalho"),
+    (
+        "Click a shortcut, then press the keys you want.",
+        "Clique num atalho e pressione as teclas que você quer.",
+    ),
+    ("None", "Nenhum"),
+    ("Make the pop-up yours", "Deixe o pop-up do seu jeito"),
+    ("Where it opens", "Onde ele abre"),
+    (
+        "At the pointer, under the menu-bar icon, in the middle, or where you left it.",
+        "No ponteiro, embaixo do ícone da barra de menus, no meio, ou onde você deixou.",
+    ),
+    (
+        "At the pointer, under the tray icon, in the middle, or where you left it.",
+        "No ponteiro, embaixo do ícone da bandeja, no meio, ou onde você deixou.",
+    ),
+    ("What it shows", "O que ele mostra"),
+    (
+        "Turn the preview, search field, icons and footer on or off.",
+        "Ligue ou desligue a prévia, o campo de busca, os ícones e o rodapé.",
+    ),
+    ("Pop-up or window", "Pop-up ou janela"),
+    (
+        "Your shortcut can open the full window instead, in Settings → General.",
+        "O seu atalho pode abrir a janela inteira em vez disso, em Configurações → Geral.",
+    ),
+    ("Search field", "Campo de busca"),
+    ("Footer", "Rodapé"),
+    ("App icons", "Ícones dos apps"),
+    ("{} px", "{} px"),
+    ("Closing, the icon and quitting", "Fechar, o ícone e sair"),
+    ("Close it, it keeps going", "Feche, ele continua"),
+    (
+        "Close this window. ClipCraft keeps saving in the menu bar.",
+        "Feche esta janela. O ClipCraft continua salvando na barra de menus.",
+    ),
+    (
+        "Close this window. ClipCraft keeps saving in the tray.",
+        "Feche esta janela. O ClipCraft continua salvando na bandeja.",
+    ),
+    ("Try it: close this window.", "Tente: feche esta janela."),
+    (
+        "Close it any time: ClipCraft keeps running.",
+        "Feche quando quiser: o ClipCraft continua aberto.",
+    ),
+    (
+        "Closed, and ClipCraft kept running.",
+        "Fechada, e o ClipCraft continuou aberto.",
+    ),
+    ("Bring it back", "Traga de volta"),
+    (
+        "Click the ClipCraft icon in the menu bar, or press your shortcut.",
+        "Clique no ícone do ClipCraft na barra de menus ou pressione o seu atalho.",
+    ),
+    (
+        "Click the ClipCraft icon in the tray, or press your shortcut.",
+        "Clique no ícone do ClipCraft na bandeja ou pressione o seu atalho.",
+    ),
+    (
+        "Click the ClipCraft icon in the menu bar.",
+        "Clique no ícone do ClipCraft na barra de menus.",
+    ),
+    (
+        "Click the ClipCraft icon in the tray.",
+        "Clique no ícone do ClipCraft na bandeja.",
+    ),
+    (
+        "Press your shortcut to bring it back.",
+        "Pressione o seu atalho para trazê-lo de volta.",
+    ),
+    (
+        "Any of these brings the window back.",
+        "Qualquer um desses traz a janela de volta.",
+    ),
+    ("Welcome back.", "Bem-vindo de volta."),
+    ("Quit for real", "Sair de verdade"),
+    (
+        "Choose Quit ClipCraft in the menu-bar menu, or press {} Q in this window.",
+        "Escolha Sair do ClipCraft no menu da barra de menus ou pressione {} Q nesta janela.",
+    ),
+    (
+        "Choose Quit ClipCraft in the tray menu, or press {} Q in this window.",
+        "Escolha Sair do ClipCraft no menu da bandeja ou pressione {} Q nesta janela.",
+    ),
+    (
+        "Closing this window quits ClipCraft now: keep running is off in Settings → General.",
+        "Fechar esta janela sai do ClipCraft agora: continuar aberto está desligado em Configurações → Geral.",
+    ),
+    (
+        "Bring things in, take them out",
+        "Traga coisas, leve coisas",
+    ),
+    ("Bring snippets in", "Traga snippets"),
+    (
+        "Import a ClipCraft or Clipy snippets file from a folder's ··· menu.",
+        "Importe um arquivo de snippets do ClipCraft ou do Clipy pelo menu ··· de uma pasta.",
+    ),
+    ("Take them with you", "Leve com você"),
+    (
+        "Export, in the same menu, saves your snippets to a file.",
+        "Exportar, no mesmo menu, salva os seus snippets num arquivo.",
+    ),
+    ("Your history, as a file", "O seu histórico, num arquivo"),
+    (
+        "Settings → Privacy & secrets → Export history saves it as a file.",
+        "Configurações → Privacidade e secrets → Exportar histórico salva ele num arquivo.",
+    ),
+    ("A copy before a reset", "Uma cópia antes de restaurar"),
+    (
+        "Restore factory settings offers Save a backup first.",
+        "Restaurar padrões de fábrica oferece Salvar um backup antes.",
+    ),
+    ("New versions", "Versões novas"),
+    (
+        "ClipCraft checks once a day and shows a dot here when there's one.",
+        "O ClipCraft verifica uma vez por dia e mostra um ponto aqui quando há uma.",
+    ),
+    ("Your choice", "Você escolhe"),
+    (
+        "Turn the check off in Settings → Privacy & secrets.",
+        "Desligue a verificação em Configurações → Privacidade e secrets.",
+    ),
+    ("When something doesn't work", "Quando algo não funciona"),
+    (
+        "This list checks saving, pasting, the menu-bar icon, shortcuts and the vault.",
+        "Esta lista verifica o salvamento, o colar, o ícone da barra de menus, os atalhos e o cofre.",
+    ),
+    (
+        "This list checks saving, pasting, the tray icon, shortcuts and the vault.",
+        "Esta lista verifica o salvamento, o colar, o ícone da bandeja, os atalhos e o cofre.",
+    ),
+    ("Fix it", "Conserte"),
+    (
+        "Each problem has a button that takes you to the fix.",
+        "Cada problema tem um botão que leva você até a solução.",
+    ),
+    (
+        "Paste these in a bug report. They have no personal data.",
+        "Cole isso num relato de problema. Não há dados pessoais.",
+    ),
+    (
+        "Start over, a little or a lot",
+        "Recomece, um pouco ou muito",
+    ),
+    (
+        "Choose to reset settings only, or more.",
+        "Escolha restaurar só as configurações, ou mais.",
+    ),
+    ("Keep a copy first", "Guarde uma cópia antes"),
+    (
+        "Save a backup first lets you bring things back later.",
+        "Salvar um backup antes deixa você trazer tudo de volta depois.",
+    ),
+    ("Everything means everything", "Tudo quer dizer tudo"),
+    (
+        "To erase everything, you type RESET. It can't be undone.",
+        "Para apagar tudo, você digita RESET. Não dá para desfazer.",
+    ),
+    (
+        "When the history can't be read",
+        "Quando o histórico não pode ser lido",
+    ),
+    (
+        "Your history couldn't be read",
+        "O seu histórico não pôde ser lido",
+    ),
+    (
+        "The file is damaged, locked, or from a newer ClipCraft. ClipCraft didn't change it.",
+        "O arquivo está danificado, bloqueado, ou é de um ClipCraft mais novo. O ClipCraft não mexeu nele.",
+    ),
+    ("What still works", "O que continua funcionando"),
+    (
+        "Everything works, but new copies are kept only until you quit.",
+        "Tudo funciona, mas cópias novas ficam só até você sair.",
+    ),
+    ("Start fresh", "Recomeçar"),
+    (
+        "Start fresh renames the old file and starts a new history with what you copied today. Nothing is deleted.",
+        "Recomeçar renomeia o arquivo antigo e começa um histórico novo com o que você copiou hoje. Nada é apagado.",
+    ),
+    ("Getting it back", "Para voltar atrás"),
+    (
+        "To go back, rename the old file. The README explains how.",
+        "Para voltar atrás, renomeie o arquivo antigo. O README explica como.",
+    ),
+    ("What gets saved", "O que é salvo"),
+    ("What's saved", "O que é salvo"),
+    (
+        "Choose whether text and pictures are saved.",
+        "Escolha se textos e imagens são salvos.",
+    ),
+    ("Copies marked private", "Cópias marcadas como particulares"),
+    (
+        "Password managers mark some copies as confidential. Choose what ClipCraft does with them.",
+        "Gerenciadores de senhas marcam algumas cópias como confidenciais. Escolha o que o ClipCraft faz com elas.",
+    ),
+    ("Spot code", "Reconhecer código"),
+    (
+        "Turn this on, and text that looks like code gets colors and a Format button.",
+        "Ligue isto, e texto que parece código ganha cores e um botão Formatar.",
+    ),
+    ("Try it: tick the box.", "Tente: marque a caixa."),
+    (
+        "Changed. It applies to what you copy from now on.",
+        "Mudado. Vale para o que você copiar daqui em diante.",
+    ),
+    ("Save text", "Salvar texto"),
+    ("Save pictures", "Salvar imagens"),
+    ("Copies from other devices", "Cópias de outros dispositivos"),
+    ("Not saved", "Não salvas"),
+    ("Format automatically", "Formatar automaticamente"),
+    ("Order and duplicates", "Ordem e repetidos"),
+    ("What comes first", "O que vem primeiro"),
+    (
+        "Sort by last used, time copied, or most used.",
+        "Ordene pelo último uso, pela hora da cópia ou pelos mais usados.",
+    ),
+    ("Try it: pick another order.", "Tente: escolha outra ordem."),
+    (
+        "Changed. The list follows it now.",
+        "Mudado. A lista segue essa ordem agora.",
+    ),
+    (
+        "Copy something twice, and ClipCraft moves it to the top instead of saving it twice.",
+        "Copie algo duas vezes, e o ClipCraft leva para o topo em vez de salvar duas vezes.",
+    ),
+    ("Save it again", "Salvar de novo"),
+    ("The menu-bar menu", "O menu da barra de menus"),
+    ("The tray menu", "O menu da bandeja"),
+    ("The icon", "O ícone"),
+    (
+        "Show or hide the menu-bar icon, and pick its look.",
+        "Mostre ou esconda o ícone da barra de menus, e escolha o visual dele.",
+    ),
+    (
+        "Show or hide the tray icon, and pick its look.",
+        "Mostre ou esconda o ícone da bandeja, e escolha o visual dele.",
+    ),
+    ("How much it shows", "Quanto ele mostra"),
+    (
+        "Choose how many items show at the top, and how many per folder.",
+        "Escolha quantos itens aparecem no topo, e quantos por pasta.",
+    ),
+    ("Snippets in the menu", "Snippets no menu"),
+    (
+        "Show your snippet folders, above or below the history.",
+        "Mostre as suas pastas de snippets, acima ou abaixo do histórico.",
+    ),
+    ("Number keys as shortcuts", "Teclas numéricas como atalhos"),
+    ("Clear history in the menu", "Limpar histórico no menu"),
+    ("Pictures in the menu", "Imagens no menu"),
 ];

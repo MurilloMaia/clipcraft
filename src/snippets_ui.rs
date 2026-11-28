@@ -381,6 +381,25 @@ struct PopoverOut {
     deleted: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// File dialogs Import… / Export… would have opened (tests only, where none ever opens).
+    pub(crate) static FILE_DIALOGS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests never open a real file dialog: they count the ask and get no file, so a broken guard
+/// fails a test instead of hanging it on a dialog.
+#[cfg(test)]
+fn no_file_dialog_in_tests() -> bool {
+    FILE_DIALOGS.with(|n| n.set(n.get() + 1));
+    true
+}
+
+#[cfg(not(test))]
+fn no_file_dialog_in_tests() -> bool {
+    false
+}
+
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (folders, general_hotkey, auto_paste) = {
@@ -913,18 +932,24 @@ impl ShelfApp {
     /// The "···" button of the list header (also in the narrow header).
     fn more_button(&mut self, ui: &mut egui::Ui) -> egui::Response {
         let on = popover_open(ui.ctx());
-        w::icon_button_with(ui, Icon::More, "Folder options", on, false)
+        crate::tour_ui::TourAnchor::tour_anchor(
+            w::icon_button_with(ui, Icon::More, "Folder options", on, false),
+            crate::tour_ui::Anchor::FolderMenu,
+        )
     }
 
     /// Import a ClipCraft .json or a Clipy .xml export. From a folder's pop-over (`into`) the
     /// snippets go into that folder; otherwise folders merge by name. Snippets already there are
     /// skipped and a shortcut already in use is left empty (`importer::merge_folders`).
-    fn import_snippets(
+    pub(crate) fn import_snippets(
         &mut self,
         into: Option<&Folder>,
     ) -> Option<(ToastKind, String, Option<String>)> {
-        if self.practising() {
+        if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
+        }
+        if no_file_dialog_in_tests() {
+            return None;
         }
         let path = rfd::FileDialog::new()
             .add_filter("Snippets", &["json", "xml"])
@@ -956,13 +981,16 @@ impl ShelfApp {
     }
 
     /// Export `folders` to a file the person chooses.
-    fn export_snippets(
+    pub(crate) fn export_snippets(
         &mut self,
         folders: &[Folder],
         file_name: &str,
     ) -> Option<(ToastKind, String, Option<String>)> {
-        if self.practising() {
+        if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
+        }
+        if no_file_dialog_in_tests() {
+            return None;
         }
         let path = rfd::FileDialog::new()
             .set_file_name(file_name)

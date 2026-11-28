@@ -200,7 +200,9 @@ impl ShelfApp {
     /// Open "Set the old history aside and start fresh?" (only when it is offered).
     /// Never in practice mode (docs/specs/tours.md §4.3).
     pub(crate) fn ask_set_history_aside(&mut self) {
-        if self.practising() {
+        // Never by a tour itself either: `start-fresh` points at Start fresh… and never
+        // presses it (docs/specs/tours.md §4.1).
+        if self.practising() || self.tours.acting {
             return;
         }
         if self.store.lock_or_recover().history_can_be_set_aside() {

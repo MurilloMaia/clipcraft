@@ -1619,6 +1619,9 @@ pub struct BannerResponse {
     pub link: bool,
     /// It is open (when it has more to show).
     pub open: bool,
+    /// Its text button (`action`), as drawn: a tour can point at it (the Start fresh banner's
+    /// "Start fresh…", docs/specs/tours.md §7.4).
+    pub action_button: Option<Response>,
 }
 
 /// A one-line banner: 40 high, padding 12, radius 4, `surface`, a 3-point left bar in the state
@@ -1664,6 +1667,7 @@ pub fn banner_with(
     let width = ui.available_width();
     let mut action_clicked = false;
     let mut link_clicked = false;
+    let mut action_button = None;
     let inner = egui::Frame::new()
         .fill(pal.surface)
         .corner_radius(cr(tok::R_BADGE))
@@ -1693,6 +1697,7 @@ pub fn banner_with(
                     }
                 }
                 right = r.rect.left() - 4.0;
+                action_button = Some(r);
             }
             if let Some(l) = link {
                 let r = text_button(&mut row_ui, l, None);
@@ -1754,6 +1759,7 @@ pub fn banner_with(
         action: action_clicked,
         link: link_clicked,
         open,
+        action_button,
     }
 }
 

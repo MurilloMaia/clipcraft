@@ -303,6 +303,10 @@ pub struct Step {
     /// when the shortcut opens the full window)? A step that isn't is passed over, forward or
     /// back, as if it weren't in the tour.
     pub when: fn(&Ctx) -> bool,
+    /// A Do step the person may also just read (§7.4's "optional: Next also goes on", the
+    /// `types` and `order` settings rows): while it waits, its primary is Next (it moves on as
+    /// Skip this step would), and its event still shows the success line.
+    pub optional: bool,
 }
 
 impl Step {
@@ -318,6 +322,7 @@ impl Step {
         setup: |_, _| {},
         show_me: None,
         when: |_| true,
+        optional: false,
     };
 }
 
@@ -360,6 +365,17 @@ pub struct Ctx {
     /// What sensitive text becomes when it isn't the default "removed after a time" (spotting
     /// off, never saved, or kept hidden): the welcome's privacy line for it (T1).
     pub privacy_note: Option<String>,
+    /// The current step was done for the person by Show me (its success line says so).
+    pub shown: bool,
+    /// The chosen colour theme brings its own accent (Appearance skips the accent step).
+    pub own_accent: bool,
+    /// Closing the window keeps ClipCraft running (Settings → General → Window).
+    pub keeps_running: bool,
+    /// There is a menu-bar / tray icon to click.
+    pub has_tray: bool,
+    /// The settings this Real tour's own steps could touch that changed since it started, as
+    /// the put-back card lists them ("Theme: Forest", §4.5), all of them.
+    pub changes: Vec<String>,
 }
 
 /// What choosing an item does outside the tour, for the words after a practice pick (W4).
@@ -407,6 +423,9 @@ pub enum CardAction {
     ResumeSaving,
     /// Finish the tour and open Settings → Help (W6's "See all tours").
     OpenHub,
+    /// "Put back what I had" (§4.5): restore the settings this tour's steps could touch, as
+    /// they were when it started, then finish it.
+    PutBack,
 }
 
 /// A step's words, already translated.
@@ -425,6 +444,11 @@ pub struct StepCopy {
     /// What this state of the step points at, in place of the step's own anchors (W2 points at
     /// the saving switch while saving is paused).
     pub anchor: Option<&'static [Anchor]>,
+    /// The primary button's words in place of Next / Done ("Keep them" on the put-back card).
+    pub primary: Option<String>,
+    /// The put-back card's list (§4.5): its title ("You changed 2 settings during this tour.")
+    /// and at most four lines ("Theme: Forest").
+    pub changes: Option<(String, Vec<String>)>,
 }
 
 impl StepCopy {
@@ -458,6 +482,16 @@ impl StepCopy {
 
     pub fn anchor(mut self, anchor: &'static [Anchor]) -> Self {
         self.anchor = Some(anchor);
+        self
+    }
+
+    pub fn primary(mut self, label: &str) -> Self {
+        self.primary = Some(label.to_string());
+        self
+    }
+
+    pub fn changes(mut self, title: &str, lines: Vec<String>) -> Self {
+        self.changes = Some((title.to_string(), lines));
         self
     }
 }
@@ -504,6 +538,62 @@ pub enum Condition {
     Narrow,
     /// "Clear history?" is open.
     ClearDialogOpen,
+}
+
+// ------------------------------------------------------------------ putting settings back (§4.5)
+
+/// One setting a Real tour's steps can touch, for its put-back card (§4.5): one line of the
+/// card ("Theme: Forest"), which may stand for several stored fields (`theme` and
+/// `color_theme`).
+pub struct SettingField {
+    /// Its name, translated ("Theme").
+    pub label: fn() -> &'static str,
+    /// Its value as the card shows it, translated ("Forest").
+    pub value: fn(&crate::store::Settings) -> String,
+    /// Do its stored fields differ between the two?
+    pub changed: fn(&crate::store::Settings, &crate::store::Settings) -> bool,
+    /// Copy its stored fields from the second into the first, and nothing else.
+    pub restore: fn(&mut crate::store::Settings, &crate::store::Settings),
+}
+
+impl std::fmt::Debug for SettingField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SettingField")
+            .field(&(self.label)())
+            .finish()
+    }
+}
+
+/// The card's lines for what changed among `fields` since `before`: "Theme: Forest", each with
+/// its value now.
+pub fn changed_lines(
+    fields: &[SettingField],
+    before: &crate::store::Settings,
+    now: &crate::store::Settings,
+) -> Vec<String> {
+    fields
+        .iter()
+        .filter(|f| (f.changed)(before, now))
+        .map(|f| format!("{}: {}", (f.label)(), (f.value)(now)))
+        .collect()
+}
+
+/// "Put back what I had": each of `fields` that changed gets its value from `before` again.
+/// Only those fields: a setting the person changed anywhere else in the meantime stays as it
+/// is (§4.5). Returns how many were put back.
+pub fn put_back(
+    fields: &[SettingField],
+    before: &crate::store::Settings,
+    now: &mut crate::store::Settings,
+) -> usize {
+    let mut n = 0;
+    for f in fields {
+        if (f.changed)(before, now) {
+            (f.restore)(now, before);
+            n += 1;
+        }
+    }
+    n
 }
 
 // ------------------------------------------------------------------ events
@@ -571,6 +661,43 @@ pub enum SettingKey {
     SaveText,
     CodeAutoDetect,
     SortBy,
+    // The rows the batch C tours point at and never wait on (T9).
+    /// Advanced → "Skip one copy" (Ignore next copy is in the menu-bar / tray menu).
+    SkipOneCopy,
+    /// Exclude apps: which apps' copies are ignored.
+    ExcludedApps,
+    /// Exclude apps → "Don't save text like this".
+    IgnoreText,
+    /// Appearance → Interface size.
+    UiScale,
+    /// Pop-up → Position.
+    PopupPosition,
+    /// Pop-up → Show (the preview, search field and footer).
+    PopupShow,
+    /// General → "Shortcut opens".
+    OpenMode,
+    /// General → Window: keep running when the window is closed.
+    KeepRunning,
+    /// Privacy & secrets → Export history….
+    ExportHistory,
+    /// Privacy & secrets → Network: the daily update check.
+    CheckUpdates,
+    /// Advanced → Restore factory settings….
+    FactoryReset,
+    /// About → "Is everything working?".
+    Health,
+    /// About → Copy support details.
+    SupportDetails,
+    /// Types → Confidential copies.
+    Confidential,
+    /// General → "Copying the same thing".
+    Duplicates,
+    /// Menu bar / Tray menu → Icon.
+    TrayIcon,
+    /// Menu bar / Tray menu → Items.
+    TrayItems,
+    /// Menu bar / Tray menu → the snippet folders in the menu.
+    TraySnippets,
 }
 
 /// What the app's own action functions report (§3.5). The app pushes them with

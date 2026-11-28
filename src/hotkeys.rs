@@ -263,7 +263,7 @@ impl ShelfApp {
                         self.snippets.all = false;
                         self.snippets.sel_folder = Some(fid);
                         self.snippets.sel_snippet = None;
-                        self.show_full(ctx);
+                        self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
                     }
                     continue;
                 }
@@ -300,7 +300,7 @@ impl ShelfApp {
                 None => continue,
             }
             self.history.focus_search = true;
-            self.show_full(ctx);
+            self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
         }
     }
 }

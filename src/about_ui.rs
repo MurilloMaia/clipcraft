@@ -480,7 +480,14 @@ impl ShelfApp {
         small(ui, &facts.join(" "));
 
         // ---------------------------------------------------------------- status
-        heading(ui, "Is everything working?");
+        let title = ui
+            .scope(|ui| heading(ui, "Is everything working?"))
+            .response;
+        crate::tour_ui::register_rect_revealed(
+            ui,
+            crate::tour_ui::Anchor::SettingsRow(crate::tours::SettingKey::Health),
+            title.rect,
+        );
         ui.spacing_mut().item_spacing.y = 8.0;
         let (kind, text) = if paused {
             (
@@ -711,7 +718,12 @@ impl ShelfApp {
                     && !crate::platform::open_folder(dir) {
                         self.toasts.error(ctx, t("Couldn't open the data folder."), None);
                     }
-            if w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details").clicked() {
+            if crate::tour_ui::TourAnchor::tour_anchor(
+                w::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy support details"),
+                crate::tour_ui::Anchor::SettingsRow(crate::tours::SettingKey::SupportDetails),
+            )
+            .clicked()
+            {
                 let details = format!(
                     "ClipCraft {} · {} {} · language {:?}\nhistory: {} items ({} pinned, {} temporary), limit {} · snippets: {} in {} folders · secrets: {}\nopens: {:?} · paste automatically: {} · can paste: {} · tray: {} · global shortcuts: {}{}\nstorage: {} · {} on disk",
                     env!("CARGO_PKG_VERSION"),
