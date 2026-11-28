@@ -386,6 +386,14 @@ impl ShelfApp {
     }
 
     fn history_keys(&mut self, ctx: &egui::Context) {
+        // Another text field (a picture's Name) keeps the keys: Enter there only ends the
+        // editing, never uses the item, and ⌥⏎ never deletes it (#182). ⌘F still goes to search.
+        if crate::keys::other_text_focused(ctx, Some(history_search_id())) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+                self.history.focus_search = true;
+            }
+            return;
+        }
         let mut use_sel = None;
         // Code: ⇧⌘F formats (taken before ⌘F, which would also match), ⌘E code on / off.
         let (k_format, k_code) = ctx.input_mut(|i| {
@@ -406,6 +414,19 @@ impl ShelfApp {
         // text field being edited), so fixing a typo never deletes an item.
         let del = take_delete_keys(ctx, history_search_id(), &self.history.search);
         let enter_ok = crate::keys::enter_for_list(ctx);
+        // Advanced: hold Alt/Option to delete, Shift to paste and delete. Taken before the plain
+        // Enter, which egui would match too (it ignores extra ⌥ and ⇧), and only while the
+        // setting is on, so that otherwise ⌥⏎ and ⇧⏎ still use the item as before.
+        let (alt_on, shift_on) = {
+            let s = self.store.lock_or_recover();
+            (s.settings.alt_deletes, s.settings.shift_paste_deletes)
+        };
+        let (alt_enter, shift_enter) = ctx.input_mut(|i| {
+            (
+                enter_ok && alt_on && i.consume_key(Modifiers::ALT, Key::Enter),
+                enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
+            )
+        });
         let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
@@ -459,13 +480,6 @@ impl ShelfApp {
                 self.pick(ctx, Pick::Clip(id), How::CopyOnly);
             }
         }
-        // Advanced: hold Alt/Option to delete, Shift to paste and delete.
-        let (alt_enter, shift_enter) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::ALT, Key::Enter),
-                i.consume_key(Modifiers::SHIFT, Key::Enter),
-            )
-        });
         if let Some(id) = self.history.selected
             && (alt_enter || shift_enter)
             && self.modified_use(ctx, id, alt_enter, shift_enter)
@@ -1477,6 +1491,209 @@ mod tests {
     use super::*;
     use crate::app::tests::{app_frame, tab_key, test_app};
     use crate::keys::step;
+
+    const WINDOW: egui::Vec2 = vec2(1100.0, 680.0);
+
+    fn key_event(key: Key, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    fn settle(ctx: &egui::Context, app: &mut ShelfApp) {
+        for _ in 0..2 {
+            app_frame(ctx, app, WINDOW, vec![]);
+        }
+    }
+
+    fn clip_by_id(app: &ShelfApp, id: u64) -> Option<Clip> {
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+    }
+
+    /// History on the sample data with ⌥⏎ deleting and ⇧⏎ pasting and deleting (Settings →
+    /// Advanced), the sample picture selected, and "Sunset" typed in its Name field.
+    fn naming_the_picture() -> (egui::Context, ShelfApp, u64) {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        {
+            let mut s = app.store.lock_or_recover();
+            s.settings.alt_deletes = true;
+            s.settings.shift_paste_deletes = true;
+        }
+        let pic = app
+            .store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .find(|c| matches!(c.data, ClipData::Image { .. }))
+            .expect("the sample data has a picture")
+            .id;
+        settle(&ctx, &mut app);
+        app.select_clip(pic);
+        settle(&ctx, &mut app);
+        let name = crate::detail::picture_name_id(pic);
+        ctx.memory_mut(|m| m.request_focus(name));
+        settle(&ctx, &mut app);
+        assert!(
+            ctx.memory(|m| m.has_focus(name)),
+            "the Name field has the focus"
+        );
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![egui::Event::Text("Sunset".into())],
+        );
+        settle(&ctx, &mut app);
+        assert_eq!(
+            clip_by_id(&app, pic).and_then(|c| c.name).as_deref(),
+            Some("Sunset"),
+            "the name is saved as it is typed"
+        );
+        (ctx, app, pic)
+    }
+
+    /// #182 reproduced: Enter in a picture's Name field used the picture (History's list took
+    /// it, since the field counted as the search box). It now only ends the editing.
+    #[test]
+    fn enter_in_the_picture_name_only_ends_editing() {
+        let (ctx, mut app, pic) = naming_the_picture();
+        let writes = app.clipboard.writes;
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![key_event(Key::Enter, Modifiers::NONE)],
+        );
+        settle(&ctx, &mut app);
+        assert_eq!(app.clipboard.writes, writes, "Enter wrote the clipboard");
+        let clip = clip_by_id(&app, pic).expect("Enter deleted the picture");
+        assert_eq!(clip.name.as_deref(), Some("Sunset"));
+        assert_eq!(clip.uses, 0, "Enter used the picture");
+        assert!(
+            !ctx.memory(|m| m.has_focus(crate::detail::picture_name_id(pic))),
+            "Enter ends the editing"
+        );
+        assert_eq!(app.history.selected, Some(pic));
+    }
+
+    /// #182: no other list key acts on the picture while its name is being typed: ⌥⏎ and ⇧⏎
+    /// (which delete with Settings → Advanced on), ⌘⏎, ⌘1, Delete, ⌘⌫, ↑ ↓, ⌘P.
+    #[test]
+    fn list_keys_leave_the_picture_alone_while_naming_it() {
+        for (k, m) in [
+            (Key::Enter, Modifiers::ALT),
+            (Key::Enter, Modifiers::SHIFT),
+            (Key::Enter, Modifiers::COMMAND),
+            (Key::Num1, Modifiers::COMMAND),
+            (Key::Delete, Modifiers::NONE),
+            (Key::Backspace, Modifiers::COMMAND),
+            (Key::ArrowDown, Modifiers::NONE),
+            (Key::ArrowUp, Modifiers::NONE),
+            (Key::P, Modifiers::COMMAND),
+        ] {
+            let (ctx, mut app, pic) = naming_the_picture();
+            let writes = app.clipboard.writes;
+            let pinned = clip_by_id(&app, pic).unwrap().pinned;
+            app_frame(&ctx, &mut app, WINDOW, vec![key_event(k, m)]);
+            settle(&ctx, &mut app);
+            let clip = clip_by_id(&app, pic).unwrap_or_else(|| panic!("{m:?} {k:?} deleted it"));
+            assert_eq!(
+                app.clipboard.writes, writes,
+                "{m:?} {k:?} wrote the clipboard"
+            );
+            assert_eq!(clip.pinned, pinned, "{m:?} {k:?} pinned it");
+            assert_eq!(app.history.selected, Some(pic), "{m:?} {k:?} moved away");
+        }
+    }
+
+    /// Enter in History's search box still uses the selected item, and with a query typed, the
+    /// top match: the reason the search box shares the list's keys.
+    #[test]
+    fn enter_in_the_search_box_still_uses_an_item() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        assert!(ctx.memory(|m| m.has_focus(history_search_id())));
+        let writes = app.clipboard.writes;
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![key_event(Key::Enter, Modifiers::NONE)],
+        );
+        settle(&ctx, &mut app);
+        assert_eq!(app.clipboard.writes, writes + 1, "Enter with nothing typed");
+
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![egui::Event::Text("picture".into())],
+        );
+        settle(&ctx, &mut app);
+        let top = *app.history.visible.first().expect("the query matches");
+        let writes = app.clipboard.writes;
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![key_event(Key::Enter, Modifiers::NONE)],
+        );
+        settle(&ctx, &mut app);
+        assert_eq!(app.clipboard.writes, writes + 1, "Enter after a query");
+        assert!(
+            clip_by_id(&app, top).is_some_and(|c| c.uses > 0),
+            "the top match was used"
+        );
+    }
+
+    /// Settings → Advanced's ⌥⏎ from the list: it deletes the selected item while the setting
+    /// is on. Before, the plain Enter took it first (egui ignores the extra ⌥) and used the item.
+    /// With the setting off, ⌥⏎ still uses it.
+    #[test]
+    fn option_enter_deletes_only_with_the_setting_on() {
+        for on in [true, false] {
+            let ctx = egui::Context::default();
+            let mut app = test_app(&ctx);
+            app.store.lock_or_recover().settings.alt_deletes = on;
+            settle(&ctx, &mut app);
+            let id = app.history.selected.expect("History opens on an item");
+            let writes = app.clipboard.writes;
+            app_frame(
+                &ctx,
+                &mut app,
+                WINDOW,
+                vec![key_event(Key::Enter, Modifiers::ALT)],
+            );
+            settle(&ctx, &mut app);
+            if on {
+                assert!(
+                    clip_by_id(&app, id).is_none(),
+                    "⌥⏎ deletes with the setting on"
+                );
+                assert_eq!(app.clipboard.writes, writes, "and doesn't use it");
+            } else {
+                assert!(
+                    clip_by_id(&app, id).is_some(),
+                    "⌥⏎ never deletes with it off"
+                );
+                assert_eq!(app.clipboard.writes, writes + 1, "it uses the item");
+            }
+        }
+    }
 
     #[test]
     fn visible_rows_finds_the_rows_in_a_band() {

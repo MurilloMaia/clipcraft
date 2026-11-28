@@ -2370,7 +2370,7 @@ impl ShelfApp {
                     "hold ⌥ Option · hold ⇧ Shift",
                     "hold Alt · hold Shift",
                 )),
-                "In the window, the first deletes the item from the history after using it; the second pastes it and then deletes it. Turn them on in Advanced.",
+                "In the window, the first deletes the item from the history; the second pastes it and then deletes it. Turn them on in Advanced.",
             );
         });
 
