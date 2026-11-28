@@ -239,68 +239,87 @@ impl ShelfApp {
                     .find(|(k, _)| k.id() == id)
                     .map(|(_, a)| *a)
             });
-            // In practice mode only the shortcuts a tour step can wait for open the pop-up on
-            // the practice store. Any other leaves the tour first (it can be resumed), then
-            // acts on the real store (docs/specs/tours.md §4.3).
-            if target.is_some() && self.practising() && !crate::practice::kept_in_practice(target) {
-                self.leave_practice_keeping_place();
-            }
-            // Before acting, as a tour step waiting for it sees it (tours spec §3.5).
-            match target {
-                Some(HotTarget::Action(a)) => self.tours.observe(TourEvent::HotkeyPressed(a)),
-                Some(HotTarget::Folder(_)) => self.tours.observe(TourEvent::FolderHotkey),
-                Some(HotTarget::Snippet(_)) | None => {}
-            }
-            let action = match target {
-                Some(HotTarget::Action(a)) => Some(a),
-                Some(HotTarget::Folder(fid)) => {
-                    // A folder's own shortcut opens the same thing the general snippets shortcut
-                    // does ("Shortcut opens" in Settings), just on that folder.
-                    if self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup {
-                        self.open_popup_folder(ctx, fid);
-                    } else {
-                        self.tab = Tab::Snippets;
-                        self.snippets.all = false;
-                        self.snippets.sel_folder = Some(fid);
-                        self.snippets.sel_snippet = None;
-                        self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
-                    }
-                    continue;
-                }
-                Some(HotTarget::Snippet(sid)) => {
-                    // A snippet's own shortcut uses it like picking it anywhere else.
-                    self.pick(ctx, Pick::Snippet(sid), How::Use);
-                    continue;
-                }
-                None => None,
-            };
-            let popup_mode =
-                self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
-            match action {
-                Some(HotAction::History) if popup_mode => {
-                    self.open_popup(ctx, crate::popup::PopupTab::History);
-                    continue;
-                }
-                Some(HotAction::Snippets) if popup_mode => {
-                    self.open_popup(ctx, crate::popup::PopupTab::Snippets);
-                    continue;
-                }
-                Some(HotAction::History) => {
-                    self.tab = Tab::History;
-                    self.history.search.clear();
-                    self.history.selected = None;
-                }
-                Some(HotAction::Snippets) => self.tab = Tab::Snippets,
-                Some(HotAction::Secrets) => self.tab = Tab::Secrets,
-                Some(HotAction::Settings) => self.tab = Tab::Settings,
-                Some(HotAction::Clear) => {
-                    self.request_clear(ctx);
-                    continue;
-                }
-                None => continue,
-            }
-            self.history.focus_search = true;
-            self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
+            self.on_global_hotkey(ctx, target);
         }
+    }
+
+    /// Act on one global shortcut press: `target` is what it was registered for (None: one
+    /// that is no longer registered).
+    pub(crate) fn on_global_hotkey(&mut self, ctx: &egui::Context, target: Option<HotTarget>) {
+        // In practice mode only the shortcuts a tour step can wait for open the pop-up on
+        // the practice store. Any other leaves the tour first (it can be resumed), then
+        // acts on the real store (docs/specs/tours.md §4.3).
+        if target.is_some() && self.practising() && !crate::practice::kept_in_practice(target) {
+            // A folder's pop-up takes the place of a practice pop-up that is showing, as one
+            // pop-up replaces another outside a tour: the window stays in pop-up form across the
+            // swap. Taking it out of pop-up form and back in within one frame would read the
+            // pop-up's own place and size as the full window's (the system hasn't moved it yet).
+            let reopens = matches!(target, Some(HotTarget::Folder(_)))
+                && self.real_store().lock_or_recover().settings.open_mode == store::OpenMode::Popup;
+            let popup = if reopens {
+                self.popup.open.take()
+            } else {
+                None
+            };
+            self.leave_practice_keeping_place();
+            if popup.is_some() {
+                self.popup.open = popup;
+            }
+        }
+        // Before acting, as a tour step waiting for it sees it (tours spec §3.5).
+        match target {
+            Some(HotTarget::Action(a)) => self.tours.observe(TourEvent::HotkeyPressed(a)),
+            Some(HotTarget::Folder(_)) => self.tours.observe(TourEvent::FolderHotkey),
+            Some(HotTarget::Snippet(_)) | None => {}
+        }
+        let action = match target {
+            Some(HotTarget::Action(a)) => Some(a),
+            Some(HotTarget::Folder(fid)) => {
+                // A folder's own shortcut opens the same thing the general snippets shortcut
+                // does ("Shortcut opens" in Settings), just on that folder.
+                if self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup {
+                    self.open_popup_folder(ctx, fid);
+                } else {
+                    self.tab = Tab::Snippets;
+                    self.snippets.all = false;
+                    self.snippets.sel_folder = Some(fid);
+                    self.snippets.sel_snippet = None;
+                    self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
+                }
+                return;
+            }
+            Some(HotTarget::Snippet(sid)) => {
+                // A snippet's own shortcut uses it like picking it anywhere else.
+                self.pick(ctx, Pick::Snippet(sid), How::Use);
+                return;
+            }
+            None => None,
+        };
+        let popup_mode = self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
+        match action {
+            Some(HotAction::History) if popup_mode => {
+                self.open_popup(ctx, crate::popup::PopupTab::History);
+                return;
+            }
+            Some(HotAction::Snippets) if popup_mode => {
+                self.open_popup(ctx, crate::popup::PopupTab::Snippets);
+                return;
+            }
+            Some(HotAction::History) => {
+                self.tab = Tab::History;
+                self.history.search.clear();
+                self.history.selected = None;
+            }
+            Some(HotAction::Snippets) => self.tab = Tab::Snippets,
+            Some(HotAction::Secrets) => self.tab = Tab::Secrets,
+            Some(HotAction::Settings) => self.tab = Tab::Settings,
+            Some(HotAction::Clear) => {
+                self.request_clear(ctx);
+                return;
+            }
+            None => return,
+        }
+        self.history.focus_search = true;
+        self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
     }
 }

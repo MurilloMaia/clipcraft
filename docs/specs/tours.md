@@ -1018,7 +1018,8 @@ As built (T3, the hardening in #171 and #176, T9):
   the keyring and the login item too. ARCHITECTURE.md says how to add one.
 - `GUARDED` also has `after_use` (the paste key press), `before_quit`, `reset_ui`,
   `clipy_block`, Settings' `general` (Start when I log in), `privacy` (Export history…) and
-  `settings_tab`, `app_picker_ui`, `handle_global_hotkeys` and `handle_tray`.
+  `settings_tab`, `app_picker_ui`, `on_global_hotkey` (each press `handle_global_hotkeys`
+  resolves) and `handle_tray`.
 - egui's own label selection copies through `PlatformOutput::commands` after `App::ui`, past
   every guard above, so practice mode also installs `CopyGuard`, an egui plugin whose
   `output_hook` drops those copies while practising (#171).
