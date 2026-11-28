@@ -1413,6 +1413,13 @@ impl ShelfApp {
         if hidden_by_dialog || waiting_for_anchor {
             // No card this frame: the focus can't be in it.
             self.tours.card_focus = false;
+            // An anchor that never comes: the card shows centred once the wait is over, without
+            // waiting for the mouse to move (nothing else may be asking for a frame then).
+            if scrolling {
+                ctx.request_repaint_after_secs(REVEAL_SECS - age);
+            } else if waiting_for_anchor {
+                ctx.request_repaint(); // the second frame of §5.2's two
+            }
             return;
         }
 
@@ -2874,5 +2881,40 @@ pub(crate) mod tests {
             spoken_keys(&["⇧".into(), "⌘".into(), "V".into()]),
             "Shift Command V"
         );
+    }
+
+    /// While a step waits for an anchor that isn't drawn, the overlay asks for a frame by the
+    /// end of the wait, so the card shows (centred) without the mouse moving: a Look step asks
+    /// for no other frame (no pulse), and neither does any step with Reduce motion.
+    #[test]
+    fn waiting_for_a_missing_anchor_asks_for_a_frame() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.open_tour_at(&ctx, &DEMO, demo_step("list"), None);
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        // The step starts again on Settings, where its list isn't drawn.
+        app.tab = Tab::Settings;
+        app.tours.step_at = None;
+        app.tours.missing = 0;
+        app.tours.placement = None;
+        let soonest = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Duration>));
+        let s = soonest.clone();
+        ctx.set_repaint_observer(move |i| {
+            let mut s = s.lock().unwrap();
+            *s = Some(s.map_or(i.delay, |d| d.min(i.delay)));
+        });
+        for _ in 0..60 {
+            *soonest.lock().unwrap() = None;
+            frame(&ctx, &mut app, WIDE, Vec::new());
+            if app.tours.placement.is_some() {
+                return;
+            }
+            let next = soonest.lock().unwrap().map(|d| d.as_secs_f32());
+            assert!(
+                next.is_some_and(|d| d <= REVEAL_SECS),
+                "the card waits for an anchor with the next frame at {next:?}"
+            );
+        }
+        panic!("the card never showed");
     }
 }
