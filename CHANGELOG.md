@@ -54,6 +54,12 @@ settings are untouched.
   in any field other than the search box used to hide the window or close the pop-up. Now it
   just leaves the field. Esc in the search box, or with nothing focused, works as before.
   (#186)
+- **Tours look right in every theme, language and window size.** The ring around the status
+  bar's Help and keyboard buttons is no longer cut off at the window's edge. The keys in a
+  card's "Try it" line move to the next line instead of running past the card's edge
+  (Portuguese). A card no longer covers an error or Undo message. Settings steps whose
+  button is lower on the page wait for it to scroll into view. And F1 (⌘? on macOS) now opens
+  Help from the pop-up too, in the full window. (#163)
 
 ### Changed
 - **For contributors:** the tour hooks (`CLIPCRAFT_OPEN_TOUR`, including `offer:` and

@@ -239,10 +239,17 @@ done
 
 The window size is `CLIPCRAFT_SIZE`; there is no `CLIPCRAFT_WINDOW_SIZE`, and a variable the
 app doesn't read is silently ignored. The test `tour_keys_are_stable` in
-`src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step whose
-anchor sits lower on a Settings page can print `tour …: step … has none of its anchors on
-screen` while the page scrolls to it; if the picture shows the ring on the anchor, that line
-is harmless.
+`src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step waits
+up to half a second for its anchor to scroll into view, so `tour …: step … has none of its
+anchors on screen` on stderr means the anchor really is missing: worth a look, except after
+Show me on the four steps whose anchor goes away then (`GONE_ONCE_SHOWN` in the tests; the
+card shows centred).
+
+The geometry of every step (card inside the window and off its anchor and the toasts, no
+content wider than the card, the ring whole, no warning) is checked in `cargo test` by the
+`every_<tour>_step_anchor_is_drawn` tests, in both languages, both window sizes, the pop-up
+with and without its preview, and every phase. Run those first; render to look at what they
+can't judge. docs/specs/tours.md §12 lists what the T11 audit looked at.
 
 ### How the data-safety tests work
 
