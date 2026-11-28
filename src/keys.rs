@@ -327,8 +327,74 @@ pub fn enter_for_list(ctx: &egui::Context) -> bool {
 /// picture's name is saved as it is typed), ↑ ↓ and ⌫ edit the text, and nothing uses, moves
 /// or deletes the selected item. From the search box ↑ ↓, Enter and the ⌘ keys still reach the
 /// list, so typing a few letters and pressing Enter uses the match.
+///
+/// A bare Esc counts too (#184): egui drops the focus on it before this frame's code runs, so
+/// the field that had the focus as the last frame ended decides. Esc in that field only ends
+/// the editing; the screen must not also clear its search or hide the window.
 pub fn other_text_focused(ctx: &egui::Context, search_id: Option<egui::Id>) -> bool {
-    ctx.text_edit_focused() && !search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    editing_field(ctx).is_some_and(|id| Some(id) != search_id)
+}
+
+/// The text field being edited: the focused one, or on a bare Esc the one that had the focus
+/// as the last frame ended (egui has just dropped its focus).
+fn editing_field(ctx: &egui::Context) -> Option<egui::Id> {
+    if ctx.plugin_opt::<TextFocus>().is_none() {
+        ctx.add_plugin(TextFocus);
+    }
+    if let Some(id) = ctx.memory(egui::Memory::focused) {
+        return is_text_field(ctx, id).then_some(id);
+    }
+    if bare_esc_pressed(ctx) {
+        let key = text_focus_id(ctx);
+        return ctx.data(|d| d.get_temp::<Option<egui::Id>>(key).flatten());
+    }
+    None
+}
+
+fn is_text_field(ctx: &egui::Context, id: egui::Id) -> bool {
+    egui::text_edit::TextEditState::load(ctx, id).is_some()
+}
+
+/// Esc with no modifier among this frame's key presses: the one egui drops the focus for.
+fn bare_esc_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.any()
+            )
+        })
+    })
+}
+
+/// Where the text field focused as the last frame ended is kept, one per viewport (the
+/// pop-up has its own focus).
+fn text_focus_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique("last-text-focus").with(ctx.viewport_id())
+}
+
+/// Notes, as each frame ends, which text field has the focus, for the next frame's Esc
+/// (`editing_field`). The tour card does the same with its own buttons (`card_focus`).
+struct TextFocus;
+
+impl egui::Plugin for TextFocus {
+    fn debug_name(&self) -> &'static str {
+        "clipcraft-text-focus"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx();
+        let field = ctx
+            .memory(egui::Memory::focused)
+            .filter(|id| is_text_field(ctx, *id));
+        let key = text_focus_id(ctx);
+        ctx.data_mut(|d| d.insert_temp(key, field));
+    }
 }
 
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
@@ -690,6 +756,39 @@ mod tests {
                 || keys.pin;
             assert!(!any, "{m:?} {k:?} reached the list from another text field");
         }
+    }
+
+    /// #184: egui drops the focus on a bare Esc before the frame's code runs, yet the field
+    /// that had it still counts as being edited on that frame, so the screen leaves Esc alone.
+    /// Esc from the search box, or with nothing focused, is still the screen's.
+    #[test]
+    fn esc_still_counts_as_in_the_field_it_left() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("test-list-search");
+        let (mut search, mut other) = (String::new(), "Title".to_string());
+        let mut frame = |input: egui::RawInput, focus: Option<bool>| {
+            let mut seen = false;
+            let mut out = ctx.run_ui(input, |ui| {
+                seen = other_text_focused(ui.ctx(), Some(id));
+                let s = ui.add(egui::TextEdit::singleline(&mut search).id(id));
+                let o = ui.add(egui::TextEdit::singleline(&mut other));
+                match focus {
+                    Some(true) => s.request_focus(),
+                    Some(false) => o.request_focus(),
+                    None => {}
+                }
+            });
+            out.textures_delta.clear();
+            seen
+        };
+        let esc = || press(Key::Escape, Modifiers::NONE);
+        frame(egui::RawInput::default(), Some(false));
+        frame(egui::RawInput::default(), None);
+        assert!(frame(esc(), None), "Esc in the other field");
+        assert!(!frame(esc(), None), "Esc again, with nothing focused");
+        frame(egui::RawInput::default(), Some(true));
+        frame(egui::RawInput::default(), None);
+        assert!(!frame(esc(), None), "Esc in the search box");
     }
 
     #[test]
