@@ -50,6 +50,10 @@ settings are untouched.
   deletes the selected item and ⇧⏎ pastes it and then deletes it. Before, a plain Enter took
   these keys first, so nothing was ever deleted. Settings → Shortcuts now describes ⌥⏎
   correctly too. (#183)
+- **Esc in a text field only ends the editing.** Pressing Esc while naming a picture or typing
+  in any field other than the search box used to hide the window or close the pop-up. Now it
+  just leaves the field. Esc in the search box, or with nothing focused, works as before.
+  (#186)
 
 ### Changed
 - **For contributors:** the tour hooks (`CLIPCRAFT_OPEN_TOUR`, including `offer:` and
