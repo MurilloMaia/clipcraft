@@ -67,9 +67,10 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `importer.rs` | Clipy import (settings and exported snippets) and backups. |
 | `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
-| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for), the state machine (`Run::apply`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`). A `Step` names its anchors, words, setup and Show me; nothing here draws. Practice mode and the tours themselves come later in the rollout. |
-| `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`). |
-| `tour_catalogue.rs` | The tours themselves: each tour's steps, anchors, waits, setup and Show me, and its words per system and state (docs/specs/tours.md §7). So far the welcome tour, which the welcome sheet's "Show me around" starts. |
+| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
+| `practice.rs` | Practice mode (`Sandbox`): `enter_practice` swaps a memory-only store of samples into `ShelfApp::store`, `real_store()` is what still acts on the world outside the window, `leave_practice` swaps back; `reset_item_state`, the simulated `practice_pick`, the copy mirror (`CopyMark`), the practice store's own expiry, the egui copy guard (`CopyGuard`), the banner and Sample badges, and the `guarded_calls_stay_guarded` source scan. |
+| `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`), the snapshot and put-back of a settings tour (`ToursUi::before`, `put_settings_back`), and `ToursUi::acting`. |
+| `tour_catalogue.rs` | The 24 tours themselves (`TOURS`, one per flow of docs/specs/tours.md §2): each tour's steps, anchors, waits, setup and Show me, its words per system and state (§7), and each settings tour's put-back fields (`put_back_fields`). Most of its tests live here: anchors drawn, steps completed, whole tours leaving real data alone, stable keys. |
 | `tour_offer.rs` | Contextual tour offers (docs/specs/tours.md §3.6): which triggers hold each frame (a screen or section open, a temporary item or picture shown, the pop-up used), the offer card at the bottom right of the content and its answers, "Show me how it works" in "ClipCraft is still running", "What happened?" on the Start fresh banner, and the welcome tour offered once more. A tour is offered by naming its `offer_on` trigger; the rules are pure, in `tours.rs` (`may_offer`, `offer_now`). Answers go to the real store. |
 | `help_ui.rs` | Settings → Help, the tours hub (docs/specs/tours.md §3.7): every tour by group with its state and Start / Resume / Replay, "Offer tours", "Reset tour progress…" and Other help; the status bar's Help dot; the `CLIPCRAFT_TOURS` hook. It reads and writes tour progress in the real store (`real_store()`), so it works in practice mode. |
 
@@ -197,6 +198,25 @@ the other, never nested. The other locks (the pending shortcut and tray ids, the
 shortcut recorder, the X11 connection, the time-zone cache) are leaves like those in 3: one
 may be taken while the store is locked, but nothing else is locked while one is held.
 
+**Practice mode and the two stores.** While a practice tour runs (see "In-app tours"),
+`ShelfApp::store` is a second, memory-only `Arc<Mutex<Store>>`, and the real one waits in
+`ShelfApp::practice` (`Sandbox::real`). The background threads were handed clones of the
+**real** `Arc` at start-up (`monitor::spawn`, `save::Saver::spawn`,
+`update::spawn_scheduler`), so they never see the swap: copies made during a tour are saved
+for real, and the practice store, which has no data folder, is never saved. The UI thread
+reaches the real store through `ShelfApp::real_store()` (the sandbox's, or `store` outside
+practice mode).
+
+Both are at level 1 of the order above, and **a thread never holds both store locks at
+once**: take one, let it go, then take the other (as `Sandbox::watch` does: it reads the
+real store, unlocks, then writes the mirror into the practice store). This isn't only about
+order: outside practice mode `real_store()` **is** `store`, and `std::sync::Mutex` isn't
+reentrant, so `let a = self.store.lock_or_recover(); let b = self.real_store().lock_or_recover();`
+works in practice mode and deadlocks everywhere else. A guard taken inside a struct literal or
+a `match` scrutinee lives to the end of it, so take such values into locals first (see
+`tour_ui::copy_ctx`). The tours add no other lock: `ToursUi` holds none, and `Sandbox` only
+the real store's `Arc`.
+
 ### Saving
 
 A save has three steps (`save.rs`):
@@ -231,7 +251,7 @@ survives a panic while writing and while recording a result.
 
 ## State and screens
 
-`ShelfApp` (`app.rs`) owns the store and one plain struct per screen or concern: 20 fields,
+`ShelfApp` (`app.rs`) owns the store and one plain struct per screen or concern: 22 fields,
 where it had 78 before #125. Each struct is defined in the module that draws it, has `Default`
 for its starting values (but `CheckRun`, which `ShelfApp::new` fills from the hooks), and keeps
 only what that screen remembers between frames; the data itself stays in the `Store`.
@@ -254,6 +274,8 @@ only what that screen remembers between frames; the data itself stays in the `St
 | `recorder` | `RecorderState` (`shortcuts.rs`) | Which shortcut box is recording, what it caught. |
 | `window` | `WindowState` (`window.rs`) | The tray icon, quitting, the minimum size and theme last sent. |
 | `shot` | `CheckRun` (`screenshot.rs`) | A `--screenshot` run's frame count and the hooks it keeps applying. |
+| `tours` | `ToursUi` (`tour_ui.rs`) | The tour being taken (`Run`), the events reported since the last frame, the card's focus and placement, a settings tour's snapshot (`before`), `acting`, and the contextual offers (`Offers`, `tour_offer.rs`), which outlive a run. |
+| `practice` | `Option<Sandbox>` (`practice.rs`) | While a practice tour runs: the real store, the sample ids, the mirrored copies, the copy mark and the practice store's expiry clock. `None` otherwise. |
 
 The pattern is plain egui with Rust's field borrows, no framework:
 
@@ -435,9 +457,200 @@ A named secret is split in two:
   dropped.
 
 `Vault::Memory` keeps values in memory instead. `--screenshot` runs and tests use it, so they
-never read or write the real Keychain. Copying a secret (`ShelfApp::use_secret`) never adds it
+never read or write the real Keychain. Practice mode does too: its store gets a memory vault
+of its own with the sample secrets (`tour_store`, which asserts it while renumbering ids), so
+a tour that saves, shows, changes or deletes a secret never reaches the system vault, and a
+saved secret copied during a tour isn't mirrored into the practice list (its value lives only
+in the real vault). Copying a secret (`ShelfApp::use_secret`) never adds it
 to the history, and, when "clear the clipboard" is on, schedules a wipe
 (`Store::clipboard_wipes`) that the watcher carries out after the temporary time.
+
+## In-app tours
+
+Every user flow has a short tour that points at the real widget, waits for the person to do
+the action, and notices when they have. The design is
+[docs/specs/tours.md](docs/specs/tours.md); this is how the code is put together. Six modules
+take part:
+
+```
+ tours.rs            pure: types, Run::apply (Input → Effect), offer rules, progress in settings.json
+   ▲
+ tour_catalogue.rs   the 24 tours: steps, anchors, waits, setup / Show me, words, put-back fields
+   ▲
+ tour_ui.rs          ToursUi on ShelfApp: tour_logic (before the screens), tour_overlay (last),
+   │                 the anchor registry, placement, the card; starts runs (start_tour)
+   ├── practice.rs   practice mode: the store swap, real_store(), the guards
+   ├── tour_offer.rs offer cards and the two in-app offers
+   └── help_ui.rs    Settings → Help (the hub) and the status bar's Help dot
+```
+
+**The state machine (`tours.rs`).** A `Run` is the tour being taken: the step and its `Phase`
+(`Waiting`, `Done` by the person, `Shown` by Show me). `Run::apply(tour, input)` is the only
+way it changes, and it has no clock, so nothing moves on by itself. An `Input` is an app
+event (`TourEvent`), a polled `Condition` that holds this frame, or one of the card's buttons
+(Next, Back, Show me, Skip this step, Skip the tour, Leave, Don't show tours again). It
+returns an `Effect` for the app to carry out: run a step's setup or Show me, or end the run
+(`Finished` with an `Outcome`, or `Left` at a step for Resume). A `Step` is data: its `kind`
+(Look, Do, RealWorld), its `wait`, its `anchor`s, and plain `fn` pointers for its words
+(`copy`, given a `Ctx` with the person's keys, system and state), its `setup`, its `show_me`
+and its `when`. Setups are idempotent: they set the state a step needs (a screen, a
+selection, an open dialog) rather than replaying earlier steps, so any step can be shown on
+its own. Progress is `Settings.tours` (`ToursState`), read leniently record by record, and
+always written to the **real** store.
+
+**Detecting actions.** The app's own action functions report what happened with
+`self.tours.observe(TourEvent::…)` wherever the action is done (a key, a button, a menu), so a
+step completes however the person did it. `observe` does nothing when no tour runs. Practice
+mode adds its own events (`CopySeen` for a real copy), which `tour_logic` drains each frame.
+
+**Anchors and the overlay (`tour_ui.rs`).** A widget that a step may point at registers
+itself: `ui.button(…).tour_anchor(Anchor::HistoryPin)`, or `register_rect` for a hand-drawn
+area. The registry is per frame, in egui's temp data, and costs one read when no tour runs.
+`tour_logic` runs before the screens draw (it takes F6, Tab and Esc for the card first, feeds
+the frame's events to the run and polls a `Wait::Poll` condition); `tour_overlay` draws last:
+the dim on `Order::Middle` (above the panels, below menus and dialogs), the ring, and the card
+on `Order::Tooltip`, so its buttons work over a modal. Placement is a pure function
+(`place`), tested on its own. A step whose anchor isn't drawn for two frames is reported on
+stderr and its card waits. `ToursUi` is on `ShelfApp` as `tours`.
+
+**Practice mode (`practice.rs`).** The tours that act on items (`SandboxKind::Practice`:
+welcome, popup, history, search, pins, temporary, secrets, snippets, delete, detail, pictures)
+run on a practice store. `start_tour` calls `enter_practice`, which builds `tour_store()` from
+the real store (sample items, folders and secrets marked as samples, a clone of the real
+settings with the four that act outside or delete by age forced off, a memory vault, no data
+folder, every id renumbered above `PRACTICE_BASE` plus the real store's largest) and swaps it
+into `ShelfApp::store`. From then on every screen draws and every action writes the practice
+store, because they all go through `self.store`. `reset_item_state` runs on both swaps, so no
+Undo, selection, search, open dialog or cached picture crosses from one store to the other.
+Each frame `practice_logic` mirrors the real Pause and "Ignore next copy", notices real copies
+(`CopyMark`), mirrors saved ones into the practice list, and expires practice items itself
+without ever wiping the clipboard. `leave_practice` runs on every way out (Done, Skip, Leave,
+the tray, an unrelated global shortcut, quitting: `before_quit` leaves practice mode first)
+and drops the practice store.
+
+The guards make "nothing reaches the outside" hold even if a screen forgets:
+
+- `pick` hands off to `practice_pick`, which flashes the row and says "Practice: nothing was
+  pasted", and writes nothing;
+- `set_clipboard_text`, `set_clipboard_image`, the paste key press (`after_use`) and Clear
+  history's clipboard wipe each return early in practice mode;
+- `CopyGuard`, an egui plugin, drops egui's own clipboard output (⌘C on a selectable label)
+  in practice mode, since eframe would write it to the system clipboard and the watcher would
+  save it;
+- the snippets Import and Export, Export history, the Clipy import, Restore factory settings,
+  Start fresh and "Start when I log in" refuse in their handlers, and their buttons are drawn
+  disabled with the tooltip "Not available while you practise" (`practice::guard`);
+- Settings is read-only (every section but Help), which also covers About's buttons and every
+  setting with an effect outside the store;
+- a global shortcut other than the one a step waits for, and any tray action, leave the tour
+  first and then act on the real store (`handle_global_hotkeys`, `handle_tray`); shortcuts
+  are always registered from `real_store()`.
+
+**Real tours and put-back.** The other 13 tours (`SandboxKind::Real`) run on the person's own
+app and never enter practice mode. Their Do steps are settings the person changes with the
+normal controls, or harmless real actions (closing the window, holding ⌘). `import-export`,
+`reset` and `start-fresh` are Look only, and `updates` and `health` only point at their
+buttons. `ToursUi::acting` is on while a step's setup or Show me runs, and the snippets
+import and export, Restore factory settings, Start fresh and the update check refuse then
+(`import_snippets`, `export_snippets`, `factory_reset`, `ask_set_history_aside`,
+`check_for_updates`), so a tour's own code can never press them. The settings tours (`appearance`, `shortcuts`, `popup-options`,
+`types`, `order`, `menu`: those with `tour_catalogue::put_back_fields`) snapshot the real
+settings as they start (`ToursUi::before`). Their last step lists what changed among the
+tour's own fields (`tours::changed_lines`) with "Put back what I had", which restores only
+those fields (`tours::put_back`, then the language and shortcuts are applied again). It never
+restores the whole struct, so a setting changed elsewhere meanwhile stays. Leaving the tour
+any other way drops the snapshot and keeps the changes, as Settings would. `start-fresh` is
+only there while the history can't be read (`tour_shown_now`).
+
+**Offers and the hub.** `tour_offer.rs` checks each frame which triggers hold (a tour names
+one in `offer_on`: a screen or section open, the first temporary item or picture, the first
+pop-up, the first close, an unreadable history) and whether the app is quiet enough (no tour,
+dialog, menu, pop-up or error toast; focus), then asks the pure rules (`ToursState::may_offer`,
+`offer_now`: offers on, at most one card per run, never after two ignored, never for a tour
+at or below `start_rev`, and for tours up to `PRE_TOURS_REV` new installs only). The first
+close and an unreadable history aren't cards: they add "Show me how it works" to "ClipCraft
+is still running" and "What happened?" to the Start fresh banner. `help_ui.rs` is Settings →
+Help: every tour by group with its state badge and Start / Resume / Replay, the offers switch
+and Reset tour progress. Both write the real store through `real_store()`, so Help works
+while practising.
+
+### The guard scan, and adding a guarded call
+
+`practice::tests::guarded_calls_stay_guarded` splits the app's non-test code into functions
+and looks for every call that reaches outside the window (the `OUTSIDE` list: clipboard
+writes and clears, egui's copy output, the paste key, file dialogs and file writes, the
+browser, the keyring, the login item, `factory_reset`). Each such call must be in a function
+on one of two lists:
+
+- `GUARDED` (file, function, number of such calls): the function checks `practising()`
+  itself, before every one of those calls;
+- `ALLOWED` (file, function, number, reason): the function may make them without a check,
+  for the reason given (it is reached only through a guarded function, it acts only on a
+  store's own data folder, which a practice store doesn't have, and so on).
+
+A call anywhere else fails the test, and so does a count that no longer matches, so a new
+call is always looked at. To add one:
+
+1. Put a `practising()` check before it (usually `if self.practising() { return …; }` at the
+   top, plus `practice::guard` on the button so it is disabled with the tooltip), or make sure
+   it is reachable only from a function that has one.
+2. Run `cargo test guarded_calls_stay_guarded`. The failure names the file, function and call.
+3. Raise that function's count in `GUARDED`, or add it to `ALLOWED` with a reason a reviewer
+   can check. Never add a reason that isn't true just to pass.
+4. If the call is a new kind of outside effect, add its pattern to `OUTSIDE`, and add a
+   data-safety test that does the action in practice mode and checks the real files, store
+   and clipboard counter didn't change.
+
+If the call is one a tour's own setup or Show me could make on the real app (a Real tour),
+also refuse it while `self.tours.acting` is on, and extend
+`a_tours_own_code_cannot_reset_set_aside_import_export_or_check`.
+
+### Adding a tour
+
+1. **The id.** Add a `TourId` variant with a new kebab-case key (`TourId::key`,
+   `from_key`, `ALL` in rank order). A key is never reused: a removed tour's key goes on
+   `tours::RETIRED`.
+2. **The catalogue entry.** In `tour_catalogue.rs`, a `static` `Tour` with its title, `rev`,
+   `sandbox` (Practice if it acts on items, Real otherwise), `offer_on` and steps (written over
+   `Step::BLANK`), and add it to `TOURS`. Give it a hub group (`help_ui::Group::of`) and an
+   icon. Every visible word goes through `t` / `tf` inside the step's `copy` fn, with
+   per-system and per-state variants there. A step key is stored for Resume, so it never
+   changes once shipped either.
+3. **Anchors and events.** Add any new `Anchor` variant, and register it on the widget with
+   `.tour_anchor(Anchor::…)` (or `register_rect`). For each Do step, emit its event from the
+   action function with `self.tours.observe(TourEvent::…)`, on every path that does the
+   action.
+4. **A settings tour** adds its fields to `put_back_fields` (each a `SettingField` that
+   restores only its own stored fields; never one that deletes data, such as the history
+   limit), and a case to `putback_hook` for the check picture.
+5. **Revisions** (spec §8.3). Set the tour's `rev` to the revision of the release that ships
+   it. If that release hasn't bumped it yet, raise `tours::CATALOGUE_REV` by one and use the
+   new value; every tour added or rewritten in the same release shares it. A plain wording
+   fix doesn't bump anything. Rewriting a tour gets the new `rev` too (people who finished it
+   see Updated, and are never offered it again). Leave `PRE_TOURS_REV` (2) alone: it marks the
+   tours that existed for people who used ClipCraft before tours, so a tour above it is
+   offered to everyone and announced with the Help dot. `tour_keys_are_stable` checks that
+   the highest `rev` equals `CATALOGUE_REV`, and the batch revision tests
+   (`batch_b_is_new_for_0_6_5_…`, `batch_c_is_new_for_0_6_5_…`) pin today's value, so a bump
+   updates them on purpose. Today `CATALOGUE_REV` is 2: the welcome tour shipped alone at 1
+   in 0.6.5, and every other tour is 2, for the next release.
+6. **Portuguese.** Add every new string to `i18n_pt.rs`; `i18n_check` fails on one without
+   an entry, or an entry left unused.
+7. **Tests**, in `tour_catalogue.rs` next to the others:
+   - add its keys to `tour_keys_are_stable` and its key to `every_flow_has_a_tour` (and the
+     flow to spec §2);
+   - an `every_<tour>_step_anchor_is_drawn` test (`every_step_anchor_is_drawn(&TOUR)`: every
+     step at 1100 × 680 and 760 × 480, the pop-up with and without its preview, both
+     languages, both interface sizes); `every_tour_has_an_anchor_test` fails until it exists;
+   - each Do step done by its own key or click and by Show me (the `every_batch_*_step_can_be_completed`
+     tests and their `do_*_step` helpers), and its steps ignoring other actions;
+   - for a practice tour, `the_whole_<tour>_tour_leaves_real_data_and_the_clipboard_alone`;
+     for a Real tour, add it to the batch C checks, and for a settings tour a put-back test;
+   - `every_anchor_a_tour_uses_is_registered`, `every_wait_has_an_emitter` and
+     `every_tour_has_a_group` then check the wiring on their own.
+8. **Docs.** List the tour and its step keys under `CLIPCRAFT_OPEN_TOUR` in
+   [docs/testing.md](docs/testing.md), and render each step in both languages for the pull
+   request.
 
 ## The update check
 
@@ -505,6 +718,16 @@ not tests.)
   `src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
   (`hooks::OPTIONS`, only `CLIPCRAFT_DATA_DIR`). It also fails on any variable not listed in
   docs/testing.md.
+- **Tours.** The state machine, placement and offer rules are pure and tested directly
+  (`tours.rs`, `tour_ui.rs`). Headless `ShelfApp` tests start each tour at each step and check
+  its anchor is drawn and the card stays off it, at two window sizes, both languages and two
+  interface sizes; do each step by its own key or click and by Show me; and run each whole
+  practice tour, once doing every step and once with Show me, against a real temporary data
+  folder, checking afterwards that the files are the same byte for byte, the real store in
+  memory is unchanged, the system vault was never reached and the clipboard counter
+  (`ClipboardState::writes`) is 0. Source scans keep every practice-mode guard in place
+  (`guarded_calls_stay_guarded`), every anchor registered, every wait emitted and every key
+  stable. See "In-app tours" and [docs/testing.md](docs/testing.md#tours-and-practice-mode).
 - **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs rustfmt, clippy with
   `-D warnings`, build and tests on macOS, Windows and Linux, `cargo deny`, and an MSRV
   check. A real-X11 test runs under Xvfb. The packaging workflow starts each installer once
@@ -522,5 +745,7 @@ not tests.)
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |
+| Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the Portuguese. |
+| Add something that reaches outside the window (clipboard, files, browser, keychain) | "The guard scan, and adding a guarded call" under "In-app tours". |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
 | Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |

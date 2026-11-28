@@ -10,6 +10,54 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+This release finishes the in-app tours: every part of ClipCraft now has a short tour in
+Settings → Help. Nothing needs to be set up again, and your history, snippets, secrets and
+settings are untouched.
+
+### Added
+- **A tour for everything.** Settings → Help (F1, or ⌘? on macOS) now lists 24 tours,
+  grouped as Start here, Everyday, Keep things safe, Make it yours, and Moving and
+  maintenance. Each one points at the real button, waits for you to try it, and can be
+  skipped, left and resumed later. (#180, #181, #185)
+  - **Practice tours** for the pop-up, using an item, search and filters, pins, temporary
+    items, secrets, snippets, deleting and Undo, the detail panel and pictures. Like the
+    welcome tour, they run in practice mode with sample items: nothing you do there changes
+    your history, snippets or secrets, writes to the clipboard or touches your system's
+    keychain. Anything you really copy meanwhile is saved as usual. (#180, #181)
+  - **Tours of your own app** for privacy controls, appearance, shortcuts, closing to the
+    menu bar or tray, import and export, the pop-up's options, updates, "Is everything
+    working?", restoring factory settings, starting fresh with an unreadable history, what
+    gets saved, the order of the history, and the menu-bar menu. They never export, import,
+    reset or check for updates for you: they only show you where. (#185)
+  - **Put back what I had.** The Appearance, Shortcuts, Pop-up, Types, Order and Menu bar
+    tours let you change real settings. If you did, their last step lists what changed and
+    offers to put back only those settings. Leaving the tour early keeps your changes. (#185)
+- **Tours offered when you need them.** The first time you open Secrets, Snippets or
+  Appearance, see your first temporary item or picture, or use the pop-up, a small card may
+  offer that tour. You get at most one card per run of ClipCraft, and a tour you pass by
+  twice isn't offered again. "ClipCraft is still running" gets **Show me how it works**,
+  and the banner for an unreadable history gets **What happened?**. A welcome tour left
+  unfinished is offered once more. New and Updated badges in Help, and a dot on the Help
+  button, show what you haven't seen yet. To stop the offers, click **Don't offer tours** on
+  the card or turn off "Offer tours when I open something new" in Settings → Help. (#179)
+
+### Fixed
+- **Enter in a picture's Name field no longer uses the picture.** Pressing Enter after typing
+  a name used to copy (and maybe paste) the picture. Now it just finishes the name. History's
+  other list keys (⌘1–9, ↑ ↓, ⌘P) also leave any text field other than the search box alone,
+  in History, the pop-up, Snippets and Secrets. (#182)
+- **⌥⏎ and ⇧⏎ work in History.** With their options on in Settings → Advanced, ⌥⏎ (Alt+Enter)
+  deletes the selected item and ⇧⏎ pastes it and then deletes it. Before, a plain Enter took
+  these keys first, so nothing was ever deleted. Settings → Shortcuts now describes ⌥⏎
+  correctly too. (#183)
+
+### Changed
+- **For contributors:** the tour hooks (`CLIPCRAFT_OPEN_TOUR`, including `offer:` and
+  `putback:`, `CLIPCRAFT_TOUR_PHASE`, `CLIPCRAFT_TOURS` and `CLIPCRAFT_PRACTICE`) render any
+  step of any tour, and ARCHITECTURE.md explains how tours, practice mode and its guards fit
+  together and how to add a tour. Tests check every step's anchor, every step's action, and
+  that no tour touches your data. (#162)
+
 ## [0.6.5] - 2026-11-27
 
 This release adds a guided tour and a Help page. Nothing needs to be set up again, and your
