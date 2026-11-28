@@ -10,8 +10,10 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
-This release finishes the in-app tours: every part of ClipCraft now has a short tour in
-Settings → Help. Nothing needs to be set up again, and your history, snippets, secrets and
+## [0.7.0] - 2026-11-27
+
+This release completes the in-app tours: Settings → Help now has 24 tours, one for every flow
+in ClipCraft. Nothing needs to be set up again, and your history, snippets, secrets and
 settings are untouched.
 
 ### Added
@@ -45,7 +47,7 @@ settings are untouched.
 - **Enter in a picture's Name field no longer uses the picture.** Pressing Enter after typing
   a name used to copy (and maybe paste) the picture. Now it just finishes the name. History's
   other list keys (⌘1–9, ↑ ↓, ⌘P) also leave any text field other than the search box alone,
-  in History, the pop-up, Snippets and Secrets. (#182)
+  in History, the pop-up, Snippets and Secrets. (#183)
 - **⌥⏎ and ⇧⏎ work in History.** With their options on in Settings → Advanced, ⌥⏎ (Alt+Enter)
   deletes the selected item and ⇧⏎ pastes it and then deletes it. Before, a plain Enter took
   these keys first, so nothing was ever deleted. Settings → Shortcuts now describes ⌥⏎
@@ -59,14 +61,14 @@ settings are untouched.
   card's "Try it" line move to the next line instead of running past the card's edge
   (Portuguese). A card no longer covers an error or Undo message. Settings steps whose
   button is lower on the page wait for it to scroll into view. And F1 (⌘? on macOS) now opens
-  Help from the pop-up too, in the full window. (#163)
+  Help from the pop-up too, in the full window. (#188)
 
 ### Changed
 - **For contributors:** the tour hooks (`CLIPCRAFT_OPEN_TOUR`, including `offer:` and
   `putback:`, `CLIPCRAFT_TOUR_PHASE`, `CLIPCRAFT_TOURS` and `CLIPCRAFT_PRACTICE`) render any
   step of any tour, and ARCHITECTURE.md explains how tours, practice mode and its guards fit
   together and how to add a tour. Tests check every step's anchor, every step's action, and
-  that no tour touches your data. (#162)
+  that no tour touches your data. (#187)
 
 ## [0.6.5] - 2026-11-27
 
