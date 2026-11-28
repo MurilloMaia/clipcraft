@@ -1414,6 +1414,300 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// One frame as eframe runs it: `logic` (here, the global shortcut press it handles) then
+    /// `ui`, in the same pass. Returns what egui asked to write to the clipboard.
+    fn frame_with_hotkey(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        press: Option<HotTarget>,
+        events: Vec<egui::Event>,
+    ) -> (u32, Vec<String>) {
+        frame_in(ctx, app, press, events, None)
+    }
+
+    /// [`frame_with_hotkey`], with the window where the system says it is (`window`: its outer
+    /// rect, the inner one the same size).
+    fn frame_in(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        press: Option<HotTarget>,
+        events: Vec<egui::Event>,
+        window: Option<egui::Rect>,
+    ) -> (u32, Vec<String>) {
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1100.0, 680.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        if let Some(r) = window {
+            let info = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            info.outer_rect = Some(r);
+            info.inner_rect = Some(r);
+        }
+        let mut out = ctx.run_ui(input, |ui| {
+            if let Some(t) = press {
+                app.on_global_hotkey(ui.ctx(), Some(t));
+            }
+            app.practice_logic();
+            eframe::App::ui(app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        egui_clipboard_writes(&out)
+    }
+
+    /// Hand test 3 (0.7.0): during a practice tour (Welcome, from the hub), one of the person's
+    /// own folder shortcuts leaves the tour and opens that **real** folder, the way "Shortcut
+    /// opens" says: the pop-up on that folder, or the Snippets screen on it.
+    #[test]
+    fn a_folder_shortcut_leaves_the_tour_for_the_real_folder() {
+        for mode in [
+            crate::store::OpenMode::Popup,
+            crate::store::OpenMode::Window,
+        ] {
+            let ctx = egui::Context::default();
+            let (dir, mut real) = real_store("practice-folder-hotkey");
+            real.settings.open_mode = mode;
+            let folder = real.folders[0].id;
+            let real_snippets: Vec<u64> = real.folders[0].snippets.iter().map(|s| s.id).collect();
+            assert!(!real_snippets.is_empty());
+            let mut app = app_on(&ctx, real);
+            let real = Arc::clone(&app.store);
+            app.start_tour(&ctx, &crate::tour_catalogue::WELCOME, None);
+            for _ in 0..3 {
+                frame_with_hotkey(&ctx, &mut app, None, Vec::new());
+            }
+            assert!(app.practising() && app.tours.run.is_some());
+            frame_with_hotkey(&ctx, &mut app, Some(HotTarget::Folder(folder)), Vec::new());
+            for _ in 0..3 {
+                frame_with_hotkey(&ctx, &mut app, None, Vec::new());
+            }
+            assert!(!app.practising(), "{mode:?}: practice mode is over");
+            assert!(Arc::ptr_eq(&app.store, &real), "{mode:?}: the real store");
+            assert!(app.tours.run.is_none(), "{mode:?}: the tour is over");
+            assert!(
+                matches!(
+                    real.lock_or_recover()
+                        .settings
+                        .tours
+                        .progress(TourId::Welcome),
+                    crate::tours::Progress::InProgress { .. }
+                ),
+                "{mode:?}: and can be resumed"
+            );
+            match mode {
+                crate::store::OpenMode::Popup => {
+                    let p = app.popup.open.as_ref().expect("the pop-up is open");
+                    assert_eq!(p.tab, crate::popup::PopupTab::Snippets);
+                    assert_eq!(p.folder, Some(folder), "on that folder");
+                }
+                crate::store::OpenMode::Window => {
+                    assert!(app.popup.open.is_none());
+                    assert_eq!(app.tab, Tab::Snippets);
+                    assert_eq!(app.snippets.sel_folder, Some(folder), "on that folder");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Every text egui asked to copy, seen before the copy guard (added first).
+    #[derive(Default)]
+    struct AskedCopies(Vec<String>);
+
+    impl egui::Plugin for AskedCopies {
+        fn debug_name(&self) -> &'static str {
+            "asked-copies"
+        }
+
+        fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+            for c in &output.platform_output.commands {
+                if let egui::OutputCommand::CopyText(t) = c {
+                    self.0.push(t.clone());
+                }
+            }
+        }
+    }
+
+    /// Hand test 3, from the pop-up: a folder shortcut pressed while a practice tour shows the
+    /// pop-up (the welcome tour's "Pick one", the pop-up tour) swaps it for the real folder's
+    /// without taking the window out of pop-up form and back in the same frame. Before the fix
+    /// the pop-up's own place and size were remembered as the full window's, so the window came
+    /// back the pop-up's size, where the pop-up was, and the pop-up's place was written to the
+    /// practice store, which is dropped.
+    #[test]
+    fn a_folder_shortcut_from_the_practice_popup_keeps_the_full_window() {
+        let ctx = egui::Context::default();
+        let (dir, mut real) = real_store("practice-folder-hotkey-popup");
+        real.settings.open_mode = crate::store::OpenMode::Popup;
+        let folder = real.folders[0].id;
+        let mut app = app_on(&ctx, real);
+        let real = Arc::clone(&app.store);
+        let full = egui::Rect::from_min_size(pos2(100.0, 80.0), vec2(1100.0, 680.0));
+        let small = egui::Rect::from_min_size(pos2(640.0, 300.0), vec2(420.0, 520.0));
+        app.start_tour(&ctx, &crate::tour_catalogue::WELCOME, None);
+        frame_in(&ctx, &mut app, None, Vec::new(), Some(full));
+        // The practice pop-up opens from the full window (a step's setup, or the shortcut).
+        frame_in(
+            &ctx,
+            &mut app,
+            Some(HotTarget::Action(HotAction::History)),
+            Vec::new(),
+            Some(full),
+        );
+        assert!(app.practising() && app.popup.open.is_some());
+        assert_eq!(app.popup.saved_geom, Some(full));
+        for _ in 0..2 {
+            frame_in(&ctx, &mut app, None, Vec::new(), Some(small));
+        }
+        frame_in(
+            &ctx,
+            &mut app,
+            Some(HotTarget::Folder(folder)),
+            Vec::new(),
+            Some(small),
+        );
+        frame_in(&ctx, &mut app, None, Vec::new(), Some(small));
+        assert!(
+            !app.practising() && app.tours.run.is_none(),
+            "the tour is over"
+        );
+        let p = app.popup.open.as_ref().expect("the pop-up is open");
+        assert_eq!(p.folder, Some(folder), "on the real folder");
+        assert_eq!(
+            app.popup.saved_geom,
+            Some(full),
+            "the full window's place and size are still the full window's"
+        );
+        // The pop-up goes: the full window comes back as it was.
+        app.restore_full_layout(&ctx);
+        assert_eq!(
+            real.lock_or_recover().settings.popup_last_pos,
+            Some((small.min.x, small.min.y)),
+            "the pop-up's place is the real store's"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The rect of the right-most AccessKit node named exactly `name` (the detail panel's copy
+    /// of a row's text sits right of the list).
+    fn rightmost_node(ctx: &egui::Context, app: &mut ShelfApp, name: &str) -> Option<egui::Rect> {
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1100.0, 680.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.textures_delta.clear();
+        let u = out.platform_output.accesskit_update.take()?;
+        u.nodes
+            .into_iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Label && n.value() == Some(name))
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                Some(egui::Rect::from_min_max(
+                    pos2(b.x0 as f32, b.y0 as f32),
+                    pos2(b.x1 as f32, b.y1 as f32),
+                ))
+            })
+            .max_by(|a, b| a.min.x.total_cmp(&b.min.x))
+    }
+
+    /// Hand test 4 (0.7.0): during a practice tour, sample text selected in the detail panel
+    /// and copied with ⌘C never reaches the system clipboard, the whole app frame as eframe
+    /// runs it. Outside practice mode the same drag and ⌘C copy it (so the test drags the
+    /// right place).
+    #[test]
+    fn copying_selected_sample_text_never_reaches_the_clipboard() {
+        let pin = crate::tour_catalogue::WELCOME
+            .steps
+            .iter()
+            .position(|s| s.key == "pin")
+            .unwrap();
+        for practising in [true, false] {
+            let ctx = crate::theme::a11y_check::context();
+            // Before the guard: it sees what egui copied before the guard drops it.
+            ctx.add_plugin(AskedCopies::default());
+            let mut app = test_app(&ctx);
+            app.open_tour_at(&ctx, &crate::tour_catalogue::WELCOME, pin, None);
+            if !practising {
+                app.leave_tour(&ctx);
+                let id = app
+                    .store
+                    .lock_or_recover()
+                    .clips
+                    .iter()
+                    .find(|c| c.text().is_some() && c.sensitive.is_none())
+                    .map(|c| c.id);
+                app.history.selected = id;
+            }
+            assert_eq!(app.practising(), practising);
+            let id = app.history.selected.expect("an item is selected");
+            let text = app
+                .store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.text().map(str::to_string))
+                .unwrap();
+            for _ in 0..3 {
+                frame_with_hotkey(&ctx, &mut app, None, Vec::new());
+            }
+            let r = (0..3)
+                .find_map(|_| rightmost_node(&ctx, &mut app, &text))
+                .expect("the detail panel shows the text");
+            // Along its last line, right of the tour card (which sits left of the Pin button).
+            let y = r.max.y - 6.0;
+            let from = pos2(r.max.x - 120.0, y);
+            let to = pos2(r.max.x - 2.0, y);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let mut writes = 0;
+            let mut copied = Vec::new();
+            for events in [
+                vec![egui::Event::PointerMoved(from)],
+                vec![button(from, true)],
+                vec![egui::Event::PointerMoved(to)],
+                vec![button(to, false)],
+                vec![egui::Event::Copy],
+                Vec::new(),
+            ] {
+                let (w, c) = frame_with_hotkey(&ctx, &mut app, None, events);
+                writes += w;
+                copied.extend(c);
+            }
+            let asked = ctx.with_plugin(|a: &mut AskedCopies| a.0.clone()).unwrap();
+            assert!(
+                asked
+                    .iter()
+                    .any(|c| text.contains(c.as_str()) && c.len() > 5),
+                "egui copied the selection: {asked:?}"
+            );
+            if practising {
+                assert_eq!(writes, 0, "practice mode: no clipboard write");
+                assert_eq!(app.clipboard.writes, 0);
+            } else {
+                assert!(
+                    copied
+                        .iter()
+                        .any(|c| text.contains(c.as_str()) && c.len() > 5),
+                    "outside practice mode the drag and ⌘C copy it: {copied:?}"
+                );
+            }
+        }
+    }
+
     /// Sample rows say so, to the eye and to a screen reader, and the status bar and banner
     /// say practice mode is on.
     #[test]
@@ -1818,7 +2112,8 @@ mod tests {
         // Read-only in practice mode.
         ("settings_ui.rs", "settings_tab", 0),
         ("app_picker.rs", "app_picker_ui", 0),
-        ("hotkeys.rs", "handle_global_hotkeys", 0),
+        // Each press, resolved by `handle_global_hotkeys`.
+        ("hotkeys.rs", "on_global_hotkey", 0),
         ("window.rs", "handle_tray", 0),
     ];
 
