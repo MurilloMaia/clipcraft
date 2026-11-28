@@ -43,6 +43,7 @@ Words used here:
 9. [Testing](#9-testing)
 10. [Rollout: proposed issues](#10-rollout-proposed-issues)
 11. [Decisions](#11-decisions)
+12. [As built: where the app differs from this spec](#12-as-built-where-the-app-differs-from-this-spec)
 
 ---
 
@@ -2365,3 +2366,67 @@ spec follows it.
     existed (the owner's own install) get no offers for existing tours (`start_rev =
     CATALOGUE_REV`). **Decided (owner, 2026-11-27): yes, as specified. They find everything in
     the hub, with the Help dot shown once.**
+
+## 12. As built: where the app differs from this spec
+
+This section was written at T11 (#163), the audit of every step after T1 to T10 had merged.
+Where it and sections 1 to 11 disagree, this section says what the app does.
+
+**How the audit was done**
+
+- **In the tests** (`every_<tour>_step_anchor_is_drawn`, one per tour, §9.4): every step of the
+  24 tours, in English and Portuguese, at 1100 × 680 and 760 × 480, and in the pop-up with and
+  without its preview (720 × 480, 380 × 480). Interface size 1.0 in all three phases
+  (waiting, done, after Show me), 1.3 waiting. Each case checks that the card is inside the
+  window and no wider than it was placed (so no text or button runs past its edge), that it
+  covers neither its anchor (except docked and compact) nor a toast, that the anchor is in
+  the window, that the ring with its stroke is whole, and that no "none of its anchors on
+  screen" warning was printed. About 1,400 cases.
+- **Contrast** is the two §6.4 tests in `theme::contrast_tests` over all 36 palettes (the
+  dim keeps text at AA, the ring stands out at 3:1 dimmed and not); the card's own text and
+  buttons are token pairs that `token_pairs_reach_aa_in_every_theme_and_accent` checks on
+  `raised`. They needed no change.
+- **By eye**, with the hooks: every step once in Dark, English, 1100 × 680; every step in
+  Portuguese at 760 × 480; the pop-up's steps at 380 × 480 in both languages; six steps in
+  each of the six themes (Light and Dark also with the Rose accent); and four steps beside an
+  error toast at both sizes.
+
+**What changed**
+
+- **The ring stays inside the window.** Around an anchor at the window's edge (the status
+  bar's Help, keyboard and shortcut buttons) the ring runs along the edge instead of losing
+  1 to 3 points of its stroke off it.
+- **The card is as wide as it was placed.** Its 1-point border was outside the width the
+  content was laid out in, so every card was 2 points wider than its placement.
+- **A "Try it" line's keycaps go to the next line** when they don't fit after the words, as
+  in Portuguese "… ou pressione ⌥ ⌘ 3". A nested row doesn't wrap by itself, so the keys ran
+  up to 34 points past the card's edge.
+- **A step waits up to half a second for its anchor** (§5.2 said two frames). A Settings row
+  lower on the page scrolls into view, and a list row is drawn only once the list has
+  scrolled to it, which takes longer than two frames. The step's anchors now ask to be
+  scrolled to on its first frame (not its second), and in its first half second the card waits
+  for them, with no dim and no warning. After that the two-frame rule and the centred fallback
+  apply as before, and the warning names only a step whose anchor really is missing.
+- **The card keeps off the toasts.** When it would cover an error toast or "Deleted · Undo"
+  (after Show me of `delete` step 3, for example), it is placed again above the toast. A
+  toast the step points at is its anchor, kept clear as anchors are.
+- **F1 (⌘? on a Mac) works in the pop-up.** §6.1 says "anywhere in the window", and the
+  pop-up is the same window. Help is a screen of the full window, so F1 there turns the
+  pop-up back into the window on Settings → Help, as ⌘, does for Settings. The pop-up's
+  keys list shows it.
+
+**Gaps left**
+
+- After Show me, four steps lose their anchor: `welcome` 3 and `popup` 1 open the pop-up (the
+  status bar's shortcut is in the window behind it), `snippets` 5 opens the pop-up on
+  Snippets, and `temporary` 3's Keep button goes once the item is kept. The card shows
+  centred with the success line and Next (§5.2's fallback), and the warning line names the
+  step. The tests list them (`GONE_ONCE_SHOWN`).
+- The card can cover the practice banner's "Leave tour" (`search` steps 1 and 2 at
+  1100 × 680, `temporary` 4 in Portuguese at 760 × 480). The banner is in the panels, not a
+  toast, and the card's × does the same.
+- In the 380-wide pop-up a docked card is compact and covers the list's first rows; the ring
+  shows the list (§5.3).
+- The pictures were taken on macOS only, so the Windows and Linux words (Ctrl for ⌘, "tray"
+  for "menu bar") were checked by the tests, not by eye. Interface size 1.3 was checked in the
+  tests only.

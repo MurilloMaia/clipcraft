@@ -223,6 +223,9 @@ pub fn hit(ctx: &egui::Context, a: Anchor) -> Option<Hit> {
         .filter(|h| h.visible.is_positive())
 }
 
+/// How long a step's anchors scroll themselves into view after it starts.
+const REVEAL_SECS: f32 = 0.5;
+
 /// Every anchor drawn in the last frame (for tests, between frames).
 #[cfg(test)]
 pub fn hits(ctx: &egui::Context) -> Vec<(Anchor, Hit)> {
@@ -657,6 +660,10 @@ pub(crate) struct ToursUi {
     pub(crate) seen_tab: Option<Tab>,
     /// Where the card went this frame.
     placement: Option<Placement>,
+    /// The ring drawn this frame, its stroke included.
+    ring: Option<Rect>,
+    /// The current step has said on stderr that none of its anchors is on screen.
+    warned_missing: bool,
     /// `theme::tour_dim` for the palette it was worked out for (§5.4: once per palette).
     dim: Option<(th::Pal, Color32)>,
     /// The contextual offers (§3.6, `tour_offer.rs`). They last the whole run of the app, so a
@@ -699,6 +706,18 @@ impl ToursUi {
     #[cfg(test)]
     pub(crate) fn card_placement(&self) -> (Option<Placement>, bool) {
         (self.placement, self.full_h > 0.0)
+    }
+
+    /// The ring drawn in the last frame, its 3-point stroke included.
+    #[cfg(test)]
+    pub(crate) fn ring_drawn(&self) -> Option<Rect> {
+        self.ring
+    }
+
+    /// Has the current step warned that none of its anchors is on screen?
+    #[cfg(test)]
+    pub(crate) fn warned_missing(&self) -> bool {
+        self.warned_missing
     }
 }
 
@@ -994,6 +1013,7 @@ impl ShelfApp {
             Effect::RunSetup(i) => {
                 self.tours.step_at = None;
                 self.tours.missing = 0;
+                self.tours.warned_missing = false;
                 self.tours.more_open = false;
                 self.tours.menu_open = false;
                 self.tours.open_menu = None;
@@ -1132,6 +1152,19 @@ impl ShelfApp {
             return;
         }
         self.tour_keys(ctx);
+        // A step's first frame: its anchors scroll themselves into view as they draw, not a
+        // frame later (the overlay keeps asking for the step's first half second).
+        if self.tours.step_at.is_none()
+            && let Some(run) = &self.tours.run
+            && let Some(s) = tour.steps.get(run.step())
+        {
+            let copy = (s.copy)(&copy_ctx(self));
+            let anchors: Vec<Anchor> = step_anchors(s, &copy)
+                .iter()
+                .map(|a| a.resolve(run.target()))
+                .collect();
+            ctx.data_mut(|d| d.insert_temp(reveal_key(), anchors));
+        }
         if self.screenshot.is_none() {
             let now = ctx.input(|i| i.time);
             if self.tours.can_paste.is_none_or(|(at, _)| now - at >= 1.0) {
@@ -1293,22 +1326,28 @@ impl ShelfApp {
             .iter()
             .map(|a| a.resolve(run.target()))
             .collect();
-        // Newly shown anchors scroll themselves into view, for the step's first frames only.
-        if age < 0.5 {
+        // Newly shown anchors scroll themselves into view, for the step's first frames only
+        // (`tour_logic` asks for it before the screens draw the step's first frame).
+        if age < REVEAL_SECS {
             ctx.data_mut(|d| d.insert_temp(reveal_key(), anchors.clone()));
         } else {
             ctx.data_mut(|d| d.remove::<Vec<Anchor>>(reveal_key()));
         }
         let found = anchors.iter().find_map(|a| hit(ctx, *a).map(|h| (*a, h)));
+        // In the step's first half second an anchor not in view yet is on its way: a Settings
+        // page scrolls it in (`wants_reveal`), the list scrolls to the step's row (which is
+        // drawn only once in view). The card waits for it, without a warning.
+        let scrolling = found.is_none() && age < REVEAL_SECS;
         if let Some(menu) = self.tours.open_menu
             && let Some(h) = hit(ctx, menu)
         {
             egui::Popup::open_id(ctx, h.id.with("popup"));
             self.tours.open_menu = None;
         }
-        if found.is_none() && !anchors.is_empty() {
+        if found.is_none() && !anchors.is_empty() && !scrolling {
             self.tours.missing = self.tours.missing.saturating_add(1);
             if self.tours.missing == 2 {
+                self.tours.warned_missing = true;
                 eprintln!(
                     "tour {}: step {} has none of its anchors on screen ({anchors:?})",
                     tour.key(),
@@ -1318,8 +1357,10 @@ impl ShelfApp {
         } else {
             self.tours.missing = 0;
         }
-        // Waiting for an anchor that may come next frame: nothing yet (two frames, §5.2).
-        let waiting_for_anchor = found.is_none() && !anchors.is_empty() && self.tours.missing < 2;
+        // Waiting for an anchor that may come next frame: nothing yet (two frames, §5.2), or
+        // while it scrolls into view.
+        let waiting_for_anchor =
+            found.is_none() && !anchors.is_empty() && (self.tours.missing < 2 || scrolling);
 
         // A dialog the step doesn't point into hides the card until it closes (§4.6).
         let in_overlay = found.is_some_and(|(_, h)| h.layer.order > Order::Middle);
@@ -1356,7 +1397,10 @@ impl ShelfApp {
             painter.add(dim_mesh(screen, hole.map(|r| (r, radius)), dim));
         }
         if let (Some((_, h)), Some(r)) = (found, ring) {
-            let stroke = egui::Stroke::new(3.0, th::alpha(pal.accent_fill, alpha_u8(ring_alpha)));
+            let stroke = egui::Stroke::new(
+                RING_STROKE,
+                th::alpha(pal.accent_fill, alpha_u8(ring_alpha)),
+            );
             let corner = egui::CornerRadius::same(radius.round() as u8);
             let p = if h.layer.order <= Order::Middle {
                 painter.clone()
@@ -1365,9 +1409,17 @@ impl ShelfApp {
             };
             p.rect_stroke(r, corner, stroke, egui::StrokeKind::Outside);
         }
+        self.tours.ring = ring.map(|r| r.expand(RING_STROKE));
         if hidden_by_dialog || waiting_for_anchor {
             // No card this frame: the focus can't be in it.
             self.tours.card_focus = false;
+            // An anchor that never comes: the card shows centred once the wait is over, without
+            // waiting for the mouse to move (nothing else may be asking for a frame then).
+            if scrolling {
+                ctx.request_repaint_after_secs(REVEAL_SECS - age);
+            } else if waiting_for_anchor {
+                ctx.request_repaint(); // the second frame of §5.2's two
+            }
             return;
         }
 
@@ -1392,10 +1444,27 @@ impl ShelfApp {
             .as_ref()
             .is_some_and(|p| !(p.preview || p.auto_side));
         let card = vec2(width, full_h);
-        let placement = match avoid {
+        let place_in = |bounds: Rect| match avoid {
             Some(a) if narrow_popup => dock(a, card, bounds),
             a => place(a, card, bounds, step.place),
         };
+        let mut placement = place_in(bounds);
+        // A toast (an error, "Deleted · Undo") stays readable and its buttons reachable: the
+        // card goes above it when it would cover it. Toasts sit at the window's bottom. The
+        // toast the step points at is its anchor, kept clear already.
+        for toast in crate::toast::shown_toasts(ctx) {
+            if avoid.is_some_and(|a| a.intersects(toast)) || !placement.rect.intersects(toast) {
+                continue;
+            }
+            let mut above = bounds;
+            above.max.y = toast.top() - GAP;
+            if above.height() >= tok::CONTROL_H * 2.0 {
+                let p = place_in(above);
+                if !p.rect.intersects(toast) {
+                    placement = p;
+                }
+            }
+        }
 
         self.tours.placement = Some(placement);
         // The card fades in (a first frame at 0 measures it), moving 4 points toward its anchor.
@@ -1519,6 +1588,9 @@ impl ShelfApp {
     }
 }
 
+/// The ring's stroke, drawn outside its rect.
+const RING_STROKE: f32 = 3.0;
+
 /// How long the ring pulses at the start of a Do step: twice, 0.6 s each.
 const PULSE_SECS: f32 = 1.2;
 
@@ -1541,8 +1613,13 @@ fn alpha_u8(k: f32) -> u8 {
 
 /// The ring's rect, 4 points outside the anchor, moving between anchors at `MOTION_BASE` (and
 /// jumping with Reduce motion).
+///
+/// The ring keeps its stroke inside the window: around an anchor at the window's edge (the
+/// status bar's Help button) it runs along that edge instead of off it.
 fn ring_rect(ctx: &egui::Context, visible: Rect) -> Rect {
-    let target = visible.expand(4.0);
+    let target = visible
+        .expand(4.0)
+        .intersect(ctx.content_rect().shrink(RING_STROKE));
     let secs = th::move_secs(th::reduce_motion(ctx), tok::MOTION_BASE);
     let id = Id::unique("tour-ring-rect");
     let v = |i: usize, x: f32| ctx.animate_value_with_time(id.with(i), x, secs);
@@ -1713,7 +1790,7 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
         .show(ctx, |ui| {
             ui.set_opacity(v.opacity);
             w::popover_frame(&pal).show(ui, |ui| {
-                let inner_w = v.rect.width() - 32.0;
+                let inner_w = w::popover_inner_width(v.rect.width());
                 ui.set_width(inner_w);
                 ui.spacing_mut().item_spacing.y = 8.0;
                 // Header: "2 of 6", the dots, then ··· and ×.
@@ -1800,6 +1877,13 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                             );
                             if !keys.is_empty() {
                                 let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                                // The keycaps go to the next line rather than past the card's
+                                // edge (a nested row doesn't wrap by itself).
+                                // (`available_width` is the whole row's in a wrapping layout.)
+                                let left = ui.max_rect().right() - ui.cursor().min.x;
+                                if w::chord_width(ui, &keys) > left {
+                                    ui.end_row();
+                                }
                                 w::chord(ui, &keys);
                             }
                         });
@@ -2501,7 +2585,8 @@ pub(crate) mod tests {
         assert_eq!(app.history.search, "or", "and left the search alone");
         let (ctx, mut app) = demo_at("list");
         app.tab = Tab::Settings;
-        for _ in 0..4 {
+        // The list isn't on Settings: the card waits half a second for it, then shows centred.
+        for _ in 0..34 {
             frame(&ctx, &mut app, WIDE, Vec::new());
         }
         if !app.card_has_focus(&ctx) {
@@ -2796,5 +2881,40 @@ pub(crate) mod tests {
             spoken_keys(&["⇧".into(), "⌘".into(), "V".into()]),
             "Shift Command V"
         );
+    }
+
+    /// While a step waits for an anchor that isn't drawn, the overlay asks for a frame by the
+    /// end of the wait, so the card shows (centred) without the mouse moving: a Look step asks
+    /// for no other frame (no pulse), and neither does any step with Reduce motion.
+    #[test]
+    fn waiting_for_a_missing_anchor_asks_for_a_frame() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.open_tour_at(&ctx, &DEMO, demo_step("list"), None);
+        frame(&ctx, &mut app, WIDE, Vec::new());
+        // The step starts again on Settings, where its list isn't drawn.
+        app.tab = Tab::Settings;
+        app.tours.step_at = None;
+        app.tours.missing = 0;
+        app.tours.placement = None;
+        let soonest = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Duration>));
+        let s = soonest.clone();
+        ctx.set_repaint_observer(move |i| {
+            let mut s = s.lock().unwrap();
+            *s = Some(s.map_or(i.delay, |d| d.min(i.delay)));
+        });
+        for _ in 0..60 {
+            *soonest.lock().unwrap() = None;
+            frame(&ctx, &mut app, WIDE, Vec::new());
+            if app.tours.placement.is_some() {
+                return;
+            }
+            let next = soonest.lock().unwrap().map(|d| d.as_secs_f32());
+            assert!(
+                next.is_some_and(|d| d <= REVEAL_SECS),
+                "the card waits for an anchor with the next frame at {next:?}"
+            );
+        }
+        panic!("the card never showed");
     }
 }

@@ -115,6 +115,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌃", "Space"), t("Preview panel")),
             (clear_keys_label(), t("Clear history…")),
             (sc("⌘", ","), t("Settings")),
+            (help_keys_label(), t("Help and tours")),
             ("esc".to_string(), t("Close")),
         ],
     }

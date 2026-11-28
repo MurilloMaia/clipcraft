@@ -131,6 +131,20 @@ pub fn toast_anchor(column: Rect, bottom: f32) -> Pos2 {
     pos2(column.center().x, bottom + TOAST_Y)
 }
 
+/// Where the toasts on screen are: the message toast and "Deleted · Undo", as of the frame they
+/// were last drawn in. The tour's card keeps off them (docs/specs/tours.md §5.3).
+pub(crate) fn shown_toasts(ctx: &egui::Context) -> Vec<Rect> {
+    ["toast", "undo-toast"]
+        .into_iter()
+        .filter_map(|name| {
+            let id = egui::Id::unique(name);
+            let layer = egui::LayerId::new(egui::Order::Foreground, id);
+            ctx.memory(|m| m.areas().is_visible(&layer).then(|| m.area_rect(id)))
+                .flatten()
+        })
+        .collect()
+}
+
 /// How wide a toast may grow in `column`: 12 from each side, at most 460.
 pub fn toast_max_width(column: Rect) -> f32 {
     (column.width() - 24.0).clamp(160.0, 460.0)

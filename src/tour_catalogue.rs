@@ -3445,9 +3445,23 @@ pub(crate) mod tests {
         ("tray", "quit-for-real"),
     ];
 
-    /// One step of `tour` drawn on its own: is its anchor drawn inside the window, and is the
-    /// card inside the window and off it (unless docked and compact)? Returns the problems,
-    /// and whether the step showed the pop-up.
+    /// Steps whose anchor is gone once Show me has done the step: the card stays, centred
+    /// (§5.2's fallback), with the success line and Next.
+    const GONE_ONCE_SHOWN: &[(&str, &str)] = &[
+        // Show me opens the pop-up; the status bar's shortcut is in the window behind it.
+        ("welcome", "open-anywhere"),
+        ("popup", "open-popup"),
+        // Show me opens the pop-up on Snippets; the sidebar is in the window behind it.
+        ("snippets", "snippets-anywhere"),
+        // Keep is pressed: a kept item has no Keep button.
+        ("temporary", "keep"),
+    ];
+
+    /// One step of `tour` drawn on its own, in `phase` (`CLIPCRAFT_TOUR_PHASE`'s words; None:
+    /// waiting): is its anchor drawn inside the window, with the whole ring around it, and no
+    /// warning? Is the card inside the window, no wider than placed (nothing runs past its
+    /// edge), and off the anchor (unless docked and compact) and the toasts? Returns the
+    /// problems, and whether the step showed the pop-up.
     fn check_step(
         tour: &'static Tour,
         i: usize,
@@ -3455,6 +3469,7 @@ pub(crate) mod tests {
         scale: f32,
         window: Vec2,
         preview: bool,
+        phase: Option<&str>,
     ) -> (Vec<String>, bool) {
         let s = &tour.steps[i];
         let ctx = crate::theme::a11y_check::context();
@@ -3476,17 +3491,19 @@ pub(crate) mod tests {
         if !(s.when)(&crate::tour_ui::copy_ctx(&app)) {
             return (Vec::new(), false);
         }
-        app.open_tour_at(&ctx, tour, i, None);
-        // Five frames, and more while a row the step scrolled to is still on its way (the list
-        // scrolls smoothly, and a test's frames are 1/60 s apart).
-        for n in 0..40 {
+        app.open_tour_at(&ctx, tour, i, phase);
+        // A step settles in about 0.4 s: its anchor scrolls into view (the list and Settings
+        // scroll smoothly), the card is measured, the ring moves to it, the card fades in. A
+        // test's frames are 1/60 s apart, so 24 frames, and more while the anchor is on its
+        // way (a step whose anchor is gone shows its card centred after half a second).
+        for n in 0..60 {
             tick(&ctx, &mut app, window);
             let copy = (s.copy)(&crate::tour_ui::copy_ctx(&app));
             let target = app.tours.run.as_ref().and_then(Run::target);
             let drawn = crate::tour_ui::step_anchors(s, &copy)
                 .iter()
                 .any(|a| last_hit(&ctx, a.resolve(target)).is_some());
-            if n >= 4 && drawn {
+            if n >= 24 && drawn {
                 // Settled: the card follows its anchor a frame later.
                 tick(&ctx, &mut app, window);
                 break;
@@ -3497,9 +3514,10 @@ pub(crate) mod tests {
         // In points: the interface size zooms the window's content.
         let bounds = ctx.content_rect();
         let tag = format!(
-            "{} {lang:?} ×{scale} {:?} preview {preview}: {}",
+            "{} {lang:?} ×{scale} {:?} preview {preview} {}: {}",
             tour.key(),
             bounds.size(),
+            phase.unwrap_or("waiting"),
             s.key
         );
         if (ctx.zoom_factor() - scale).abs() >= 0.01 {
@@ -3520,6 +3538,24 @@ pub(crate) mod tests {
         if !measured {
             bad.push(format!("{tag}: the card was never shown"));
         }
+        // Nothing in the card is wider than the card: a row of buttons or a word too long
+        // for it would widen the area past where it was placed (and the text past its edge).
+        if let Some(p) = placement
+            && card.width() > p.rect.width() + 0.5
+        {
+            bad.push(format!(
+                "{tag}: the card's content is {} wide in a {}-wide card",
+                card.width(),
+                p.rect.width()
+            ));
+        }
+        // No toast under the card: an error or "Deleted · Undo" stays readable (and its
+        // buttons reachable) while the tour shows.
+        for toast in crate::toast::shown_toasts(&ctx) {
+            if card.intersects(toast) && !anchor_is_toast(&app, s) {
+                bad.push(format!("{tag}: card {card:?} over the toast {toast:?}"));
+            }
+        }
         let copy = (s.copy)(&crate::tour_ui::copy_ctx(&app));
         let anchors = crate::tour_ui::step_anchors(s, &copy);
         if anchors.is_empty() {
@@ -3533,6 +3569,12 @@ pub(crate) mod tests {
             .iter()
             .find_map(|a| last_hit(&ctx, a.resolve(target)))
         else {
+            if phase == Some("shown") && GONE_ONCE_SHOWN.contains(&(tour.key(), s.key)) {
+                if placement.is_none_or(|p| p.side.is_some() || p.docked) {
+                    bad.push(format!("{tag}: anchor gone, but the card isn't centred"));
+                }
+                return (bad, popup);
+            }
             bad.push(format!(
                 "{tag}: none of {anchors:?} drawn (target {target:?})"
             ));
@@ -3545,29 +3587,58 @@ pub(crate) mod tests {
         if card.intersects(h.visible) && !compact {
             bad.push(format!("{tag}: card {card:?} covers {:?}", h.visible));
         }
+        // The ring, its 3-point stroke included, is whole: the window's edge cuts none of it.
+        match app.tours.ring_drawn() {
+            Some(ring) if !bounds.expand(0.01).contains_rect(ring) => {
+                bad.push(format!(
+                    "{tag}: the ring {ring:?} is cut by the window's edge"
+                ));
+            }
+            Some(_) => {}
+            None => bad.push(format!("{tag}: no ring around {:?}", h.visible)),
+        }
+        // The anchor came without the "none of its anchors on screen" warning.
+        if app.tours.warned_missing() {
+            bad.push(format!("{tag}: warned that no anchor was on screen"));
+        }
         (bad, popup)
     }
 
-    /// §9.4 test 1 (`every_step_anchor_is_drawn`), for one tour: each step's anchor is drawn at
-    /// 1100 × 680 and 760 × 480 (a step in the pop-up, with and without its preview), in
-    /// English and Portuguese, at interface sizes 1.0 and 1.3; the card is inside the window
-    /// and off the anchor (unless docked and compact). One test per tour, so they run side by
-    /// side.
+    /// Does `s` point at a toast (so its placement keeps the card off it)?
+    fn anchor_is_toast(app: &ShelfApp, s: &crate::tours::Step) -> bool {
+        let copy = (s.copy)(&crate::tour_ui::copy_ctx(app));
+        crate::tour_ui::step_anchors(s, &copy).contains(&crate::tour_ui::Anchor::UndoToast)
+    }
+
+    /// §9.4 test 1 (`every_step_anchor_is_drawn`), for one tour: each step, at 1100 × 680 and
+    /// 760 × 480 (a step in the pop-up, with and without its preview), in English and
+    /// Portuguese, at interface size 1.0 in every phase and 1.3 waiting, passes
+    /// [`check_step`] (the T11 audit, §12). One test per tour, so they run side by side.
     fn every_step_anchor_is_drawn(tour: &'static Tour) {
         let mut bad = Vec::new();
         let mut checked = 0;
         for i in 0..tour.steps.len() {
             for lang in [Language::English, Language::Portuguese] {
                 for scale in [1.0, 1.3] {
-                    for window in [WIDE, NARROW] {
-                        let (b, popup) = check_step(tour, i, lang, scale, window, true);
-                        bad.extend(b);
-                        checked += 1;
-                        // A step in the pop-up: the pop-up without its preview too (the
-                        // window's size doesn't matter there).
-                        if popup && window == WIDE {
-                            bad.extend(check_step(tour, i, lang, scale, window, false).0);
+                    // Every phase at the interface's own size; waiting at 1.3 as well.
+                    let phases: &[Option<&str>] = if scale == 1.0 {
+                        &[None, Some("done"), Some("shown")]
+                    } else {
+                        &[None]
+                    };
+                    for &phase in phases {
+                        for window in [WIDE, NARROW] {
+                            let (b, popup) = check_step(tour, i, lang, scale, window, true, phase);
+                            bad.extend(b);
                             checked += 1;
+                            // A step in the pop-up: the pop-up without its preview too (the
+                            // window's size doesn't matter there).
+                            if popup && window == WIDE {
+                                bad.extend(
+                                    check_step(tour, i, lang, scale, window, false, phase).0,
+                                );
+                                checked += 1;
+                            }
                         }
                     }
                 }
