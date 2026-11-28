@@ -1059,7 +1059,7 @@ mod tests {
     fn reset_tour_progress_asks_in_place() {
         english();
         // Tall enough for the whole list of tours, with the button under it.
-        WINDOW.set(vec2(1100.0, 1600.0));
+        WINDOW.set(vec2(1100.0, 2400.0));
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
         app.store

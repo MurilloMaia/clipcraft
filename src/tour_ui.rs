@@ -101,6 +101,9 @@ pub enum Anchor {
     ClearDialogKeepPinned,
     ClearDialogEverything,
     UndoToast,
+    // T9: the Start fresh banner's own button ("Start fresh…"), which the `start-fresh` tour
+    // points at and never presses.
+    BannerAction,
 }
 
 impl Anchor {
@@ -196,6 +199,18 @@ pub fn register_rect(ui: &egui::Ui, a: Anchor, rect: Rect) {
             layer: ui.layer_id(),
         },
     );
+}
+
+/// [`register_rect`] for a part of a scrolling page (a Settings row or group): as a widget's
+/// `tour_anchor` does, it scrolls itself into view when the step just started and points at it.
+pub fn register_rect_revealed(ui: &egui::Ui, a: Anchor, rect: Rect) {
+    if !active(ui.ctx()) {
+        return;
+    }
+    register_rect(ui, a, rect);
+    if wants_reveal(ui.ctx(), a) {
+        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+    }
 }
 
 /// Where `a` was drawn this frame, if it was (and is in view).
@@ -408,10 +423,6 @@ fn caret_along(center: f32, edge: egui::Rangef) -> f32 {
 /// (`tour_catalogue.rs`: the welcome tour so far; the rest arrive with T7–T9), and the overlay's
 /// [`DEMO`], which only the check-picture hook and the tests open.
 pub fn catalogue(key: &str) -> Option<&'static Tour> {
-    #[cfg(test)]
-    if key == tests::PRACTICE.key() {
-        return Some(&tests::PRACTICE);
-    }
     crate::tour_catalogue::tours()
         .into_iter()
         .chain([&DEMO])
@@ -651,6 +662,16 @@ pub(crate) struct ToursUi {
     /// The contextual offers (§3.6, `tour_offer.rs`). They last the whole run of the app, so a
     /// tour ending keeps them (`clear_run`).
     pub(crate) offers: crate::tour_offer::Offers,
+    /// The real settings as a Real tour that can change settings found them when it started
+    /// (§4.5), for its put-back card. Dropped with the run: leaving a tour any way but its
+    /// last step keeps what the person changed, as any change made in Settings is kept.
+    pub(crate) before: Option<crate::store::Settings>,
+    /// A step's setup or Show me is running: the tour itself is acting, not the person. The
+    /// calls that export, import, reset, set the history aside or check for updates refuse
+    /// then (`import-export`, `reset`, `start-fresh` and `updates` only point at them).
+    pub(crate) acting: bool,
+    /// ⌘ (Ctrl) was held as of the last frame, for `TourEvent::HintsShown`.
+    pub(crate) held: bool,
 }
 
 impl ToursUi {
@@ -696,6 +717,14 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
             (!default_privacy).then(|| crate::onboarding::privacy_line(st)),
         )
     };
+    let (own_accent, keeps_running, show_tray) = {
+        let s = app.real_store().lock_or_recover();
+        (
+            s.settings.color_theme.own_accent(),
+            s.settings.close_to_tray,
+            s.settings.show_tray,
+        )
+    };
     let snippets_hotkey = app.store.lock_or_recover().settings.hotkey_snippets.clone();
     let mac = th::os() == th::Os::Mac;
     // A check picture says what the CLIPCRAFT_PASTE_BLOCKED hook says, not what this build
@@ -705,6 +734,9 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
     } else {
         app.tours.can_paste.is_none_or(|(_, ok)| ok)
     };
+    // Before the literal: a lock taken inside it (`paused` below) is held to its end, and this
+    // takes the same one.
+    let changes = app.settings_changes();
     tours::Ctx {
         cmd: if mac { "⌘" } else { "Ctrl" },
         hotkey: if hotkey.is_empty() {
@@ -739,6 +771,56 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
                 .keys()
                 .any(|id| s.clips.iter().any(|c| c.id == *id))
         }),
+        shown: app
+            .tours
+            .run
+            .as_ref()
+            .is_some_and(|r| r.phase() == Phase::Shown),
+        own_accent,
+        keeps_running,
+        has_tray: app.window.tray.is_some() || (app.screenshot.is_some() && show_tray),
+        changes,
+    }
+}
+
+impl ShelfApp {
+    /// What the running Real tour's own steps could touch that changed since it started, as
+    /// its put-back card lists it (§4.5). Empty for any other tour.
+    pub(crate) fn settings_changes(&self) -> Vec<String> {
+        let (Some(run), Some(before)) = (&self.tours.run, &self.tours.before) else {
+            return Vec::new();
+        };
+        let fields = crate::tour_catalogue::put_back_fields(run.tour());
+        let s = self.real_store().lock_or_recover();
+        tours::changed_lines(fields, before, &s.settings)
+    }
+
+    /// "Put back what I had" (§4.5): the running tour's own settings as they were when it
+    /// started, and only those; then what follows them (the language, the shortcuts) follows.
+    pub(crate) fn put_settings_back(&mut self) {
+        let (Some(run), Some(before)) = (&self.tours.run, self.tours.before.take()) else {
+            return;
+        };
+        let fields = crate::tour_catalogue::put_back_fields(run.tour());
+        let hotkeys = {
+            let mut s = self.real_store().lock_or_recover();
+            let keys = |st: &crate::store::Settings| {
+                let mut st = st.clone();
+                HotAction::ALL.map(|a| a.setting(&mut st).clone())
+            };
+            let old = keys(&s.settings);
+            if tours::put_back(fields, &before, &mut s.settings) == 0 {
+                return;
+            }
+            s.touch();
+            if !crate::hooks::is_set("CLIPCRAFT_LANG") {
+                crate::i18n::set_language(s.settings.language);
+            }
+            old != keys(&s.settings)
+        };
+        if hotkeys {
+            self.apply_hotkeys();
+        }
     }
 }
 
@@ -786,6 +868,9 @@ impl ShelfApp {
         tour: &'static Tour,
         step_key: Option<&str>,
     ) {
+        if !self.tour_shown_now(tour) {
+            return;
+        }
         if self.tours.run.is_some() {
             self.tour_input(ctx, Input::Leave, false);
         }
@@ -793,6 +878,16 @@ impl ShelfApp {
             self.enter_practice(ctx, Some(tour));
         }
         self.begin_run(ctx, tour, step_key);
+    }
+
+    /// Is `tour` there at all in this state? `start-fresh` is only while the history can't be
+    /// read (§3.7, F21): there is nothing to explain otherwise.
+    pub(crate) fn tour_shown_now(&self, tour: &Tour) -> bool {
+        tour.id != TourId::StartFresh
+            || self
+                .real_store()
+                .lock_or_recover()
+                .history_can_be_set_aside()
     }
 
     /// The run itself, once practice mode is on for a practice tour: at `step_key` (or the
@@ -808,9 +903,15 @@ impl ShelfApp {
         // Progress is help state, saved in the person's own settings: the real store's.
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
-            let mut s = self.real_store().lock_or_recover();
-            s.settings.tours.started(tour, now);
-            s.touch();
+            let before = {
+                let mut s = self.real_store().lock_or_recover();
+                s.settings.tours.started(tour, now);
+                s.touch();
+                // A tour that can change settings remembers them as it starts (§4.5).
+                (!crate::tour_catalogue::put_back_fields(tour.id).is_empty())
+                    .then(|| s.settings.clone())
+            };
+            self.tours.before = before;
         }
         set_active(ctx, true);
         self.run_effect(ctx, tour, effect, true);
@@ -833,6 +934,10 @@ impl ShelfApp {
         let Some(step) = tour.steps.get(at) else {
             return;
         };
+        if !self.tour_shown_now(tour) {
+            eprintln!("tour {}: not shown in this state", tour.key());
+            return;
+        }
         if self.tours.run.is_some() {
             self.tour_input(ctx, Input::Leave, false);
         }
@@ -841,7 +946,9 @@ impl ShelfApp {
         }
         self.tours.run = Some(Run::start(tour).0);
         for s in &tour.steps[..at] {
+            self.tours.acting = true;
             (s.setup)(self, ctx);
+            self.tours.acting = false;
         }
         // Only a stand-in for the earlier setups (a target to set): not a run to leave.
         self.tours.run = None;
@@ -910,7 +1017,11 @@ impl ShelfApp {
                         self.tour_input(ctx, over, from_card);
                         return;
                     }
+                    // The tour acts, not the person: nothing that exports, imports, resets or
+                    // sets data aside may run now.
+                    self.tours.acting = true;
                     (step.setup)(self, ctx);
+                    self.tours.acting = false;
                 }
                 // The screen the setup brought is where the step starts: only a screen the
                 // person opens from here is `TabOpened`.
@@ -933,7 +1044,9 @@ impl ShelfApp {
             }
             Effect::RunShowMe(i) => {
                 if let Some(f) = tour.steps.get(i).and_then(|s| s.show_me) {
+                    self.tours.acting = true;
                     f(self, ctx);
+                    self.tours.acting = false;
                 }
                 self.tours.focus_primary = from_card && self.popup.open.is_none();
             }
@@ -967,6 +1080,27 @@ impl ShelfApp {
                 }
             });
         }
+    }
+
+    /// Quitting during a Real tour: it is recorded as in progress at the step it was at, so the
+    /// hub can resume it (§4.6). What the person changed in Settings meanwhile stays changed:
+    /// only the tour's last step offers to put it back (§4.5).
+    pub(crate) fn keep_real_tours_place(&mut self) {
+        let Some(run) = &self.tours.run else {
+            return;
+        };
+        let Some(tour) = tour_of(run) else {
+            return;
+        };
+        if tour.sandbox != SandboxKind::Real || tour.id == TourId::Demo {
+            return;
+        }
+        let progress = run.progress(tour);
+        let mut s = self.real_store().lock_or_recover();
+        s.settings
+            .tours
+            .set_progress(tour, progress, crate::store::now_secs());
+        s.touch();
     }
 
     /// × or Esc: leave the tour, keeping the step for Resume.
@@ -1298,6 +1432,7 @@ impl ShelfApp {
                 tour,
                 step: run.step(),
                 kind: step.kind,
+                optional: step.optional,
                 phase: run.phase(),
                 copy: &copy,
                 rect: placement.rect.translate(travel),
@@ -1359,8 +1494,25 @@ impl ShelfApp {
             self.open_help();
             return;
         }
+        if out.action == Some(CardAction::PutBack) {
+            // Put back, then finish as the primary would: from a waiting (optional) step as
+            // Skip this step does, else as Done.
+            self.put_settings_back();
+            let input = if run.phase() == Phase::Waiting {
+                Input::SkipStep
+            } else {
+                Input::Next
+            };
+            self.tour_input(ctx, input, true);
+            return;
+        }
         if out.restart {
+            // Start over keeps what the settings were when the tour first started.
+            let before = self.tours.before.take();
             self.start_tour(ctx, tour, None);
+            if before.is_some() {
+                self.tours.before = before;
+            }
         } else if let Some(input) = out.input {
             self.tour_input(ctx, input, true);
         }
@@ -1513,6 +1665,8 @@ struct CardView<'a> {
     tour: &'a Tour,
     step: usize,
     kind: StepKind,
+    /// A Do step that may just be read (`Step::optional`): Next while it waits.
+    optional: bool,
     phase: Phase,
     copy: &'a StepCopy,
     rect: Rect,
@@ -1671,6 +1825,39 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         });
                         out.body = Some(line.id);
                     }
+                    // The put-back card (§4.5): what changed during the tour, at most four
+                    // lines, above "Put back what I had" and "Keep them".
+                    if (!waiting || v.optional)
+                        && let Some((title, lines)) = &v.copy.changes
+                    {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(title)
+                                    .font(th::font_at(ui.ctx(), Type::Body, Weight::Medium))
+                                    .color(pal.text_primary),
+                            )
+                            .wrap(),
+                        );
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for line in lines.iter().take(4) {
+                            ui.horizontal(|ui| {
+                                ui.add_space(12.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(line)
+                                            .font(th::font_at(
+                                                ui.ctx(),
+                                                Type::Body,
+                                                Weight::Regular,
+                                            ))
+                                            .color(pal.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                        }
+                        ui.spacing_mut().item_spacing.y = 8.0;
+                    }
                     if v.tour.sandbox == SandboxKind::Practice && v.step == 0 {
                         ui.label(
                             egui::RichText::new(t("Practice mode · sample items"))
@@ -1685,15 +1872,28 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                 ui.add_space(4.0);
                 // A second button once done (W6's "See all tours"): beside the primary when the
                 // row has room, else on a row of its own above it (Portuguese is longer).
-                let finish = v.copy.finish.as_ref().filter(|_| !waiting);
+                // An optional step waits with Next as its primary (and its put-back buttons).
+                let reading = !waiting || v.optional;
+                let finish = v.copy.finish.as_ref().filter(|_| reading);
+                let primary_label =
+                    v.copy
+                        .primary
+                        .as_deref()
+                        .unwrap_or(if last { "Done" } else { "Next" });
                 let row_w = |finish: &str| {
-                    let primary = if last { "Done" } else { "Next" };
+                    let primary = primary_label;
                     let back = if v.step > 0 {
                         w::button_width(ui, "Back") + 8.0
                     } else {
                         0.0
                     };
-                    back + w::button_width(ui, finish) + 8.0 + w::button_width(ui, primary)
+                    // A compact card's More / Less sits in the same row.
+                    let more = if v.show_more {
+                        w::button_width(ui, if v.compact { "More" } else { "Less" }) + 8.0
+                    } else {
+                        0.0
+                    };
+                    back + more + w::button_width(ui, finish) + 8.0 + w::button_width(ui, primary)
                 };
                 let finish_apart = finish.is_some_and(|(label, _)| row_w(label) > inner_w);
                 if let Some((label, action)) = finish.filter(|_| finish_apart) {
@@ -1708,7 +1908,7 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let left = if waiting && v.kind != StepKind::Look {
+                    let left = if !reading && v.kind != StepKind::Look {
                         Some(("Skip this step", Input::SkipStep))
                     } else if v.step > 0 {
                         Some(("Back", Input::Back))
@@ -1731,12 +1931,13 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (text, input) = if waiting {
+                        let (text, input) = if !reading {
                             ("Show me", Input::ShowMe)
-                        } else if last {
-                            ("Done", Input::Next)
+                        } else if waiting {
+                            // An optional step moves on unanswered, as Skip this step does.
+                            (primary_label, Input::SkipStep)
                         } else {
-                            ("Next", Input::Next)
+                            (primary_label, Input::Next)
                         };
                         let r = w::button(ui, Kind::Primary, text);
                         let r = if v.focus_hint {
@@ -2496,8 +2697,9 @@ pub(crate) mod tests {
         },
     ];
 
-    /// A practice tour for the overlay's tests. It stands in for a catalogue tour, so it takes
-    /// the id of one not built yet (the menu tour is T9's), never one the catalogue has.
+    /// A practice tour for the overlay's tests. Every id now has a catalogue tour, so the
+    /// tests that run it plug it in for themselves (`add_test_tour`), standing in for the menu
+    /// tour in that test only.
     pub(super) static PRACTICE: Tour = Tour {
         id: TourId::Menu,
         title: || "The menu",
@@ -2515,6 +2717,7 @@ pub(crate) mod tests {
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
         let real = std::sync::Arc::clone(&app.store);
+        crate::tour_catalogue::tests::add_test_tour(&PRACTICE);
         app.start_tour(&ctx, &PRACTICE, None);
         assert!(app.practising(), "practice mode is on");
         assert!(
@@ -2551,6 +2754,7 @@ pub(crate) mod tests {
         assert!(std::sync::Arc::ptr_eq(&app.store, &real));
         assert_eq!(progress(&app), tours::Progress::Done);
         // Left from outside (the practice banner's Leave tour): the run ends with it.
+        crate::tour_catalogue::tests::add_test_tour(&PRACTICE);
         app.start_tour(&ctx, &PRACTICE, None);
         frame(&ctx, &mut app, WIDE, Vec::new());
         app.leave_practice_keeping_place();
@@ -2563,6 +2767,7 @@ pub(crate) mod tests {
             }
         );
         // × on the card: left, resumable, and out of practice mode.
+        crate::tour_catalogue::tests::add_test_tour(&PRACTICE);
         app.start_tour(&ctx, &PRACTICE, None);
         app.leave_tour(&ctx);
         assert!(!app.practising() && std::sync::Arc::ptr_eq(&app.store, &real));
@@ -2577,7 +2782,7 @@ pub(crate) mod tests {
         assert_eq!(tour_step_index(&DEMO, "0"), None);
         assert_eq!(tour_step_index(&DEMO, "99"), None);
         assert_eq!(tour_step_index(&DEMO, "nope"), None);
-        assert!(catalogue("demo").is_some() && catalogue("privacy").is_none());
+        assert!(catalogue("demo").is_some() && catalogue("no-such-tour").is_none());
     }
 
     #[test]

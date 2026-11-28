@@ -913,17 +913,20 @@ impl ShelfApp {
     /// The "···" button of the list header (also in the narrow header).
     fn more_button(&mut self, ui: &mut egui::Ui) -> egui::Response {
         let on = popover_open(ui.ctx());
-        w::icon_button_with(ui, Icon::More, "Folder options", on, false)
+        crate::tour_ui::TourAnchor::tour_anchor(
+            w::icon_button_with(ui, Icon::More, "Folder options", on, false),
+            crate::tour_ui::Anchor::FolderMenu,
+        )
     }
 
     /// Import a ClipCraft .json or a Clipy .xml export. From a folder's pop-over (`into`) the
     /// snippets go into that folder; otherwise folders merge by name. Snippets already there are
     /// skipped and a shortcut already in use is left empty (`importer::merge_folders`).
-    fn import_snippets(
+    pub(crate) fn import_snippets(
         &mut self,
         into: Option<&Folder>,
     ) -> Option<(ToastKind, String, Option<String>)> {
-        if self.practising() {
+        if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
         }
         let path = rfd::FileDialog::new()
@@ -956,12 +959,12 @@ impl ShelfApp {
     }
 
     /// Export `folders` to a file the person chooses.
-    fn export_snippets(
+    pub(crate) fn export_snippets(
         &mut self,
         folders: &[Folder],
         file_name: &str,
     ) -> Option<(ToastKind, String, Option<String>)> {
-        if self.practising() {
+        if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
         }
         let path = rfd::FileDialog::new()

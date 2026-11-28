@@ -17,6 +17,7 @@ use crate::store::{
 };
 use crate::sync::LockExt;
 use crate::theme::{self as th, ColorTheme, Step, Weight, tok};
+use crate::tour_ui::TourAnchor;
 use crate::views::paste_permission_row;
 use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};
 use eframe::egui::{
@@ -378,6 +379,48 @@ fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
         });
     }
     w::set_form_label(ui.ctx(), None);
+}
+
+/// What `add` draws (a row, a group, a button), named as a tour anchor (docs/specs/tours.md
+/// §5.2) so a step can point at it; it scrolls into view when a step that points at it starts.
+fn anchored<R>(
+    ui: &mut egui::Ui,
+    key: crate::tours::SettingKey,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let r = ui.scope(add);
+    crate::tour_ui::register_rect_revealed(
+        ui,
+        crate::tour_ui::Anchor::SettingsRow(key),
+        r.response.rect,
+    );
+    r.inner
+}
+
+/// What a tour step can wait for in a change of the settings (docs/specs/tours.md §3.5): the
+/// Appearance choices, and the Types and General rows the `types` and `order` tours point at.
+fn setting_events(old: &store::Settings, new: &store::Settings) -> Vec<crate::tours::TourEvent> {
+    use crate::tours::{SettingKey, TourEvent};
+    let mut out = Vec::new();
+    if (old.theme, old.color_theme) != (new.theme, new.color_theme) {
+        out.push(TourEvent::ThemeChosen);
+    }
+    if old.accent != new.accent {
+        out.push(TourEvent::AccentChosen);
+    }
+    if old.language != new.language {
+        out.push(TourEvent::LanguageChosen);
+    }
+    if (old.save_text, old.save_images) != (new.save_text, new.save_images) {
+        out.push(TourEvent::SettingChanged(SettingKey::SaveText));
+    }
+    if old.code_auto_detect != new.code_auto_detect {
+        out.push(TourEvent::SettingChanged(SettingKey::CodeAutoDetect));
+    }
+    if old.sort_by != new.sort_by {
+        out.push(TourEvent::SettingChanged(SettingKey::SortBy));
+    }
+    out
 }
 
 /// Controls named for a screen reader by `name` (translated), like a form line's: for a
@@ -793,7 +836,11 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
         .iter()
         .map(|l| (*l, l.label()))
         .collect();
-    if segmented(ui, &mut lang, &langs) {
+    let _ = ui
+        .scope(|ui| segmented(ui, &mut lang, &langs))
+        .response
+        .tour_anchor(crate::tour_ui::Anchor::LanguageSegment);
+    if lang != st.language {
         st.language = lang;
         crate::i18n::set_language(lang);
     }
@@ -809,14 +856,17 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
 
     group(ui, "Theme");
     let current = ThemeCard::of(st.theme, st.color_theme);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        for card in ThemeCard::ALL {
-            if theme_card(ui, card, current == card, st.accent).clicked() && current != card {
-                card.apply(st);
+    let _ = ui
+        .horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for card in ThemeCard::ALL {
+                if theme_card(ui, card, current == card, st.accent).clicked() && current != card {
+                    card.apply(st);
+                }
             }
-        }
-    });
+        })
+        .response
+        .tour_anchor(crate::tour_ui::Anchor::ThemeGrid);
     note(
         ui,
         "Sepia, Midnight, Forest and High contrast use their own colors.",
@@ -824,21 +874,26 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
     // Midnight, Sepia, Forest and High contrast bring their own accent; the stored one is kept
     // for when Light or Dark is chosen again (Q4).
     let own = st.color_theme.own_accent();
-    row(ui, "Accent color", |ui| {
-        ui.add_enabled_ui(!own, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for a in Accent::ALL {
-                    if accent_swatch(ui, a, st.accent == a && !own).clicked() {
-                        st.accent = a;
+    let accent_row = ui.scope(|ui| {
+        row(ui, "Accent color", |ui| {
+            ui.add_enabled_ui(!own, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for a in Accent::ALL {
+                        if accent_swatch(ui, a, st.accent == a && !own).clicked() {
+                            st.accent = a;
+                        }
                     }
-                }
+                });
             });
+            if own {
+                w::status(ui, StatusKind::Info, t("This theme has its own accent."));
+            }
         });
-        if own {
-            w::status(ui, StatusKind::Info, t("This theme has its own accent."));
-        }
     });
+    let _ = accent_row
+        .response
+        .tour_anchor(crate::tour_ui::Anchor::AccentRow);
 
     group(ui, "Effects");
     // High contrast draws none of them: the rows are disabled and keep their stored values.
@@ -899,19 +954,21 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
         );
         note(ui, "How tall the rows in lists are.");
     });
-    row(ui, "Interface size", |ui| {
-        segmented_f32(
-            ui,
-            &mut st.ui_scale,
-            &[
-                (0.9, "Small"),
-                (1.0, "Normal"),
-                (1.15, "Large"),
-                (1.3, "Larger"),
-            ],
-            0.02,
-        );
-        note(ui, "Makes text and controls bigger or smaller everywhere.");
+    anchored(ui, crate::tours::SettingKey::UiScale, |ui| {
+        row(ui, "Interface size", |ui| {
+            segmented_f32(
+                ui,
+                &mut st.ui_scale,
+                &[
+                    (0.9, "Small"),
+                    (1.0, "Normal"),
+                    (1.15, "Large"),
+                    (1.3, "Larger"),
+                ],
+                0.02,
+            );
+            note(ui, "Makes text and controls bigger or smaller everywhere.");
+        });
     });
     row(ui, "Icons", |ui| {
         segmented(
@@ -967,22 +1024,24 @@ const PICTURE_HEIGHTS: [(u32, &str); 3] = [(28, "Small"), (40, "Medium"), (72, "
 /// Settings → Pop-up. Returns true when "Show keyboard shortcuts" was pressed.
 fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
     use store::{Highlight, PopupPosition};
-    group(ui, "Position");
-    named(ui, "Position", |ui| {
-        pick(
-            ui,
-            &mut st.popup_position,
-            &[
-                (PopupPosition::Cursor, "At the pointer"),
-                (
-                    PopupPosition::MenuIcon,
-                    th::per_os("Under the menu-bar icon", "Under the tray icon"),
-                ),
-                (PopupPosition::ScreenCenter, "In the middle of the screen"),
-                (PopupPosition::LastPosition, "Where it was last time"),
-            ],
-            240.0,
-        )
+    anchored(ui, crate::tours::SettingKey::PopupPosition, |ui| {
+        group(ui, "Position");
+        named(ui, "Position", |ui| {
+            pick(
+                ui,
+                &mut st.popup_position,
+                &[
+                    (PopupPosition::Cursor, "At the pointer"),
+                    (
+                        PopupPosition::MenuIcon,
+                        th::per_os("Under the menu-bar icon", "Under the tray icon"),
+                    ),
+                    (PopupPosition::ScreenCenter, "In the middle of the screen"),
+                    (PopupPosition::LastPosition, "Where it was last time"),
+                ],
+                240.0,
+            )
+        });
     });
     note(
         ui,
@@ -1030,25 +1089,27 @@ fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
         None,
     );
 
-    group(ui, "Show");
-    checkbox(
-        ui,
-        &mut st.popup_preview,
-        "Preview panel with details (⌃Space toggles it)",
-        None,
-    );
-    checkbox(
-        ui,
-        &mut st.popup_show_search,
-        "Search field (when off, just start typing)",
-        None,
-    );
-    checkbox(
-        ui,
-        &mut st.popup_show_footer,
-        "Footer with Clear history and Settings",
-        None,
-    );
+    anchored(ui, crate::tours::SettingKey::PopupShow, |ui| {
+        group(ui, "Show");
+        checkbox(
+            ui,
+            &mut st.popup_preview,
+            "Preview panel with details (⌃Space toggles it)",
+            None,
+        );
+        checkbox(
+            ui,
+            &mut st.popup_show_search,
+            "Search field (when off, just start typing)",
+            None,
+        );
+        checkbox(
+            ui,
+            &mut st.popup_show_footer,
+            "Footer with Clear history and Settings",
+            None,
+        );
+    });
 
     group(ui, "Snippet description");
     row(ui, "Open it beside the list after", |ui| {
@@ -1094,40 +1155,44 @@ fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> bool {
 
 /// Settings → Menu bar (Tray menu outside macOS).
 fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
-    group(ui, "Icon");
-    checkbox(
-        ui,
-        &mut st.show_tray,
-        "Show the icon with a quick menu",
-        None,
-    );
-    ui.add_enabled_ui(st.show_tray, |ui| {
-        row(ui, "Style", |ui| {
-            segmented(
-                ui,
-                &mut st.tray_icon_style,
-                &[
-                    (TrayIconStyle::Clipboard, "Clipboard"),
-                    (TrayIconStyle::Stack, "Stack"),
-                    (TrayIconStyle::Bookmark, "Bookmark"),
-                ],
-            );
+    anchored(ui, crate::tours::SettingKey::TrayIcon, |ui| {
+        group(ui, "Icon");
+        checkbox(
+            ui,
+            &mut st.show_tray,
+            "Show the icon with a quick menu",
+            None,
+        );
+        ui.add_enabled_ui(st.show_tray, |ui| {
+            row(ui, "Style", |ui| {
+                segmented(
+                    ui,
+                    &mut st.tray_icon_style,
+                    &[
+                        (TrayIconStyle::Clipboard, "Clipboard"),
+                        (TrayIconStyle::Stack, "Stack"),
+                        (TrayIconStyle::Bookmark, "Bookmark"),
+                    ],
+                );
+            });
         });
     });
     if let Some(e) = tray_error {
         w::status(ui, StatusKind::Danger, e);
     }
 
-    group(ui, "Items");
-    row(ui, "Items shown at the top level", |ui| {
-        number(ui, &mut st.tray_inline, 0..=50, "items");
-        note(
-            ui,
-            "The rest is grouped into folders. Set to 0 to group everything into folders.",
-        );
-    });
-    row(ui, "Items per folder", |ui| {
-        number(ui, &mut st.group_size, 5..=100, "items");
+    anchored(ui, crate::tours::SettingKey::TrayItems, |ui| {
+        group(ui, "Items");
+        row(ui, "Items shown at the top level", |ui| {
+            number(ui, &mut st.tray_inline, 0..=50, "items");
+            note(
+                ui,
+                "The rest is grouped into folders. Set to 0 to group everything into folders.",
+            );
+        });
+        row(ui, "Items per folder", |ui| {
+            number(ui, &mut st.group_size, 5..=100, "items");
+        });
     });
     row(ui, "Characters shown per item", |ui| {
         number(ui, &mut st.title_length, 10..=200, "");
@@ -1153,14 +1218,16 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
         ),
         None,
     );
-    checkbox(ui, &mut st.tray_show_snippets, "Show snippet folders", None);
-    nested(ui, st.tray_show_snippets, |ui| {
-        checkbox(
-            ui,
-            &mut st.snippets_above_history,
-            "Show snippets above the history",
-            None,
-        )
+    anchored(ui, crate::tours::SettingKey::TraySnippets, |ui| {
+        checkbox(ui, &mut st.tray_show_snippets, "Show snippet folders", None);
+        nested(ui, st.tray_show_snippets, |ui| {
+            checkbox(
+                ui,
+                &mut st.snippets_above_history,
+                "Show snippets above the history",
+                None,
+            )
+        })
     });
     note(ui, "Secrets always show with a lock and their name only.");
 
@@ -1219,34 +1286,38 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
 
 /// Settings → Types.
 fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
-    group(ui, "Save to history");
-    checkbox(
-        ui,
-        &mut st.save_text,
-        "Text (also links, rich text and HTML, kept as plain text)",
-        None,
-    );
-    checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
+    anchored(ui, crate::tours::SettingKey::SaveText, |ui| {
+        group(ui, "Save to history");
+        checkbox(
+            ui,
+            &mut st.save_text,
+            "Text (also links, rich text and HTML, kept as plain text)",
+            None,
+        );
+        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None)
+    });
 
     group(ui, "Confidential copies");
-    row(ui, "Marked confidential", |ui| {
-        pick(
-            ui,
-            &mut st.confidential,
-            &[
-                (ConfidentialAction::Temporary, "Keep it as temporary"),
-                (ConfidentialAction::Ignore, "Don't save it"),
-                (ConfidentialAction::Record, "Save it like anything else"),
-            ],
-            240.0,
-        );
-        note(
-            ui,
-            "Password managers and some other apps mark what they copy as confidential.",
-        );
-        if !cfg!(target_os = "macos") {
-            note(ui, "Only macOS tells apps about this mark.");
-        }
+    anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
+        row(ui, "Marked confidential", |ui| {
+            pick(
+                ui,
+                &mut st.confidential,
+                &[
+                    (ConfidentialAction::Temporary, "Keep it as temporary"),
+                    (ConfidentialAction::Ignore, "Don't save it"),
+                    (ConfidentialAction::Record, "Save it like anything else"),
+                ],
+                240.0,
+            );
+            note(
+                ui,
+                "Password managers and some other apps mark what they copy as confidential.",
+            );
+            if !cfg!(target_os = "macos") {
+                note(ui, "Only macOS tells apps about this mark.");
+            }
+        });
     });
     ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
         checkbox(
@@ -1267,12 +1338,14 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         "Any text in the history or in a snippet can be shown as code, with colors for the language you choose. Use “Show as code” on the item.",
     );
-    checkbox(
-        ui,
-        &mut st.code_auto_detect,
-        "Mark what I copy as code when it looks like code",
-        None,
-    );
+    anchored(ui, crate::tours::SettingKey::CodeAutoDetect, |ui| {
+        checkbox(
+            ui,
+            &mut st.code_auto_detect,
+            "Mark what I copy as code when it looks like code",
+            None,
+        )
+    });
     row(ui, "Default language", |ui| {
         let mut opts: Vec<(Option<crate::code::Lang>, &str)> =
             vec![(None, t("Detect automatically"))];
@@ -1771,6 +1844,9 @@ impl ShelfApp {
                                     });
                                     {
                                         let mut s = self.store.lock_or_recover();
+                                        for e in setting_events(&s.settings, &st) {
+                                            self.tours.observe(e);
+                                        }
                                         s.settings = st;
                                         s.trim();
                                         s.touch();
@@ -1801,20 +1877,22 @@ impl ShelfApp {
                 "Works from any app. Click the box and press the keys you want.",
             );
         });
-        row(ui, "Shortcut opens", |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            radio_pick(
-                ui,
-                &mut st.open_mode,
-                store::OpenMode::Popup,
-                "The quick pop-up",
-            );
-            radio_pick(
-                ui,
-                &mut st.open_mode,
-                store::OpenMode::Window,
-                "The full ClipCraft window",
-            );
+        anchored(ui, crate::tours::SettingKey::OpenMode, |ui| {
+            row(ui, "Shortcut opens", |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                radio_pick(
+                    ui,
+                    &mut st.open_mode,
+                    store::OpenMode::Popup,
+                    "The quick pop-up",
+                );
+                radio_pick(
+                    ui,
+                    &mut st.open_mode,
+                    store::OpenMode::Window,
+                    "The full ClipCraft window",
+                );
+            });
         });
 
         group(ui, "Search");
@@ -1866,33 +1944,37 @@ impl ShelfApp {
                 unit_label(ui, t("items"));
             });
         });
-        row(ui, "Sort history by", |ui| {
-            pick(
-                ui,
-                &mut st.sort_by,
-                &[
-                    (SortBy::LastUsed, "Last used"),
-                    (SortBy::Copied, "Time copied"),
-                    (SortBy::MostUsed, "Most used"),
-                ],
-                180.0,
-            );
+        anchored(ui, crate::tours::SettingKey::SortBy, |ui| {
+            row(ui, "Sort history by", |ui| {
+                pick(
+                    ui,
+                    &mut st.sort_by,
+                    &[
+                        (SortBy::LastUsed, "Last used"),
+                        (SortBy::Copied, "Time copied"),
+                        (SortBy::MostUsed, "Most used"),
+                    ],
+                    180.0,
+                );
+            });
         });
-        row(ui, "Copying the same thing", |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            checkbox(
-                ui,
-                &mut st.save_duplicates,
-                "Save it again when it is copied again",
-                None,
-            );
-            nested(ui, st.save_duplicates, |ui| {
+        anchored(ui, crate::tours::SettingKey::Duplicates, |ui| {
+            row(ui, "Copying the same thing", |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 checkbox(
                     ui,
-                    &mut st.replace_duplicate,
-                    "Replace the previous entry (move it to the top)",
+                    &mut st.save_duplicates,
+                    "Save it again when it is copied again",
                     None,
-                )
+                );
+                nested(ui, st.save_duplicates, |ui| {
+                    checkbox(
+                        ui,
+                        &mut st.replace_duplicate,
+                        "Replace the previous entry (move it to the top)",
+                        None,
+                    )
+                });
             });
         });
 
@@ -1961,16 +2043,18 @@ impl ShelfApp {
 
         group(ui, "Window");
         let mac = cfg!(target_os = "macos");
-        checkbox(
-            ui,
-            &mut st.close_to_tray,
-            if mac {
-                t("Keep ClipCraft running in the menu bar when I close the window")
-            } else {
-                t("Keep ClipCraft running in the tray when I close the window")
-            },
-            None,
-        );
+        anchored(ui, crate::tours::SettingKey::KeepRunning, |ui| {
+            checkbox(
+                ui,
+                &mut st.close_to_tray,
+                if mac {
+                    t("Keep ClipCraft running in the menu bar when I close the window")
+                } else {
+                    t("Keep ClipCraft running in the tray when I close the window")
+                },
+                None,
+            )
+        });
         checkbox(
             ui,
             &mut st.start_in_tray,
@@ -2008,7 +2092,9 @@ impl ShelfApp {
             ui.add_space(8.0);
             w::status(ui, StatusKind::Warning, t(msg));
         }
-        group(ui, "Apps");
+        anchored(ui, crate::tours::SettingKey::ExcludedApps, |ui| {
+            group(ui, "Apps");
+        });
         ui.scope(|ui| {
             if unsupported.is_some() {
                 ui.disable();
@@ -2159,13 +2245,23 @@ impl ShelfApp {
 
     fn shortcut_field(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, action: HotAction) {
         let mut value = action.setting(st).clone();
-        if self.recorder.record_field(
-            ui,
-            crate::shortcuts::RecKey::Action(action),
-            &mut value,
-            230.0,
-        ) {
+        let recorded = ui.scope(|ui| {
+            self.recorder.record_field(
+                ui,
+                crate::shortcuts::RecKey::Action(action),
+                &mut value,
+                230.0,
+            )
+        });
+        let _ = recorded
+            .response
+            .tour_anchor(crate::tour_ui::Anchor::ShortcutField(action));
+        if recorded.inner {
             *action.setting(st) = value;
+            self.tours
+                .observe(crate::tours::TourEvent::ShortcutRecorded(
+                    crate::shortcuts::RecKey::Action(action),
+                ));
         }
     }
 
@@ -2394,14 +2490,16 @@ impl ShelfApp {
         }
 
         group(ui, "Network");
-        checkbox(
-            ui,
-            &mut st.check_updates,
-            "Check for updates automatically",
-            Some(
-                "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.",
-            ),
-        );
+        anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
+            checkbox(
+                ui,
+                &mut st.check_updates,
+                "Check for updates automatically",
+                Some(
+                    "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.",
+                ),
+            )
+        });
 
         group(ui, "Your data");
         let dir = self.store.lock_or_recover().data_dir.clone();
@@ -2423,6 +2521,9 @@ impl ShelfApp {
                 Some(crate::icons::Icon::Export),
                 "Export history…",
             )
+            .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+                crate::tours::SettingKey::ExportHistory,
+            ))
             .clicked()
                 && !self.practising()
                 && let Some(path) = rfd::FileDialog::new()
@@ -2460,6 +2561,9 @@ impl ShelfApp {
             Some(Icon::Undo),
             "Restore factory settings…",
         )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::FactoryReset,
+        ))
         .clicked()
         {
             self.dialogs.reset = Some(crate::onboarding::ResetDialog {
@@ -2493,14 +2597,16 @@ impl ShelfApp {
             "Also clear the system clipboard",
             None,
         );
-        group(ui, "Skip one copy");
-        note(
-            ui,
-            th::per_os(
-                "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.",
-                "Use “Ignore next copy” in the tray menu before copying something you don't want saved.",
-            ),
-        );
+        anchored(ui, crate::tours::SettingKey::SkipOneCopy, |ui| {
+            group(ui, "Skip one copy");
+            note(
+                ui,
+                th::per_os(
+                    "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.",
+                    "Use “Ignore next copy” in the tray menu before copying something you don't want saved.",
+                ),
+            );
+        });
         group(ui, "While choosing an item");
         checkbox(
             ui,
@@ -2532,8 +2638,10 @@ impl SettingsState {
     /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
     /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
     fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        group(ui, "Don't save text like this");
-        note(ui, "Wherever you copy it from.");
+        anchored(ui, crate::tours::SettingKey::IgnoreText, |ui| {
+            group(ui, "Don't save text like this");
+            note(ui, "Wherever you copy it from.");
+        });
         let found = ignore_presets(&st.ignore_patterns);
         let mut six = found.six;
         if checkbox(
