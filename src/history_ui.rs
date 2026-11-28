@@ -387,9 +387,17 @@ impl ShelfApp {
 
     fn history_keys(&mut self, ctx: &egui::Context) {
         // Another text field (a picture's Name) keeps the keys: Enter there only ends the
-        // editing, never uses the item, and ⌥⏎ never deletes it (#182). ⌘F still goes to search.
+        // editing, never uses the item, and ⌥⏎ never deletes it (#182). Esc only ends the
+        // editing too, never clears the search or hides the window (#184). ⌘F still goes to
+        // search.
         if crate::keys::other_text_focused(ctx, Some(history_search_id())) {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+            let (find, _esc) = ctx.input_mut(|i| {
+                (
+                    i.consume_key(Modifiers::COMMAND, Key::F),
+                    i.consume_key(Modifiers::NONE, Key::Escape),
+                )
+            });
+            if find {
                 self.history.focus_search = true;
             }
             return;
@@ -1584,6 +1592,93 @@ mod tests {
             "Enter ends the editing"
         );
         assert_eq!(app.history.selected, Some(pic));
+    }
+
+    /// One frame with a bare Esc, run as the real app would (not a --screenshot one, which
+    /// never hides): did it ask to hide the window? The test store has no data folder, so
+    /// nothing is saved anywhere.
+    fn esc_hides(ctx: &egui::Context, app: &mut ShelfApp) -> bool {
+        let shot = app.screenshot.take();
+        let mut frame = eframe::Frame::_new_kittest();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), WINDOW)),
+            events: vec![key_event(Key::Escape, Modifiers::NONE)],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.textures_delta.clear();
+        app.screenshot = shot;
+        out.viewport_output.values().any(|v| {
+            v.commands.iter().any(|c| {
+                matches!(
+                    c,
+                    egui::ViewportCommand::Visible(false) | egui::ViewportCommand::Minimized(true)
+                )
+            })
+        })
+    }
+
+    /// #184 reproduced: egui drops the focus on a bare Esc before History reads its keys, so Esc
+    /// in a picture's Name field cleared the search, or with none hid the window. It now only
+    /// ends the editing.
+    #[test]
+    fn esc_in_the_picture_name_only_ends_editing() {
+        for search in ["", "picture"] {
+            let (ctx, mut app, pic) = naming_the_picture();
+            app.history.search = search.to_string();
+            settle(&ctx, &mut app);
+            let name = crate::detail::picture_name_id(pic);
+            assert!(
+                ctx.memory(|m| m.has_focus(name)),
+                "the Name field has the focus"
+            );
+            assert!(
+                !esc_hides(&ctx, &mut app),
+                "Esc in the Name field hid the window"
+            );
+            settle(&ctx, &mut app);
+            assert_eq!(
+                app.history.search, search,
+                "Esc in the Name field changed the search"
+            );
+            assert!(!ctx.memory(|m| m.has_focus(name)), "Esc ends the editing");
+            assert_eq!(
+                clip_by_id(&app, pic).and_then(|c| c.name).as_deref(),
+                Some("Sunset")
+            );
+        }
+    }
+
+    /// Esc from History's search box still clears what is typed there, and nothing more.
+    #[test]
+    fn esc_in_the_search_box_still_clears_it() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        app_frame(&ctx, &mut app, WINDOW, vec![egui::Event::Text("zz".into())]);
+        settle(&ctx, &mut app);
+        assert_eq!(app.history.search, "zz");
+        assert!(
+            !esc_hides(&ctx, &mut app),
+            "Esc with a query hid the window"
+        );
+        assert_eq!(app.history.search, "", "Esc clears the search");
+    }
+
+    /// Esc with no field focused still hides the window, as before #184.
+    #[test]
+    fn esc_with_nothing_focused_still_hides_the_window() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        ctx.memory_mut(|m| m.surrender_focus(history_search_id()));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        assert_eq!(
+            ctx.memory(egui::Memory::focused),
+            None,
+            "nothing has the focus"
+        );
+        assert!(esc_hides(&ctx, &mut app), "Esc hides the window");
     }
 
     /// #182: no other list key acts on the picture while its name is being typed: ⌥⏎ and ⇧⏎
