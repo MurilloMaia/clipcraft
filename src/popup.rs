@@ -63,6 +63,8 @@ pub(crate) struct PopupKeys {
     pub preview: bool,
     pub clear: bool,
     pub settings: bool,
+    /// F1 (⌘? on a Mac): Help is in the full window (docs/specs/tours.md §6.1).
+    pub help: bool,
     pub quick: Option<usize>,
 }
 
@@ -84,6 +86,7 @@ impl PopupKeys {
             self.preview,
             self.clear,
             self.settings,
+            self.help,
         ];
         flags.iter().filter(|f| **f).count() + self.quick.is_some() as usize
     }
@@ -97,12 +100,15 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
     let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
+    // F1 edits no text, so it works from any field, as in the window.
+    let help = crate::keys::take_help_key(ctx);
     // Any other text field keeps the list's keys (#182). Esc there only ends the editing: it is
     // taken so nothing else acts on it, and the pop-up stays open (#184).
     if crate::keys::other_text_focused(ctx, Some(popup_search_id())) {
         ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         return PopupKeys {
             clear,
+            help,
             ..PopupKeys::default()
         };
     }
@@ -131,6 +137,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
             secret: i.consume_key(Modifiers::COMMAND, Key::S),
             preview: i.consume_key(Modifiers::CTRL, Key::Space),
             settings: i.consume_key(Modifiers::COMMAND, Key::Comma),
+            help,
             quick: None,
         };
         let digits = [
@@ -893,6 +900,12 @@ impl ShelfApp {
         }
         if keys.settings {
             self.tab = crate::app::Tab::Settings;
+            self.show_full(ctx);
+            return;
+        }
+        if keys.help {
+            // Help is a screen of the full window: F1 opens it there, as ⌘, opens Settings.
+            self.open_help();
             self.show_full(ctx);
             return;
         }
@@ -2231,6 +2244,23 @@ mod tests {
 
         fn has_clip(app: &ShelfApp, id: u64) -> bool {
             app.store.lock_or_recover().clips.iter().any(|c| c.id == id)
+        }
+
+        /// Tours §6.1: F1 opens Settings → Help "anywhere in the window", the pop-up included.
+        /// Help is a screen of the full window, so the pop-up turns back into it there.
+        #[test]
+        fn f1_in_the_popup_opens_help_in_the_full_window() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.1, vec![press(Key::F1, Modifiers::NONE)]);
+            assert!(
+                app.popup.open.is_none(),
+                "the pop-up is the full window again"
+            );
+            assert_eq!(
+                (app.tab, app.settings.section),
+                (Tab::Settings, crate::settings_ui::Section::Help)
+            );
         }
 
         /// The pop-up's keys, through the whole frame (keys, list, detail panel): ↓ moves, Tab
