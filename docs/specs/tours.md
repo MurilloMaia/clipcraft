@@ -1,8 +1,10 @@
 # Tours: in-app help spec
 
-Status: decided, not built. Written against `main` at 0.6.2 (after #144 split `app.rs`). The
-owner settled every open question on 2026-11-27 (§11), and the rollout is tracked as issues
-#153–#163 in the "0.7 In-app tours" milestone (§10).
+Status: built (T1–T9, #165–#185), documented (T10, #162); the audit (T11, #163) is still to
+come. Written against `main` at 0.6.2 (after #144 split `app.rs`). The owner settled every
+open question on 2026-11-27 (§11), and the rollout is tracked as issues #153–#163 in the "0.7
+In-app tours" milestone (§10). Where the code and this spec differ, the code wins: the "As
+built" notes below say where, and ARCHITECTURE.md ("In-app tours") describes the code.
 
 This spec covers in-app help for ClipCraft. Every user flow gets a short interactive tour the
 person can skip. A tour points at the real widget, waits for the person to really do the
@@ -921,6 +923,12 @@ writes nothing (`Store::empty(None)`: `begin_save` returns None), and a memory-o
 3. `self.tours.sandbox = Some(Sandbox { real: std::mem::replace(&mut self.store, Arc::new(Mutex::new(tour_store))), seen: CopyMark::of(&real), mirrored: HashMap::new(), samples, last_expire: 0 })`.
 4. `reset_item_state()` (below). Then pick the sample used by the first step.
 
+As built (T3): the sandbox is a field of its own, `ShelfApp::practice: Option<Sandbox>`
+(`practice.rs`), not `self.tours.sandbox`, so `ToursUi` holds no store. It also keeps the
+tour, its progress, the step's target item, the events it noticed and the `egui::Context`.
+`enter_practice` asserts the practice store has no data folder, and `renumber` asserts its
+vault is a memory vault.
+
 **`ShelfApp::reset_item_state`** runs on **every** switch, on entering and on leaving. All of
 this state holds ids or results from the store that was live:
 
@@ -998,6 +1006,27 @@ one loses its guard, or if a new caller of `set_clipboard_text`, `set_clipboard_
 `cb.clear()`, `cb.set_image`, `rfd::FileDialog`,
 `platform::set_launch_at_login` or `factory_reset` appears in code that has no guard.
 
+As built (T3, the hardening in #171 and #176, T9):
+
+- The scan (`practice::tests::guarded_calls_stay_guarded`) works per function and counts.
+  `GUARDED` lists each function that must check `practising()` before every outside call it
+  makes, with the number of such calls; `ALLOWED` lists the functions that may make them
+  without a check, each with its count and the reason. Any outside call elsewhere, or a count
+  that changed, fails. The calls it looks for (`OUTSIDE`) are wider than the list above:
+  egui's own copy output, the paste key, every file write, rename and removal, the browser,
+  the keyring and the login item too. ARCHITECTURE.md says how to add one.
+- `GUARDED` also has `after_use` (the paste key press), `before_quit`, `reset_ui`,
+  `clipy_block`, Settings' `general` (Start when I log in), `privacy` (Export history…) and
+  `settings_tab`, `app_picker_ui`, `handle_global_hotkeys` and `handle_tray`.
+- egui's own label selection copies through `PlatformOutput::commands` after `App::ui`, past
+  every guard above, so practice mode also installs `CopyGuard`, an egui plugin whose
+  `output_hook` drops those copies while practising (#171).
+- The guard on disabled controls is `practice::guard(ui, practising, add)`, not
+  `widgets::practice_guard`.
+- Real tours add a second guard (T9): `ToursUi::acting` is on while a step's setup or Show me
+  runs, and factory reset, Start fresh, the snippets import and export, and the update check
+  refuse then, so a tour's own code can't press them (§4.1's Look-only tours).
+
 ### 4.4 Real copies during practice mode
 
 The person may copy something during a tour, and the welcome tour even asks for it. The
@@ -1045,8 +1074,9 @@ tour says this once: "Things you copied during the tour are in your history as u
 
 ### 4.5 Real tours: putting settings back
 
-A Real tour that changes settings (`appearance`, `privacy`, `shortcuts`, `popup-options`)
-snapshots `Settings` when it starts. Its last step compares the two. If anything changed, the
+A Real tour that changes settings (`appearance`, `shortcuts`, `popup-options`, `types`,
+`order`, `menu`: as built, the tours with put-back fields in §7.4; `privacy` has none, since
+Pause is shown and undone in its step 1) snapshots `Settings` when it starts. Its last step compares the two. If anything changed, the
 card lists what changed, at most four lines (for example "Theme: Forest"), and offers:
 
 ```
@@ -1061,6 +1091,13 @@ list, such as `theme`, `color_theme`, `accent` for `appearance`). It never resto
 struct, so a setting the person changed elsewhere in the meantime isn't undone. It also never
 restores `max_history`, `clear_on_quit`, `clear_every`, `max_age_days` or anything that already
 deleted data. Those go through their own confirm dialogs, and Real tours never ask for them.
+
+As built (T9): the snapshot is `ToursUi::before`, taken in `begin_run` for a tour with
+`tour_catalogue::put_back_fields`. Each field is a `tours::SettingField` (its label, its value
+as shown, `changed` and `restore`, which copies only its own stored fields). Leaving the tour
+any way but its last step drops the snapshot and keeps the changes, and quitting records the
+step. Show me never changes a setting. After a put-back the language and the global
+shortcuts are applied again if they changed.
 
 ### 4.6 Edge cases
 
@@ -1915,15 +1952,18 @@ installs only (`start_rev: 0`). So:
 - an install from before tours that skips 0.6.5 starts at 2: nothing is New and nothing is
   offered.
 
-A tour above `PRE_TOURS_REV` is offered to everyone, as in the example below. T8 and T9 share
-revision 2 if they ship in the same release as T7.
+A tour above `PRE_TOURS_REV` is offered to everyone, as in the example below. As built, T8 and
+T9 ship in the same release as T7, so every tour but `welcome` is revision 2, and both
+`CATALOGUE_REV` and `PRE_TOURS_REV` are 2 (pinned by the batch revision tests in
+`tour_catalogue.rs`).
 
-Example: 0.8 adds a "Sync" tour with `rev: 2`, and `CATALOGUE_REV` becomes 2.
+Example: 0.8 adds a "Sync" tour with `rev: 3`, and `CATALOGUE_REV` becomes 3.
+`PRE_TOURS_REV` stays 2.
 
 - A person who installed at 0.7 (`start_rev: 0`) sees the Help dot once, and the Sync offer
   the first time they open Sync.
-- A person who upgraded into tours at 0.7 (`start_rev: 1`) gets the same for Sync, and nothing
-  for the 0.7 tours.
+- A person who upgraded into tours at 0.6.5 or 0.7 (`start_rev: 1` or `2`) gets the same for
+  Sync, and nothing for the 0.7 tours.
 - A new 0.8 install (`start_rev: 0`) gets everything as new, including Sync.
 
 ---
@@ -1963,6 +2003,13 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_LANG=pt CLIPCRAFT_SIZE=760x480 \
 
 `examples/` gets a small script-free helper (or a `docs/testing.md` loop) that renders every
 step of every tour in Light and Dark. The audit issue (T11) runs it in all six themes.
+
+As built (T10): no `examples/` helper; docs/testing.md has the loop, the table of every tour's
+step keys, and the per-state notes. `offer:` covers the in-app offers too ("Show me how it
+works" for `tray`, "What happened?" for `start-fresh`); for a tour with no offer of its own it
+shows whatever offer the screen makes anyway. `putback:` takes only the six settings tours.
+`start-fresh` opens only with `CLIPCRAFT_HISTORY=unreadable` or `newer`. The window size is
+`CLIPCRAFT_SIZE` (there is no `CLIPCRAFT_WINDOW_SIZE`).
 
 ### 9.2 Unit tests: the state machine and placement (`tours.rs`)
 

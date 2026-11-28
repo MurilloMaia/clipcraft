@@ -66,6 +66,9 @@ account and no server.
   sizes. Every colour pair meets WCAG AA contrast, and a test checks it.
 - **Accessible.** Screen-reader names and a visible focus ring on every hand-drawn control,
   and a reduce-motion setting that starts from your system's choice.
+- **Built-in tours.** A short, skippable tour for each feature, in Settings → Help
+  (<kbd>F1</kbd>). Tours about your items practise on sample items, so your own data is never
+  touched. See [Help and tours](#help-and-tours).
 - **English and Portuguese (Brazil).** It follows your system language, or you can pick one.
 
 <table>
@@ -180,10 +183,33 @@ permission to paste.
 | <kbd>⌘</kbd><kbd>T</kbd> / <kbd>Ctrl</kbd><kbd>T</kbd> | Make temporary, or keep |
 | <kbd>⌘</kbd><kbd>⌫</kbd> / <kbd>Ctrl</kbd><kbd>Backspace</kbd> | Delete (<kbd>⌘</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Z</kbd> undoes it) |
 | <kbd>⌘</kbd><kbd>,</kbd> / <kbd>Ctrl</kbd><kbd>,</kbd> | Settings |
+| <kbd>⌘</kbd><kbd>?</kbd> / <kbd>F1</kbd> | Help and tours (<kbd>F1</kbd> works on macOS too) |
 
 Every global shortcut can be changed, and Secrets, Clear history and Settings can get one
 too, in Settings → Shortcuts. That page also lists every key on every screen. Hold
 <kbd>⌘</kbd> (<kbd>Ctrl</kbd>) anywhere in the app to see them as badges.
+
+### Help and tours
+
+Press <kbd>F1</kbd> (<kbd>⌘</kbd><kbd>?</kbd> on macOS) or click **?** in the status bar to
+open **Settings → Help**. It has a short tour for each part of ClipCraft, with your progress
+in each. A tour points at the real control and waits for you to try it. You can skip a step,
+press **Show me**, or leave at any time and resume later from Help.
+
+- **Practice mode keeps your data safe.** Tours about your items (the pop-up, search, pins,
+  secrets, snippets, deleting and more) run on sample items kept only in memory. Nothing you
+  do there changes your history, snippets or secrets, writes to the clipboard or touches your
+  system's keychain. Paste only pretends. Anything you really copy meanwhile is saved to your
+  history as usual.
+- **Settings tours use your real settings, and can undo them.** The Appearance, Shortcuts,
+  Pop-up, Types, Order and Menu bar tours let you try the real controls. If you changed
+  anything, the last step lists it with **Put back what I had**, which restores only that
+  tour's own settings. If you leave the tour early, your changes stay.
+- **Offers.** The first time you open Secrets, Snippets or Appearance, or see your first
+  temporary item or picture, ClipCraft may offer that tour in a small card. It offers at most
+  one per run, and stops offering a tour once you've passed it by twice. To turn offers off,
+  click **Don't offer tours** on the card, or turn off "Offer tours when I open something new"
+  in Settings → Help. The tours stay in Help either way.
 
 ## Data and configuration
 

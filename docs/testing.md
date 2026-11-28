@@ -73,9 +73,6 @@ also be listed on this page.
 - `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
   states.
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
-- `CLIPCRAFT_PRACTICE=1` starts in practice mode with no tour (docs/specs/tours.md §5.6): the
-  practice banner, "Practice mode — sample items only" in the status bar, the Sample badges and
-  read-only Settings.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
   permission), as after choosing an item without it: the History banner, Settings → General
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
@@ -119,53 +116,6 @@ also be listed on this page.
   (380 × 480).
 - `CLIPCRAFT_OPEN_WELCOME=1` opens the welcome, and `CLIPCRAFT_WELCOME_PAGE=1|2|3` picks the
   page.
-- `CLIPCRAFT_OPEN_TOUR=<tour>[:<step>]` starts that tour (docs/specs/tours.md §9.1) at that
-  step: a 1-based number or the step's key, the first by default. Every earlier step's setup
-  runs first, so any step renders on its own; a practice tour enters practice mode before
-  them, so none of them touches the real store. The tours are `welcome` (steps `history`,
-  `copy-something`, `open-anywhere`, `pick-one`, `pin`, `help`; with `CLIPCRAFT_BANNER=shortcuts`
-  step 3 shows its "shortcuts unavailable" words, and with `CLIPCRAFT_PASTE_BLOCKED=1` step 4's
-  success line says macOS doesn't let ClipCraft paste), `popup` (`open-popup`, `type-to-find`,
-  `snippets-tab`, `paste-or-copy`; steps 2–4 in the pop-up), `history` (`choose-item`,
-  `use-it`, `quick-numbers`, `every-key`), `search` (`search`, `letters-in-order`, `one-kind`,
-  `clear-it`), `pins` (`pick-reused`, `pin-it`, `all-pins`), `temporary` (`spotted`, `peek`,
-  `keep`, `you-decide`), `secrets` (`save-secret`, `your-secrets`, `show-secret`,
-  `paste-secret`, `stored-in`), `snippets` (`make-folder`, `add-snippet`, `insert-date`,
-  `paste-by-shortcut`, `snippets-anywhere`; step 5 has no shortcut to press without a Snippets
-  shortcut), `delete` (`delete-one`, `undo`, `clear-all`, `on-a-schedule`; step 2 deletes a
-  sample to have an Undo to show, and step 3 with `CLIPCRAFT_TOUR_PHASE=shown` opens "Clear
-  history?"), `detail` (`everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up`;
-  step 2 shown opens the More menu), `pictures` (`pictures-too`, `name-it`, `only-pictures`),
-  the Real tours, which run on the app itself and never in practice mode: `privacy`
-  (`pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved`), `appearance`
-  (`pick-theme`, `pick-accent`, `language`, `bigger-or-calmer`; step 2 is skipped for a theme
-  with its own accent), `shortcuts` (`hold-to-see`, `keep-on-screen`, `change-any`), `tray`
-  (`close-it`, `bring-it-back`, `quit-for-real`; steps 1 and 2 only with "keep running" on),
-  `import-export` (`bring-in`, `take-out`, `history-file`, `before-reset`), `popup-options`
-  (`where-it-opens`, `what-it-shows`, `popup-or-window`), `updates` (`new-versions`,
-  `your-choice`), `health` (`is-it-working`, `fix-it`, `support-details`), `reset`
-  (`a-little-or-a-lot`, `keep-a-copy`, `everything`), `start-fresh` (`couldnt-read`,
-  `what-still-works`, `start-fresh`, `getting-it-back`; only with `CLIPCRAFT_HISTORY=unreadable`
-  or `newer`, otherwise it doesn't open), `types` (`whats-saved`, `marked-private` on macOS,
-  `spot-code`), `order` (`what-comes-first`, `copying-the-same`) and `menu` (`the-icon`,
-  `how-much`, `snippets-in-menu`), and the overlay's `demo` (steps `list`,
-  `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end`), which shows the card beside
-  a row, a detail button, an item in the open More menu, a button inside "Clear history?", the
-  status bar, the pop-up, and centred with no anchor.
-  `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase (`waiting` by
-  default; `done` draws the success line as if the step's action had come, `shown` is after
-  Show me). `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
-  `CLIPCRAFT_OPEN_TOUR=offer:<tour>` shows that tour's offer card (§3.6) on the screen its
-  trigger names, as on a new install with offers on and the tour not started. For `welcome`
-  it is the "Finish the welcome tour?" card of a welcome tour left unfinished in an earlier
-  run (at step 2, or the step `CLIPCRAFT_TOURS=welcome=<n>` sets).
-  `CLIPCRAFT_OPEN_TOUR=putback:<tour>` shows the last step of a settings tour (`appearance`,
-  `shortcuts`, `popup-options`, `types`, `order`, `menu`) with its put-back card (§4.5), two of
-  the tour's own settings changed since it started.
-- `CLIPCRAFT_TOURS=<key>=<state>,…` seeds the tours' progress for the hub and the status bar's
-  Help dot (docs/specs/tours.md §9.1): `done`, `skipped`, a step number (in progress at that
-  step), `new` (a new install: every tour not started shows New) or `updated` (done before the
-  tour was rewritten). For example `CLIPCRAFT_TOURS=welcome=3 CLIPCRAFT_OPEN_TOUR=hub`.
 - `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` shows that update-check state in
   Settings → About and the quiet indicators (the dot on Settings and beside About), with no
   network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
@@ -174,6 +124,163 @@ also be listed on this page.
 - `CLIPCRAFT_TEST_RECORD=1` starts with the "Open Secrets" shortcut recorder listening (the
   `record` picture). Should a key combination reach the recorder before the picture is taken,
   it prints what it caught and quits.
+
+## Tours and practice mode
+
+The in-app tours (docs/specs/tours.md §9.1, ARCHITECTURE.md "In-app tours") have their own
+hooks. Like every hook here they work only with `--screenshot`, on the sample data: a
+practice tour enters practice mode on a second sample store, and a Real tour acts on the
+first one, so no tour hook ever reads or writes your data folder.
+
+- `CLIPCRAFT_OPEN_TOUR=<tour>[:<step>]` starts that tour at that step: a 1-based number or the
+  step's key, the first step by default. Every earlier step's setup runs first, in order, so
+  any step renders on its own. A practice tour enters practice mode before those setups, so
+  none of them touches the real store. An unknown tour or step prints
+  `CLIPCRAFT_OPEN_TOUR: no tour "…"` or `… has no step "…"` on stderr, and the picture shows
+  the app without a tour. The tours and their steps, in order:
+
+  | Tour | Kind | Steps |
+  | --- | --- | --- |
+  | `welcome` | practice | `history`, `copy-something`, `open-anywhere`, `pick-one`, `pin`, `help` |
+  | `popup` | practice | `open-popup`, `type-to-find`, `snippets-tab`, `paste-or-copy` |
+  | `history` | practice | `choose-item`, `use-it`, `quick-numbers`, `every-key` |
+  | `search` | practice | `search`, `letters-in-order`, `one-kind`, `clear-it` |
+  | `pins` | practice | `pick-reused`, `pin-it`, `all-pins` |
+  | `temporary` | practice | `spotted`, `peek`, `keep`, `you-decide` |
+  | `secrets` | practice | `save-secret`, `your-secrets`, `show-secret`, `paste-secret`, `stored-in` |
+  | `snippets` | practice | `make-folder`, `add-snippet`, `insert-date`, `paste-by-shortcut`, `snippets-anywhere` |
+  | `delete` | practice | `delete-one`, `undo`, `clear-all`, `on-a-schedule` |
+  | `detail` | practice | `everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up` |
+  | `pictures` | practice | `pictures-too`, `name-it`, `only-pictures` |
+  | `privacy` | real | `pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved` |
+  | `appearance` | real, settings | `pick-theme`, `pick-accent`, `language`, `bigger-or-calmer` |
+  | `shortcuts` | real, settings | `hold-to-see`, `keep-on-screen`, `change-any` |
+  | `tray` | real | `close-it`, `bring-it-back`, `quit-for-real` |
+  | `import-export` | real, look only | `bring-in`, `take-out`, `history-file`, `before-reset` |
+  | `popup-options` | real, settings | `where-it-opens`, `what-it-shows`, `popup-or-window` |
+  | `updates` | real | `new-versions`, `your-choice` |
+  | `health` | real | `is-it-working`, `fix-it`, `support-details` |
+  | `reset` | real, look only | `a-little-or-a-lot`, `keep-a-copy`, `everything` |
+  | `start-fresh` | real, look only | `couldnt-read`, `what-still-works`, `start-fresh`, `getting-it-back` |
+  | `types` | real, settings | `whats-saved`, `marked-private`, `spot-code` |
+  | `order` | real, settings | `what-comes-first`, `copying-the-same` |
+  | `menu` | real, settings | `the-icon`, `how-much`, `snippets-in-menu` |
+  | `demo` | the overlay's own | `list`, `pin`, `more-menu`, `clear-dialog`, `shortcut`, `popup`, `end` |
+
+  Steps that depend on the state or the system:
+
+  - `welcome`: with `CLIPCRAFT_BANNER=shortcuts`, step 3 shows its "shortcuts unavailable"
+    words; with `CLIPCRAFT_PASTE_BLOCKED=1`, step 4's success line says macOS doesn't let
+    ClipCraft paste.
+  - `popup`: steps 2–4 are in the pop-up. Add `CLIPCRAFT_POPUP_PREVIEW=off` for the narrow
+    pop-up (380 × 480), which always docks the card.
+  - `snippets`: step 5 has no shortcut to press while no Snippets shortcut is set.
+  - `delete`: step 2 deletes a sample to have an Undo to show, and step 3 with
+    `CLIPCRAFT_TOUR_PHASE=shown` opens "Clear history?". `detail`: step 2 shown opens the
+    More menu.
+  - `appearance`: step 2 is passed over for a theme with its own accent. `tray`: steps 1 and
+    2 only with "keep running" on. `types`: `marked-private` is macOS only.
+  - `start-fresh` opens only with `CLIPCRAFT_HISTORY=unreadable` or `newer`. Otherwise stderr
+    says `tour start-fresh: not shown in this state` and no tour is shown.
+  - `demo` is never offered or listed. It shows the card beside a row, a detail button, an
+    item in the open More menu, a button inside "Clear history?", the status bar, the pop-up,
+    and centred with no anchor.
+
+- `CLIPCRAFT_TOUR_PHASE=waiting|done|shown` shows the step in that phase: `waiting` (the
+  default), `done` (the success line, as if the step's action had come) or `shown` (after
+  Show me).
+- `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
+- `CLIPCRAFT_OPEN_TOUR=offer:<tour>` shows that tour's offer (§3.6) as on a new install with
+  offers on and the tour not started: the card on the screen its trigger names for `popup`,
+  `temporary`, `secrets`, `snippets`, `pictures` and `appearance`; "Show me how it works" in
+  "ClipCraft is still running" for `tray`; "What happened?" on the Start fresh banner for
+  `start-fresh` (with `CLIPCRAFT_HISTORY=unreadable`). For `welcome` it is the "Finish the
+  welcome tour?" card of a welcome tour left unfinished in an earlier run, at step 2 or the
+  step `CLIPCRAFT_TOURS=welcome=<n>` sets. The other tours have no offer of their own, so the
+  picture shows whatever offer the screen would make anyway (on History, the `temporary`
+  card).
+- `CLIPCRAFT_OPEN_TOUR=putback:<tour>` shows the last step of a settings tour (`appearance`,
+  `shortcuts`, `popup-options`, `types`, `order`, `menu`) with its put-back card (§4.5), two of
+  the tour's own settings changed since it started. Any other tour prints
+  `CLIPCRAFT_OPEN_TOUR: "<tour>" changes no settings`.
+- `CLIPCRAFT_TOURS=<key>=<state>,…` seeds the tours' progress for the hub and the status bar's
+  Help dot: `done`, `skipped`, a step number (in progress at that step), `new` (a new install:
+  every tour not started shows New) or `updated` (done before the tour was rewritten). A part
+  it can't read is printed as `CLIPCRAFT_TOURS: can't read "…"`. For example
+  `CLIPCRAFT_TOURS=welcome=3,pins=done,search=skipped,popup=updated CLIPCRAFT_OPEN_TOUR=hub`.
+- `CLIPCRAFT_PRACTICE=1` starts in practice mode with no tour (§5.6): the practice banner,
+  "Practice mode — sample items only" in the status bar, the Sample badges, and read-only
+  Settings (with `CLIPCRAFT_START_TAB=settings:<section>`).
+- `CLIPCRAFT_POPUP_PREVIEW=off` (also listed with the pop-up above) turns the pop-up's
+  preview off, for the narrow pop-up steps.
+
+### Rendering any step
+
+```bash
+cargo build
+# One step, after its action, in Light:
+CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=1100x680 \
+  CLIPCRAFT_OPEN_TOUR=pins:2 CLIPCRAFT_TOUR_PHASE=done \
+  target/debug/clipcraft --screenshot "$TMPDIR/tour-pins-2-done.png"
+
+# The same step by key, in Portuguese, in the narrow window (the icon rail):
+CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_LANG=pt CLIPCRAFT_SIZE=760x480 \
+  CLIPCRAFT_OPEN_TOUR=pins:pin-it target/debug/clipcraft --screenshot "$TMPDIR/tour-pins-2-pt.png"
+
+# Every step of one tour, in Light and Dark:
+for theme in light dark; do
+  for step in pick-theme pick-accent language bigger-or-calmer; do
+    CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=$theme CLIPCRAFT_SIZE=1100x680 \
+      CLIPCRAFT_OPEN_TOUR=appearance:$step \
+      target/debug/clipcraft --screenshot "$TMPDIR/tour-appearance-$step-$theme.png"
+  done
+done
+```
+
+The window size is `CLIPCRAFT_SIZE`; there is no `CLIPCRAFT_WINDOW_SIZE`, and a variable the
+app doesn't read is silently ignored. The test `tour_keys_are_stable` in
+`src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step whose
+anchor sits lower on a Settings page can print `tour …: step … has none of its anchors on
+screen` while the page scrolls to it; if the picture shows the ring on the anchor, that line
+is harmless.
+
+### How the data-safety tests work
+
+These run in `cargo test` with no window (headless `egui::Context` and `ShelfApp`). They never
+use your data folder or the system keychain.
+
+- **A real store to protect.** `real_store(name)` (in `practice.rs` and `tour_catalogue.rs`
+  tests) loads a `Store` from a fresh temporary folder, gives it a memory vault, adds text
+  items (one pinned), a picture, the starter snippet folders and a secret, turns on the
+  settings that would wipe the clipboard, and saves it. The test then records the folder's files byte for byte
+  (`files`) and the store in memory, secret values included (`snapshot`, `data`).
+- **Run the tour.** The test starts the tour as the app does (`start_tour`), and walks it
+  through the state machine: once doing each step with its real key or click (Save to
+  Secrets, a new folder, a deletion, Clear everything included), once with Show me, with Back
+  and Next along the way. At every step it asserts that practice mode is on, that `store` is
+  not the real `Arc`, and that the practice vault is a memory vault of its own.
+- **Check nothing leaked.** After leaving, it saves the real store and asserts the files are
+  the same byte for byte, the store in memory is the same (only the tour's own progress in
+  `settings.tours` may change), and counters stayed at 0: `ClipboardState::writes` (every
+  clipboard write and clear), `snippets_ui::FILE_DIALOGS` (every file dialog asked for) and
+  `app::UPDATE_CHECKS`.
+- **The tests:** `practice_mode_leaves_real_data_byte_for_byte` (and a real copy mid-tour
+  lands in the real history), one `the_whole_<tour>_tour_leaves_real_data_and_the_clipboard_alone`
+  per practice tour, `the_hook_replays_batch_a_setups_in_practice_mode` (and `…_batch_b_…`)
+  and `the_hook_replays_batch_c_setups_without_touching_data` for `CLIPCRAFT_OPEN_TOUR`, `the_look_only_tours_never_touch_data`,
+  `a_tours_own_code_cannot_reset_set_aside_import_export_or_check`,
+  `put_back_restores_only_the_tours_own_settings_byte_for_byte`,
+  `undo_never_crosses_the_swap`, `practice_ids_never_meet_real_ids`,
+  `every_switch_resets_item_state`, `practice_mode_never_writes_the_clipboard`,
+  `egui_copy_never_reaches_the_clipboard_in_practice`,
+  `practice_items_expire_without_touching_the_clipboard`,
+  `quitting_mid_tour_saves_the_real_store` and `hotkeys_and_tray_use_the_real_store`.
+- **The source scan.** `guarded_calls_stay_guarded` fails on any call that reaches outside
+  the window (clipboard, files, browser, keychain, login item, factory reset) in a function
+  that neither checks `practising()` first nor is listed with a reason. ARCHITECTURE.md
+  ("The guard scan, and adding a guarded call") says how to add one.
+
+Run them alone with `cargo test --locked practice` or `cargo test --locked tour`.
 
 ## Read only by `cargo test`
 
