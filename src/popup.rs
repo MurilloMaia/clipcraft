@@ -97,12 +97,12 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
     let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
-    // Any other text field keeps the list's keys (#182); Esc still closes the pop-up.
+    // Any other text field keeps the list's keys (#182). Esc there only ends the editing: it is
+    // taken so nothing else acts on it, and the pop-up stays open (#184).
     if crate::keys::other_text_focused(ctx, Some(popup_search_id())) {
-        let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         return PopupKeys {
             clear,
-            esc,
             ..PopupKeys::default()
         };
     }
@@ -1911,7 +1911,8 @@ mod tests {
     }
 
     /// #182: while a text field other than the pop-up's search box has the focus, the pop-up
-    /// takes none of the list's keys (Enter would use the item, ⌥⌫ delete it); Esc still closes.
+    /// takes none of the list's keys (Enter would use the item, ⌥⌫ delete it). Esc only ends the
+    /// editing and leaves the pop-up open (#184).
     #[test]
     fn another_text_field_keeps_the_list_keys() {
         let ctx = egui::Context::default();
@@ -1942,7 +1943,9 @@ mod tests {
             assert_eq!(keys.count(), 0, "{m:?} {k:?} reached the list: {keys:?}");
         }
         frame(egui::RawInput::default());
-        assert!(frame(press(Key::Escape, Modifiers::NONE)).esc);
+        let keys = frame(press(Key::Escape, Modifiers::NONE));
+        assert!(!keys.esc, "Esc in the field closed the pop-up");
+        assert_eq!(keys.count(), 0, "Esc reached the list: {keys:?}");
         // From the search box itself Enter still uses the item.
         assert!(keys_for("tok", Key::Enter, Modifiers::NONE).0.enter);
     }
