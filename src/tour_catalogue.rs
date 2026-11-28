@@ -6424,9 +6424,15 @@ pub(crate) mod tests {
         let mut app = test_app(&ctx);
         app.store = Arc::new(Mutex::new(real));
         let checks = crate::app::UPDATE_CHECKS.with(std::cell::Cell::get);
+        let dialogs = crate::snippets_ui::FILE_DIALOGS.with(std::cell::Cell::get);
         app.start_tour(&ctx, &ROGUE, None);
         app.open_tour_at(&ctx, &ROGUE, 0, None);
         assert_eq!(data(&app.store.lock_or_recover()), before, "nothing reset");
+        assert_eq!(
+            crate::snippets_ui::FILE_DIALOGS.with(std::cell::Cell::get),
+            dialogs,
+            "no import or export dialog asked for"
+        );
         assert!(
             app.dialogs.confirm_set_aside.is_none(),
             "not asked to set aside"
@@ -6440,6 +6446,14 @@ pub(crate) mod tests {
         assert_eq!(
             crate::app::UPDATE_CHECKS.with(std::cell::Cell::get),
             checks + 1
+        );
+        // Import… and Export… as the person: each asks for its dialog (none opens in tests).
+        assert_eq!(app.import_snippets(None), None);
+        assert_eq!(app.export_snippets(&[], "snippets.json"), None);
+        assert_eq!(
+            crate::snippets_ui::FILE_DIALOGS.with(std::cell::Cell::get),
+            dialogs + 2,
+            "the person may import and export"
         );
         app.factory_reset(&ctx, crate::onboarding::ResetLevel::Settings);
         assert_ne!(

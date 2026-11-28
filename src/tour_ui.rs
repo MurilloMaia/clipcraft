@@ -734,9 +734,9 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
     } else {
         app.tours.can_paste.is_none_or(|(_, ok)| ok)
     };
-    // Before the literal: a lock taken inside it (`paused` below) is held to its end, and this
-    // takes the same one.
+    // Before the literal: a lock taken inside it is held to its end, so none is taken there.
     let changes = app.settings_changes();
+    let paused = app.real_store().lock_or_recover().paused;
     tours::Ctx {
         cmd: if mac { "⌘" } else { "Ctrl" },
         hotkey: if hotkey.is_empty() {
@@ -760,7 +760,7 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
             (true, false) => PickResult::Blocked,
             (true, true) => PickResult::Pastes,
         },
-        paused: app.real_store().lock_or_recover().paused,
+        paused,
         copy: app.tours.last_copy,
         picked: app.tours.last_pick,
         ttl_secs,

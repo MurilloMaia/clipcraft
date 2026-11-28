@@ -381,6 +381,25 @@ struct PopoverOut {
     deleted: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// File dialogs Import… / Export… would have opened (tests only, where none ever opens).
+    pub(crate) static FILE_DIALOGS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests never open a real file dialog: they count the ask and get no file, so a broken guard
+/// fails a test instead of hanging it on a dialog.
+#[cfg(test)]
+fn no_file_dialog_in_tests() -> bool {
+    FILE_DIALOGS.with(|n| n.set(n.get() + 1));
+    true
+}
+
+#[cfg(not(test))]
+fn no_file_dialog_in_tests() -> bool {
+    false
+}
+
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (folders, general_hotkey, auto_paste) = {
@@ -929,6 +948,9 @@ impl ShelfApp {
         if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
         }
+        if no_file_dialog_in_tests() {
+            return None;
+        }
         let path = rfd::FileDialog::new()
             .add_filter("Snippets", &["json", "xml"])
             .pick_file()?;
@@ -966,6 +988,9 @@ impl ShelfApp {
     ) -> Option<(ToastKind, String, Option<String>)> {
         if self.practising() || self.tours.acting {
             return Some(crate::practice::blocked_toast());
+        }
+        if no_file_dialog_in_tests() {
+            return None;
         }
         let path = rfd::FileDialog::new()
             .set_file_name(file_name)
