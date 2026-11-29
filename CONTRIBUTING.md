@@ -81,8 +81,9 @@ The two `SQLITE3` variables stop the bundled SQLite from being compiled for Wind
 needs a Windows C toolchain; the check only type-checks the Rust code. If you can't run one of
 the checks, say so in the pull request.
 
-GitHub Actions is switched off for this repository at the moment, so CI does not run on pull
-requests yet. Run the checks yourself before you push.
+[CI](.github/workflows/ci.yml) runs the same checks on macOS, Windows and Linux for every pull
+request (pull requests from first-time contributors wait for a maintainer to approve the run).
+Running them yourself first saves a round trip.
 
 ### Linux check in Docker
 

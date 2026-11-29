@@ -58,13 +58,12 @@ representative at an online or offline event.
 
 ## Enforcement
 
-<!-- TODO(owner): replace the placeholder below with a real, monitored contact address
-     (for example a dedicated alias, not a personal inbox) before the repository goes public.
-     See docs/open-source-checklist.md. -->
-
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-**[TODO: CONDUCT CONTACT ADDRESS]**.
+reported privately to the community leaders responsible for enforcement through
+GitHub's private reporting form
+([open a private report](https://github.com/MurilloMaia/clipcraft/security/advisories/new)),
+which accepts conduct reports as well as security reports, or by contacting the
+maintainer, [@MurilloMaia](https://github.com/MurilloMaia), on GitHub.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

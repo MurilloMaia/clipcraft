@@ -33,8 +33,8 @@ backports to older versions.
 
 | Version | Supported |
 | --- | --- |
-| 0.6.x (latest) | Yes |
-| Older than 0.6 | No |
+| 0.7.x (latest) | Yes |
+| Older than 0.7 | No |
 
 ## Threat model in short
 

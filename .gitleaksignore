@@ -1,0 +1,5 @@
+# Reviewed gitleaks findings that are not secrets. Run: gitleaks git --log-opts=--all .
+# src/store.rs: a made-up fingerprint key in the test
+# an_unreadable_fingerprint_key_is_kept_with_its_fingerprints.
+73916223a63c10fe22050a6fe00927c5d96b41d3:src/store.rs:generic-api-key:2577
+6e4e6fc085ad6b3903f7fb50bfbb3cb0fed89237:src/store.rs:generic-api-key:2577

@@ -9,19 +9,19 @@
 Searchable history, snippets with their own shortcuts, and secrets kept in your system's
 keychain. Everything stays on your computer.
 
+[![CI](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/MurilloMaia/clipcraft?include_prereleases&sort=semver)](https://github.com/MurilloMaia/clipcraft/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Rust 2024 edition](https://img.shields.io/badge/rust-2024%20edition-orange.svg?logo=rust)](https://www.rust-lang.org)
+[![MSRV 1.95](https://img.shields.io/badge/MSRV-1.95-orange.svg?logo=rust)](Cargo.toml)
 [![Platforms: macOS | Windows | Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)](#install)
 [![Built with egui](https://img.shields.io/badge/UI-egui-5b8def.svg)](https://github.com/emilk/egui)
-<!-- Turn on once GitHub Actions is enabled again:
-[![CI](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml/badge.svg)](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml)
--->
 
 [Features](#features) ·
 [Privacy](#privacy) ·
 [Install](#install) ·
 [Usage](#usage) ·
 [Build from source](#build-from-source) ·
+[How it is built](#how-it-is-built) ·
 [Contributing](#contributing)
 
 <picture>
@@ -119,9 +119,9 @@ How detection, temporary items and secrets work, step by step:
 ## Install
 
 > [!IMPORTANT]
-> ClipCraft is young (version 0.6) and no installers have been published yet. Until the first
-> release appears on the [Releases page](https://github.com/MurilloMaia/clipcraft/releases),
-> [build it from source](#build-from-source).
+> ClipCraft is young (version 0.7). Installers are published on the
+> [Releases page](https://github.com/MurilloMaia/clipcraft/releases). If no release is listed
+> there yet, [build it from source](#build-from-source).
 >
 > The macOS and Windows installers are **not code-signed yet** ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
 > will warn you the first time you open them. The steps below show how to get past that
@@ -282,6 +282,25 @@ cargo test
 
 Installers (`.dmg`, `-setup.exe`, `.deb`, `.AppImage`), signing and the release process are
 described in [docs/packaging.md](docs/packaging.md).
+
+## How it is built
+
+- **One native binary.** Rust 2024 and [egui](https://github.com/emilk/egui) (immediate-mode
+  UI), SQLite for the history, the system keychain for secrets. No web view, no runtime.
+- **Tested on every system.** Over 550 unit tests run on macOS, Windows and Linux in
+  [CI](.github/workflows/ci.yml), together with rustfmt, Clippy, a build on the minimum
+  supported Rust (1.95) and [cargo-deny](deny.toml) for licences, advisories and sources.
+  Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes
+  are reviewed ([docs/testing.md](docs/testing.md)).
+- **Strict lints.** `unsafe` is denied except in a few documented FFI calls, `unwrap` is not
+  allowed outside tests, and every `#[allow]` must give a reason (see `[lints]` in
+  [Cargo.toml](Cargo.toml)).
+- **Supply chain.** GitHub Actions are pinned to commit SHAs with a read-only token by default,
+  dependencies are kept current by [Renovate](renovate.json), and a weekly job checks them
+  against the RustSec advisory database.
+- **Documented design.** [ARCHITECTURE.md](ARCHITECTURE.md) maps the modules, threads and data
+  flow; [design/privacy-logic.md](design/privacy-logic.md) explains how sensitive text is
+  handled; the full code review is in [docs/reviews/](docs/reviews/code-review-2026-11.md).
 
 ## Project status and roadmap
 
