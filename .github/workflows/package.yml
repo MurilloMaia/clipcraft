@@ -1,4 +1,6 @@
-# Builds the installers for all three systems. Called by ci.yml (unsigned) and release.yml.
+# Builds the installers for all three systems. Called by ci.yml (unsigned, on main) and by
+# release.yml (signed when the signing secrets exist). Can also be started by hand
+# (workflow_dispatch) to get unsigned installers from any branch.
 name: Package
 
 on:
@@ -8,27 +10,57 @@ on:
         description: Sign and notarize on macOS when the Apple secrets exist
         type: boolean
         default: false
+      release:
+        description: A release build (no build cache is restored, see the rust-cache steps)
+        type: boolean
+        default: false
+    # Passed one by one by release.yml (never `secrets: inherit`). All optional: without them
+    # the installers are built unsigned, which is what ships today (#55, #56).
+    secrets:
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_ISSUER:
+        required: false
+      APPLE_API_KEY_P8:
+        required: false
+  workflow_dispatch:
 
-# Read-only token by default. The caller's token can only be narrowed here, never widened.
+# Read-only token. A called workflow can only narrow the caller's token, never widen it.
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # renovate: datasource=crate depName=cargo-packager
   CARGO_PACKAGER_VERSION: 0.11.8
 
 jobs:
   macos:
     name: macOS (.dmg)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
+    env:
+      # Same as `minimum-system-version` in Cargo.toml, for both architectures (rustc's own
+      # default for x86_64 is older, and the newest Xcode may not link for it any more).
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      # No cache for release builds: a cache written by another branch's run must never end
+      # up in a published installer.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release }}
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
       - name: Build, sign and notarize
@@ -51,6 +83,17 @@ jobs:
           fi
           unset APPLE_API_KEY_P8
           scripts/package-macos.sh
+      - name: Check the binary is universal and asks for macOS 11
+        run: |
+          bin=dist/ClipCraft.app/Contents/MacOS/clipcraft
+          archs=$(lipo -archs "$bin")
+          echo "architectures: $archs"
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || { echo "::error::not a universal binary"; exit 1; }
+          for a in arm64 x86_64; do
+            minos=$(vtool -arch "$a" -show-build "$bin" | awk '$1 == "minos" { print $2 }')
+            echo "$a: minos $minos"
+            [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$a asks for macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
+          done
       - name: Start the app from the .dmg once
         run: |
           mnt=$(mktemp -d)
@@ -58,22 +101,26 @@ jobs:
           mkdir -p "$RUNNER_TEMP/data"
           CLIPCRAFT_DATA_DIR="$RUNNER_TEMP/data" "$mnt/ClipCraft.app/Contents/MacOS/clipcraft" --screenshot "$RUNNER_TEMP/macos.png"
           hdiutil detach "$mnt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clipcraft-macos
           path: dist/*.dmg
           if-no-files-found: error
+          retention-days: 14
 
   windows:
     name: Windows (installer .exe)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release }}
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$env:CARGO_PACKAGER_VERSION"
       - name: Build
@@ -98,29 +145,46 @@ jobs:
           $env:CLIPCRAFT_DATA_DIR = "$env:RUNNER_TEMP\data"
           $p = Start-Process $env:CLIPCRAFT_EXE -ArgumentList '--screenshot', "$env:RUNNER_TEMP\windows.png" -Wait -PassThru
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\windows.png")) { throw "exit code $($p.ExitCode)" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clipcraft-windows
           path: dist/*-setup.exe
           if-no-files-found: error
+          retention-days: 14
 
   linux:
     name: Linux (.deb, AppImage)
-    # The oldest supported Ubuntu runner, so the packages run on older distributions too.
+    # Deliberately NOT ubuntu-26.04 (#82): a binary links against the build machine's glibc,
+    # so packages built on 26.04 would not start on Debian 12 or Ubuntu 22.04/24.04. This is
+    # the oldest Ubuntu image GitHub still offers (glibc 2.35); the check below keeps it so.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    env:
+      # The newest glibc symbol version the binary may need (Ubuntu 22.04's; Debian 12 has 2.36).
+      MAX_GLIBC: "2.35"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release }}
       - name: Linux libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
       - name: Build
         run: cargo build --release --locked
+      - name: Check the glibc the binary needs
+        run: |
+          need=$(objdump -T target/release/clipcraft | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "newest glibc symbol: $need (allowed: $MAX_GLIBC)"
+          if [[ "$(printf '%s\n%s\n' "$need" "$MAX_GLIBC" | sort -V | tail -1)" != "$MAX_GLIBC" ]]; then
+            echo "::error::the binary needs glibc $need, newer than $MAX_GLIBC"
+            exit 1
+          fi
       - name: Make packages
         run: cargo packager --release --formats deb,appimage
       - name: Check the .deb
@@ -138,10 +202,11 @@ jobs:
           xvfb-run -a dist/*.AppImage --screenshot "$RUNNER_TEMP/appimage.png"
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a clipcraft --screenshot "$RUNNER_TEMP/deb.png"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clipcraft-linux
           path: |
             dist/*.deb
             dist/*.AppImage
           if-no-files-found: error
+          retention-days: 14

@@ -76,8 +76,9 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
   - Uncomment the CI badge at the top of [README.md](../README.md).
   - For a public repository, set "Fork pull request workflows" to require approval for
     first-time contributors, and keep the default `GITHUB_TOKEN` permission read-only.
-  - `release.yml` uses `secrets: inherit` for signing. Signing secrets are never passed to
-    workflows started from forks, but check this again before adding any.
+  - `release.yml` passes only the named Apple signing secrets to `package.yml` (no
+    `secrets: inherit`), and only on a tag push. Secrets are never passed to workflows
+    started from forks, but check this again before adding any.
 
 ## 5. Signing
 

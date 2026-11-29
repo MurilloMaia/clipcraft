@@ -65,8 +65,14 @@ in `.github/workflows/ci.yml`).
 - The version lives only in `Cargo.toml`. To release, move the notes under "Unreleased" in
   [CHANGELOG.md](../CHANGELOG.md) to a new version heading, set the same version in
   `Cargo.toml`, and push a tag `v<version>`. `.github/workflows/release.yml` checks that the
-  tag, `Cargo.toml` and the changelog agree, builds every installer and attaches them to a
-  **draft** GitHub release. Nothing is published until someone presses "Publish release".
+  tag, `Cargo.toml` and the changelog agree, builds every installer, and **publishes** the
+  GitHub release (a tag like `v1.0.0-rc.1` becomes a pre-release). The assets are uploaded
+  to a draft first and the release is made public only when all of them are there:
+  `ClipCraft_<version>_universal.dmg`, `ClipCraft_<version>_x64-setup.exe`,
+  `ClipCraft_<version>_x86_64.AppImage`, `clipcraft_<version>_amd64.deb` and
+  `SHA256SUMS.txt`. The update check and updater rely on these names (the comment at the
+  top of `release.yml` is the reference). Each asset has a build-provenance attestation:
+  `gh attestation verify <file> --repo MurilloMaia/clipcraft`.
 - The app icon is described in [App icon](#app-icon) below.
 
 ## App icon
