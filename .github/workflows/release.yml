@@ -1,13 +1,35 @@
-# Push a tag like v0.2.0 (matching the version in Cargo.toml) to build every installer and
-# attach them to a DRAFT GitHub release. Nothing is published until someone presses
-# "Publish release" on GitHub.
+# Push a tag like v0.8.0 (the version in Cargo.toml, with a `## [0.8.0]` section in
+# CHANGELOG.md) to build every installer and PUBLISH a GitHub release with them (#73: the
+# app's update check reads this repository's public Releases). A tag with a pre-release
+# part (v0.8.0-rc.1) is published as a pre-release, which `releases/latest` skips.
+#
+# Release assets. The in-app updater (#75) picks its download by these exact names, so they
+# are part of the app's contract: change them only together with src/update.rs.
+#
+#   ClipCraft_<version>_universal.dmg     macOS 11+, Apple Silicon and Intel
+#   ClipCraft_<version>_x64-setup.exe     Windows x86_64, NSIS per-user installer
+#   ClipCraft_<version>_x86_64.AppImage   Linux x86_64, AppImage
+#   clipcraft_<version>_amd64.deb         Linux x86_64, Debian/Ubuntu package
+#   SHA256SUMS.txt                        `sha256sum` format, one "<64 hex>  <name>" line for
+#                                         each of the four files above (and nothing else)
+#
+# <version> is the tag without its "v". Where to find them:
+#   latest:   https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
+#             (tag_name, html_url, body, assets[].name, assets[].browser_download_url)
+#   download: https://github.com/MurilloMaia/clipcraft/releases/download/v<version>/<asset>
+#
+# Every asset also gets a signed build-provenance attestation (Sigstore, through GitHub):
+#   gh attestation verify ClipCraft_<version>_universal.dmg --repo MurilloMaia/clipcraft
+#
+# The installers are unsigned until the signing secrets exist (#55 macOS, #56 Windows);
+# package.yml signs only when they are there.
 name: Release
 
 on:
   push:
     tags: ["v*"]
 
-# Read-only token by default; only the `draft` job gets `contents: write`.
+# Read-only token by default; only the `publish` job gets more.
 permissions:
   contents: read
 
@@ -19,12 +41,14 @@ concurrency:
 jobs:
   check:
     name: Check the tag matches Cargo.toml
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: v
         run: |
           version=$(scripts/version.sh)
@@ -41,34 +65,90 @@ jobs:
 
   package:
     needs: check
-    uses: ./.github/workflows/package.yml
+    # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
+    uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
       sign: true
-    secrets: inherit
+      release: true
+    # Only the signing secrets, by name (no `secrets: inherit`). None exist yet: the builds
+    # come out unsigned, and package.yml says so in a warning.
+    secrets:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
 
-  draft:
-    name: Draft the GitHub release
+  publish:
+    name: Publish the GitHub release
     needs: [check, package]
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     permissions:
-      contents: write
+      contents: write # create the release and upload its assets
+      id-token: write # sign the provenance attestation (Sigstore)
+      attestations: write # store the attestation with the repository
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+      - name: Give the assets their published names
+        run: |
+          ls -l dist
+          mkdir release
+          # <glob in dist/> <published name>: exactly one file must match each.
+          take() {
+            local matches=()
+            mapfile -t matches < <(find dist -maxdepth 1 -type f -name "$1")
+            if [[ ${#matches[@]} -ne 1 ]]; then
+              echo "::error::expected exactly one dist/$1, found ${#matches[@]}: ${matches[*]}"
+              exit 1
+            fi
+            mv -- "${matches[0]}" "release/$2"
+          }
+          take '*.dmg'        "ClipCraft_${VERSION}_universal.dmg"
+          take '*-setup.exe'  "ClipCraft_${VERSION}_x64-setup.exe"
+          take '*.AppImage'   "ClipCraft_${VERSION}_x86_64.AppImage"
+          take '*.deb'        "clipcraft_${VERSION}_amd64.deb"
+          (cd release && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt")
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" release/
+          (cd release && sha256sum --check --strict SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS.txt
       - name: Release notes from CHANGELOG.md
-        run: scripts/changelog-section.sh "${{ needs.check.outputs.version }}" > notes.md
-      - name: Create the draft release
+        run: scripts/changelog-section.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l dist
-          (cd dist && sha256sum -- * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --draft \
-            --verify-tag \
-            --title "ClipCraft ${{ needs.check.outputs.version }}" \
-            --notes-file notes.md
+          tag="$GITHUB_REF_NAME"
+          pre=()
+          latest=(--latest)
+          if [[ "$VERSION" == *-* ]]; then pre=(--prerelease); latest=(--latest=false); fi
+          # Upload everything to a draft first and publish it last, so nobody (and no app) ever
+          # sees a release with missing assets. This also works with immutable releases on.
+          # A draft left by a failed earlier run of this tag is filled again; a published
+          # release is never changed.
+          if [[ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null)" == "true" ]]; then
+            gh release upload "$tag" release/* --clobber
+            gh release edit "$tag" --title "ClipCraft $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}"
+          else
+            gh release create "$tag" release/* \
+              --draft \
+              --verify-tag \
+              --title "ClipCraft $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              "${pre[@]}"
+          fi
+          gh release edit "$tag" --draft=false "${latest[@]}"
+          gh release view "$tag" --json url,assets -q '.url, (.assets[] | "  " + .name)'

@@ -63,21 +63,35 @@
       "groupName": "x11rb"
     },
     {
-      "description": "All GitHub Actions updates, majors and digest pins included, in one monthly PR.",
-      "matchManagers": ["github-actions"],
-      "matchDepTypes": ["action", "workflow"],
+      "description": "All GitHub Actions updates (actions, the docker:// actionlint image, and the tool versions marked `# renovate:` in the workflows), majors and digest pins included, in one monthly PR. Actions stay pinned to a full commit SHA with the tag in a comment (helpers:pinGitHubActionDigests). Runner images are split off by the next rule.",
+      "matchManagers": ["github-actions", "custom.regex"],
       "groupName": "GitHub Actions",
       "groupSlug": "github-actions",
       "separateMajorMinor": false,
       "schedule": ["* 0-5 1 * *"]
     },
     {
-      "description": "Runner images (macos-15, ubuntu-22.04): change them by hand (see issue #82), or approve on the Dependency Dashboard.",
+      "description": "Runner images (macos-26, ubuntu-26.04; ubuntu-22.04 stays on purpose for the Linux packages' glibc, see package.yml and #82): approve on the Dependency Dashboard.",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["github-runner"],
       "groupName": "GitHub runner images",
       "groupSlug": "github-runners",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "tests/keyring-compat (#85) holds keyring at exactly 3.6.3 (what ClipCraft 0.3 used) on purpose, and its keyring 4 side is set from ClipCraft's own Cargo.lock by sync-lock.sh in the workflow. Never update it.",
+      "matchFileNames": ["tests/keyring-compat/**"],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool versions in the workflows, marked with a `# renovate: datasource=<d> depName=<name>` comment on the line above.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+[A-Za-z_-]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
     }
   ]
 }

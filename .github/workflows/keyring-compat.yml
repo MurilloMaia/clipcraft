@@ -1,0 +1,107 @@
+# #85: secrets that ClipCraft 0.3 saved with keyring 3.6 must still open with the keyring 4
+# ClipCraft uses now, in the real macOS Keychain, Windows Credential Manager and Linux Secret
+# Service. Each runner uses its own throwaway store (a new keychain on macOS, the runner
+# account's Credential Manager on Windows, a fresh gnome-keyring on Linux), never anyone's
+# real secrets. See tests/keyring-compat/ for what is checked.
+name: Keyring compatibility
+
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - src/secrets.rs
+      - tests/keyring-compat/**
+      - .github/workflows/keyring-compat.yml
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - src/secrets.rs
+      - tests/keyring-compat/**
+      - .github/workflows/keyring-compat.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyring-compat-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  HELPER: tests/keyring-compat
+
+jobs:
+  compat:
+    name: keyring 3.6 -> 4 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-latest, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tests/keyring-compat
+      - name: The helper uses ClipCraft's names
+        run: |
+          grep -qxF 'const SERVICE: &str = "ClipCraft";' src/secrets.rs
+          grep -qF 'format!("secret-{id}")' src/secrets.rs
+          grep -qxF 'const SERVICE: &str = "ClipCraft";' "$HELPER/src/main.rs"
+          grep -qF 'format!("secret-{id}")' "$HELPER/src/main.rs"
+      - name: Use ClipCraft's exact keyring 4 versions
+        run: |
+          "$HELPER/sync-lock.sh"
+          cargo tree --manifest-path "$HELPER/Cargo.toml" -i keyring@4 --depth 0
+      - name: Linux libraries and a Secret Service
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev gnome-keyring libsecret-tools dbus uuid-runtime
+      - name: Build the helper
+        run: cargo build --locked --manifest-path "$HELPER/Cargo.toml"
+
+      - name: Check (macOS, throwaway keychain)
+        if: runner.os == 'macOS'
+        run: |
+          kc="$RUNNER_TEMP/clipcraft-compat.keychain-db"
+          pw=$(uuidgen)
+          old_default=$(security default-keychain -d user | tr -d ' "')
+          old_list=$(security list-keychains -d user | tr -d '"')
+          restore() {
+            security default-keychain -d user -s "$old_default" || true
+            # shellcheck disable=SC2086 # one path per word
+            security list-keychains -d user -s $old_list || true
+            security delete-keychain "$kc" || true
+          }
+          trap restore EXIT
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings "$kc" # no auto-lock
+          security unlock-keychain -p "$pw" "$kc"
+          security list-keychains -d user -s "$kc"
+          security default-keychain -d user -s "$kc"
+          "$HELPER/run.sh" "$HELPER/target/debug/keyring-compat"
+
+      - name: Check (Windows Credential Manager of the runner account)
+        if: runner.os == 'Windows'
+        run: '"$HELPER/run.sh" "$HELPER/target/debug/keyring-compat.exe"'
+
+      - name: Check (Linux, fresh gnome-keyring)
+        if: runner.os == 'Linux'
+        run: |
+          # shellcheck disable=SC2016 # expanded by the inner bash, inside the D-Bus session
+          dbus-run-session -- bash -c '
+            printf "%s" "$(uuidgen 2>/dev/null || echo throwaway)" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            "$HELPER/run.sh" "$HELPER/target/debug/keyring-compat"
+          '

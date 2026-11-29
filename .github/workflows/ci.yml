@@ -10,22 +10,29 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Runs on main are never cancelled, so
+# every commit there gets its installers.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
+  # The libraries eframe/winit, arboard and the tray need to build on Ubuntu (see CONTRIBUTING.md).
+  LINUX_BUILD_LIBS: pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev
 
-# Third-party actions are pinned to a full commit SHA (the tag is in the comment).
-# Renovate keeps them current (helpers:pinGitHubActionDigests in renovate.json).
+# Every third-party action is pinned to a full commit SHA (the tag is in the comment), and
+# every checkout drops its token (`persist-credentials: false`): nothing here pushes.
+# Renovate keeps the pins current (helpers:pinGitHubActionDigests in renovate.json).
 jobs:
   fmt:
     name: Formatting (rustfmt)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -34,27 +41,36 @@ jobs:
 
   deny:
     name: Licences, advisories and sources (cargo-deny)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          command: check
+          persist-credentials: false
+      # A prebuilt cargo-deny, checked against the checksum in the action's own manifest; the
+      # version moves with the action's pin. advisories.yml uses the same one.
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - run: cargo deny --locked check
 
   msrv:
     name: Minimum supported Rust (1.95)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Keep in step with `rust-version` in Cargo.toml.
       - uses: dtolnay/rust-toolchain@1961bfc0c4a8bf07e0a0c98e1e2459c642ea70a0 # 1.95
         with:
           toolchain: "1.95"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Linux libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev
+        run: |
+          # shellcheck disable=SC2086 # a list of package names, split on purpose
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
       - run: cargo check --locked --all-targets
 
   test:
@@ -62,11 +78,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-22.04]
+        os: [macos-26, windows-latest, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -74,7 +92,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Linux libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev
+        run: |
+          # shellcheck disable=SC2086 # a list of package names, split on purpose
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
       - name: Build
         run: cargo build --locked --all-targets
       - name: Clippy
@@ -94,11 +114,12 @@ jobs:
           xdotool search --sync --class xterm windowactivate --sync
           CLIPCRAFT_TEST_X11_FRONT=XTerm cargo test --locked reads_the_active_window -- --nocapture
 
-  # Unsigned installers from main, kept as workflow artifacts (not published anywhere).
+  # Unsigned installers from main, kept as workflow artifacts for 14 days (not published).
   # A job that calls a reusable workflow cannot set timeout-minutes; package.yml sets them.
   package:
     needs: test
     if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/package.yml
+    # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
+    uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
       sign: false

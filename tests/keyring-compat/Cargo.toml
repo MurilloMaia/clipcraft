@@ -1,0 +1,19 @@
+# CI only (#85, .github/workflows/keyring-compat.yml): secrets saved by ClipCraft 0.3 with
+# keyring 3.6 still work with the keyring 4 that ClipCraft uses now. Not part of the app: its
+# own crate, lockfile and target folder, so keyring 3 never enters ClipCraft's Cargo.lock.
+[package]
+name = "keyring-compat"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Not a member of any workspace (ClipCraft's Cargo.toml has none either).
+[workspace]
+
+[dependencies]
+# Exactly what ClipCraft 0.3 had (Cargo.toml before #87).
+keyring3 = { package = "keyring", version = "=3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# What ClipCraft has now (Cargo.toml: `keyring = "4.2"`, default features). The workflow sets
+# the exact versions of it and its store crates from ClipCraft's Cargo.lock (sync-lock.sh).
+keyring4 = { package = "keyring", version = "4.2" }
