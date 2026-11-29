@@ -17,8 +17,10 @@ on:
     branches: [main]
     paths:
       - Cargo.lock
+      - Cargo.toml
       - src/secrets.rs
       - tests/keyring-compat/**
+      - .github/workflows/keyring-compat.yml
   workflow_dispatch:
 
 permissions:
