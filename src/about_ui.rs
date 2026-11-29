@@ -188,6 +188,12 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
     }
 }
 
+/// macOS, before a new copy replaces this one (#75): said plainly, not hidden. macOS ties the
+/// Accessibility (paste) permission and the keychain access to the app's signature; releases are
+/// not Developer ID signed yet (#55), so a new version is signed differently from this copy (CI
+/// builds are ad-hoc, a locally built copy may use the local identity), and macOS asks again.
+const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.";
+
 /// The line About shows for "Download and install" (#75): where it stands, or None before it
 /// started.
 fn install_line(phase: &crate::update_install::Phase) -> Option<(String, StatusKind)> {
@@ -393,6 +399,9 @@ impl ShelfApp {
                     ui,
                     t("Your history, snippets, secrets and settings stay as they are."),
                 );
+                if matches!(prepared, Prepared::SwapApp { .. }) {
+                    small(ui, t(MAC_RESIGN_NOTE));
+                }
             }
             Phase::Ready {
                 prepared: Prepared::OpenFile { file, why },
@@ -411,6 +420,8 @@ impl ShelfApp {
                         ui,
                         &tf("Or in a terminal: sudo apt install {}", &[&file.display()]),
                     );
+                } else {
+                    small(ui, t(MAC_RESIGN_NOTE));
                 }
             }
             Phase::Verifying { .. } | Phase::Preparing { .. } | Phase::Restarting { .. } => {}
@@ -1098,6 +1109,7 @@ mod tests {
             "Restart to update",
             "Open the package",
             "Open the disk image",
+            super::MAC_RESIGN_NOTE,
         ] {
             assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
         }

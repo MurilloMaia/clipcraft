@@ -1585,6 +1585,10 @@ pub const PT: &[(&str, &str)] = &[
         "Seu histórico, snippets, secrets e configurações continuam como estão.",
     ),
     (
+        "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.",
+        "Depois, o macOS provavelmente vai pedir de novo para permitir colar (Privacidade e Segurança → Acessibilidade) e para deixar o ClipCraft usar os itens dele no Keychain: até as versões serem assinadas com um Developer ID, o macOS trata cada versão nova como outro app.",
+    ),
+    (
         "Or in a terminal: sudo apt install {}",
         "Ou num terminal: sudo apt install {}",
     ),

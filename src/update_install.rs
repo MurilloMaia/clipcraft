@@ -309,7 +309,8 @@ pub fn parse_sums(text: &str) -> Result<HashMap<String, [u8; 32]>, SumsError> {
 /// 64 hex digits (any case) → 32 bytes.
 fn parse_hex(hex: &str) -> Option<[u8; 32]> {
     let b = hex.as_bytes();
-    if b.len() != 64 {
+    // Hex digits only (`from_str_radix` alone would also take a "+").
+    if b.len() != 64 || !b.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
     let mut out = [0u8; 32];
@@ -327,11 +328,16 @@ fn to_hex(sum: &[u8; 32]) -> String {
 
 /// The published checksum of `name` (exact name, or the same name in another case).
 pub fn expected_sum(sums: &HashMap<String, [u8; 32]>, name: &str) -> Option<[u8; 32]> {
-    sums.get(name).copied().or_else(|| {
-        sums.iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, s)| *s)
-    })
+    if let Some(sum) = sums.get(name) {
+        return Some(*sum);
+    }
+    // Another case: only when every such entry agrees (never a guess between two).
+    let mut found = sums
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, s)| *s);
+    let first = found.next()?;
+    found.all(|s| s == first).then_some(first)
 }
 
 // ------------------------------------------------------------------ errors and state
@@ -731,11 +737,20 @@ pub struct Job {
 
 impl Job {
     pub fn new(release: Release, target: Target) -> Job {
+        // A name nobody can guess beforehand: on Linux the temp folder is shared with other
+        // users, so a folder they made first must never be the one we use (`private_dir`).
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "clipcraft-update-{}",
+            "clipcraft-update-{}-{}-{nanos:x}-{n}",
             crate::update::parse_version(&release.version)
                 .map(|v| v.to_string())
-                .unwrap_or_else(|| "next".into())
+                .unwrap_or_else(|| "next".into()),
+            std::process::id(),
         ));
         Job {
             release,
@@ -781,6 +796,14 @@ fn steps(
     let version = job.release.version.clone();
     let asset = pick_asset(&job.release.assets, job.target).ok_or(Error::NoAsset)?;
     let sums_asset = pick_sums(&job.release.assets).ok_or(Error::NoChecksum)?;
+    // The links come from settings.json too (the last check's answer): checked again here, and
+    // the checksums must come from the same release (the same tag folder) as the installer.
+    if !release_link(&asset.url, &job.net)
+        || !release_link(&sums_asset.url, &job.net)
+        || release_folder(&asset.url) != release_folder(&sums_asset.url)
+    {
+        return Err(Error::BadHost);
+    }
     // The checksum first: without one for this file, nothing is downloaded.
     let Some(text) = download_text(&sums_asset.url, &job.net, cancel)? else {
         return Ok(None);
@@ -791,7 +814,7 @@ fn steps(
         return Err(Error::WrongSize);
     }
     let _ = std::fs::remove_dir_all(&job.dir);
-    std::fs::create_dir_all(&job.dir).map_err(|e| Error::Disk(e.to_string()))?;
+    private_dir(&job.dir).map_err(|e| Error::Disk(e.to_string()))?;
     let part = job.dir.join(format!("{}.part", asset.name));
     let expect = (asset.size > 0).then_some(asset.size);
     let mut progress = |received: u64, total: Option<u64>| {
@@ -843,6 +866,30 @@ fn steps(
         let _ = std::fs::remove_dir_all(&job.dir);
     }
     Ok(Some(prepared))
+}
+
+/// Is `url` one of this repository's release downloads (in tests also the fake server)?
+fn release_link(url: &str, net: &Net) -> bool {
+    crate::update::is_release_download(url)
+        || (net.local_http && url.starts_with("http://127.0.0.1:"))
+}
+
+/// The release folder of a release download link (`…/download/<tag>/`).
+fn release_folder(url: &str) -> Option<&str> {
+    url.rsplit_once('/').map(|(folder, _)| folder)
+}
+
+/// Make the new folder `dir` that only this user can open (0700 on Unix), failing when
+/// anything is already there: never a folder (or a link) someone else made first.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(dir)
+    }
+    // Windows: the temp folder is the person's own (%TEMP%).
+    #[cfg(not(unix))]
+    std::fs::DirBuilder::new().create(dir)
 }
 
 /// "Download and install": in the background.
@@ -977,22 +1024,24 @@ fn check_bundle(app: &Path, version: &str) -> Result<(), String> {
 /// The helper that swaps the new copy in after ClipCraft quits: it waits (up to a minute) for
 /// process `$1` to end, moves `$2` (the current copy) to `$4`, `$3` (the staged copy) to `$2`,
 /// and puts the old one back if that second move fails. Then it starts `$2`, whichever version
-/// it is. The paths are arguments, never part of the script.
+/// it is. It runs as `/bin/sh -c <script> clipcraft-update <pid> <current> <staged> <backup>`:
+/// the paths are arguments, never part of the script, and the script is never a file (a file
+/// in a shared temp folder could be changed by someone else before it runs).
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub fn helper_script(launch: &str) -> String {
     format!(
-        r#"#!/bin/sh
-# ClipCraft update helper (#75). Arguments: pid current staged backup
+        r#"# ClipCraft update helper (#75). Arguments: pid current staged backup
 pid="$1"; current="$2"; staged="$3"; backup="$4"
 i=0
 while kill -0 "$pid" 2>/dev/null; do
   i=$((i + 1))
-  if [ "$i" -gt 600 ]; then rm -f "$0"; exit 1; fi
+  if [ "$i" -gt 600 ]; then exit 1; fi
   sleep 0.1
 done
 if [ -e "$staged" ]; then
   rm -rf "$backup"
-  if mv "$current" "$backup"; then
+  # A leftover backup that can't be removed: no swap (mv would put the copy inside it).
+  if [ ! -e "$backup" ] && [ -e "$current" ] && mv "$current" "$backup"; then
     if mv "$staged" "$current"; then
       rm -rf "$backup"
     else
@@ -1001,7 +1050,6 @@ if [ -e "$staged" ]; then
   fi
 fi
 {launch}
-rm -f "$0"
 "#
     )
 }
@@ -1106,11 +1154,10 @@ fn stage_appimage(file: &Path, current: &Path) -> Result<PathBuf, Error> {
 fn start_helper(current: &Path, staged: &Path, app_bundle: bool) -> Result<(), Error> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
-    let script = std::env::temp_dir().join(format!("clipcraft-update-{}.sh", std::process::id()));
-    std::fs::write(&script, helper_script(launch_line(app_bundle)))
-        .map_err(|e| Error::Start(e.to_string()))?;
     std::process::Command::new("/bin/sh")
-        .arg(&script)
+        .arg("-c")
+        .arg(helper_script(launch_line(app_bundle)))
+        .arg("clipcraft-update")
         .arg(std::process::id().to_string())
         .arg(current)
         .arg(staged)
@@ -1122,10 +1169,7 @@ fn start_helper(current: &Path, staged: &Path, app_bundle: bool) -> Result<(), E
         .process_group(0)
         .spawn()
         .map(|_| ())
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&script);
-            Error::Start(e.to_string())
-        })
+        .map_err(|e| Error::Start(e.to_string()))
 }
 
 impl Installer for System {
@@ -1549,6 +1593,17 @@ mod tests {
             "missing entry"
         );
         assert_eq!(to_hex(&a), SUM_A);
+        // Two entries that differ only in case and disagree: no guess between them.
+        let other = SUM_A.replace('9', "8");
+        let sums = parse_sums(&format!("{SUM_A}  A.dmg\n{other}  a.DMG\n")).unwrap();
+        assert_eq!(expected_sum(&sums, "a.dmg"), None, "ambiguous");
+        assert_eq!(expected_sum(&sums, "A.dmg"), Some(a), "the exact name wins");
+        assert!(
+            parse_sums(&format!("+{}  a.dmg\n", &SUM_A[1..]))
+                .unwrap()
+                .is_empty(),
+            "a sign is not a hex digit"
+        );
         // Short, long or non-hex sums are skipped.
         let sums = parse_sums(&format!(
             "{}  a.dmg\n{SUM_A}0  b.dmg\n{}  c.dmg\n",
@@ -1740,7 +1795,7 @@ mod tests {
         );
         // The helper takes the paths as arguments and puts the old copy back when the swap fails.
         let s = helper_script(launch_line(true));
-        assert!(s.starts_with("#!/bin/sh\n"));
+        assert!(!s.contains("$0"), "never a script file to remove (sh -c)");
         assert!(s.contains(r#"pid="$1"; current="$2"; staged="$3"; backup="$4""#));
         assert!(s.contains(r#"mv "$backup" "$current""#));
         assert!(s.contains(r#"open "$current""#));
@@ -1783,46 +1838,39 @@ mod tests {
         std::fs::write(current.join("v"), "old").unwrap();
         std::fs::create_dir_all(&staged).unwrap();
         std::fs::write(staged.join("v"), "new").unwrap();
-        let script = tmp.join("helper.sh");
         let launched = tmp.join("launched");
-        std::fs::write(
-            &script,
-            helper_script(&format!("echo \"$current\" > '{}'", launched.display())),
-        )
-        .unwrap();
-        // A process that ends at once stands in for ClipCraft.
-        let mut sleeper = std::process::Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
-            .spawn()
-            .unwrap();
-        let pid = sleeper.id();
-        sleeper.wait().unwrap();
-        let st = std::process::Command::new("/bin/sh")
-            .arg(&script)
-            .arg(pid.to_string())
-            .arg(&current)
-            .arg(&staged)
-            .arg(&backup)
-            .status()
-            .unwrap();
+        // As `start_helper` runs it: `/bin/sh -c <script> clipcraft-update <args>`.
+        let helper = |script: &str, staged: &Path, quiet: bool| {
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .arg("clipcraft-update")
+                .arg(pid_of_ended().to_string())
+                .arg(&current)
+                .arg(staged)
+                .arg(&backup)
+                .stderr(if quiet {
+                    std::process::Stdio::null()
+                } else {
+                    std::process::Stdio::inherit()
+                })
+                .status()
+                .unwrap()
+        };
+        let st = helper(
+            &helper_script(&format!("echo \"$current\" > '{}'", launched.display())),
+            &staged,
+            false,
+        );
         assert!(st.success());
         assert_eq!(std::fs::read_to_string(current.join("v")).unwrap(), "new");
         assert!(!staged.exists() && !backup.exists());
-        assert!(!script.exists(), "the helper removes itself");
         assert_eq!(
             std::fs::read_to_string(&launched).unwrap().trim(),
             current.display().to_string()
         );
         // No staged copy (it was discarded): nothing moves, the current copy starts.
-        std::fs::write(&script, helper_script("true")).unwrap();
-        let st = std::process::Command::new("/bin/sh")
-            .arg(&script)
-            .arg(pid.to_string())
-            .arg(&current)
-            .arg(&staged)
-            .arg(&backup)
-            .status()
-            .unwrap();
+        let st = helper(&helper_script("true"), &staged, false);
         assert!(st.success());
         assert_eq!(std::fs::read_to_string(current.join("v")).unwrap(), "new");
         // The staged copy can't be moved in (it sits in a folder that can't be written, so
@@ -1840,16 +1888,7 @@ mod tests {
             std::fs::create_dir_all(&stuck).unwrap();
             std::fs::write(stuck.join("v"), "newer").unwrap();
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-            std::fs::write(&script, helper_script("true")).unwrap();
-            let st = std::process::Command::new("/bin/sh")
-                .arg(&script)
-                .arg(pid.to_string())
-                .arg(&current)
-                .arg(&stuck)
-                .arg(&backup)
-                .stderr(std::process::Stdio::null())
-                .status()
-                .unwrap();
+            let st = helper(&helper_script("true"), &stuck, true);
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert!(st.success());
             assert_eq!(
@@ -1859,7 +1898,84 @@ mod tests {
             );
             assert!(!backup.exists());
             assert!(stuck.exists(), "the stuck copy stays where it was");
+            // A leftover backup that can't be removed (its folder is locked): no swap at all,
+            // the current copy stays where it is (mv would otherwise move it inside).
+            let keep = backup.join("inner");
+            std::fs::create_dir_all(keep.join("x")).unwrap();
+            std::fs::set_permissions(&keep, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let st = helper(&helper_script("true"), &staged_again(&staged), true);
+            std::fs::set_permissions(&keep, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(st.success());
+            assert_eq!(
+                std::fs::read_to_string(current.join("v")).unwrap(),
+                "new",
+                "untouched"
+            );
+            assert_eq!(
+                std::fs::read_to_string(staged.join("v")).unwrap(),
+                "newest",
+                "the staged copy waits"
+            );
+            let _ = std::fs::remove_dir_all(&backup);
         }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A process id that has just ended (it stands in for ClipCraft having quit).
+    #[cfg(unix)]
+    fn pid_of_ended() -> u32 {
+        let mut p = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        let pid = p.id();
+        p.wait().unwrap();
+        pid
+    }
+
+    /// Stage a fresh "newest" copy at `staged` again.
+    #[cfg(unix)]
+    fn staged_again(staged: &Path) -> PathBuf {
+        std::fs::create_dir_all(staged).unwrap();
+        std::fs::write(staged.join("v"), "newest").unwrap();
+        staged.to_path_buf()
+    }
+
+    /// The download folder is made fresh, private (0700 on Unix), and never one that is already
+    /// there (someone else's, on a shared temp folder).
+    #[test]
+    fn the_download_folder_is_private_and_new() {
+        let tmp = tmp_dir("private");
+        let d = tmp.join("dl");
+        private_dir(&d).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+        assert!(private_dir(&d).is_err(), "already there: refused");
+        #[cfg(unix)]
+        {
+            let link = tmp.join("link");
+            std::os::unix::fs::symlink(&d, &link).unwrap();
+            assert!(private_dir(&link).is_err(), "a link: refused");
+        }
+        // Two jobs never share a folder name, and the name isn't just the version.
+        let r = Release {
+            version: "0.8.0".into(),
+            url: String::new(),
+            notes: String::new(),
+            assets: Vec::new(),
+        };
+        let t = Target {
+            kind: Kind::NsisSetup,
+            arch: Arch::X86_64,
+        };
+        let a = Job::new(r.clone(), t).dir;
+        let b = Job::new(r, t).dir;
+        assert_ne!(a, b);
+        assert_ne!(a, std::env::temp_dir().join("clipcraft-update-0.8.0"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -2163,6 +2279,26 @@ mod tests {
             Phase::Failed {
                 version: "0.8.0".into(),
                 error: Error::BadSums
+            }
+        );
+        // The checksums of another release (another tag folder): refused before any download.
+        let mut j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        j.release.assets[1].url = format!("{base}/other/SHA256SUMS.txt");
+        assert_eq!(
+            run_job(&j, &fake),
+            Phase::Failed {
+                version: "0.8.0".into(),
+                error: Error::BadHost
+            }
+        );
+        // A link that isn't a release download (say, an edited settings.json): refused.
+        let mut j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        j.release.assets[0].url = format!("https://github.com/someone/else/raw/main/{SETUP}");
+        assert_eq!(
+            run_job(&j, &fake),
+            Phase::Failed {
+                version: "0.8.0".into(),
+                error: Error::BadHost
             }
         );
         assert_eq!(fake.prepared.load(Ordering::Relaxed), 0);

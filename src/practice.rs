@@ -2275,12 +2275,6 @@ mod tests {
         ),
         (
             "update_install.rs",
-            "start_helper",
-            2,
-            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
-        ),
-        (
-            "update_install.rs",
             "discard",
             2,
             "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
