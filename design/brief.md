@@ -1,3 +1,7 @@
+> **History.** The original brief given to an AI design assistant for the first redesign.
+> Its answer is [fable-design.md](fable-design.md) ("Cryo Console"), which the "Slate"
+> design ([docs/specs/slate.md](../docs/specs/slate.md)) later replaced. Kept as a record.
+
 You are a senior product/UI designer. Design an INTERACTIVE, FUTURISTIC visual redesign for a desktop clipboard manager called "ClipCraft", built with Rust + egui 0.37 (immediate-mode GUI; custom drawing via egui::Painter: rects with rounded corners, strokes, circles, lines, text, meshes for gradients, shadows via egui::epaint::Shadow; animations via ctx.animate_bool / ctx.animate_value_with_time and ctx.input(|i| i.time); hover/click responses). No external assets, no images, no custom fonts (default egui fonts only, emoji glyphs available).
 
 Current screens (window ~900x600, min 620x420):

@@ -98,7 +98,7 @@ Tell people when a new version is out, and help them install it.
 
 | | Issue | From review | Labels | Effort | |
 |---|---|---|---|---|---|
-| R57 | [#73](https://github.com/MurilloMaia/clipcraft/issues/73) Decide where update information and downloads are published (the repo is private) | — | distribution, needs-decision | S |  |
+| R57 | [#73](https://github.com/MurilloMaia/clipcraft/issues/73) Decide where update information and downloads are published | — | distribution, needs-decision | S |  |
 | R58 | [#74](https://github.com/MurilloMaia/clipcraft/issues/74) Check for a new version: once a day and on demand, quiet indicator, no personal data | — | ux, privacy | M |  |
 | R59 | [#75](https://github.com/MurilloMaia/clipcraft/issues/75) Download and install an update: verify SHA-256, hand off per platform, "Restart to update" (needs #55 on macOS) | — | ux, distribution | L |  |
 
