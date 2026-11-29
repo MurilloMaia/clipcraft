@@ -4,11 +4,22 @@
 
 # Local editor / tool state
 /.idea/
+/.vscode/
 /.claude/settings.local.json
+/.claude/worktrees/
+/.claude/figcraft-out/
 .DS_Store
+*.swp
+*~
+
+# Local runs of the app with CLIPCRAFT_DATA_DIR inside the checkout, and environment files
+/data/
+.env
+.env.*
 
 # Scratch logs
 /design/fable-err.txt
+*.log
 
 # A global "Icon?" rule (for macOS Icon\r files) would hide this folder.
 !/assets/icons/
