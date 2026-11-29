@@ -6471,6 +6471,9 @@ pub(crate) mod tests {
                 app.factory_reset(ctx, crate::onboarding::ResetLevel::Everything);
                 app.ask_set_history_aside();
                 app.check_for_updates(ctx);
+                app.download_update(ctx);
+                app.restart_to_update();
+                app.open_update_file(ctx, std::path::Path::new("x.deb"));
                 let imported = app.import_snippets(None);
                 let exported = app.export_snippets(&[], "snippets.json");
                 assert_eq!(imported, Some(crate::practice::blocked_toast()), "import");
@@ -6495,6 +6498,7 @@ pub(crate) mod tests {
         let mut app = test_app(&ctx);
         app.store = Arc::new(Mutex::new(real));
         let checks = crate::app::UPDATE_CHECKS.with(std::cell::Cell::get);
+        let downloads = crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get);
         let dialogs = crate::snippets_ui::FILE_DIALOGS.with(std::cell::Cell::get);
         app.start_tour(&ctx, &ROGUE, None);
         app.open_tour_at(&ctx, &ROGUE, 0, None);
@@ -6509,7 +6513,29 @@ pub(crate) mod tests {
             "not asked to set aside"
         );
         assert_eq!(crate::app::UPDATE_CHECKS.with(std::cell::Cell::get), checks);
+        assert_eq!(
+            crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
+            downloads,
+            "no update downloaded, restarted into or opened"
+        );
         app.leave_tour(&ctx);
+        // In practice mode the person can't either (#75).
+        app.enter_practice(&ctx, None);
+        app.download_update(&ctx);
+        app.restart_to_update();
+        assert_eq!(
+            crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
+            downloads
+        );
+        app.leave_practice_keeping_place();
+        // As the person, outside a tour, each goes through (a test app never downloads).
+        app.download_update(&ctx);
+        app.restart_to_update();
+        app.open_update_file(&ctx, std::path::Path::new("x.deb"));
+        assert_eq!(
+            crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
+            downloads + 3
+        );
         // The person's own presses go through.
         app.ask_set_history_aside();
         assert!(app.dialogs.confirm_set_aside.is_some(), "the person may");

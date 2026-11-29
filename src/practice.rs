@@ -2115,6 +2115,10 @@ mod tests {
         // Each press, resolved by `handle_global_hotkeys`.
         ("hotkeys.rs", "on_global_hotkey", 0),
         ("window.rs", "handle_tray", 0),
+        // Download and install an update (#75): each starts what `update_install` writes.
+        ("app.rs", "download_update", 0),
+        ("app.rs", "restart_to_update", 0),
+        ("app.rs", "open_update_file", 0),
     ];
 
     /// Places that may make those calls without a check of their own, how many they make, and
@@ -2232,6 +2236,54 @@ mod tests {
             "export_to",
             1,
             "only from `export_snippets`, after its file dialog",
+        ),
+        (
+            "update_install.rs",
+            "download_to_file",
+            3,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "run",
+            2,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "steps",
+            4,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "writable",
+            2,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "stage_app",
+            3,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "stage_appimage",
+            3,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "start_helper",
+            2,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
+        ),
+        (
+            "update_install.rs",
+            "discard",
+            2,
+            "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
         ),
         (
             "store.rs",

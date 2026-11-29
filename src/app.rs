@@ -179,6 +179,8 @@ pub struct ShelfApp {
     pub(crate) last_save: f64,
     /// Where the update check stands (#74), shared with its background thread.
     pub(crate) updates: crate::update::Shared,
+    /// Where "Download and install" stands (#75), shared with its background thread.
+    pub(crate) install: crate::update_install::Shared,
 
     // One state per screen.
     pub(crate) history: crate::history_ui::HistoryState,
@@ -294,6 +296,7 @@ impl ShelfApp {
             screenshot: screenshot.clone(),
             last_save: 0.0,
             updates: Default::default(),
+            install: Default::default(),
             history: Default::default(),
             snippets: Default::default(),
             secrets: Default::default(),
@@ -412,6 +415,8 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
+        // A staged update nobody restarted into goes (a restart's helper still needs its own).
+        crate::update_install::forget_unused(&self.install, &crate::update_install::System);
         {
             let mut s = self.store.lock_or_recover();
             if s.settings.clear_on_quit {
@@ -854,6 +859,62 @@ impl ShelfApp {
         }
         crate::update::check_now(self.updates.clone(), self.real_store().clone(), ctx.clone());
     }
+
+    /// "Download and install" (About): download, verify and prepare the newer version in the
+    /// background (#75). Never from practice mode or a tour's own code.
+    pub(crate) fn download_update(&mut self, ctx: &egui::Context) {
+        if self.practising() || self.tours.acting {
+            return;
+        }
+        #[cfg(test)]
+        UPDATE_DOWNLOADS.with(|n| n.set(n.get() + 1));
+        if self.screenshot.is_some() {
+            return;
+        }
+        let (Some(release), Some(target)) =
+            (self.update_available(), crate::update_install::detect())
+        else {
+            return;
+        };
+        crate::update_install::start(self.install.clone(), release, target, ctx.clone());
+    }
+
+    /// "Restart to update": hand over to the helper or the installer, then quit. When that
+    /// can't start, About says why and ClipCraft keeps running as it is.
+    pub(crate) fn restart_to_update(&mut self) {
+        if self.practising() || self.tours.acting {
+            return;
+        }
+        #[cfg(test)]
+        UPDATE_DOWNLOADS.with(|n| n.set(n.get() + 1));
+        if self.screenshot.is_some() {
+            return;
+        }
+        if crate::update_install::hand_off(&self.install, &crate::update_install::System).is_ok() {
+            self.before_quit();
+            std::process::exit(0);
+        }
+    }
+
+    /// "Open the package" / "Open the disk image": the verified file, for the person to install.
+    pub(crate) fn open_update_file(&mut self, ctx: &egui::Context, file: &std::path::Path) {
+        use crate::update_install::Installer;
+        if self.practising() || self.tours.acting {
+            return;
+        }
+        #[cfg(test)]
+        UPDATE_DOWNLOADS.with(|n| n.set(n.get() + 1));
+        if self.screenshot.is_some() {
+            return;
+        }
+        if !crate::update_install::System.open_file(file) {
+            self.toasts.error(
+                ctx,
+                crate::i18n::t("Couldn't open the downloaded file."),
+                None,
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -861,6 +922,9 @@ thread_local! {
     /// Update checks asked for (tests only: a test app never reaches the network, since it is a
     /// `--screenshot` app, but the count shows whether a check was asked at all).
     pub(crate) static UPDATE_CHECKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// "Download and install", "Restart to update" and "Open …" presses that got past the
+    /// practice-mode and tour guards (tests only; a test app never downloads, as above).
+    pub(crate) static UPDATE_DOWNLOADS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl eframe::App for ShelfApp {
