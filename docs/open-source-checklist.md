@@ -5,39 +5,43 @@ Everything here is for the owner; delete this file (or keep it as a record) once
 
 ## 1. History and personal data
 
-A scan was run on 2026-11-26 over all 57 commits on every branch fetched from `origin`.
+Scanned again on 2026-11-28 over every commit reachable from any ref of a mirror clone of
+`origin` (all branches plus every pull request head: 355 commits), and over the text of all
+193 issues and pull requests with their comments.
 
-- [x] **gitleaks 8.30.1** (`gitleaks git --log-opts="--all" --redact .`): no leaks found.
-- [x] **Manual grep of the full history** (`git log --all -p`, every added line, plus every
-      commit message) for token prefixes (`ghp_`, `github_pat_`, `sk-`, `sk_live_`, `AKIA`,
-      `AIza`, `xoxb-`, `glpat-`), private-key blocks, `password = "…"`-style assignments,
-      Apple Developer ID / team IDs, and local paths (`/Users/…`, `/home/…`,
-      `/private/tmp`, `/var/folders`):
+- [x] **gitleaks** (`ghcr.io/gitleaks/gitleaks`, `detect --log-opts=--all`): one finding, a
+      false positive: the made-up key `0123456789abcdef-fedcba9876543210` in the test
+      `an_unreadable_fingerprint_key_is_kept_with_its_fingerprints` (`src/store.rs`). It is
+      listed in [.gitleaksignore](../.gitleaksignore).
+- [x] **TruffleHog 3** (`git file://…`): 0 verified and 0 unverified secrets.
+- [x] **Manual grep of every revision** for private-key blocks, token prefixes (`ghp_`,
+      `github_pat_`, `sk-`, `AKIA`, `AIza`, `xox?-`), key and certificate files (`.p12`, `.p8`,
+      `.pem`, `.key`, `.env`, keychains), `/Users/…` paths and e-mail addresses:
   - The only token-like strings are the fake test values `ghp_abcdefghijklmnop1234` and
-    `ghp_sampleSAMPLEsample0000` (sample data and a detection test). They are not real.
-  - No local paths, keys, certificates or signing identities. No `.pem`, `.p12`, `.p8` or
-    `.env` file was ever committed.
-  - The e-mail addresses in file contents are all from the bundled fonts' license files (the
-    DejaVu and Noto authors) or `someone@example.com`.
-- [x] **Issue and pull request text** (all 79 issues and 44 pull requests, with their
-      comments): no e-mail addresses, local paths or tokens.
-- [ ] **Decide about your personal e-mail address in commit metadata.** 13 of the 57 commits
-      have a personal (non-`noreply`) e-mail address as author and committer, and one commit
-      message carries it in a `Co-authored-by:` line. The other commits use the GitHub
-      `noreply` address. Once the repository is public, anyone can read these addresses with
-      `git log`. The options are:
-  - Accept it (common, and the simplest).
-  - Rewrite those commits with `git filter-repo --mailmap` to use the `noreply` address. This
-    changes every commit hash after the first rewritten one, breaks links to old commits, and
-    needs a force-push to `main`, so do it only before going public, if at all.
-  - Either way, set GitHub → Settings → Emails → "Keep my email addresses private" and
-    "Block command line pushes that expose my email", and use the `noreply` address in
-    `git config user.email` from now on.
+    `ghp_sampleSAMPLEsample0000`.
+  - No key, certificate, keychain or `.env` file was ever committed. `security find-identity`
+    appears only in the local-signing script and its documentation.
+  - No `/Users/…` path in any revision. `murillomaia` appears only in the bundle identifier
+    `io.github.murillomaia.clipcraft`.
+  - E-mail addresses in file contents come from the bundled fonts' license files or
+    `someone@example.com`.
+  - Issue #188 mentions a macOS temporary folder (`/var/folders/…/T/tours-audit/`). It holds
+    no user name; edit it out if you like.
+- [x] **Screenshots and design files** (`docs/images/`, `docs/wireframes/png/`, the FigCraft
+      file): sample data only.
+- [x] **Large files:** the biggest blob is the 1.3 MB FigCraft file; the whole history packs
+      to about 47 MB.
+- [x] **Personal e-mail in commit metadata: kept, by decision.** 242 commits use a personal
+      address as author and committer; the rest use the GitHub `noreply` address. One commit
+      reachable only from a pull request head (`1df1af8`, a merge) has the placeholder author
+      `reviewer <r@x>`. History is not rewritten. Use the `noreply` address in
+      `git config user.email` from now on, and turn on GitHub → Settings → Emails → "Block
+      command line pushes that expose my email".
 
 To run the scan again:
 
 ```bash
-gitleaks git --log-opts="--all" --redact .
+docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:latest detect --source /repo --log-opts=--all --redact -v
 git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 ```
 
@@ -48,8 +52,8 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
       dedicated alias is better than a personal inbox.
 - [ ] **Security response time.** [SECURITY.md](../SECURITY.md) promises an acknowledgement
       within 7 days. Change it if that is not realistic.
-- [ ] **Sponsorship (optional).** [.github/FUNDING.yml](../.github/FUNDING.yml) is all
-      comments. Uncomment a line to show a Sponsor button, or delete the file.
+- [x] **Sponsorship.** The placeholder `.github/FUNDING.yml` was removed. Add one back to show
+      a Sponsor button.
 
 ## 3. GitHub settings
 
@@ -67,13 +71,19 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [ ] **Labels:** the issue forms add `bug` and `enhancement`. Check both labels exist.
 - [ ] **Branch protection for `main`:** require a pull request, and the CI checks once
       Actions is back on. Block force-pushes.
+      [.github/CODEOWNERS](../.github/CODEOWNERS) makes `@MurilloMaia` the default reviewer;
+      "Require review from Code Owners" is optional for a single maintainer.
+- [ ] **Code security:** turn on secret scanning with push protection, Dependabot alerts and
+      the dependency graph (free for public repositories). Renovate stays the update bot, so
+      Dependabot version updates can stay off.
 - [ ] **Project board:** [design/roadmap.md](../design/roadmap.md) links to a user project
       (`users/MurilloMaia/projects/3`). Make that project public too, or remove the link.
 
 ## 4. GitHub Actions
 
 - [ ] **Turn Actions back on** (Settings → Actions → General). Then:
-  - Uncomment the CI badge at the top of [README.md](../README.md).
+  - The CI badge at the top of [README.md](../README.md) is already on; it shows "no status"
+    until the first run on `main`.
   - For a public repository, set "Fork pull request workflows" to require approval for
     first-time contributors, and keep the default `GITHUB_TOKEN` permission read-only.
   - `release.yml` uses `secrets: inherit` for signing. Signing secrets are never passed to
