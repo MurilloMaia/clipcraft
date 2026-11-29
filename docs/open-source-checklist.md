@@ -47,9 +47,9 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 
 ## 2. Files to fill in
 
-- [ ] **Code of Conduct contact.** Replace `[TODO: CONDUCT CONTACT ADDRESS]` in
-      [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) with an address you will watch. A
-      dedicated alias is better than a personal inbox.
+- [x] **Code of Conduct contact.** [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) sends reports
+      to GitHub's private reporting form or to `@MurilloMaia` on GitHub. No e-mail address is
+      published. Private vulnerability reporting must be on (section 3) for the form to work.
 - [ ] **Security response time.** [SECURITY.md](../SECURITY.md) promises an acknowledgement
       within 7 days. Change it if that is not realistic.
 - [x] **Sponsorship.** The placeholder `.github/FUNDING.yml` was removed. Add one back to show

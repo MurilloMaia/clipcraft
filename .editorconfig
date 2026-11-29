@@ -18,3 +18,7 @@ trim_trailing_whitespace = false
 
 [*.plist]
 indent_style = tab
+
+[entitlements.plist]
+indent_style = space
+indent_size = 2
