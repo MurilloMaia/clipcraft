@@ -1,0 +1,6 @@
+# actionlint settings (the "Workflow lint" workflow, or `actionlint` locally).
+self-hosted-runner:
+  # Not self-hosted: GitHub-hosted labels newer than actionlint's built-in list
+  # (https://github.com/actions/runner-images#available-images). Remove once it knows them.
+  labels:
+    - ubuntu-26.04
