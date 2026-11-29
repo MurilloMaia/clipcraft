@@ -33,8 +33,8 @@ backports to older versions.
 
 | Version | Supported |
 | --- | --- |
-| 0.7.x (latest) | Yes |
-| Older than 0.7 | No |
+| 0.8.x (latest) | Yes |
+| Older than 0.8 | No |
 
 ## Threat model in short
 
@@ -80,4 +80,6 @@ Things we especially want to hear about:
 
 The macOS and Windows builds are not code-signed yet ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)). Only download ClipCraft
 from this repository's [Releases page](https://github.com/MurilloMaia/clipcraft/releases), or
-build it from source.
+build it from source. Each release has a `SHA256SUMS.txt` and a build-provenance attestation
+for every file; [README → Verifying downloads](README.md#verifying-downloads) shows how to
+check them.

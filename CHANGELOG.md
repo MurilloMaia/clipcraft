@@ -6,9 +6,17 @@ All notable changes to ClipCraft are written down here. The format follows
 
 To release: move the notes from "Unreleased" under a new version heading, set the same
 `version` in `Cargo.toml`, commit, and push a tag `v<version>`. The release workflow builds
-the installers and attaches them to a draft release on GitHub for review.
+the installers and publishes them as a GitHub release, with `SHA256SUMS.txt` and a
+build-provenance attestation for every file.
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-11-29
+
+This is ClipCraft's first public release: the repository is open, and installers for macOS,
+Windows and Linux are published on the Releases page. ClipCraft can now download and install
+its own updates. Nothing needs to be set up again, and your history, snippets, secrets and
+settings are untouched.
 
 ### Added
 - **Download and install an update from About.** When a newer version is out, Settings →
@@ -18,7 +26,35 @@ the installers and attaches them to a draft release on GitHub for review.
   update" swaps in the new version (macOS, Linux AppImage) or runs the installer (Windows);
   nothing restarts until you press it. A `.deb` is handed to your system's software installer
   instead. If anything fails, your current version stays exactly as it was. Downloads only
-  come from GitHub over HTTPS. (#75)
+  come from GitHub over HTTPS. (#75, #195)
+- **Public source and published releases.** The repository is now public, with a code of
+  conduct, contributing guide, security policy and CODEOWNERS. Every tagged version is
+  published as a GitHub release with the four installers (`ClipCraft_<version>_universal.dmg`,
+  `ClipCraft_<version>_x64-setup.exe`, `ClipCraft_<version>_x86_64.AppImage`,
+  `clipcraft_<version>_amd64.deb`), a `SHA256SUMS.txt` file, and a signed build-provenance
+  attestation for each file. README → "Verifying downloads" shows how to check them. (#193,
+  #194)
+
+### Changed
+- **Hardened CI.** GitHub Actions are current and pinned to commit SHAs, on the macOS 26 and
+  Ubuntu 26.04 runners; every job starts with a read-only token, and release builds use no
+  cache. OpenSSF Scorecard, actionlint and zizmor check the workflows. The Linux packages are
+  still built on Ubuntu 22.04 and checked to need no glibc newer than 2.35, and the macOS
+  build is checked to run on macOS 11 on both Apple Silicon and Intel. (#81, #82, #194)
+- **Dependency advisories.** The weekly RustSec check also runs on pull requests that change
+  dependencies, and fails both on a new advisory and on an ignored one that no longer applies.
+  The remaining ignored "unmaintained" notices for Linux crates are documented with their
+  upstream links. (#84)
+- **Secrets keep working across keyring versions.** CI now checks, on real macOS Keychain,
+  Windows Credential Manager and Linux Secret Service stores, that secrets saved by older
+  versions of ClipCraft are read, changed and deleted correctly by this one, and stay
+  readable by the old code. (#85)
+
+### Known issues
+- **The macOS and Windows installers are not code-signed yet.** Your system warns you the
+  first time you open them; README → Install shows how to get past it. Only do that for files
+  from this repository's Releases page, and check them as described under "Verifying
+  downloads". Signing comes once the certificates are in place. (#55, #56)
 
 ## [0.7.1] - 2026-11-28
 
