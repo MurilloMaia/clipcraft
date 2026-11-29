@@ -1,7 +1,7 @@
 # Update check
 
-ClipCraft can tell you when a newer version is out (#74). Downloading and installing it is
-a separate step (#75).
+ClipCraft can tell you when a newer version is out (#74), and download and install it for you
+(#75, see [Download and install](#download-and-install) below).
 
 ## Where it looks
 
@@ -21,12 +21,13 @@ reads `tag_name` (`vX.Y.Z`, as `.github/workflows/release.yml` creates it), `htm
   counts as "up to date".
 - A tag that isn't a version is never shown as an update.
 
-`releases/latest` returns only **published** releases. A draft created by the release
-workflow stays invisible until someone presses "Publish release" on GitHub.
+`releases/latest` returns only the latest **published, non-pre-release** release. The release
+workflow publishes releases directly (not as drafts); a tag like `v0.8.0-rc.1` becomes a
+pre-release, which `releases/latest` skips, so people on a normal version never see it.
 
-**While the repository is private,** the API answers 404 to anyone without a token. The app
-treats that as "No update information is published yet". It is not an error, and no token is
-ever shipped in the app.
+The repository is public, so the API needs no token, and none is ever shipped in the app. If
+no release is published yet the API answers 404; the app treats that as "No update
+information is published yet". It is not an error.
 
 ## When it checks
 
@@ -64,7 +65,9 @@ A check is a single HTTPS GET to `api.github.com` with these headers:
 | `Host`       | `api.github.com`                            |
 
 The check sends no cookies, accounts, identifiers or tokens, and never anything you copied.
-GitHub sees the request's IP address, as it does for any web request. A test checks the
+GitHub sees the request's IP address, as it does for any web request. "Download and install"
+(only when you press it) sends the same User-Agent, with `Accept: application/octet-stream`,
+to fetch `SHA256SUMS.txt` and the installer from GitHub. A test checks the
 exact headers against a local fake server (`checks_a_local_fake_feed`).
 
 ## TLS
@@ -79,8 +82,116 @@ they are set.
 "Open the release page" opens only `https://github.com/MurilloMaia/clipcraft/releases/…`
 links. Any other link in the answer is dropped.
 
+## Download and install
+
+When About shows a newer version, it also offers **Download and install** if the release has
+an installer for this system and a `SHA256SUMS.txt`. The code is `src/update_install.rs`.
+
+### Which file
+
+The release's assets come with the same `releases/latest` answer (`assets[].name`,
+`browser_download_url`, `size`). Only links under
+`https://github.com/MurilloMaia/clipcraft/releases/download/` are kept. The installer is
+picked by one table (`RULES`, `ARCH_WORDS`, `UNIVERSAL_WORDS` in `update_install.rs`), so the
+names can follow the release workflow:
+
+| This copy | Asset (today's name) | Matched by |
+|---|---|---|
+| macOS | `ClipCraft_<v>_universal.dmg` | starts with `clipcraft`, ends `.dmg`; `universal` first, then `aarch64`/`arm64` or `x86_64`/`x64`/`intel`, then no processor word |
+| Windows | `ClipCraft_<v>_x64-setup.exe` | ends `-setup.exe` (or `_setup.exe`, `.setup.exe`, `-installer.exe`), this processor |
+| Linux, run as an AppImage (`$APPIMAGE` set) | `ClipCraft_<v>_x86_64.AppImage` | ends `.AppImage`, this processor |
+| Linux, installed from the `.deb` (`/usr/bin/clipcraft` and dpkg lists `clipcraft`) | `clipcraft_<v>_amd64.deb` | ends `.deb`, this processor |
+| checksums | `SHA256SUMS.txt` | that name (also `SHA256SUMS`, `sha256sums.txt`) |
+
+Names are matched without regard to case. A name for another processor is never taken. A copy
+built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page.
+
+### Steps
+
+1. **Checksums first.** `SHA256SUMS.txt` (at most 64 KB) is read; both the `sha256sum`
+   format (`<hex>  <name>`, `<hex> *<name>`) and the BSD one (`SHA256 (<name>) = <hex>`) are
+   understood. If it lists nothing for the installer, nothing is downloaded.
+2. **Download** to `<temp>/clipcraft-update-<version>-<unique>/<name>.part` on a background thread,
+   with progress and Cancel. Only HTTPS, only `github.com`, `objects.githubusercontent.com`
+   and `release-assets.githubusercontent.com` on port 443; every redirect is checked against
+   the same list (at most 5). Limits: 512 MB, exactly the size GitHub lists, 15 s to connect,
+   30 s without a byte, 30 minutes in all. Cancel or any failure deletes the partial file
+   and the folder. The folder is made new for each download, readable only by you (0700),
+   and never one that already exists, so on Linux (where `/tmp` is shared) nobody else can
+   swap the file between the check and its use. The links are checked again (this
+   repository's release downloads, the installer and `SHA256SUMS.txt` from the same release)
+   even when they come from the last check saved in `settings.json`.
+3. **Verify** the SHA-256. A mismatch deletes the file and says so. An unverified file is
+   never installed or opened.
+4. **Prepare** it:
+   - **macOS:** the `.dmg` is mounted read-only (`hdiutil attach -nobrowse -readonly`), its
+     `ClipCraft.app` is checked (bundle id `io.github.murillomaia.clipcraft`, the expected
+     version) and copied with `ditto` to a hidden `.ClipCraft.app.update` beside the running
+     app, checked again with `codesign --verify --strict`, and the image is unmounted. If the
+     app's folder can't be written (or this copy isn't an installed `.app`), About offers
+     "Open the disk image" instead.
+   - **Windows:** the verified `setup.exe` is kept as it is.
+   - **Linux AppImage:** the new AppImage is copied beside `$APPIMAGE` as a hidden
+     `.<name>.update`, made executable.
+   - **Linux `.deb`:** kept as it is. ClipCraft never runs `dpkg` or `apt` as root: About
+     offers "Open the package" (the system's software installer, through `xdg-open`) and
+     shows the `sudo apt install <file>` line.
+5. **Ready.** About shows "Restart to update". Nothing restarts until it is pressed.
+
+### Restart to update
+
+- **macOS and AppImage:** a small helper (`/bin/sh -c <script> … <pid> <current> <staged>
+  <backup>`: the script is a constant, never a file, and the paths are only arguments) waits
+  up to a minute for ClipCraft to quit, renames the current copy to a hidden
+  `.<name>.previous`, renames the staged copy into its place, and renames the old one back if
+  that fails. If an old `.previous` is in the way and can't be removed, it swaps nothing. Then
+  it starts the app (`open` on macOS) and removes the backup. History, snippets, secrets and
+  settings live outside the app, so they are untouched.
+- **Windows:** the NSIS installer starts (per-user, no administrator rights) and ClipCraft
+  quits so it can replace the files; the installer offers to start ClipCraft at its end.
+- If the helper or installer can't start, About says why and ClipCraft keeps running as it
+  is. Quitting ClipCraft without restarting removes the staged copy.
+
+### Failures
+
+Every failure (no checksum, mismatch, offline, stalled, HTTP error, unexpected host, wrong
+size, disk full, mount or copy failed) ends in a line in About that says what happened and
+that nothing was installed (or that the current version is unchanged), with "Try again".
+
+### Guards
+
+"Download and install", "Restart to update" and "Open …" refuse in practice mode and from a
+tour's own code (`ShelfApp::download_update`, `restart_to_update`, `open_update_file`, checked
+by `guarded_calls_stay_guarded` and the rogue-tour test), and do nothing in `--screenshot`
+runs.
+
+### macOS: paste permission and keychain access after an update
+
+macOS ties the Accessibility (paste) permission and the keychain "Always Allow" choice to the
+app's signature (its designated requirement, see [macos-signing.md](macos-signing.md)).
+Releases are not signed with a Developer ID yet (#55): the release workflow builds them
+ad-hoc, and a copy you built yourself may use the self-signed local identity. Either way the
+new version is signed differently from the copy it replaces, so **after an update macOS will
+probably ask again** to switch on ClipCraft under Privacy & Security → Accessibility (the
+switch may still show on, for the old copy) and to let ClipCraft use its keychain items.
+Nothing is lost: the secrets stay in the keychain, they only need that permission again. About
+says this next to "Restart to update" and "Open the disk image". ClipCraft does not try to
+work around it; a Developer ID signature (#55) is the fix. If pasting stays blocked, see
+[Troubleshooting](macos-signing.md#troubleshooting).
+
+### What only a real release can check
+
+- GitHub's real redirect target for asset downloads (the tests use a fake one on 127.0.0.1).
+- macOS: Gatekeeper on the swapped app. ClipCraft's own download carries no quarantine flag,
+  but a release that isn't signed and notarized (#55) may still be refused, and
+  `codesign --verify` must pass on the published app.
+- Windows: SmartScreen on the unsigned installer (#56), and the installer's own exit (ClipCraft
+  has quit by then, so it can't see the exit code).
+- Linux: `xdg-open` on a `.deb` depends on the desktop's software installer.
+
 ## Checking it by hand
 
-`CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` with `--screenshot` renders each
-state without any network (see [testing.md](testing.md)). The tests in `src/update.rs` use only a fake
-feed on `127.0.0.1`.
+`CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` (and, for Download and install,
+`downloading|verifying|ready|manual|install-failed|cancelled`) with `--screenshot` renders each
+state without any network (see [testing.md](testing.md)). The tests in `src/update.rs` and
+`src/update_install.rs` use only a fake feed on `127.0.0.1` and a fake installer.

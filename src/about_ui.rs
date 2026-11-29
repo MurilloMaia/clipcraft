@@ -168,6 +168,122 @@ fn update_kind(ok: Option<bool>) -> StatusKind {
     }
 }
 
+/// Why "Download and install" stopped (#75), in plain words. Every one says what happened to
+/// the download and that the running version is untouched.
+fn install_error_text(e: &crate::update_install::Error) -> String {
+    use crate::update_install::Error;
+    match e {
+        Error::NoAsset => t("There's no download of this version for your system. Get it from the release page.").to_string(),
+        Error::NoChecksum => t("This version has no published checksum for your system's download, so nothing was downloaded or installed.").to_string(),
+        Error::BadSums => t("The published checksums can't be read, so nothing was installed.").to_string(),
+        Error::Mismatch => t("The download didn't match its published checksum, so it was deleted. Nothing was installed.").to_string(),
+        Error::Offline => t("The download stopped: there's no connection. Nothing was installed. Try again later.").to_string(),
+        Error::Timeout => t("The download stopped: the connection stalled. Nothing was installed. Try again later.").to_string(),
+        Error::Refused(code) => tf("The download stopped: GitHub answered {}. Nothing was installed. Try again later.", &[code]),
+        Error::BadHost => t("The download pointed somewhere other than GitHub, so it was stopped. Nothing was installed.").to_string(),
+        Error::WrongSize => t("The download wasn't the size the release says, so it was deleted. Nothing was installed.").to_string(),
+        Error::Disk(why) => tf("Couldn't save the download ({}). Nothing was installed.", &[why]),
+        Error::Prepare(why) => tf("Couldn't get the update ready ({}). Your current version is unchanged.", &[why]),
+        Error::Start(why) => tf("Couldn't start the update ({}). Your current version is unchanged.", &[why]),
+    }
+}
+
+/// macOS, before a new copy replaces this one (#75): said plainly, not hidden. macOS ties the
+/// Accessibility (paste) permission and the keychain access to the app's signature; releases are
+/// not Developer ID signed yet (#55), so a new version is signed differently from this copy (CI
+/// builds are ad-hoc, a locally built copy may use the local identity), and macOS asks again.
+const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.";
+
+/// The line About shows for "Download and install" (#75): where it stands, or None before it
+/// started.
+fn install_line(phase: &crate::update_install::Phase) -> Option<(String, StatusKind)> {
+    use crate::update_install::{Manual, Phase, Prepared};
+    Some(match phase {
+        Phase::Idle => return None,
+        Phase::Downloading {
+            version,
+            received,
+            total,
+        } => (
+            match total {
+                Some(n) => tf(
+                    "Downloading version {}… {} of {}",
+                    &[version, &human_size(*received), &human_size(*n)],
+                ),
+                None => tf(
+                    "Downloading version {}… {}",
+                    &[version, &human_size(*received)],
+                ),
+            },
+            StatusKind::Info,
+        ),
+        Phase::Verifying { .. } => (t("Checking the download…").to_string(), StatusKind::Info),
+        Phase::Preparing { version } => (
+            tf("Getting version {} ready…", &[version]),
+            StatusKind::Info,
+        ),
+        Phase::Ready { version, prepared } => match prepared {
+            Prepared::OpenFile {
+                why: Manual::Deb, ..
+            } => (
+                tf(
+                    "Version {} is downloaded and checked. Open the package to install it with your system's software installer.",
+                    &[version],
+                ),
+                StatusKind::Success,
+            ),
+            Prepared::OpenFile {
+                why: Manual::ReadOnly(dir),
+                ..
+            } => (
+                tf(
+                    "Version {} is downloaded and checked, but ClipCraft can't replace itself in {}. Open the disk image and drag ClipCraft to Applications.",
+                    &[version, &dir.display()],
+                ),
+                StatusKind::Warning,
+            ),
+            Prepared::OpenFile {
+                why: Manual::NotAnApp,
+                ..
+            } => (
+                tf(
+                    "Version {} is downloaded and checked. This copy of ClipCraft isn't an installed app, so open the disk image and drag ClipCraft to Applications.",
+                    &[version],
+                ),
+                StatusKind::Warning,
+            ),
+            _ => (
+                tf(
+                    "Version {} is downloaded and checked. ClipCraft restarts to finish.",
+                    &[version],
+                ),
+                StatusKind::Success,
+            ),
+        },
+        Phase::Restarting { .. } => (t("Restarting to update…").to_string(), StatusKind::Info),
+        Phase::Cancelled { .. } => (
+            t("Download cancelled. Nothing was installed.").to_string(),
+            StatusKind::Info,
+        ),
+        Phase::Failed { error, .. } => (install_error_text(error), StatusKind::Danger),
+    })
+}
+
+/// A thin progress bar, `fraction` (0–1) filled with the accent.
+fn progress_bar(ui: &mut egui::Ui, fraction: f32) {
+    let pal = th::pal(ui.ctx());
+    let w = ui.available_width().min(360.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 6.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), pal.hover);
+    let mut fill = rect;
+    fill.set_width(rect.width() * fraction.clamp(0.0, 1.0));
+    if fill.width() > 0.5 {
+        ui.painter()
+            .rect_filled(fill, CornerRadius::same(3), pal.accent_fill);
+    }
+}
+
 /// Release notes are Markdown (from CHANGELOG.md): show them as plain text, without the
 /// heading marks, with bullets for list items and the link syntax reduced to its words.
 fn notes_as_text(md: &str) -> String {
@@ -247,6 +363,91 @@ fn library_list(ui: &mut egui::Ui, items: &[(&str, usize)]) {
 }
 
 impl ShelfApp {
+    /// About → Updates, under the release notes (#75): "Download and install", its progress
+    /// and Cancel, "Restart to update" (or "Open the package"), or why it stopped.
+    fn about_install(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        r: &crate::update::Release,
+    ) {
+        use crate::update_install::{Manual, Phase, Prepared};
+        let phase = self.install.lock_or_recover().phase.clone();
+        let installable = crate::update_install::installable(r, crate::update_install::detect());
+        let line = install_line(&phase);
+        if let Some((text, kind)) = &line {
+            w::status(ui, *kind, text);
+        }
+        let mut body = |ui: &mut egui::Ui| match &phase {
+            Phase::Downloading {
+                received, total, ..
+            } => {
+                progress_bar(
+                    ui,
+                    total.map_or(0.0, |n| *received as f32 / n.max(1) as f32),
+                );
+                ui.add_space(4.0);
+                if w::button(ui, Kind::Secondary, "Cancel").clicked() {
+                    crate::update_install::cancel(&self.install);
+                }
+            }
+            Phase::Ready { prepared, .. } if prepared.restarts() => {
+                if w::button(ui, Kind::Primary, "Restart to update").clicked() {
+                    self.restart_to_update();
+                }
+                small(
+                    ui,
+                    t("Your history, snippets, secrets and settings stay as they are."),
+                );
+                if matches!(prepared, Prepared::SwapApp { .. }) {
+                    small(ui, t(MAC_RESIGN_NOTE));
+                }
+            }
+            Phase::Ready {
+                prepared: Prepared::OpenFile { file, why },
+                ..
+            } => {
+                let label = if *why == Manual::Deb {
+                    "Open the package"
+                } else {
+                    "Open the disk image"
+                };
+                if w::button(ui, Kind::Primary, label).clicked() {
+                    self.open_update_file(ctx, file);
+                }
+                if *why == Manual::Deb {
+                    small(
+                        ui,
+                        &tf("Or in a terminal: sudo apt install {}", &[&file.display()]),
+                    );
+                } else {
+                    small(ui, t(MAC_RESIGN_NOTE));
+                }
+            }
+            Phase::Verifying { .. } | Phase::Preparing { .. } | Phase::Restarting { .. } => {}
+            Phase::Idle | Phase::Cancelled { .. } | Phase::Failed { .. } | Phase::Ready { .. } => {
+                if installable {
+                    let label = if matches!(phase, Phase::Failed { .. }) {
+                        "Try again"
+                    } else {
+                        "Download and install"
+                    };
+                    if w::button(ui, Kind::Primary, label).clicked() {
+                        self.download_update(ctx);
+                    }
+                } else if matches!(phase, Phase::Idle) {
+                    small(ui, t("To install it, download it from the release page."));
+                }
+            }
+        };
+        // In line with the status line's text when there is one; else at the left edge.
+        if line.is_some() {
+            indented(ui, body);
+        } else {
+            body(ui);
+        }
+    }
+
     /// About → Updates: the newer version with its notes and release page, or where the check
     /// stands, and "Check for updates".
     fn about_updates(
@@ -311,6 +512,7 @@ impl ShelfApp {
                             });
                     });
             }
+            self.about_install(ui, ctx, r);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if crate::update::is_release_page(&r.url)
@@ -854,6 +1056,63 @@ mod tests {
             super::update_line(&checking, true).0,
             "Checking for updates…"
         );
+    }
+
+    /// #75: every install phase has its line (none before it starts), a failure is a danger
+    /// line that says nothing was installed or the current version is unchanged, and the
+    /// buttons picked from two labels are translated.
+    #[test]
+    fn every_install_phase_has_its_line() {
+        use crate::update_install::{Error, Phase, demo_phase};
+        use crate::widgets::StatusKind;
+        assert_eq!(super::install_line(&Phase::Idle), None);
+        let kind = |k: &str| super::install_line(&demo_phase(k).expect(k)).expect(k);
+        let (text, k) = kind("downloading");
+        assert_eq!(
+            (text.as_str(), k),
+            (
+                "Downloading version 0.5.0… 14.3 MB of 38.0 MB",
+                StatusKind::Info
+            )
+        );
+        assert_eq!(kind("verifying").1, StatusKind::Info);
+        assert_eq!(kind("ready").1, StatusKind::Success);
+        assert!(kind("ready").0.contains("restarts to finish"));
+        assert_eq!(kind("install-failed").1, StatusKind::Danger);
+        assert!(kind("cancelled").0.contains("Nothing was installed"));
+        assert!(kind("manual").0.contains("downloaded and checked"));
+        for e in [
+            Error::NoChecksum,
+            Error::BadSums,
+            Error::Mismatch,
+            Error::Offline,
+            Error::Timeout,
+            Error::Refused(403),
+            Error::BadHost,
+            Error::WrongSize,
+            Error::Disk("disk full".into()),
+            Error::Prepare("mount failed".into()),
+            Error::Start("no".into()),
+        ] {
+            let text = super::install_error_text(&e);
+            assert!(
+                text.contains("Nothing was installed")
+                    || text.contains("nothing was installed")
+                    || text.contains("nothing was downloaded or installed")
+                    || text.contains("current version is unchanged"),
+                "{e:?}: {text}"
+            );
+        }
+        for en in [
+            "Download and install",
+            "Try again",
+            "Restart to update",
+            "Open the package",
+            "Open the disk image",
+            super::MAC_RESIGN_NOTE,
+        ] {
+            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+        }
     }
 
     /// The privacy lines are picked from a list, so the source check can't see them.

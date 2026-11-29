@@ -397,11 +397,20 @@ impl ShelfApp {
             self.tour_hooks(ctx);
             // Check pictures only: CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking shows
             // that update-check state, with no network (#74).
-            if let Some(st) = crate::hooks::var("CLIPCRAFT_UPDATE")
-                .as_deref()
-                .and_then(crate::update::demo_state)
-            {
+            // The install phases (#75: downloading|verifying|ready|manual|install-failed|
+            // cancelled) show the newer version with "Download and install" at that point.
+            let update = crate::hooks::var("CLIPCRAFT_UPDATE");
+            if let Some(st) = update.as_deref().and_then(crate::update::demo_state) {
                 self.updates = Arc::new(Mutex::new(st));
+            }
+            if let Some(phase) = update
+                .as_deref()
+                .and_then(crate::update_install::demo_phase)
+            {
+                self.updates = Arc::new(Mutex::new(
+                    crate::update::demo_state("available").unwrap_or_default(),
+                ));
+                self.install.lock_or_recover().phase = phase;
             }
         }
     }

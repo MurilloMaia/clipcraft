@@ -1542,6 +1542,108 @@ pub const PT: &[(&str, &str)] = &[
         "Automatic update checks are off. You can turn them on in Settings → Privacy & secrets.",
         "A busca automática de atualizações está desligada. Você pode ligá-la em Configurações → Privacidade e secrets.",
     ),
+    // Download and install an update (#75)
+    ("Download and install", "Baixar e instalar"),
+    ("Try again", "Tentar de novo"),
+    ("Restart to update", "Reiniciar para atualizar"),
+    ("Open the package", "Abrir o pacote"),
+    ("Open the disk image", "Abrir a imagem de disco"),
+    (
+        "Couldn't open the downloaded file.",
+        "Não foi possível abrir o arquivo baixado.",
+    ),
+    (
+        "Downloading version {}… {} of {}",
+        "Baixando a versão {}… {} de {}",
+    ),
+    ("Downloading version {}… {}", "Baixando a versão {}… {}"),
+    ("Checking the download…", "Conferindo o download…"),
+    ("Getting version {} ready…", "Preparando a versão {}…"),
+    (
+        "Version {} is downloaded and checked. ClipCraft restarts to finish.",
+        "A versão {} foi baixada e conferida. O ClipCraft reinicia para terminar.",
+    ),
+    (
+        "Version {} is downloaded and checked. Open the package to install it with your system's software installer.",
+        "A versão {} foi baixada e conferida. Abra o pacote para instalar com o instalador de programas do seu sistema.",
+    ),
+    (
+        "Version {} is downloaded and checked, but ClipCraft can't replace itself in {}. Open the disk image and drag ClipCraft to Applications.",
+        "A versão {} foi baixada e conferida, mas o ClipCraft não consegue se substituir em {}. Abra a imagem de disco e arraste o ClipCraft para Aplicativos.",
+    ),
+    (
+        "Version {} is downloaded and checked. This copy of ClipCraft isn't an installed app, so open the disk image and drag ClipCraft to Applications.",
+        "A versão {} foi baixada e conferida. Esta cópia do ClipCraft não é um app instalado, então abra a imagem de disco e arraste o ClipCraft para Aplicativos.",
+    ),
+    ("Restarting to update…", "Reiniciando para atualizar…"),
+    (
+        "Download cancelled. Nothing was installed.",
+        "Download cancelado. Nada foi instalado.",
+    ),
+    (
+        "Your history, snippets, secrets and settings stay as they are.",
+        "Seu histórico, snippets, secrets e configurações continuam como estão.",
+    ),
+    (
+        "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.",
+        "Depois, o macOS provavelmente vai pedir de novo para permitir colar (Privacidade e Segurança → Acessibilidade) e para deixar o ClipCraft usar os itens dele no Keychain: até as versões serem assinadas com um Developer ID, o macOS trata cada versão nova como outro app.",
+    ),
+    (
+        "Or in a terminal: sudo apt install {}",
+        "Ou num terminal: sudo apt install {}",
+    ),
+    (
+        "To install it, download it from the release page.",
+        "Para instalar, baixe pela página da versão.",
+    ),
+    (
+        "There's no download of this version for your system. Get it from the release page.",
+        "Esta versão não tem download para o seu sistema. Pegue pela página da versão.",
+    ),
+    (
+        "This version has no published checksum for your system's download, so nothing was downloaded or installed.",
+        "Esta versão não tem checksum publicado para o download do seu sistema, então nada foi baixado nem instalado.",
+    ),
+    (
+        "The published checksums can't be read, so nothing was installed.",
+        "Não deu para ler os checksums publicados, então nada foi instalado.",
+    ),
+    (
+        "The download didn't match its published checksum, so it was deleted. Nothing was installed.",
+        "O download não bateu com o checksum publicado, então foi apagado. Nada foi instalado.",
+    ),
+    (
+        "The download stopped: there's no connection. Nothing was installed. Try again later.",
+        "O download parou: não há conexão. Nada foi instalado. Tente de novo mais tarde.",
+    ),
+    (
+        "The download stopped: the connection stalled. Nothing was installed. Try again later.",
+        "O download parou: a conexão travou. Nada foi instalado. Tente de novo mais tarde.",
+    ),
+    (
+        "The download stopped: GitHub answered {}. Nothing was installed. Try again later.",
+        "O download parou: o GitHub respondeu {}. Nada foi instalado. Tente de novo mais tarde.",
+    ),
+    (
+        "The download pointed somewhere other than GitHub, so it was stopped. Nothing was installed.",
+        "O download apontou para fora do GitHub, então foi interrompido. Nada foi instalado.",
+    ),
+    (
+        "The download wasn't the size the release says, so it was deleted. Nothing was installed.",
+        "O download não tinha o tamanho que a versão informa, então foi apagado. Nada foi instalado.",
+    ),
+    (
+        "Couldn't save the download ({}). Nothing was installed.",
+        "Não foi possível salvar o download ({}). Nada foi instalado.",
+    ),
+    (
+        "Couldn't get the update ready ({}). Your current version is unchanged.",
+        "Não foi possível preparar a atualização ({}). A sua versão atual não mudou.",
+    ),
+    (
+        "Couldn't start the update ({}). Your current version is unchanged.",
+        "Não foi possível iniciar a atualização ({}). A sua versão atual não mudou.",
+    ),
     // Slate P1
     ("System", "Sistema"),
     ("Midnight", "Meia-noite"),

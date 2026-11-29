@@ -56,6 +56,7 @@ mod tours;
 mod tray;
 mod undo;
 mod update;
+mod update_install;
 mod views;
 mod widgets;
 mod window;

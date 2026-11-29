@@ -5,12 +5,13 @@
 //! latest published tag with the running version. The request carries no personal data: its
 //! User-Agent is the app name, version and system only, like `ClipCraft/0.5.0 (macOS)`.
 //!
-//! While the repository is private the API answers 404 to everyone without a token, so 404 means
-//! "nothing published yet", never an error. Anything else that goes wrong (403, rate limits,
+//! The repository is public, so no token is needed (and none is ever shipped). The API answers
+//! 404 when no release is published yet, so 404 means "nothing published yet", never an error. Anything else that goes wrong (403, rate limits,
 //! offline, timeouts, garbage) is "couldn't check": a small line in About after a check you asked
 //! for, and nothing at all after an automatic one. There are never pop-ups.
 //!
-//! Downloading and installing is #75.
+//! Downloading and installing is `update_install` (#75); this module only reads the release,
+//! including its assets (the installers and `SHA256SUMS.txt`).
 
 use crate::store::{Store, now_secs};
 use crate::sync::LockExt;
@@ -76,7 +77,40 @@ pub struct Release {
     pub url: String,
     /// The release notes, as written on GitHub (Markdown), shortened.
     pub notes: String,
+    /// The release's files (installers, `SHA256SUMS.txt`), links on this repository's release
+    /// downloads only (#75). Older settings files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assets: Vec<Asset>,
 }
+
+/// One file of a release, as GitHub lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asset {
+    /// The file name ("ClipCraft_0.8.0_universal.dmg").
+    pub name: String,
+    /// Where to download it: `https://github.com/MurilloMaia/clipcraft/releases/download/…`.
+    pub url: String,
+    /// Its size in bytes, as GitHub says (0: unknown).
+    pub size: u64,
+}
+
+/// The only links an asset is ever downloaded from: this repository's release downloads, on
+/// github.com (GitHub then redirects to its own asset host, checked by `update_install`).
+const RELEASE_DOWNLOADS: &str = "https://github.com/MurilloMaia/clipcraft/releases/download/";
+
+/// Is `url` one of this repository's release downloads (`…/download/<tag>/<file>`)?
+pub fn is_release_download(url: &str) -> bool {
+    url.strip_prefix(RELEASE_DOWNLOADS).is_some_and(|rest| {
+        !rest.contains(['\\', '@', ' ', '?', '#', '%'])
+            && !rest.contains("..")
+            && rest.split_once('/').is_some_and(|(tag, file)| {
+                !tag.is_empty() && !file.is_empty() && !file.contains('/')
+            })
+    })
+}
+
+/// More assets than this is not a ClipCraft release: the rest are ignored.
+const MAX_ASSETS: usize = 64;
 
 /// Why a check couldn't say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +199,29 @@ struct ReleaseJson {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    /// Read one by one, so one odd asset doesn't hide the release.
+    #[serde(default)]
+    assets: Vec<serde_json::Value>,
+}
+
+/// The assets worth keeping: a name, a link on this repository's release downloads, a size.
+fn read_assets(list: &[serde_json::Value]) -> Vec<Asset> {
+    list.iter()
+        .filter_map(|a| {
+            let name = a.get("name")?.as_str()?;
+            let url = a.get("browser_download_url")?.as_str()?;
+            let size = a
+                .get("size")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            (!name.is_empty() && name.len() <= 200 && is_release_download(url)).then(|| Asset {
+                name: name.to_string(),
+                url: url.to_string(),
+                size,
+            })
+        })
+        .take(MAX_ASSETS)
+        .collect()
 }
 
 /// Shorten to `max` characters, at a line end when there is one near.
@@ -210,6 +267,7 @@ pub fn decide(body: &[u8], current: &str) -> Outcome {
         version: v.to_string(),
         url,
         notes: shorten(r.body.as_deref().unwrap_or(""), MAX_NOTES),
+        assets: read_assets(&r.assets),
     })
 }
 
@@ -370,6 +428,7 @@ pub fn demo_state(kind: &str) -> Option<State> {
             version: "0.5.0".into(),
             url: "https://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0".into(),
             notes: "### Added\n- Check for a new version: once a day, or from About and the tray menu.\n- A small dot on Settings when a new version is out.\n\n### Fixed\n- The pop-up keeps its place on a second screen.".into(),
+            assets: crate::update_install::demo_assets("0.5.0"),
         })),
         "none" => Some(Outcome::UpToDate),
         "failed" => Some(Outcome::Failed(Failure::Offline)),
@@ -476,6 +535,41 @@ mod tests {
         );
     }
 
+    /// #75: the assets are kept, but only links on this repository's release downloads, and an
+    /// odd asset never hides the release.
+    #[test]
+    fn reads_the_release_assets() {
+        let mut v: serde_json::Value = serde_json::from_str(&release("v0.8.0")).unwrap();
+        let dl = "https://github.com/MurilloMaia/clipcraft/releases/download/v0.8.0/";
+        v["assets"] = serde_json::json!([
+            {"name": "ClipCraft_0.8.0_universal.dmg", "browser_download_url": format!("{dl}ClipCraft_0.8.0_universal.dmg"), "size": 31_000_000},
+            {"name": "SHA256SUMS.txt", "browser_download_url": format!("{dl}SHA256SUMS.txt"), "size": 400},
+            {"name": "evil.dmg", "browser_download_url": "https://evil.example/evil.dmg", "size": 1},
+            {"name": "up.dmg", "browser_download_url": format!("{dl}../../x/up.dmg")},
+            {"name": "http.dmg", "browser_download_url": "http://github.com/MurilloMaia/clipcraft/releases/download/v0.8.0/http.dmg"},
+            {"name": 5, "browser_download_url": format!("{dl}x")},
+            "not an object",
+        ]);
+        let Outcome::Available(r) = decide(v.to_string().as_bytes(), "0.7.1") else {
+            panic!()
+        };
+        let names: Vec<&str> = r.assets.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["ClipCraft_0.8.0_universal.dmg", "SHA256SUMS.txt"]);
+        assert_eq!(r.assets[0].size, 31_000_000);
+        // Kept in settings.json, and an older file without them still reads.
+        let json = serde_json::to_string(&r).unwrap();
+        assert_eq!(serde_json::from_str::<Release>(&json).unwrap(), r);
+        let old: Release =
+            serde_json::from_str(r#"{"version":"0.5.0","url":"","notes":""}"#).unwrap();
+        assert!(old.assets.is_empty());
+        assert!(
+            !serde_json::to_string(&old).unwrap().contains("assets"),
+            "no empty list written"
+        );
+        assert!(!is_release_download(&format!("{dl}x.dmg?evil=1")));
+        assert!(!is_release_download(dl));
+    }
+
     #[test]
     fn odd_answers_are_never_updates() {
         let bad = Outcome::Failed(Failure::BadData);
@@ -528,7 +622,7 @@ mod tests {
         assert_eq!(
             outcome_of(Fetched::Status(404), "0.4.1"),
             Outcome::NoInfo,
-            "private repo / nothing published"
+            "nothing published yet"
         );
         assert_eq!(
             outcome_of(Fetched::Status(403), "0.4.1"),
@@ -585,6 +679,7 @@ mod tests {
             version: "99.0.0".into(),
             url: String::new(),
             notes: String::new(),
+            assets: Vec::new(),
         };
         let mut s = State::default();
         assert_eq!(
@@ -616,6 +711,7 @@ mod tests {
             version: "99.0.0".into(),
             url: String::new(),
             notes: "n".into(),
+            assets: Vec::new(),
         };
         assert!(begin(&shared, false));
         assert!(!begin(&shared, true), "one at a time");
