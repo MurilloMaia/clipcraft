@@ -113,6 +113,7 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check. |
+| `update_install.rs` | "Download and install" (#75): picks the installer from the release's assets (one table, `RULES`), checks it against `SHA256SUMS.txt`, downloads it with progress and Cancel (HTTPS to GitHub's hosts only), and gets it ready for "Restart to update". Everything that touches the system (mounting the .dmg, staging the new copy, the swap helper, the Windows installer) is behind the `Installer` trait, so the tests use a fake one and a local fake server. See docs/updates.md. |
 
 ## The main data flow
 
@@ -152,6 +153,7 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
 | `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
+| `update-download` | `update_install::start` | Never: it shares only `update_install::Shared` (the install phase and the Cancel flag). |
 | short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
 
 Global shortcut and tray events arrive on callbacks that only push an id into a small

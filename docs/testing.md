@@ -120,7 +120,11 @@ also be listed on this page.
   Settings → About and the quiet indicators (the dot on Settings and beside About), with no
   network: a newer 0.5.0 with sample notes, up to date, a check you asked for that failed,
   nothing published yet (404), or a check still running. Use it with
-  `CLIPCRAFT_START_TAB=settings:about`.
+  `CLIPCRAFT_START_TAB=settings:about`. `CLIPCRAFT_UPDATE=downloading|verifying|ready|manual|install-failed|cancelled`
+  shows the same newer version with "Download and install" (#75) at that point: a download
+  part way, checking it, ready to restart, handed to the person (the `.deb` on Linux, a
+  read-only Applications folder elsewhere), a checksum mismatch, or cancelled. Nothing is
+  downloaded.
 - `CLIPCRAFT_TEST_RECORD=1` starts with the "Open Secrets" shortcut recorder listening (the
   `record` picture). Should a key combination reach the recorder before the picture is taken,
   it prints what it caught and quits.

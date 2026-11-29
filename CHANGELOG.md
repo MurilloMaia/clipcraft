@@ -10,6 +10,16 @@ the installers and attaches them to a draft release on GitHub for review.
 
 ## [Unreleased]
 
+### Added
+- **Download and install an update from About.** When a newer version is out, Settings →
+  About offers "Download and install". ClipCraft downloads the installer for your system in
+  the background, with progress and Cancel, checks it against the release's published SHA-256
+  checksums, and never installs a file that doesn't match. When it's ready, "Restart to
+  update" swaps in the new version (macOS, Linux AppImage) or runs the installer (Windows);
+  nothing restarts until you press it. A `.deb` is handed to your system's software installer
+  instead. If anything fails, your current version stays exactly as it was. Downloads only
+  come from GitHub over HTTPS. (#75)
+
 ## [0.7.1] - 2026-11-28
 
 This release fixes where the full window opens after a tour. Nothing needs to be set up again,
