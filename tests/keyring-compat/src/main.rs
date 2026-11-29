@@ -8,6 +8,9 @@
 //!   reads all three, changes one, deletes one, saves a new one.
 //! - `check3`: keyring 3.6 sees exactly what keyring 4 left (the downgrade case).
 //! - `cleanup`: deletes every secret this program may have saved. Always run it.
+//! - `count <account>` (Windows only): how many Credential Manager credentials name this
+//!   account, in their target or user name, read with `CredEnumerateW` (each one is listed on
+//!   stderr). Parsing `cmdkey /list` text would count its header line too.
 //!
 //! It is one program with both crate versions in it, so macOS sees a single application:
 //! Keychain access lists belong to the program that created an item, and a second program
@@ -47,12 +50,15 @@ fn main() -> ExitCode {
             "use4" => use4(),
             "check3" => check3(),
             "cleanup" => cleanup(),
-            _ => Err("usage: keyring-compat write3|use4|check3|cleanup".into()),
+            "count" => count(&std::env::args().nth(2).unwrap_or_default()),
+            _ => Err("usage: keyring-compat write3|use4|check3|cleanup|count <account>".into()),
         }
     };
     match run() {
         Ok(()) => {
-            println!("{step}: ok");
+            if step != "count" {
+                println!("{step}: ok");
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -220,4 +226,63 @@ fn expect(id: u64, got: Option<String>, want: Option<&str>, what: &str) -> Res {
             account(id)
         ))
     }
+}
+
+// ---- what the Windows store itself holds ----------------------------------------------------
+
+/// Prints on stdout how many credentials of the runner account name `acct` (case-insensitive,
+/// in the target or the user name), and lists each one on stderr.
+#[cfg(windows)]
+fn count(acct: &str) -> Res {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+    use windows_sys::Win32::Security::Credentials::{CREDENTIALW, CredEnumerateW, CredFree};
+
+    fn wide(p: *const u16) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        // SAFETY: Credential Manager strings are NUL-terminated UTF-16.
+        unsafe {
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+        }
+    }
+
+    if !acct.starts_with("secret-9900") {
+        return Err(format!("count: not one of this program's accounts: {acct:?}"));
+    }
+    let want = acct.to_lowercase();
+    let mut n: u32 = 0;
+    let mut creds: *mut *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: a null filter enumerates all of the user's credentials; freed below.
+    if unsafe { CredEnumerateW(std::ptr::null(), 0, &mut n, &mut creds) } == 0 {
+        let err = unsafe { GetLastError() };
+        if err == ERROR_NOT_FOUND {
+            println!("0");
+            return Ok(());
+        }
+        return Err(format!("CredEnumerateW failed: error {err}"));
+    }
+    let mut found = 0;
+    for i in 0..n as usize {
+        // SAFETY: `creds` holds `n` valid pointers until CredFree.
+        let c = unsafe { &**creds.add(i) };
+        let (target, user) = (wide(c.TargetName), wide(c.UserName));
+        if target.to_lowercase().contains(&want) || user.to_lowercase().contains(&want) {
+            found += 1;
+            eprintln!(
+                "    credential: target={target:?} user={user:?} type={} persist={}",
+                c.Type, c.Persist
+            );
+        }
+    }
+    // SAFETY: the buffer CredEnumerateW returned, freed once.
+    unsafe { CredFree(creds as *const _) };
+    println!("{found}");
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn count(_acct: &str) -> Res {
+    Err("count: Windows only (run.sh asks the store's own tool elsewhere)".into())
 }

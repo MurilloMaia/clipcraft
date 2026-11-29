@@ -23,7 +23,10 @@ count() {
       ;;
     MINGW* | MSYS* | CYGWIN*)
       # ClipCraft's Windows target is "<account>.<service>" (keyring's `{user}.{service}`).
-      MSYS_NO_PATHCONV=1 cmdkey "/list:$1.ClipCraft" | grep -c -F "$1.ClipCraft" || true
+      # cmdkey's own view, for the log only: its header line names the target too, so its
+      # text can't be counted. The count comes from CredEnumerateW, in the helper.
+      MSYS_NO_PATHCONV=1 cmdkey "/list:$1.ClipCraft" | sed 's/^/    cmdkey| /' >&2 || true
+      "$bin" count "$1"
       ;;
     *)
       # Secret Service: each item found is printed as "[/org/freedesktop/secrets/...]".

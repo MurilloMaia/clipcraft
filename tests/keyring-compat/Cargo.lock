@@ -763,6 +763,7 @@ version = "0.0.0"
 dependencies = [
  "keyring 3.6.3",
  "keyring 4.2.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

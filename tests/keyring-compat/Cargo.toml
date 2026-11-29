@@ -17,3 +17,7 @@ keyring3 = { package = "keyring", version = "=3.6.3", features = ["apple-native"
 # What ClipCraft has now (Cargo.toml: `keyring = "4.2"`, default features). The workflow sets
 # the exact versions of it and its store crates from ClipCraft's Cargo.lock (sync-lock.sh).
 keyring4 = { package = "keyring", version = "4.2" }
+
+# `count`: list what Credential Manager holds (the version keyring 4's Windows store uses).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
