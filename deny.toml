@@ -15,16 +15,29 @@ all-features = false
 version = 2
 # Report "unmaintained" notices for every crate in the tree, not only direct dependencies.
 unmaintained = "all"
-# Every vulnerability fails the check. "Unmaintained" notices fail it too, except for these
-# crates, which come in through eframe/egui and have no maintained replacement we could pick.
+# Every vulnerability fails the check. "Unmaintained" notices fail it too, except for the ones
+# below (#84). Each is an "unmaintained" notice (not a vulnerability) on an indirect, Linux-only
+# crate, with nothing to upgrade to yet: it goes away when the crates that pull it in move on,
+# and forking eframe/winit/tray-icon/keyring to drop it early isn't worth it. A real
+# vulnerability in one of them would still fail the check: it has its own advisory id.
+#
+# When one of these stops matching (its crate left Cargo.lock), cargo-deny reports
+# `advisory-not-detected`, and .github/workflows/advisories.yml fails on it: delete the entry
+# then. `cargo tree -i <crate> --target all` shows what still pulls a crate in.
 ignore = [
-    # ttf-parser: window decorations on Wayland (winit -> sctk-adwaita -> ab_glyph).
-    { id = "RUSTSEC-2026-0192", reason = "winit's Wayland title bar; waits for winit/sctk-adwaita" },
-    # zbus_names, zvariant, zvariant_derive: AccessKit's Linux screen-reader bridge
-    # (eframe -> accesskit_unix -> atspi -> zbus).
-    { id = "RUSTSEC-2026-0370", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
-    { id = "RUSTSEC-2026-0371", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
-    { id = "RUSTSEC-2026-0372", reason = "AccessKit's AT-SPI bridge on Linux; waits for accesskit" },
+    # ttf-parser 0.25: winit's Wayland title bar (winit -> sctk-adwaita -> ab_glyph ->
+    # owned_ttf_parser). Upstream: https://github.com/harfbuzz/ttf-parser/issues/217,
+    # https://github.com/PolyMeilex/sctk-adwaita/issues/99,
+    # https://github.com/alexheretic/ab-glyph/issues/125
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser via winit/sctk-adwaita/ab_glyph (Linux Wayland title bar); waits for a winit/sctk-adwaita release without it (#84)" },
+    # zvariant, zbus_names, zvariant_derive 5.x: merged into zbus 6 (its `wire` and `names`
+    # modules, https://github.com/z-galaxy/zbus/issues/2043). Pulled in by zbus 5 through
+    # AccessKit/atspi (eframe), ksni (tray-icon) and the Secret Service store (keyring 4).
+    # Upstream: https://github.com/AccessKit/accesskit/pull/834 (ignores them too),
+    # https://github.com/tauri-apps/tray-icon/issues/384
+    { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
 ]
 
 [licenses]

@@ -1,26 +1,58 @@
 # Re-checks the locked dependencies against the RustSec advisory database every week, so a
-# new advisory shows up even when nobody pushes. ci.yml runs the full `cargo deny check`.
+# new advisory shows up even when nobody pushes (ci.yml runs the full `cargo deny check` on
+# every change). The run fails, and GitHub e-mails the owner, when:
+#   - a new vulnerability or "unmaintained" notice hits any crate in the tree, or
+#   - an advisory ignored in deny.toml no longer matches anything: the crate is gone, so its
+#     `ignore` entry should be deleted (and its tracking issue, #84 today, closed).
 name: Advisories
 
 on:
   schedule:
     - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/advisories.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: advisories
+  group: advisories-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   advisories:
     name: Security advisories (cargo-deny)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          command: check advisories
+          persist-credentials: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - name: cargo deny check advisories
+        run: |
+          set +e
+          cargo deny --locked check advisories
+          status=$?
+          # Again as JSON, to spot ignore entries that matched nothing (cargo-deny only warns).
+          cargo deny --locked --format json check advisories 2> "$RUNNER_TEMP/deny.json" > /dev/null
+          set -e
+          stale=$(jq -r 'select(.fields.code == "advisory-not-detected") | .fields.labels[0].span // empty' "$RUNNER_TEMP/deny.json" | sort -u)
+          if [[ -n "$stale" ]]; then
+            {
+              echo "### Ignored advisories that no longer apply"
+              echo "Delete these \`ignore\` entries from deny.toml and close their tracking issue:"
+              echo '```'
+              echo "$stale"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            while read -r id; do echo "::error file=deny.toml::$id is ignored in deny.toml but no crate matches it any more"; done <<< "$stale"
+            status=1
+          fi
+          exit "$status"
