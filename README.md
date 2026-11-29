@@ -119,13 +119,14 @@ How detection, temporary items and secrets work, step by step:
 ## Install
 
 > [!IMPORTANT]
-> ClipCraft is young (version 0.7). Installers are published on the
-> [Releases page](https://github.com/MurilloMaia/clipcraft/releases). If no release is listed
-> there yet, [build it from source](#build-from-source).
+> ClipCraft is young (version 0.8). Installers are published on the
+> [Releases page](https://github.com/MurilloMaia/clipcraft/releases); you can also
+> [build it from source](#build-from-source).
 >
 > The macOS and Windows installers are **not code-signed yet** ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
 > will warn you the first time you open them. The steps below show how to get past that
-> warning. Only do it for files you downloaded from this repository's Releases page.
+> warning. Only do it for files you downloaded from this repository's Releases page, and
+> [verify them](#verifying-downloads) first.
 
 ### macOS
 
@@ -153,9 +154,9 @@ PC", click **More info**, then **Run anyway**.
 Download the `.deb` (Debian, Ubuntu and derivatives) or the `.AppImage` (anything else):
 
 ```bash
-sudo apt install ./clipcraft_<version>_<arch>.deb
+sudo apt install ./clipcraft_<version>_amd64.deb
 # or
-chmod +x clipcraft_<version>_<arch>.AppImage && ./clipcraft_<version>_<arch>.AppImage
+chmod +x ClipCraft_<version>_x86_64.AppImage && ./ClipCraft_<version>_x86_64.AppImage
 ```
 
 ClipCraft runs on X11 and Wayland. On Wayland, apps cannot see which window is in front, so
@@ -163,6 +164,21 @@ excluding apps and showing where a copy came from work only in an X11 session, a
 global shortcuts, which go through X11, may not work in every Wayland desktop. The tray icon
 uses StatusNotifierItem, which KDE shows out of the box. GNOME needs the AppIndicator
 extension.
+
+### Verifying downloads
+
+Every release lists a `SHA256SUMS.txt` with the checksum of each installer, and GitHub keeps a
+signed build-provenance attestation for each file, which proves it was built from this
+repository by its release workflow. To check a download, put `SHA256SUMS.txt` next to it and
+run:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing      # macOS: shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+gh attestation verify <file> --repo MurilloMaia/clipcraft
+```
+
+Both should report the file as OK. The in-app updater does the checksum check for you, and
+never installs a file that doesn't match.
 
 ## Usage
 
@@ -311,8 +327,8 @@ systems are especially welcome.
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 - What comes next: [design/roadmap.md](design/roadmap.md), the
   [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the
-  [issues](https://github.com/MurilloMaia/clipcraft/issues). Next up are in-app updates and
-  signed builds for macOS and Windows.
+  [issues](https://github.com/MurilloMaia/clipcraft/issues). Next up are signed builds for
+  macOS and Windows.
 - The design: the "Slate" interface, its 104 frames and contrast tables are in
   [docs/wireframes/](docs/wireframes/README.md); the implementation spec is
   [docs/specs/slate.md](docs/specs/slate.md), and the check that nothing was lost in the
