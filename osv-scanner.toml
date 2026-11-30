@@ -1,0 +1,22 @@
+# OSV-Scanner (https://google.github.io/osv-scanner/configuration/), which OpenSSF Scorecard's
+# Vulnerabilities check runs over Cargo.lock. These are the same "unmaintained" notices that
+# deny.toml ignores (#84): indirect, Linux-only crates with nothing to upgrade to yet.
+#
+# Keep this list in sync with `[advisories] ignore` in deny.toml: same ids, same reasons.
+# When cargo-deny reports one as `advisory-not-detected`, delete it from both files.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser via winit/sctk-adwaita/ab_glyph (Linux Wayland title bar); waits for a winit/sctk-adwaita release without it (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
