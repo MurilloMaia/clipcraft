@@ -2,8 +2,9 @@
 # Vulnerabilities check runs over Cargo.lock. These are the same "unmaintained" notices that
 # deny.toml ignores (#84): indirect, Linux-only crates with nothing to upgrade to yet.
 #
-# Keep this list in sync with `[advisories] ignore` in deny.toml: same ids, same reasons.
-# When cargo-deny reports one as `advisory-not-detected`, delete it from both files.
+# Keep this list in sync with `[advisories] ignore` in deny.toml and with fuzz/osv-scanner.toml
+# (the fuzz crate's lockfile; OSV-Scanner reads only the file next to each lockfile): same ids,
+# same reasons. When cargo-deny reports one as `advisory-not-detected`, delete it from all three.
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0192"
