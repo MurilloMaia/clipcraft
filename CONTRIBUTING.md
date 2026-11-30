@@ -85,6 +85,11 @@ the checks, say so in the pull request.
 request (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
 
+If you change a parser of outside input (the snippets importer, `settings.json`, the update
+check or `SHA256SUMS.txt`), also run its fuzz target for a minute or two: see
+[fuzz/README.md](fuzz/README.md). [fuzz.yml](.github/workflows/fuzz.yml) runs them on such pull
+requests and every week.
+
 ### Linux check in Docker
 
 If you change anything that is compiled only on Linux (X11, the tray, the Linux paste path),

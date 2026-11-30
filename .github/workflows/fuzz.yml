@@ -1,0 +1,89 @@
+# Runs the cargo-fuzz targets in fuzz/ (see fuzz/README.md) for a short, fixed time each: on
+# pull requests that change a parser they reach, and every week from main. A crash fails the
+# run, and the input that caused it is kept as a workflow artifact (14 days).
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "41 5 * * 3" # Wednesdays, 05:41 UTC
+  pull_request:
+    paths:
+      - fuzz/**
+      - src/main.rs
+      - src/fuzz_api.rs
+      - src/importer.rs
+      - src/store.rs
+      - src/update.rs
+      - src/update_install.rs
+      - Cargo.toml
+      - .github/workflows/fuzz.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # As in ci.yml: the libraries eframe/winit, arboard and the tray need to build on Ubuntu.
+  LINUX_BUILD_LIBS: pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev
+  # Keep in step with fuzz/README.md.
+  CARGO_FUZZ_VERSION: "0.13.2"
+  FUZZ_SECONDS: "90"
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [import_snippets, settings_file, release_json, sha256sums]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      # From the matrix, through the environment (never into the script text).
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-fuzz needs nightly (-Z sanitizer=address).
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+          # Only from main (the weekly run): a pull request never writes the cache it reads.
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Linux libraries
+        run: |
+          # shellcheck disable=SC2086 # a list of package names, split on purpose
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+      - name: Build
+        working-directory: fuzz
+        # `--locked`: the fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
+        # flag; once everything is fetched against the lock, its build changes nothing).
+        run: |
+          cargo +nightly fetch --locked
+          cargo +nightly fuzz build "$TARGET"
+      - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds
+        working-directory: fuzz
+        # The committed seeds are read only; what the run finds goes to a scratch corpus.
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus"
+          cargo +nightly fuzz run "$TARGET" "$RUNNER_TEMP/corpus" "corpus/$TARGET" -- \
+            -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=4096 -timeout=30
+      - name: Keep the crash input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          retention-days: 14
+          if-no-files-found: ignore

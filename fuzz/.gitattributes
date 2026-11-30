@@ -1,0 +1,2 @@
+# Seeds are fuzzer input: kept byte for byte (no line-ending changes).
+corpus/** -text

@@ -1,0 +1,121 @@
+# The fuzz targets (cargo-fuzz, libFuzzer): see README.md here. Not part of ClipCraft's
+# build: its own package, workspace and Cargo.lock, so `cargo build --locked` and cargo-deny
+# at the top level never see it.
+#
+# The library is ClipCraft's own src/main.rs, built with `--cfg fuzzing` (cargo fuzz sets it),
+# where it exposes `fuzz_api`: the parsers are reached without a library target in the app.
+# So the dependencies below are the app's, copied from ../Cargo.toml (a test there checks
+# none is missing), plus libfuzzer-sys.
+[package]
+name = "clipcraft-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of anything above it.
+[workspace]
+members = ["."]
+
+[lib]
+name = "clipcraft"
+path = "../src/main.rs"
+test = false
+doctest = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+
+# ClipCraft's own, as in ../Cargo.toml.
+arboard = "3.7.0"
+auto-launch = "0.6.0"
+# Picture snippets carry their PNG in an export (#120); plist and ureq already build it.
+base64 = "0.23.1"
+dirs = "7.0.0"
+eframe = "0.37.0"
+# The fingerprint key (#127): the system's random source, meant for keys (already in the tree).
+getrandom = "0.4.3"
+global-hotkey = "0.10.0"
+# Secret fingerprints (#127): HMAC-SHA256, a fixed, standard keyed hash (RustCrypto, already in
+# the tree through keyring on Linux).
+hmac = "0.13.0"
+sha2 = { version = "0.11.1", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Local dates (#83): the system time zone, read through the OS on macOS and Windows.
+jiff = "1.0.3"
+keyring = "4.2"
+plist = "1.10.3"
+regex = "1.13.1"
+rfd = "0.18.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+semver = "1.0.28"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# Content hashes saved in history.db (#127): SipHash-1-3, the algorithm DefaultHasher uses
+# today, but fixed (already in the tree through phf).
+siphasher = "1.0.4"
+sys-locale = "0.3.2"
+# Typed errors for the store, vault, importer and formatter (#128); already in the tree
+# through several dependencies.
+thiserror = "2.0.21"
+tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
+winit = { version = "0.30.13", default-features = false }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+enigo = "0.6.1"
+
+# The update check (#74) is one HTTPS GET, made with ureq. On macOS and Windows it uses the
+# system's own TLS (Security.framework, SChannel): no OpenSSL and nothing to compile in C.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Which app is in front, on X11 (already used by enigo and arboard; pure Rust).
+x11rb = "0.14"
+# The update check on Linux: rustls with the Mozilla root list, so no OpenSSL either.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.25", features = ["elcapitan"] }
+core-foundation = "0.10"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "NSAccessibility", "block2"] }
+block2 = "0.6"
+
+[[bin]]
+name = "import_snippets"
+path = "fuzz_targets/import_snippets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_file"
+path = "fuzz_targets/settings_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "release_json"
+path = "fuzz_targets/release_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sha256sums"
+path = "fuzz_targets/sha256sums.rs"
+test = false
+doc = false
+bench = false

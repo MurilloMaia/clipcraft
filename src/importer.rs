@@ -373,21 +373,26 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Impor
 /// nothing else from it: no history, settings or secrets), or Clipy's XML export (folders →
 /// snippets with title and content).
 pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, ImportError> {
-    let text = std::fs::read_to_string(path)?;
+    parse_snippets(&std::fs::read_to_string(path)?)
+}
+
+/// The text of a snippets file, read as [`read_snippets_file`] does (no file system: the
+/// fuzz targets in `fuzz/` call this directly).
+pub fn parse_snippets(text: &str) -> Result<SnippetsFile, ImportError> {
     let start = text.trim_start();
     if start.starts_with('[') {
-        let list: Vec<serde_json::Value> = serde_json::from_str(&text)?;
+        let list: Vec<serde_json::Value> = serde_json::from_str(text)?;
         return folders_from_json(list);
     }
     if start.starts_with('{') {
-        let mut v: serde_json::Value = serde_json::from_str(&text)?;
+        let mut v: serde_json::Value = serde_json::from_str(text)?;
         return match v.get_mut("snippets").map(serde_json::Value::take) {
             Some(serde_json::Value::Array(list)) => folders_from_json(list),
             _ => Err(ImportError::Empty),
         };
     }
     let mut folders = Vec::new();
-    for f in blocks(&text, "folder") {
+    for f in blocks(text, "folder") {
         // The folder's own title comes before its <snippets> list.
         let head = f.split("<snippets>").next().unwrap_or(f);
         let name = first(head, "title").unwrap_or_else(|| "Imported".into());

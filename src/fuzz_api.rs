@@ -1,0 +1,210 @@
+//! The entry points of the fuzz targets in `fuzz/` (see `fuzz/README.md`): one function per
+//! parser of a file or answer that comes from outside, taking raw bytes and checking what must
+//! hold for any input. A panic here is a bug in the parser.
+//!
+//! Built only for the fuzz crate (`cfg(fuzzing)`, set by `cargo fuzz`) and for the tests, which
+//! run every file of the seed corpora (`fuzz/corpus/<target>/`) through the same functions, so
+//! a crash input saved there stays fixed.
+
+use crate::importer;
+use crate::store::{Settings, Store};
+use crate::update::{self, Outcome};
+use crate::update_install::{self, Arch, Kind, Target};
+
+/// What a fuzz target runs on each input.
+pub type Entry = fn(&[u8]);
+
+/// The fuzz targets, by name (the file names in `fuzz/fuzz_targets/`).
+pub const TARGETS: &[(&str, Entry)] = &[
+    ("import_snippets", import_snippets),
+    ("settings_file", settings_file),
+    ("release_json", release_json),
+    ("sha256sums", sha256sums),
+];
+
+/// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
+/// export, a ClipCraft backup, or Clipy's XML export. Read, merged into an empty store, then
+/// exported and read back in: that adds nothing (an export never makes copies of itself).
+pub fn import_snippets(data: &[u8]) {
+    // `read_snippets_file` reads the file as UTF-8 text; anything else is refused there.
+    let Ok(text) = std::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(file) = importer::parse_snippets(text) else {
+        return;
+    };
+    let mut store = Store::empty(None);
+    let first = importer::merge_folders(&mut store, file, None);
+    let _ = importer::imported_message(first, None);
+
+    let export = importer::export_json(&store, &store.folders).expect("an export is written");
+    let export = std::str::from_utf8(&export).expect("an export is UTF-8");
+    let again = importer::parse_snippets(export);
+    if store.folders.is_empty() {
+        return;
+    }
+    let again = again.expect("an export reads back");
+    let before = (store.folders.len(), snippet_count(&store));
+    let r = importer::merge_folders(&mut store, again, None);
+    assert_eq!(
+        (r.new_folders, r.snippets),
+        (0, 0),
+        "an export read back into its own store adds nothing"
+    );
+    assert_eq!(before, (store.folders.len(), snippet_count(&store)));
+}
+
+fn snippet_count(store: &Store) -> usize {
+    store.folders.iter().map(|f| f.snippets.len()).sum()
+}
+
+/// A `settings.json` from any past version (or a hand-edited one). What reads is saved the way
+/// `Store` saves it, and that reads back as the same settings.
+pub fn settings_file(data: &[u8]) {
+    let Some(settings) = Settings::from_file(data) else {
+        return;
+    };
+    let saved = serde_json::to_vec_pretty(&settings).expect("settings are written");
+    let back = Settings::from_file(&saved).expect("saved settings read back");
+    assert_eq!(
+        serde_json::to_value(&back).expect("settings are written"),
+        serde_json::to_value(&settings).expect("settings are written"),
+        "saved settings read back the same"
+    );
+}
+
+/// Every installer kind and processor a running copy can be.
+const TARGETS_TO_PICK: [Target; 8] = {
+    let mut out = [Target {
+        kind: Kind::Dmg,
+        arch: Arch::X86_64,
+    }; 8];
+    let kinds = [Kind::Dmg, Kind::NsisSetup, Kind::AppImage, Kind::Deb];
+    let mut i = 0;
+    while i < 8 {
+        out[i] = Target {
+            kind: kinds[i / 2],
+            arch: if i % 2 == 0 {
+                Arch::X86_64
+            } else {
+                Arch::Aarch64
+            },
+        };
+        i += 1;
+    }
+    out
+};
+
+/// GitHub's answer for `releases/latest`, as the update check reads it, and the asset choice
+/// "Download and install" makes from it. Only this repository's links ever come out, and the
+/// file picked is one we are willing to save under its own name.
+pub fn release_json(data: &[u8]) {
+    for current in ["0.0.1", "0.8.0", "1.0.0-rc.1"] {
+        let Outcome::Available(release) = update::decide(data, current) else {
+            continue;
+        };
+        assert!(update::is_newer(&release.version, current));
+        assert!(release.url.is_empty() || update::is_release_page(&release.url));
+        for a in &release.assets {
+            assert!(update::is_release_download(&a.url), "{a:?}");
+        }
+        for target in TARGETS_TO_PICK {
+            if let Some(a) = update_install::pick_asset(&release.assets, target) {
+                assert!(update_install::is_plain_name(&a.name), "{a:?}");
+            }
+            let _ = update_install::installable(&release, Some(target));
+        }
+        let _ = update_install::pick_sums(&release.assets);
+        // Kept in settings.json until it is installed: it reads back the same.
+        let json = serde_json::to_string(&release).expect("a release is written");
+        let back: update::Release = serde_json::from_str(&json).expect("a release reads back");
+        assert_eq!(back, release);
+    }
+    // The link checks, on any text (a redirect's Location, a hand-edited settings.json).
+    let text = String::from_utf8_lossy(data);
+    let _ = update::is_release_page(&text);
+    let _ = update::is_release_download(&text);
+    let _ = update_install::allowed_url(&text, &update_install::Net::REAL);
+}
+
+/// A release's `SHA256SUMS.txt`, as "Download and install" reads it (as lossy UTF-8). Every
+/// name kept is a plain file name, and is found again by its own name.
+pub fn sha256sums(data: &[u8]) {
+    let text = String::from_utf8_lossy(data);
+    let Ok(sums) = update_install::parse_sums(&text) else {
+        return;
+    };
+    for (name, sum) in &sums {
+        assert!(!name.is_empty() && name.trim() == name, "{name:?}");
+        assert!(!name.contains(['/', '\\']), "{name:?}");
+        assert_eq!(update_install::expected_sum(&sums, name), Some(*sum));
+    }
+    for name in ["ClipCraft_0.8.0_universal.dmg", "SHA256SUMS.txt"] {
+        let _ = update_install::expected_sum(&sums, name);
+        let _ = update_install::expected_sum(&sums, &name.to_uppercase());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every seed and every saved crash input still goes through its target without a panic.
+    #[test]
+    fn the_fuzz_corpora_still_pass() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/corpus");
+        for (name, target) in TARGETS {
+            let dir = root.join(name);
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+                .map(|e| e.unwrap().path())
+                .collect();
+            files.sort();
+            assert!(!files.is_empty(), "{name}: no seeds");
+            for f in files {
+                let data = std::fs::read(&f).unwrap();
+                let run = std::panic::catch_unwind(|| target(&data));
+                assert!(run.is_ok(), "{name}: {} fails", f.display());
+            }
+        }
+    }
+
+    /// Each target has its file in `fuzz/fuzz_targets/` and its `[[bin]]` in `fuzz/Cargo.toml`,
+    /// and every dependency of ClipCraft is a dependency of the fuzz crate too (it builds the
+    /// app's own source, so a dependency added here and not there breaks the fuzz build).
+    #[test]
+    fn the_fuzz_crate_matches_the_app() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fuzz = std::fs::read_to_string(dir.join("fuzz/Cargo.toml")).unwrap();
+        for (name, _) in TARGETS {
+            assert!(dir.join(format!("fuzz/fuzz_targets/{name}.rs")).is_file());
+            assert!(fuzz.contains(&format!("name = \"{name}\"")), "{name}");
+        }
+        let app = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let deps = |manifest: &str| -> Vec<(String, String)> {
+            let mut out = Vec::new();
+            let mut section = String::new();
+            for line in manifest.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    section = line.to_string();
+                } else if section.ends_with("dependencies]")
+                    && section != "[dev-dependencies]"
+                    && let Some((name, _)) = line.split_once(" = ")
+                    && !name.starts_with('#')
+                {
+                    out.push((section.clone(), name.trim().to_string()));
+                }
+            }
+            out
+        };
+        let fuzz_deps = deps(&fuzz);
+        for dep in deps(&app) {
+            assert!(
+                fuzz_deps.contains(&dep),
+                "{} {} is missing from fuzz/Cargo.toml",
+                dep.0,
+                dep.1
+            );
+        }
+    }
+}
