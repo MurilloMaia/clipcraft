@@ -11,6 +11,21 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-29
+
+### Fixed
+- **Settings no longer reset after an out-of-range number.** A value too large for a number
+  in `settings.json` (for example `"ui_scale": 1e39`) was saved back in a form ClipCraft
+  couldn't read, so on the next start the whole file was set aside and every setting went
+  back to its default. Now only that value goes back to its default, and the rest of your
+  settings are kept. (#199)
+
+### Changed
+- **Fuzz testing and static analysis.** The code that reads outside input (imports and
+  backups, `settings.json`, the update check and its checksums) is fuzzed with cargo-fuzz on
+  every change to it and weekly, and CodeQL scans the Rust code and the workflows. (#198,
+  #199)
+
 ## [0.8.0] - 2026-11-29
 
 This is ClipCraft's first public release: the repository is open, and installers for macOS,
