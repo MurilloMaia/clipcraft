@@ -116,7 +116,32 @@ them. Before the first public release, decide:
       builds ClipCraft. egui 0.37 needs at least 1.95, which is what the README and
       CONTRIBUTING say today.
 
-## 7. Already fine to publish
+## 7. OpenSSF Scorecard
+
+[scorecard.yml](../.github/workflows/scorecard.yml) runs the checks and puts each low score in
+the Security tab as a code-scanning alert. State on 2026-11-29:
+
+- [x] **SAST:** [codeql.yml](../.github/workflows/codeql.yml) runs CodeQL on the Rust code and
+      on the workflows (build-mode `none`) for pushes and pull requests to `main`, and weekly.
+- [x] **Vulnerabilities:** the four "unmaintained" notices that `deny.toml` already ignores
+      (RUSTSEC-2026-0192, -0370, -0371, -0372; #84) are ignored in
+      [osv-scanner.toml](../osv-scanner.toml) too, with the same reasons. Keep the two lists
+      in sync.
+- [ ] **Fuzzing:** in progress in a separate pull request.
+
+Low on purpose, or fixes itself:
+
+- **Code-Review and Branch-Protection (approvals):** there is one maintainer, and GitHub does
+  not let the owner approve their own pull request, so required approvals stay at 0. Both go
+  up when a second maintainer reviews.
+- **Maintained:** Scorecard scores 0 for a repository younger than 90 days. It rises on its
+  own with regular commits and issue activity.
+- **CII-Best-Practices:** needs the owner to register the project at
+  [bestpractices.dev](https://www.bestpractices.dev) and fill in the questionnaire.
+- **CI-Tests:** counts recent merged pull requests that ran CI. It rises as pull requests
+  merge with Actions on.
+
+## 8. Already fine to publish
 
 - **Design and wireframes.** [docs/wireframes/](wireframes/README.md) (the Slate design, its
   FigCraft file, 104 PNG frames, contrast tables and the scripts that build them),
