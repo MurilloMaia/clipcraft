@@ -27,7 +27,10 @@ mkdir -p /tmp/corpus-import
 cargo +nightly fuzz run import_snippets /tmp/corpus-import corpus/import_snippets -- -max_total_time=120
 ```
 
-On Linux the build needs the same system libraries as the app (see CONTRIBUTING.md).
+On Linux the build needs the same system libraries as the app (see CONTRIBUTING.md). On ARM64
+Linux the instrumented binaries are too big for GNU ld ("relocation truncated to fit:
+R_AARCH64_CALL26"): install `lld` and add `RUSTFLAGS=-Clink-arg=-fuse-ld=lld` in front of the
+`cargo` commands. x86_64 Linux (CI) and macOS need nothing more.
 
 ## A crash
 
