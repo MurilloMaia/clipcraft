@@ -15,6 +15,8 @@ authors = ["Murillo Maia"]
 # #[allow(unsafe_code, reason = "...")] and a // SAFETY: comment.
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+# `cfg(fuzzing)`: set by `cargo fuzz` when the fuzz crate (fuzz/) builds src/main.rs.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

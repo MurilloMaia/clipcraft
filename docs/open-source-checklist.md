@@ -125,9 +125,16 @@ the Security tab as a code-scanning alert. State on 2026-11-29:
       on the workflows (build-mode `none`) for pushes and pull requests to `main`, and weekly.
 - [x] **Vulnerabilities:** the four "unmaintained" notices that `deny.toml` already ignores
       (RUSTSEC-2026-0192, -0370, -0371, -0372; #84) are ignored in
-      [osv-scanner.toml](../osv-scanner.toml) too, with the same reasons. Keep the two lists
-      in sync.
-- [ ] **Fuzzing:** in progress in a separate pull request.
+      [osv-scanner.toml](../osv-scanner.toml) too, with the same reasons, and in
+      [fuzz/osv-scanner.toml](../fuzz/osv-scanner.toml) for the fuzz crate's own
+      `Cargo.lock` (OSV-Scanner reads only the file next to each lockfile). Keep the three
+      lists in sync.
+- [x] **Fuzzing:** cargo-fuzz (libFuzzer) targets in [fuzz/](../fuzz/README.md) for the
+      parsers of outside input: `import_snippets` (snippet exports, backups and Clipy's XML),
+      `settings_file` (`settings.json`), `release_json` (the update check's GitHub answer
+      and asset choice) and `sha256sums` (a release's `SHA256SUMS.txt`).
+      [fuzz.yml](../.github/workflows/fuzz.yml) runs each for 90 seconds on pull requests
+      that touch them and every week; `cargo test` runs the seed corpora.
 
 Low on purpose, or fixes itself:
 

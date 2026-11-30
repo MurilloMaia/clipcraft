@@ -11,6 +11,9 @@
 //! on its own thread; [`platform`] has the per-system calls.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// The fuzz crate (`fuzz/`) builds this file as a library to reach the parsers through
+// `fuzz_api`; there `main` and everything only it uses are unused.
+#![cfg_attr(fuzzing, allow(dead_code, unused_imports))]
 
 mod about_ui;
 mod app;
@@ -20,6 +23,8 @@ mod code;
 mod db;
 mod detail;
 mod fonts;
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
 mod help_ui;
 mod history_ui;
 mod hooks;

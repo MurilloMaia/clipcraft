@@ -1,0 +1,23 @@
+# OSV-Scanner (https://google.github.io/osv-scanner/configuration/) for fuzz/Cargo.lock, the
+# fuzz crate's own lockfile (see README.md here). OSV-Scanner reads only the osv-scanner.toml in
+# the scanned lockfile's own directory (the one at the top doesn't apply here), and OpenSSF
+# Scorecard's Vulnerabilities check scans every lockfile in the repository.
+#
+# The same entries as ../osv-scanner.toml, which follows `[advisories] ignore` in ../deny.toml:
+# keep all three in sync (same ids, same reasons).
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser via winit/sctk-adwaita/ab_glyph (Linux Wayland title bar); waits for a winit/sctk-adwaita release without it (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"

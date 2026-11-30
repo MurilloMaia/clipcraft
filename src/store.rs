@@ -619,6 +619,16 @@ impl Settings {
     /// unknown `color_theme` reads as Default (spec §3.3).
     pub fn from_file(bytes: &[u8]) -> Option<Settings> {
         let mut v = serde_json::from_slice::<Settings>(bytes).ok()?;
+        // A number too large for an f32 (`1e39`) reads as infinity, which JSON can't hold: it
+        // would be saved as `null`, and the next start couldn't read the file at all.
+        let d = Settings::default();
+        let finite = |x: f32, default: f32| if x.is_finite() { x } else { default };
+        v.glow = finite(v.glow, d.glow);
+        v.glass = finite(v.glass, d.glass);
+        v.ui_scale = finite(v.ui_scale, d.ui_scale);
+        v.popup_last_pos = v
+            .popup_last_pos
+            .filter(|(x, y)| x.is_finite() && y.is_finite());
         if v.settings_rev < 2 {
             // Pasting after picking an item is now on by default, like the original.
             v.auto_paste = true;
@@ -4385,6 +4395,27 @@ pub(crate) mod tests {
         // And "off" round-trips.
         let back: Settings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert!(!back.alt_deletes && !back.shift_paste_deletes);
+    }
+
+    /// Found with the `settings_file` fuzz target's round-trip check: a number too large for
+    /// an f32 read as infinity, was saved as `null`, and the next start could read nothing of
+    /// settings.json (it was set aside, and every setting went back to its default).
+    #[test]
+    fn a_number_too_large_gets_its_default_and_the_file_saves_readable() {
+        let st = Settings::from_file(
+            br#"{"ui_scale": 1e39, "glow": -1e39, "glass": 0.5, "popup_last_pos": [1e39, 2.0],
+                "max_history": 77}"#,
+        )
+        .unwrap();
+        let d = Settings::default();
+        assert_eq!((st.ui_scale, st.glow, st.glass), (d.ui_scale, d.glow, 0.5));
+        assert_eq!(st.popup_last_pos, None);
+        assert_eq!(st.max_history, 77, "the rest of the file is kept");
+        let saved = serde_json::to_vec_pretty(&st).unwrap();
+        let back = Settings::from_file(&saved).expect("what is saved reads back");
+        assert_eq!(back.max_history, 77);
+        let kept = Settings::from_file(br#"{"popup_last_pos": [10.5, 2.0]}"#).unwrap();
+        assert_eq!(kept.popup_last_pos, Some((10.5, 2.0)));
     }
 
     #[test]

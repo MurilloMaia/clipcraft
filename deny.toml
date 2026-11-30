@@ -25,8 +25,9 @@ unmaintained = "all"
 # `advisory-not-detected`, and .github/workflows/advisories.yml fails on it: delete the entry
 # then. `cargo tree -i <crate> --target all` shows what still pulls a crate in.
 #
-# Keep this list in sync with osv-scanner.toml (same ids, same reasons): OpenSSF Scorecard's
-# Vulnerabilities check reads that file, not this one.
+# Keep this list in sync with osv-scanner.toml and fuzz/osv-scanner.toml (same ids, same
+# reasons): OpenSSF Scorecard's Vulnerabilities check reads those files, not this one, and
+# OSV-Scanner reads only the one next to each lockfile (Cargo.lock, fuzz/Cargo.lock).
 ignore = [
     # ttf-parser 0.25: winit's Wayland title bar (winit -> sctk-adwaita -> ab_glyph ->
     # owned_ttf_parser). Upstream: https://github.com/harfbuzz/ttf-parser/issues/217,
