@@ -22,7 +22,7 @@ script prints a WARNING with the commands.
 | --- | --- | --- |
 | **Developer ID** | `APPLE_SIGNING_IDENTITY` is set | Builds for other people. Signed, notarized (with the notary credentials), no Gatekeeper warning. This always wins. |
 | **Local identity** | A code-signing identity named `LOCAL_SIGNING_IDENTITY` (default `ClipCraft Local Signing`) is in the keychain | Builds you install on your own Mac. Hardened runtime, no timestamp, not notarized. |
-| **Ad-hoc** | Neither of the above (CI without secrets, or a Mac without the local identity) | A quick build on this Mac. |
+| **Ad-hoc** | Neither of the above (CI without secrets, or a Mac without the local identity) | A quick build on this Mac. Hardened runtime, not notarized. |
 
 ### Why the local identity matters
 
