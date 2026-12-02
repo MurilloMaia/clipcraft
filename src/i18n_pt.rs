@@ -1976,8 +1976,14 @@ pub const PT: &[(&str, &str)] = &[
         "{} atalhos já estavam em uso e ficaram vazios.",
     ),
     // Shortcuts that came with an imported file, and import limits (security review)
-    ("The file came with {} shortcut.", "O arquivo trazia {} atalho."),
-    ("The file came with {} shortcuts.", "O arquivo trazia {} atalhos."),
+    (
+        "The file came with {} shortcut.",
+        "O arquivo trazia {} atalho.",
+    ),
+    (
+        "The file came with {} shortcuts.",
+        "O arquivo trazia {} atalhos.",
+    ),
     ("{} was turned on.", "{} foi ativado."),
     ("{} were turned on.", "{} foram ativados."),
     (
@@ -2009,17 +2015,19 @@ pub const PT: &[(&str, &str)] = &[
         "Eles vão funcionar em todos os apps. Ative-os só se você confia na origem do arquivo (o seu próprio backup, por exemplo).",
     ),
     ("and {} more", "e mais {}"),
+    ("Keep them off", "Deixar desativados"),
+    ("Turn them on", "Ativar"),
     (
-        "{}: {} needs ⌘, ⌃ or ⌥, or it would fire while typing",
-        "{}: {} precisa de ⌘, ⌃ ou ⌥, senão dispararia ao digitar",
+        "{} needs ⌘, ⌃ or ⌥, or it would fire while typing",
+        "{} precisa de ⌘, ⌃ ou ⌥, senão dispararia ao digitar",
     ),
     (
-        "{}: {} needs Ctrl, Alt or Win, or it would fire while typing",
-        "{}: {} precisa de Ctrl, Alt ou Win, senão dispararia ao digitar",
+        "{} needs Ctrl, Alt or Win, or it would fire while typing",
+        "{} precisa de Ctrl, Alt ou Win, senão dispararia ao digitar",
     ),
     (
-        "{}: {} is kept for the system and other apps (copy, paste, undo, switching apps)",
-        "{}: {} é reservado para o sistema e outros apps (copiar, colar, desfazer, trocar de app)",
+        "{} is kept for the system and other apps (copy, paste, undo, switching apps)",
+        "{} é reservado para o sistema e outros apps (copiar, colar, desfazer, trocar de app)",
     ),
     (
         "That file is too large to import ({} MB; the most is {} MB).",

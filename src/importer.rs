@@ -343,11 +343,14 @@ pub enum ImportError {
 /// in memory, so without a limit any file picked would be read whole.
 pub const MAX_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
 
-/// The most pixels all the pictures in one import may have together: 400 million, about 75
-/// full-screen Retina screenshots (each is kept decoded, 4 bytes a pixel, so at most 1.6 GB).
-/// A PNG of a plain picture is tiny, so a small file with many of them could otherwise ask for
-/// many gigabytes. Each picture is still limited to `MAX_PICTURE_PIXELS`.
-pub const MAX_IMPORT_PIXELS: u64 = 400_000_000;
+/// The most pixels all the pictures in one import may have together: 1 billion (each is kept
+/// decoded, 4 bytes a pixel, so at most 4 GB). Set so it never refuses what fits in
+/// `MAX_IMPORT_BYTES` as real pictures: screenshots compress to about 0.15 to 0.6 bytes a pixel,
+/// so 256 MB of base64 PNG (192 MB of PNG) holds roughly 300 million to 1.3 billion pixels,
+/// about 65 5K-screen screenshots of 14.7 million pixels at the dense end. A PNG of a plain
+/// picture is tiny, so a small file with many of them could otherwise ask for tens of
+/// gigabytes. Each picture is still limited to `MAX_PICTURE_PIXELS`.
+pub const MAX_IMPORT_PIXELS: u64 = 1_000_000_000;
 
 const MB: u64 = 1024 * 1024;
 
@@ -1004,14 +1007,14 @@ mod tests {
             serde_json::json!([{"id": 1, "name": "Big", "enabled": true, "snippets": snippets}])
                 .to_string()
         };
-        // 8 × 49 = 392 million: fits. 9 × 49 = 441 million: refused.
-        assert_eq!(parse_snippets(&file(8)).unwrap().pictures.len(), 8);
-        let err = parse_snippets(&file(9)).unwrap_err();
+        // 20 × 49 = 980 million: fits. 21 × 49 = 1,029 million: refused.
+        assert_eq!(parse_snippets(&file(20)).unwrap().pictures.len(), 20);
+        let err = parse_snippets(&file(21)).unwrap_err();
         assert!(matches!(err, ImportError::TooManyPixels));
         crate::i18n::set_language(crate::i18n::Language::English);
         assert_eq!(
             err.to_string(),
-            "The pictures in that file are too large to import together (the most is 400 \
+            "The pictures in that file are too large to import together (the most is 1000 \
              million pixels in all)."
         );
     }

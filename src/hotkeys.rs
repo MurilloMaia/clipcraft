@@ -81,18 +81,19 @@ pub(crate) enum Refused {
 
 /// Combinations kept for the system and other apps. Taking one as a global shortcut would
 /// swallow it everywhere (⌘V would paste a snippet instead of the clipboard).
+///
+/// Kept short on purpose: `apply` also checks stored shortcuts, so anything listed here stops
+/// working for someone who set it before. Ordinary launcher keys (⌥Space, ⌃Space) stay allowed;
+/// only ⌘Space (Spotlight; the Windows key + Space switches the keyboard layout) is kept.
 fn reserved(mods: Modifiers, key: Code) -> bool {
     use Code::*;
     let ctrl_or_cmd = mods == Modifiers::CONTROL || mods == Modifiers::META;
     let with_shift =
         mods == Modifiers::CONTROL | Modifiers::SHIFT || mods == Modifiers::META | Modifiers::SHIFT;
-    (ctrl_or_cmd
-        && matches!(
-            key,
-            KeyC | KeyV | KeyX | KeyZ | KeyA | KeyQ | KeyW | Tab | Space
-        ))
+    (ctrl_or_cmd && matches!(key, KeyC | KeyV | KeyX | KeyZ | KeyA | KeyQ | KeyW | Tab))
+        || (mods == Modifiers::META && key == Space)
         || (with_shift && matches!(key, KeyZ | Tab))
-        || (mods == Modifiers::ALT && matches!(key, Tab | Space | F4))
+        || (mods == Modifiers::ALT && matches!(key, Tab | F4))
 }
 
 /// A function key (F1…F35): fine alone, nothing types it.
@@ -102,7 +103,7 @@ fn function_key(key: Code) -> bool {
 }
 
 /// The one rule for what may be a global shortcut, wherever it comes from: recorded in a box
-/// (`shortcuts::combo_text`), brought in with an imported file (`importer::merge_folders`), or
+/// (`shortcuts::combo_check`), brought in with an imported file (`importer::merge_folders`), or
 /// read from the stored settings and snippets (`HotkeysState::apply`). It needs ⌘, ⌃ or ⌥ (a
 /// function key may be alone), and must not be a combination the system relies on.
 pub(crate) fn check_shortcut(text: &str) -> Result<HotKey, Refused> {
@@ -117,23 +118,29 @@ pub(crate) fn check_shortcut(text: &str) -> Result<HotKey, Refused> {
     Ok(h)
 }
 
-/// The sentence Settings and the banners show for a refused shortcut.
-fn refusal(label: &str, text: &str, why: &Refused) -> String {
+/// Why `text` was refused, in a sentence: shown by the recorder when the keys pressed can't be
+/// a shortcut, and (after the shortcut's name) by Settings and the banners.
+pub(crate) fn refused_text(text: &str, why: &Refused) -> String {
     let keys = platform::pretty_hotkey(text);
     match why {
-        Refused::Unreadable(e) => format!("{label}: {e}"),
+        Refused::Unreadable(e) => e.clone(),
         Refused::NeedsModifier => crate::i18n::tf(
             crate::theme::per_os(
-                "{}: {} needs ⌘, ⌃ or ⌥, or it would fire while typing",
-                "{}: {} needs Ctrl, Alt or Win, or it would fire while typing",
+                "{} needs ⌘, ⌃ or ⌥, or it would fire while typing",
+                "{} needs Ctrl, Alt or Win, or it would fire while typing",
             ),
-            &[&label, &keys],
+            &[&keys],
         ),
         Refused::Reserved => crate::i18n::tf(
-            "{}: {} is kept for the system and other apps (copy, paste, undo, switching apps)",
-            &[&label, &keys],
+            "{} is kept for the system and other apps (copy, paste, undo, switching apps)",
+            &[&keys],
         ),
     }
+}
+
+/// The sentence Settings and the banners show for a refused shortcut.
+fn refusal(label: &str, text: &str, why: &Refused) -> String {
+    format!("{label}: {}", refused_text(text, why))
 }
 
 /// A shortcut `apply` registers.
@@ -454,7 +461,6 @@ mod tests {
             "Cmd+Tab",
             "Ctrl+Shift+Tab",
             "Cmd+Space",
-            "Ctrl+Space",
             "Alt+Tab",
             "Alt+F4",
         ] {
@@ -478,6 +484,10 @@ mod tests {
             "F5",
             "Shift+F12",
             " CmdOrCtrl+Alt+K ",
+            // Common launcher keys people set on purpose before the rule: still allowed.
+            "Alt+Space",
+            "Ctrl+Space",
+            "Ctrl+Alt+Space",
         ] {
             assert!(check_shortcut(fine).is_ok(), "{fine}");
         }

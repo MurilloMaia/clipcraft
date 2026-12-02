@@ -428,6 +428,8 @@ fn turn_on_question(offered: &[crate::importer::OfferedShortcut]) -> String {
 }
 
 /// Ask, in a system dialog, whether to turn on the shortcuts an imported file came with.
+/// Return / Enter, Esc and closing the dialog all keep them off; turning them on (restoring
+/// one's own backup) is a single click.
 #[cfg(not(test))]
 pub(crate) fn ask_turn_on_shortcuts(offered: &[crate::importer::OfferedShortcut]) -> bool {
     let title = crate::i18n::tn(
@@ -435,13 +437,67 @@ pub(crate) fn ask_turn_on_shortcuts(offered: &[crate::importer::OfferedShortcut]
         "Turn on the {} shortcut that came with this file?",
         "Turn on the {} shortcuts that came with this file?",
     );
+    ask_default_no(
+        &title,
+        &turn_on_question(offered),
+        t("Keep them off"),
+        t("Turn them on"),
+    )
+}
+
+/// A warning question whose default button is `no`; true only for a click on `yes`. rfd's
+/// Yes/No makes Yes the default everywhere, so each system gets its own call.
+#[cfg(all(not(test), target_os = "macos"))]
+fn ask_default_no(title: &str, text: &str, no: &str, yes: &str) -> bool {
+    // The first button is the default one (Return), and an alert without a "Cancel" button
+    // ignores Esc.
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)
-        .set_title(&title)
-        .set_description(turn_on_question(offered))
-        .set_buttons(rfd::MessageButtons::YesNo)
+        .set_title(title)
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(no.into(), yes.into()))
         .show()
-        == rfd::MessageDialogResult::Yes
+        == rfd::MessageDialogResult::Custom(yes.into())
+}
+
+/// Windows: the system's own Yes / No box (its labels are in the system's language), with No
+/// as the default button.
+#[cfg(all(not(test), target_os = "windows"))]
+#[allow(unsafe_code, reason = "MessageBoxW (windows-sys)")]
+fn ask_default_no(title: &str, text: &str, _no: &str, _yes: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide(title));
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call; no owner
+    // window is passed.
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDYES
+}
+
+/// Linux: zenity, which rfd uses for its message boxes too, with "keep off" as the default
+/// button. If zenity is missing the answer is no.
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "windows"))))]
+fn ask_default_no(title: &str, text: &str, no: &str, yes: &str) -> bool {
+    std::process::Command::new("zenity")
+        .args(["--no-markup", "--question", "--default-cancel", "--title"])
+        .arg(title)
+        .arg("--text")
+        .arg(text)
+        .arg("--ok-label")
+        .arg(yes)
+        .arg("--cancel-label")
+        .arg(no)
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Tests never open a dialog: the answer is no.

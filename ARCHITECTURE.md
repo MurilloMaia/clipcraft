@@ -424,15 +424,17 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
 - **Imports** (`importer.rs`) are outside input. `read_snippets_file` refuses a file over
   `MAX_IMPORT_BYTES` (256 MB: a backup holds history as text only, so 10,000 items of 1 KB
   and 50 screenshot snippets of about 3 MB come to roughly 220 MB) before reading it; the
-  pictures of one import may have `MAX_IMPORT_PIXELS` (400 million, read from the PNG headers
+  pictures of one import may have `MAX_IMPORT_PIXELS` (1 billion, more than 256 MB of real screenshots decode to; read from the PNG headers
   before anything is decoded) and each at most `MAX_PICTURE_PIXELS` (50 million). No shortcut
   from the file is set by `merge_folders`: usable ones are offered, and `ShelfApp::import_from`
   asks once (a system dialog listing them) before `turn_on_shortcuts` sets them.
 - **Which shortcuts may be global** is decided in one place, `hotkeys::check_shortcut`: it
   needs ⌘, ⌃ or ⌥ (a function key may be alone) and must not be one the system relies on
-  (⌘/Ctrl + C, V, X, Z, A, Q, W, Tab, Space, and a few more). The recorder (`combo_text`),
-  imports and `HotkeysState::apply` all use it, so a stored file holding a refused shortcut
-  never registers it.
+  (⌘/Ctrl + C, V, X, Z, A, Q, W, Tab, ⌘Space, and a few more; launcher keys such as ⌥Space
+  and ⌃Space stay allowed, since `apply` would otherwise drop ones people already set). The
+  recorder (`combo_check`, which shows why under the box), imports and `HotkeysState::apply`
+  all use it, so a stored file holding a refused shortcut never registers it; the History
+  screen then shows a warning banner with "Fix…" and Settings says why.
 - **The fingerprint key.** If a new key can't be written (`secrets::KeyOrigin::Unsaved`), it
   works like `SessionOnly`: no fingerprint made with it is saved. The next save tries again
   (`secrets::save_fingerprint_key`), but never over a key file that holds a key by then or
