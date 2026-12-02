@@ -50,6 +50,7 @@ Never put real data (your own snippets, settings or history) in the corpus: it i
 ClipCraft is a binary crate with no library target. The fuzz crate is its own package and
 workspace, with its own `Cargo.lock`, whose library is ClipCraft's own `src/main.rs`: built with
 `--cfg fuzzing` (cargo fuzz sets it), `main.rs` adds the public module `fuzz_api`. So the
-fuzz crate repeats ClipCraft's dependencies; when one is added to `../Cargo.toml`, add it to
-`Cargo.toml` here too (the test `fuzz_api::tests::the_fuzz_crate_matches_the_app` fails until
-it is). The app's own build, `cargo deny` and the top-level `Cargo.lock` never see this folder.
+fuzz crate repeats ClipCraft's dependencies. Keep each dependency's version requirement,
+features and default-feature setting in sync with `../Cargo.toml`, including target-specific
+entries. `fuzz_api::tests::the_fuzz_crate_matches_the_app` checks both manifests during
+`cargo test`. The app's own build, `cargo deny` and the top-level `Cargo.lock` never see this folder.
