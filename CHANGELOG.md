@@ -12,6 +12,13 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-02
+
+This release fixes the findings of an independent security review, signs updates, and gives
+ClipCraft a new icon. Your history, snippets, secrets and settings are untouched. On macOS,
+this update asks once more for the Accessibility (paste) permission and, the first time you
+use a saved secret, for Keychain access; from now on those should carry over to later updates.
+
 ### Changed
 - **macOS builds are signed with a stable project certificate.** Releases are now signed
   with ClipCraft's own release certificate instead of a one-off signature, so the
