@@ -1625,7 +1625,7 @@ pub(crate) fn export_history(
     path: &std::path::Path,
 ) -> std::io::Result<()> {
     let bytes = store.lock_or_recover().history_export()?;
-    std::fs::write(path, bytes)
+    crate::private::write(path, bytes)
 }
 
 impl ShelfApp {
