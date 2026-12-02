@@ -125,7 +125,8 @@ How detection, temporary items and secrets work, step by step:
 > [Releases page](https://github.com/MurilloMaia/clipcraft/releases); you can also
 > [build it from source](#build-from-source).
 >
-> The macOS and Windows installers are **not code-signed yet** ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
+> The macOS app is signed only with the project's own certificate, not with an Apple
+> Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and the Windows installer is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
 > will warn you the first time you open them. The steps below show how to get past that
 > warning. Only do it for files you downloaded from this repository's Releases page, and
 > [verify them](#verifying-downloads) first.
@@ -142,8 +143,10 @@ Requires macOS 11 Big Sur or later, on Apple Silicon or Intel.
    Accessibility** when it asks. Without this, choosing an item copies it and you paste it
    yourself with <kbd>⌘</kbd><kbd>V</kbd>.
 
-Because the build is not signed with a Developer ID, macOS may ask for the Accessibility and
-keychain permissions again after an update.
+From this version on, releases are signed with the same project certificate
+([how to check it](docs/macos-signing.md#the-projects-release-identity)), so macOS should keep
+the Accessibility and keychain permissions across updates. The update from an earlier
+version asks for them once more.
 
 ### Windows
 
