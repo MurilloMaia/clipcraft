@@ -1342,7 +1342,19 @@ mod tests {
     fn quitting_mid_tour_saves_the_real_store() {
         let ctx = egui::Context::default();
         let (dir, real) = real_store("practice-quit");
-        let db = std::fs::read(dir.join("history.db")).unwrap();
+        // The rows, not the bytes: quitting folds the log into the file (`Scrub::Checkpoint`).
+        let rows = |dir: &std::path::Path| -> Vec<(i64, String)> {
+            let c = rusqlite::Connection::open(dir.join("history.db")).unwrap();
+            let mut q = c
+                .prepare("SELECT id, data FROM clips ORDER BY rank")
+                .unwrap();
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let db = rows(&dir);
+        assert!(!db.is_empty());
         let mut app = app_on(&ctx, real);
         app.enter_practice(&ctx, Some(&DELETE));
         let sample = practice_ids(&app)[0];
@@ -1351,7 +1363,7 @@ mod tests {
         app.screenshot = None;
         app.before_quit();
         assert!(!app.practising());
-        assert_eq!(std::fs::read(dir.join("history.db")).unwrap(), db);
+        assert_eq!(rows(&dir), db);
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
         let record = &settings["tours"]["records"]["delete"]["progress"];
@@ -2099,6 +2111,8 @@ mod tests {
         // The paste key press.
         ("app.rs", "after_use", 1),
         ("app.rs", "before_quit", 0),
+        // The clipboard wipe on quit.
+        ("app.rs", "wipe_clipboard_on_quit", 1),
         ("onboarding.rs", "factory_reset", 2),
         ("onboarding.rs", "reset_ui", 3),
         ("onboarding.rs", "clipy_block", 1),
@@ -2188,6 +2202,18 @@ mod tests {
             1,
             "the save thread writes a store's data folder; a practice store has none \
              (asserted in enter_practice)",
+        ),
+        (
+            "save.rs",
+            "write_png",
+            1,
+            "the save thread writes a store's data folder; a practice store has none",
+        ),
+        (
+            "private.rs",
+            "create",
+            1,
+            "the owner-only file opener itself; every caller is scanned",
         ),
         (
             "save.rs",
@@ -2322,6 +2348,8 @@ mod tests {
         "paste_into_front_app(",
         "FileDialog::new(",
         "fs::write(",
+        "private::write(",
+        "private::create(",
         "File::create(",
         "OpenOptions::new(",
         "fs::rename(",

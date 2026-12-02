@@ -43,6 +43,7 @@ mod onboarding;
 mod platform;
 mod popup;
 mod practice;
+mod private;
 mod save;
 mod screenshot;
 mod search;

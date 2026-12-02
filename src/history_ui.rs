@@ -1156,6 +1156,10 @@ impl ShelfApp {
                 event = Some(crate::tours::TourEvent::MadeTemporary(id));
             }
         }
+        if matches!(event, Some(crate::tours::TourEvent::MadeTemporary(_))) {
+            // Its row is deleted by the next save: its text mustn't stay in the log either.
+            s.request_scrub(crate::db::Scrub::Checkpoint);
+        }
         s.touch();
         drop(s);
         if let Some(e) = event {

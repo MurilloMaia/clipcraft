@@ -417,17 +417,41 @@ impl ShelfApp {
         }
         // A staged update nobody restarted into goes (a restart's helper still needs its own).
         crate::update_install::forget_unused(&self.install, &crate::update_install::System);
+        // Before a clear on quit takes the temporary items with it.
+        self.wipe_clipboard_on_quit();
         {
             let mut s = self.store.lock_or_recover();
             if s.settings.clear_on_quit {
                 s.clear(true);
             }
+            // Old copies of changed or deleted rows don't stay behind in history.db's log.
+            s.request_scrub(crate::db::Scrub::Checkpoint);
         }
         // Written here, before returning (so before the app exits), with the store unlocked: a
         // save the save thread is writing finishes first, and one still waiting is skipped.
         // Nothing can be shown any more; the save has logged what failed.
         if let Err(e) = crate::save::save_now(&self.store) {
             eprintln!("quitting with unsaved changes: {e}");
+        }
+    }
+
+    /// On quit (and "Restart to update"): a secret or temporary item still on the clipboard
+    /// would never be wiped once ClipCraft is gone, so it is wiped now (when "Also wipe them
+    /// from the clipboard" is on; see `Store::quit_wipes`).
+    fn wipe_clipboard_on_quit(&mut self) {
+        if self.practising() {
+            return;
+        }
+        let hashes = self.store.lock_or_recover().quit_wipes();
+        if hashes.is_empty() {
+            return;
+        }
+        if let Some(cb) = &mut self.clipboard.system
+            && let Ok(t) = cb.get_text()
+            && hashes.contains(&hash_text(&t))
+        {
+            self.clipboard.writes += 1;
+            let _ = cb.clear();
         }
     }
 

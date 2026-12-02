@@ -131,17 +131,15 @@ impl Watcher {
             if h != last_seen {
                 let marks = crate::platform::clipboard_marks();
                 let mut s = self.store.lock_or_recover();
-                s.last_seen = h;
-                let (skip, _) = decide(&mut s, &marks, front.as_ref(), before.as_ref());
-                if !paused
-                    && !skip
-                    && s.clips.first().is_none_or(|c| c.hash != h)
-                    && !std::mem::take(&mut s.ignore_next)
-                {
-                    s.copy_source = front.clone();
-                    // The picture is written by the next save, off the store lock.
-                    s.add_image(img.width, img.height, img.bytes.into_owned(), h);
-                    s.copy_source = None;
+                if note_image_copy(
+                    &mut s,
+                    img,
+                    h,
+                    &marks,
+                    front.as_ref(),
+                    before.as_ref(),
+                    paused,
+                ) {
                     ctx.request_repaint();
                 }
             }
@@ -175,6 +173,42 @@ pub(crate) fn note_text_copy(
         s.add_text_marked(text, confidential);
         s.copy_source = None;
     }
+    true
+}
+
+/// A new picture on the clipboard (hash `h`), with the store locked: remember it as seen, note
+/// what happened to it (`decide`), and add it unless saving is paused, it is skipped, it is
+/// already the newest item, or "Ignore next copy" takes it. A picture its app marked
+/// confidential is never written to `images/`: pictures can't be temporary, so it is left out
+/// unless "Confidential copies" is set to save them like anything else. True when it was added.
+pub(crate) fn note_image_copy(
+    s: &mut Store,
+    img: arboard::ImageData,
+    h: u64,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+) -> bool {
+    s.last_seen = h;
+    let (mut skip, confidential) = decide(s, marks, front, before);
+    if confidential && s.settings.confidential != crate::store::ConfidentialAction::Record {
+        skip = true;
+        if s.last_copy.reason == "marked confidential" {
+            s.last_copy.saved = false;
+        }
+    }
+    if paused
+        || skip
+        || s.clips.first().is_some_and(|c| c.hash == h)
+        || std::mem::take(&mut s.ignore_next)
+    {
+        return false;
+    }
+    s.copy_source = front.cloned();
+    // The picture is written by the next save, off the store lock.
+    s.add_image(img.width, img.height, img.bytes.into_owned(), h);
+    s.copy_source = None;
     true
 }
 
@@ -334,5 +368,74 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use crate::store::ConfidentialAction;
+
+    fn picture(px: u8) -> arboard::ImageData<'static> {
+        arboard::ImageData {
+            width: 2,
+            height: 1,
+            bytes: std::borrow::Cow::Owned(vec![px; 8]),
+        }
+    }
+
+    /// Security review (L8): a picture its app marked confidential is not written to
+    /// `images/` unless "Confidential copies" saves them like anything else.
+    #[test]
+    fn a_confidential_picture_is_not_saved() {
+        let dir = crate::store::tests::test_dir("confidential-picture");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::memory(Default::default());
+        let marks = crate::platform::Marks {
+            confidential: true,
+            ..Default::default()
+        };
+        for action in [ConfidentialAction::Temporary, ConfidentialAction::Ignore] {
+            s.settings.confidential = action;
+            assert!(!note_image_copy(
+                &mut s,
+                picture(1),
+                101,
+                &marks,
+                None,
+                None,
+                false
+            ));
+            assert!(!s.last_copy.saved);
+        }
+        s.save().unwrap();
+        assert!(s.clips.iter().all(|c| !c.is_image()));
+        let images = std::fs::read_dir(dir.join("images")).unwrap().count();
+        assert_eq!(images, 0, "nothing written to images/");
+
+        // Saved like anything else when asked to, and an unmarked picture always.
+        s.settings.confidential = ConfidentialAction::Record;
+        assert!(note_image_copy(
+            &mut s,
+            picture(2),
+            102,
+            &marks,
+            None,
+            None,
+            false
+        ));
+        s.settings.confidential = ConfidentialAction::Temporary;
+        let plain = crate::platform::Marks::default();
+        assert!(note_image_copy(
+            &mut s,
+            picture(3),
+            103,
+            &plain,
+            None,
+            None,
+            false
+        ));
+        assert_eq!(s.clips.iter().filter(|c| c.is_image()).count(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

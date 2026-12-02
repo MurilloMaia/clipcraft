@@ -20,6 +20,7 @@ ClipCraft watches the clipboard about twice a second. When new text appears it r
    - Ignored if it looks like a web link, a file path, an e-mail address or a piece of code (`()`, `::`, `->`, `{`, `;`…).
 4. **Marked by the app it came from**
    - Password managers tag what they copy as *confidential*. Settings → Types decides what happens to that: keep it as temporary, don't save it, or save it normally.
+   - A confidential *picture* can't be temporary, so it is saved only with "save it normally"; otherwise it is left out and never written to `images/`.
    - Copies tagged *short-lived* (such as auto-generated one-time codes) are never saved.
    - The tags each system uses:
 
@@ -47,6 +48,7 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 - The history shows a countdown ring. It turns red in the last 10 seconds.
 - The clipboard watcher checks every half second. When the time is up it removes the item, even if the window is hidden.
 - With **Also wipe them from the clipboard** on, it also clears the system clipboard if the clipboard still holds that same text.
+- Quitting (or **Restart to update**) wipes the clipboard too if it still holds a temporary item, a secret waiting to be wiped, or an item that just expired (with the same option on), since nothing would wipe it later.
 - Temporary and hidden items are **never written to disk**, so they vanish when ClipCraft quits.
 - Their contents stay hidden (`•••• •••• •••• 1111`, `•••••••• (13 chars)`) until you press **Show**. Search matches only their type, never their contents.
 - Pinning one stops the countdown, but it still isn't saved to disk.
@@ -68,6 +70,13 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 - **No password prompt at start-up**: starting ClipCraft never opens the vault. The vault is opened only when you save, use, show or delete a secret.
 - **Trade-off**: because the fingerprint key and the fingerprints are both on disk, someone with access to your files could test guesses against a short secret. The values themselves never leave the vault.
 
+## 4. What is left on disk
+
+- ClipCraft's folder lets only your account in (0700 on macOS and Linux), and every file it writes there is readable only by you (0600): `history.db` and its `-wal`/`-shm` files, pictures, the JSON files, `fingerprint.key`. An existing folder is tightened at start. Exports and backups are written the same way. On Windows your `%APPDATA%` folder already keeps other accounts out.
+- `history.db` overwrites deleted rows with zeros (`PRAGMA secure_delete`).
+- After **Save to Secrets**, **Make temporary** and on quit, the database's write-ahead log is folded in and emptied, so old copies of the text don't stay in it. After **Clear history** the database file is also rebuilt (`VACUUM`), so nothing that was cleared is left in it. This runs on the save thread.
+- **Out of reach**: copies made outside ClipCraft's files — Time Machine or other backups taken earlier, file-system snapshots, and blocks an SSD keeps after a file is rewritten — can't be erased by the app.
+
 ## Where it lives in the code
 
 | Part | File | What it does |
@@ -75,7 +84,9 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 | Detection | `src/store.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
 | Confidential marks | `src/platform.rs`, `src/linux_clip.rs` | `clipboard_marks`, `marks_from_types` (reading); `set_concealed_text` (ClipCraft's own copies) |
 | Temporary items | `src/store.rs` | `add_text_marked` sets the removal time; `expire` removes it |
-| Clipboard wiping | `src/monitor.rs` | Clears the clipboard after an item expires |
+| Clipboard wiping | `src/monitor.rs`, `src/app.rs` | Clears the clipboard after an item expires; `wipe_clipboard_on_quit` |
+| Deleted data on disk | `src/db.rs`, `src/save.rs` | `secure_delete`, `HistoryDb::scrub`, `Store::request_scrub` |
+| File permissions | `src/private.rs` | Owner-only folder and files |
 | Secrets | `src/secrets.rs` | Vault access and fingerprints |
 | Secret entries in the history | `src/store.rs` | `add_secret`, `read_secret`, `absorb_plain_copies` |
 | Secret screens | `src/secrets_ui.rs` | Secrets screens and the save dialog |

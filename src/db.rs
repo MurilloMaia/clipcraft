@@ -281,6 +281,19 @@ impl HistoryDb {
         // Only after the schema is known to be good, so a refused or failed open changes
         // nothing. The journal mode is kept in the file, outside any transaction.
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        // Deleted rows are overwritten with zeros, not just marked free, so text that was
+        // removed (or saved to Secrets) can't be read back from the file (see `scrub`). Set on
+        // each connection: it isn't kept in the file.
+        conn.execute_batch("PRAGMA secure_delete = ON;")?;
+        // Only the owner may read the history (Unix: 0600). SQLite gives the log files it makes
+        // later the database file's own permissions.
+        for f in [
+            path.to_path_buf(),
+            sidecar(path, "-wal"),
+            sidecar(path, "-shm"),
+        ] {
+            let _ = crate::private::file(&f);
+        }
         Ok(Self {
             conn,
             guard_wal,
@@ -415,6 +428,41 @@ impl HistoryDb {
         }
         self.saved_next_id = next_id;
         Ok(changes)
+    }
+}
+
+/// How thoroughly [`HistoryDb::scrub`] removes what was deleted from the files.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scrub {
+    #[default]
+    None,
+    /// Fold the write-ahead log into the database and empty it: the old copies of changed or
+    /// deleted rows that the log still holds are gone ("Save to Secrets", "Make temporary",
+    /// quitting).
+    Checkpoint,
+    /// Also rebuild the database file, so nothing deleted is left anywhere in it, then
+    /// checkpoint ("Clear history").
+    Vacuum,
+}
+
+impl HistoryDb {
+    /// Remove what was deleted from the files on disk (see [`Scrub`]). `PRAGMA secure_delete`
+    /// already zeroes deleted rows in the database file; until the log is checkpointed and
+    /// emptied, though, it keeps whole old pages. Returns false when the log couldn't be
+    /// emptied yet (another connection is reading it): the caller tries again later.
+    pub fn scrub(&mut self, how: Scrub) -> rusqlite::Result<bool> {
+        if how == Scrub::None {
+            return Ok(true);
+        }
+        self.trust()?;
+        if how == Scrub::Vacuum {
+            self.conn.execute_batch("VACUUM;")?;
+        }
+        // (busy, log frames, frames checkpointed); busy = 1 when it couldn't finish.
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        Ok(busy == 0)
     }
 }
 
