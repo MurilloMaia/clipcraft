@@ -367,6 +367,47 @@ mod tests {
         assert_eq!(sizes, ICO);
     }
 
+    /// The images of an .icns written by `icns_bytes`, as (type, size, straight RGBA).
+    fn icns_images(icns: &[u8]) -> Vec<([u8; 4], u32, Vec<u8>)> {
+        assert_eq!(&icns[..4], b"icns");
+        let total = u32::from_be_bytes(icns[4..8].try_into().unwrap()) as usize;
+        assert_eq!(total, icns.len(), "the header length covers the file");
+        let mut at = 8;
+        let mut out = Vec::new();
+        while at < icns.len() {
+            let kind: [u8; 4] = icns[at..at + 4].try_into().unwrap();
+            let len = u32::from_be_bytes(icns[at + 4..at + 8].try_into().unwrap()) as usize;
+            let (n, px) = decode(&icns[at + 8..at + len]);
+            out.push((kind, n, px));
+            at += len;
+        }
+        assert_eq!(at, icns.len());
+        out
+    }
+
+    #[test]
+    fn icns_lists_every_macos_size() {
+        let images: Vec<(u32, Vec<u8>)> = ICNS
+            .iter()
+            .map(|&n| (n, vec![0; (n * n * 4) as usize]))
+            .collect();
+        let kinds: Vec<([u8; 4], u32)> = icns_images(&icns_bytes(&images))
+            .into_iter()
+            .map(|(k, n, _)| (k, n))
+            .collect();
+        let want: Vec<([u8; 4], u32)> = [
+            (*b"icp4", 16),
+            (*b"icp5", 32),
+            (*b"icp6", 64),
+            (*b"ic07", 128),
+            (*b"ic08", 256),
+            (*b"ic09", 512),
+            (*b"ic10", 1024),
+        ]
+        .into();
+        assert_eq!(kinds, want);
+    }
+
     /// The committed bitmaps are what the SVGs make today (run scripts/make-icons.sh after an
     /// SVG change). A little slack lets another CPU round a few pixels differently.
     #[test]
@@ -395,6 +436,23 @@ mod tests {
             assert!(
                 max_diff(&px, &icon(n, Platform::Windows)) <= 3,
                 "clipcraft.ico ({n} px) is out of date: run scripts/make-icons.sh"
+            );
+        }
+        let icns = std::fs::read(format!(
+            "{}/assets/icons/clipcraft.icns",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("clipcraft.icns");
+        let images = icns_images(&icns);
+        assert_eq!(
+            images.iter().map(|(_, n, _)| *n).collect::<Vec<_>>(),
+            ICNS,
+            "clipcraft.icns is out of date"
+        );
+        for (_, n, px) in images {
+            assert!(
+                max_diff(&px, &icon(n, Platform::Mac)) <= 3,
+                "clipcraft.icns ({n} px) is out of date: run scripts/make-icons.sh"
             );
         }
     }

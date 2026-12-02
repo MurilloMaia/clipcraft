@@ -12,6 +12,11 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **New app icon: an illustrated clipboard** on a warm coral tile, with a blue selected row.
+  Small sizes are drawn separately so they stay sharp, and the macOS menu-bar mark follows the
+  same design (still a single colour that the system tints).
+
 ### Security
 - **More secrets are recognised when you copy them.** Long hexadecimal keys, more kinds of
   access tokens (GitHub, Stripe test keys, npm, Hugging Face, Slack app tokens, AWS temporary
