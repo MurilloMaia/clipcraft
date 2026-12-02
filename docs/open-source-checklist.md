@@ -87,6 +87,11 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [x] Immutable releases on: a published release's assets and tag cannot be changed.
 - [x] Ruleset `release tags` protects `v*` tags.
 - [x] Signed commits required on `main` (squash merges are signed by GitHub).
+- [x] Required checks on `main`: rustfmt, cargo-deny, MSRV, and Build and test on Windows and
+      Ubuntu. The macOS build and test job still runs on every pull request and on `main`, but
+      doesn't block a merge: macOS is the maintainer's own platform, every change is built and
+      tested on a Mac before its pull request is opened, and hosted macOS runners can queue for
+      a long time. macOS jobs use `macos-15`, which has normal runner capacity.
 - [x] Roadmap project board #3 made public.
 
 ## 4. Community files
