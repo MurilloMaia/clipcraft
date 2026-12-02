@@ -31,6 +31,8 @@ pub(crate) struct RecorderState {
     pub(crate) key: Option<RecKey>,
     /// A shortcut just captured for the box that is recording.
     pub(crate) recorded: Option<String>,
+    /// Why the last keys pressed for the recording box can't be a shortcut (shown under it).
+    pub(crate) refused: Option<String>,
     /// The box that is recording was drawn this frame.
     pub(crate) alive: bool,
     /// Global shortcuts are switched off while a box is recording.
@@ -52,6 +54,8 @@ pub enum RecKey {
 pub enum Captured {
     /// A shortcut, as text the global-shortcut library understands ("Cmd+Ctrl+Shift+P").
     Combo(String),
+    /// Keys that can't be a shortcut, and why (`hotkeys::check_shortcut`).
+    Refused(String),
     /// Esc: stop recording.
     Cancel,
 }
@@ -87,12 +91,18 @@ impl Mods {
 }
 
 /// Build the shortcut text from modifiers and a key name ("P", "1", "Space", "F5", "Comma"…).
-/// A plain key (or Shift + key) would fire while typing anywhere, so it needs a real modifier —
-/// except function keys, which are fine alone.
+/// None for what may not be a global shortcut (`hotkeys::check_shortcut`, the one rule for
+/// every source): a plain key or Shift + key, which would fire while typing anywhere (function
+/// keys are fine alone), or a combination the system relies on, such as ⌘V.
+#[cfg(test)]
 pub fn combo_text(m: Mods, key: &str) -> Option<String> {
-    let function_key =
-        key.len() >= 2 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
-    if key.is_empty() || !(m.any_real() || function_key) {
+    combo_check(m, key)?.ok()
+}
+
+/// Like `combo_text`, but says why keys were refused: None without a key, else the shortcut
+/// text or the sentence the recorder shows.
+pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, String>> {
+    if key.is_empty() {
         return None;
     }
     let mut parts: Vec<&str> = Vec::new();
@@ -109,7 +119,19 @@ pub fn combo_text(m: Mods, key: &str) -> Option<String> {
         parts.push("Shift");
     }
     parts.push(key);
-    Some(parts.join("+"))
+    let text = parts.join("+");
+    Some(match crate::hotkeys::check_shortcut(&text) {
+        Ok(_) => Ok(text),
+        Err(why) => Err(crate::hotkeys::refused_text(&text, &why)),
+    })
+}
+
+/// A capture result for keys pressed in the recording box.
+fn capture(m: Mods, key: &str) -> Option<Captured> {
+    combo_check(m, key).map(|r| match r {
+        Ok(text) => Captured::Combo(text),
+        Err(why) => Captured::Refused(why),
+    })
 }
 
 /// The name the global-shortcut library uses for an egui key.
@@ -135,6 +157,7 @@ pub fn key_name(key: Key) -> String {
 }
 
 /// Shortcut text from an egui key press.
+#[cfg(test)]
 pub fn shortcut_text(key: Key, m: Modifiers) -> Option<String> {
     combo_text(Mods::from_egui(m), &key_name(key))
 }
@@ -290,7 +313,7 @@ fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
     if name == "Escape" && !m.any_real() {
         return Some(Captured::Cancel);
     }
-    combo_text(m, name).map(Captured::Combo)
+    capture(m, name)
 }
 
 /// Install the system-level key monitor (macOS). Call once, on the main thread. It lets every
@@ -390,7 +413,7 @@ fn poll(ctx: &egui::Context) -> Option<Captured> {
         if key == Key::Escape && !Mods::from_egui(m).any_real() {
             Some(Captured::Cancel)
         } else {
-            shortcut_text(key, m).map(Captured::Combo)
+            capture(Mods::from_egui(m), &key_name(key))
         }
     })
 }
@@ -409,6 +432,7 @@ impl ShelfApp {
             ACTIVE.store(false, Ordering::Relaxed);
             *SLOT.lock_or_recover() = None;
             self.recorder.recorded = None;
+            self.recorder.refused = None;
             if self.recorder.suspended {
                 self.recorder.suspended = false;
                 self.apply_hotkeys();
@@ -431,7 +455,12 @@ impl ShelfApp {
                     println!("captured {text}");
                     std::process::exit(0);
                 }
+                self.recorder.refused = None;
                 self.recorder.recorded = Some(text);
+            }
+            Some(Captured::Refused(why)) => {
+                // Keep recording, and say why those keys can't be used.
+                self.recorder.refused = Some(why);
             }
             None => {}
         }
@@ -571,6 +600,9 @@ impl RecorderState {
                 self.key = None;
                 changed = true;
             }
+            if let Some(why) = &self.refused {
+                w::status(ui, w::StatusKind::Danger, why);
+            }
             let pal = th::pal(ui.ctx());
             ui.add(
                 egui::Label::new(
@@ -701,7 +733,8 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
             None,
         );
     });
-    let built = combo_text(b.mods, &b.key);
+    let checked = combo_check(b.mods, &b.key);
+    let built = checked.clone().and_then(Result::ok);
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(t("Key"))
@@ -752,6 +785,10 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
             },
         );
     });
+    // A modifier and a key were picked but the rule refuses them (⌘V…): say why.
+    if let (Some(Err(why)), true) = (&checked, b.mods.any_real()) {
+        w::status(ui, w::StatusKind::Danger, why);
+    }
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -828,6 +865,13 @@ mod tests {
         );
         // A plain letter (or Shift + letter) is refused; a function key alone is fine.
         assert!(shortcut_text(Key::P, egui_mods(false, false, true, false)).is_none());
+        // So is a combination the system relies on (the same rule as imports and start-up).
+        assert!(shortcut_text(Key::V, egui_mods(true, false, false, false)).is_none());
+        #[cfg(target_os = "macos")]
+        assert!(shortcut_text(Key::Space, egui_mods(false, false, false, true)).is_none());
+        // ⌃Space and ⌥Space are ordinary launcher keys and stay allowed.
+        assert!(shortcut_text(Key::Space, egui_mods(true, false, false, false)).is_some());
+        assert!(shortcut_text(Key::Space, egui_mods(false, true, false, false)).is_some());
         let f5 = shortcut_text(Key::F5, egui_mods(false, false, false, false)).expect("F5 alone");
         assert!(HotKey::from_str(&f5).is_ok());
     }
@@ -865,15 +909,54 @@ mod tests {
             Some(Captured::Combo("Cmd+Ctrl+Shift+V".into()))
         );
         assert_eq!(mac_capture(53, Mods::default()), Some(Captured::Cancel));
-        assert_eq!(
-            mac_capture(
-                35,
-                Mods {
-                    shift: true,
-                    ..Default::default()
-                }
-            ),
-            None
+        // Keys the rule refuses are not silently dropped: the recorder is told why.
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let shift_p = mac_capture(
+            35,
+            Mods {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(&shift_p, Some(Captured::Refused(why)) if why.contains("fire while typing")),
+            "{shift_p:?}"
+        );
+        let cmd_v = mac_capture(
+            9,
+            Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(&cmd_v, Some(Captured::Refused(why)) if why.contains("kept for the system")),
+            "{cmd_v:?}"
+        );
+    }
+
+    /// Pressing a refused combination in the window gives the reason, not nothing.
+    #[test]
+    fn a_refused_press_says_why() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = egui::Context::default();
+        let mut raw = egui::RawInput::default();
+        let m = egui_mods(true, false, false, false);
+        raw.events.push(egui::Event::Key {
+            key: Key::W,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: m,
+        });
+        let mut got = None;
+        let mut out = ctx.run_ui(raw, |ui| {
+            got = poll(ui.ctx());
+        });
+        out.textures_delta.clear();
+        assert!(
+            matches!(&got, Some(Captured::Refused(why)) if why.contains("kept for the system")),
+            "{got:?}"
         );
     }
 
