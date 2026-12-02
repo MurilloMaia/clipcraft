@@ -343,7 +343,7 @@ pub(crate) fn export_to(
     folders: &[Folder],
 ) -> std::io::Result<()> {
     let bytes = crate::importer::export_json(&store.lock_or_recover(), folders)?;
-    std::fs::write(path, bytes)
+    crate::private::write(path, bytes)
 }
 
 /// A file name for exporting `name` ("Replies.json"), without characters a file system refuses.
