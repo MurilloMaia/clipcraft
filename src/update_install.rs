@@ -2350,15 +2350,21 @@ XAvYnaeW8UUIN233Cgg9GdmnXshb7V0sLxSaIjjGxeWPMCdF2hDZ6fhvvsdnMJ2aURMI3AgDRaD5I8ly
             Err(SigError::WrongFile)
         );
         // The trusted comment must say both, once each.
-        for trusted in [
+        for (case, trusted) in [
             "timestamp:1764633600".to_string(),
             "file:SHA256SUMS.txt".to_string(),
             format!("{} file:SHA256SUMS.txt", comment(file, "0.9.0")),
             format!("{} version:0.8.0", comment(file, "0.9.0")),
             "file:SHA256SUMS.txt version:".to_string(),
-        ] {
-            let sig = test_sign(&TEST_KEY, &sums, &trusted);
-            assert!(check(&sums, &sig, &[&ours], "0.9.0").is_err(), "{trusted}");
+        ]
+        .iter()
+        .enumerate()
+        {
+            let sig = test_sign(&TEST_KEY, &sums, trusted);
+            assert!(
+                check(&sums, &sig, &[&ours], "0.9.0").is_err(),
+                "case {case}"
+            );
         }
         // The untrusted comment is not part of the signature: changing it changes nothing.
         let relabelled = good.replacen("signature from a test key", "anything", 1);
