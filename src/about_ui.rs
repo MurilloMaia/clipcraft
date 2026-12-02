@@ -189,10 +189,26 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
 }
 
 /// macOS, before a new copy replaces this one (#75): said plainly, not hidden. macOS ties the
-/// Accessibility (paste) permission and the keychain access to the app's signature; releases are
-/// not Developer ID signed yet (#55), so a new version is signed differently from this copy (CI
-/// builds are ad-hoc, a locally built copy may use the local identity), and macOS asks again.
-const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.";
+/// Accessibility (paste) permission and the keychain access to the app's signature (its
+/// designated requirement). Releases are signed with the project's release certificate (#55,
+/// docs/macos-signing.md), but this copy isn't (an ad-hoc release up to 0.8, a CI build, or a
+/// copy built with the local identity), so the new version is signed differently and macOS
+/// asks again, once.
+const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.";
+
+/// macOS, the same moment when this copy is signed with the release certificate
+/// (`update_install::release_signed`): the update must be signed the same way
+/// (`update_install` refuses it otherwise), so macOS should keep both permissions.
+const MAC_KEEP_NOTE: &str = "macOS should keep ClipCraft's permission to paste and its keychain access: the new version is signed with the same ClipCraft certificate as this one. If it asks again, allow it once more under Privacy & Security → Accessibility.";
+
+/// Which of the two notes above fits this copy.
+fn mac_update_note() -> &'static str {
+    if crate::update_install::release_signed() {
+        MAC_KEEP_NOTE
+    } else {
+        MAC_RESIGN_NOTE
+    }
+}
 
 /// The line About shows for "Download and install" (#75): where it stands, or None before it
 /// started.
@@ -400,7 +416,7 @@ impl ShelfApp {
                     t("Your history, snippets, secrets and settings stay as they are."),
                 );
                 if matches!(prepared, Prepared::SwapApp { .. }) {
-                    small(ui, t(MAC_RESIGN_NOTE));
+                    small(ui, t(mac_update_note()));
                 }
             }
             Phase::Ready {
@@ -421,7 +437,7 @@ impl ShelfApp {
                         &tf("Or in a terminal: sudo apt install {}", &[&file.display()]),
                     );
                 } else {
-                    small(ui, t(MAC_RESIGN_NOTE));
+                    small(ui, t(mac_update_note()));
                 }
             }
             Phase::Verifying { .. } | Phase::Preparing { .. } | Phase::Restarting { .. } => {}
@@ -1110,6 +1126,7 @@ mod tests {
             "Open the package",
             "Open the disk image",
             super::MAC_RESIGN_NOTE,
+            super::MAC_KEEP_NOTE,
         ] {
             assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
         }
