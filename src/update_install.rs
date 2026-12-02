@@ -1581,8 +1581,10 @@ mod tests {
         );
         assert!(script.contains("RELEASE_CERT_SHA1=\"41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30\""));
         let workflow = std::fs::read_to_string(root.join(".github/workflows/package.yml")).unwrap();
+        // Line by line: a Windows checkout may have CRLF line endings.
+        let line = format!("RELEASE_REQUIREMENT: {RELEASE_REQUIREMENT}");
         assert!(
-            workflow.contains(&format!("RELEASE_REQUIREMENT: {RELEASE_REQUIREMENT}\n")),
+            workflow.lines().any(|l| l.trim() == line),
             ".github/workflows/package.yml"
         );
     }
