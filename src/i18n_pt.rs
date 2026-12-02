@@ -404,6 +404,7 @@ pub const PT: &[(&str, &str)] = &[
         "Reduce motion (no moving background, pulses or slides)",
         "Reduzir movimento (sem fundo animado, pulsos ou deslizes)",
     ),
+    ("Coral", "Coral"),
     ("Cyan", "Ciano"),
     ("Blue", "Azul"),
     ("Violet", "Violeta"),

@@ -43,7 +43,7 @@ Inputs, in order of authority when they disagree:
 ### Goals
 
 - **Every screen, dialog, menu and state looks like its Slate frame**, in the six colour themes
-  (Light, Dark, Midnight, Sepia, Forest, High contrast) plus "System", and with the six accents in
+  (Light, Dark, Midnight, Sepia, Forest, High contrast) plus "System", and with the seven accents in
   Light and Dark.
 - **Nothing is removed.** [FEATURES.md](../wireframes/FEATURES.md) is the checklist: every row must
   still be reachable at the end (phase 9 audits it line by line). Things that moved behind a menu, a
@@ -226,7 +226,7 @@ premultiplied literals.
 Base of each theme (for egui's `Theme`, the native title bar and the "System" card): Light and Sepia
 are light; Dark, Midnight, Forest and High contrast are dark.
 
-### 2.6 Colours: the six accents (Light and Dark only)
+### 2.6 Colours: the seven accents (Light and Dark only)
 
 The accents apply to the **Default colour theme** (the Light and Dark cards, and System). Midnight,
 Sepia, Forest and High contrast bring their own accent; the accent picker is disabled there with the
@@ -236,6 +236,8 @@ Values exactly as `ACCENTS` in `tokens.py`:
 
 | Accent | Mode | `accent_fill` | `accent_on_fill` | `accent_text` | `selected` |
 |---|---|---|---|---|---|
+| Coral | Light | `#C84B3A` | `#FFFFFF` | `#AE3A2E` | `#F8E4E0` |
+| Coral | Dark | `#F08070` | `#2A1410` | `#FF9A8D` | `#4A2926` |
 | Cyan | Light | `#006BA1` | `#FFFFFF` | `#006091` | `#DBEAF2` |
 | Cyan | Dark | `#22E4FF` | `#041B1F` | `#3DE7FF` | `#183941` |
 | Blue | Light | `#1F5FD0` | `#FFFFFF` | `#1B55BD` | `#DCE8FB` |
@@ -257,7 +259,8 @@ Derived rules (as `accent_value()` in `tokens.py`):
 - Every other token comes from the Light or Dark column of §2.5.
 - Blue is Slate's base blue. Its Light and Dark sets are identical to the Light and Dark theme
   columns, so "Light + Blue" equals the Light theme exactly. Today's Blue (`#2E59E5` / `#6E9BFF`)
-  is replaced; Cyan, Violet, Emerald, Amber and Rose keep today's fills.
+  is replaced. Coral is the new-install default and matches the illustrated clipboard icon;
+  Cyan, Violet, Emerald, Amber and Rose keep today's fills.
 - `Accent::colors()` (two colours, "bright / deep") is replaced by
   `Accent::tokens(dark: bool) -> AccentTokens { fill, on_fill, text, selected }`. There is no
   "deep" colour any more: no gradients.
@@ -438,7 +441,7 @@ very old files) changes as below. Existing files keep their stored values (Q2, Q
 
 | Field | Today | Slate default |
 |---|---|---|
-| `accent` | Cyan | Blue |
+| `accent` | Cyan | Coral |
 | `glow` | 1.0 (Normal) | 0.0 (Off) |
 | `glass` | 0.5 | 0.0 (Solid) |
 | `backdrop` | Animated | Plain |
@@ -1134,7 +1137,7 @@ app makes), and checks:
    `selected` and `pinned_bg` / `hover` in Sepia.
 5. **High contrast**: `glow_color`, `fx_grid*` alpha 0, glass opaque, `shadow` alpha 0, for every
    glow / glass / backdrop setting.
-6. **Accent independence**: for the four optional themes, all six accents give an identical
+6. **Accent independence**: for the four optional themes, all seven accents give an identical
    palette (proves the accent is ignored there).
 7. **egui's style**: after `apply_style`, `weak_text_color() == text_tertiary` and the inactive /
    hovered / open widget strokes reach 3.0 on `window`, `surface`, `raised` (successors of the two
@@ -1332,10 +1335,10 @@ the owner merges:
   (`setup_style` → `theme::apply_style`, demo store defaults), `src/app.rs` (theme application,
   hooks, `applied_look`), `src/settings_ui.rs` (Theme row, accent disabled, migration tests),
   `src/onboarding.rs` (factory reset clears the applied look), `src/i18n_pt.rs`.
-- **Done when:** all six themes and six accents render through the existing screens with Slate
+- **Done when:** all six themes and seven accents render through the existing screens with Slate
   colours (Cryo shapes are fine); old `settings.json` files load unchanged; §3.5 and §7.3 tests
   pass; `tokens.py` sync test passes; screenshots of History in the six themes and Light / Dark ×
-  six accents compared with `11-0x` / `00-05` for colour.
+  seven accents compared with `11-0x` / `00-05` for colour.
 - **Retired / rewritten tests:** `control_edges_reach_three_to_one_in_both_themes`,
   `text_colors_reach_four_and_a_half_to_one_in_both_themes`, `light_grid_is_fainter`,
   `egui_weak_text_is_the_weak_color`, `egui_widgets_use_the_strong_edge`,
@@ -1497,7 +1500,7 @@ Each has the default this spec uses (**default**) until the owner decides otherw
 2. **Q2. Effects and preview font for new installs.** **Default: Glow Off, Glass Solid,
    Background Plain, monospace previews off** (the calm look of the frames); existing users keep
    what they have.
-3. **Q3. Default accent.** **Default: Blue (Slate's base) for new installs; existing files keep
+3. **Q3. Default accent.** **Default: Coral (matching the illustrated clipboard icon) for new installs; existing files keep
    their stored accent** (most say Cyan).
 4. **Q4. Accents on Midnight / Sepia / Forest / High contrast?** **Default: no; those themes use
    their own accent and the picker is disabled with a caption.**

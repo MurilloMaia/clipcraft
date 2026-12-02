@@ -720,7 +720,7 @@ impl Default for Settings {
             clear_system_clipboard: false,
             // Slate's calm defaults for new installs (spec §3.4, Q2 and Q3). Every settings file
             // written so far holds these fields, so existing users keep what they had.
-            accent: crate::theme::Accent::Blue,
+            accent: crate::theme::Accent::Coral,
             glow: 0.0,
             glass: 0.0,
             backdrop: crate::theme::Backdrop::Plain,
@@ -5280,7 +5280,7 @@ pub(crate) mod tests {
                 d.color_theme
             ),
             (
-                Accent::Blue,
+                Accent::Coral,
                 0.0,
                 0.0,
                 Backdrop::Plain,
@@ -5307,7 +5307,7 @@ pub(crate) mod tests {
         let first = Settings::first_install();
         assert_eq!(
             (first.accent, first.glow, first.backdrop),
-            (Accent::Blue, 0.0, Backdrop::Plain)
+            (Accent::Coral, 0.0, Backdrop::Plain)
         );
     }
 

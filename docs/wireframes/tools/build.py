@@ -188,7 +188,7 @@ def design_system():
 
 
 def accent_board():
-    """The six accents of Settings → Appearance, in Light and Dark, with their contrast. The badges are
+    """The seven accents of Settings → Appearance, in Light and Dark, with their contrast. The badges are
     built by the same badge() the screens use, bound to the accent set."""
     def cardfor(a, m):
         v = lambda k: accent_value(k, a, m)
