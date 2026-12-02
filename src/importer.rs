@@ -329,6 +329,40 @@ pub enum ImportError {
         crate::i18n::t("No folders or snippets were found in that file.")
     )]
     Empty,
+    /// Larger than `MAX_IMPORT_BYTES` (its size in bytes).
+    #[error("{}", too_large_text(*.0))]
+    TooLarge(u64),
+    /// Its pictures together have more than `MAX_IMPORT_PIXELS`.
+    #[error("{}", too_many_pixels_text())]
+    TooManyPixels,
+}
+
+/// The largest file an import reads: 256 MB. A backup holds history as text only (no
+/// pictures), plus the picture snippets as PNG: 10,000 history items of 1 KB each and 50
+/// screenshot snippets of about 3 MB come to roughly 220 MB. The whole file is read and parsed
+/// in memory, so without a limit any file picked would be read whole.
+pub const MAX_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The most pixels all the pictures in one import may have together: 400 million, about 75
+/// full-screen Retina screenshots (each is kept decoded, 4 bytes a pixel, so at most 1.6 GB).
+/// A PNG of a plain picture is tiny, so a small file with many of them could otherwise ask for
+/// many gigabytes. Each picture is still limited to `MAX_PICTURE_PIXELS`.
+pub const MAX_IMPORT_PIXELS: u64 = 400_000_000;
+
+const MB: u64 = 1024 * 1024;
+
+fn too_large_text(size: u64) -> String {
+    crate::i18n::tf(
+        "That file is too large to import ({} MB; the most is {} MB).",
+        &[&size.div_ceil(MB), &(MAX_IMPORT_BYTES / MB)],
+    )
+}
+
+fn too_many_pixels_text() -> String {
+    crate::i18n::tf(
+        "The pictures in that file are too large to import together (the most is {} million pixels in all).",
+        &[&(MAX_IMPORT_PIXELS / 1_000_000)],
+    )
 }
 
 /// ClipCraft's export of `folders` (a JSON list of folders, read back by `read_snippets_file`).
@@ -342,6 +376,7 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Impor
     use base64::Engine;
     let mut out = SnippetsFile::default();
     let mut next = 1;
+    let mut pixels: u64 = 0;
     for mut fv in list {
         let mut pictures = Vec::new();
         if let Some(snips) = fv.get_mut("snippets").and_then(|x| x.as_array_mut()) {
@@ -361,6 +396,16 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Impor
             sn.id = next;
             next += 1;
             if let Some(png) = png {
+                // Only a picture snippet's picture is decoded (`save_picture`), and only one
+                // within `MAX_PICTURE_PIXELS`: those count towards the limit for the import.
+                if sn.image.is_some()
+                    && let Some(px) = png_pixels(&png).filter(|px| *px <= MAX_PICTURE_PIXELS)
+                {
+                    pixels += px;
+                    if pixels > MAX_IMPORT_PIXELS {
+                        return Err(ImportError::TooManyPixels);
+                    }
+                }
                 out.pictures.insert(sn.id, png);
             }
         }
@@ -372,8 +417,26 @@ fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, Impor
 /// Read a snippets file: ClipCraft's own JSON export, the snippets of a ClipCraft backup (and
 /// nothing else from it: no history, settings or secrets), or Clipy's XML export (folders →
 /// snippets with title and content).
+/// A file larger than `MAX_IMPORT_BYTES` is refused before it is read.
 pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, ImportError> {
-    parse_snippets(&std::fs::read_to_string(path)?)
+    parse_snippets(&read_capped(path, MAX_IMPORT_BYTES)?)
+}
+
+/// The text of the file at `path`, if it is no larger than `max` bytes.
+fn read_capped(path: &Path, max: u64) -> Result<String, ImportError> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > max {
+        return Err(ImportError::TooLarge(size));
+    }
+    // Read no more than the limit even if the file grows meanwhile.
+    let mut text = String::new();
+    file.take(max + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > max {
+        return Err(ImportError::TooLarge(text.len() as u64));
+    }
+    Ok(text)
 }
 
 /// The text of a snippets file, read as [`read_snippets_file`] does (no file system: the
@@ -433,7 +496,7 @@ pub fn added_message(folders: usize, snippets: usize) -> String {
 }
 
 /// What an import did (see `merge_folders`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Imported {
     /// Folders that did not exist yet and were added.
     pub new_folders: usize,
@@ -443,6 +506,35 @@ pub struct Imported {
     pub skipped: usize,
     /// Shortcuts left empty because another folder, snippet or app action already uses them.
     pub cleared_shortcuts: usize,
+    /// Shortcuts removed because they may not be global shortcuts at all
+    /// (`hotkeys::check_shortcut`: a plain key, or one the system relies on such as ⌘V).
+    pub refused_shortcuts: usize,
+    /// Shortcuts that could be used, brought in switched off: the added items have no shortcut
+    /// until the person says yes (`turn_on_shortcuts`).
+    pub offered: Vec<OfferedShortcut>,
+    /// How many of `offered` were turned on.
+    pub turned_on: usize,
+}
+
+impl Imported {
+    /// How many shortcuts came with the added folders and snippets.
+    pub fn file_shortcuts(&self) -> usize {
+        self.cleared_shortcuts + self.refused_shortcuts + self.offered.len()
+    }
+}
+
+/// A shortcut that came with an imported folder or snippet and could be used, waiting for the
+/// person's yes before it is set on the item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfferedShortcut {
+    /// The added folder, or the one that holds the added snippet.
+    pub folder: u64,
+    /// The added snippet (None: the folder's own shortcut).
+    pub snippet: Option<u64>,
+    /// The folder's name or the snippet's title, for the question.
+    pub label: String,
+    /// The shortcut as it was in the file.
+    pub hotkey: String,
 }
 
 /// A shortcut in a form two spellings of the same keys share ("CmdOrCtrl+Shift+V" and
@@ -478,18 +570,68 @@ fn shortcuts_in_use(store: &Store) -> std::collections::HashSet<String> {
     used
 }
 
-/// Keeps `hotkey` if nothing uses it yet (and marks it used); empties it otherwise.
+/// An imported item's shortcut never takes effect on its own: it is always emptied here. One
+/// that may be a global shortcut (`hotkeys::check_shortcut`) and that nothing uses yet is
+/// marked used and offered (set again by `turn_on_shortcuts` after the person's yes); one the
+/// rule refuses, or one already in use, is only counted.
 fn claim_shortcut(
     hotkey: &mut String,
+    label: &str,
+    (folder, snippet): (u64, Option<u64>),
     used: &mut std::collections::HashSet<String>,
-    cleared: &mut usize,
+    out: &mut Imported,
 ) {
-    if let Some(k) = shortcut_key(hotkey)
-        && !used.insert(k)
-    {
-        hotkey.clear();
-        *cleared += 1;
+    let text = std::mem::take(hotkey).trim().to_string();
+    let Some(k) = shortcut_key(&text) else {
+        return;
+    };
+    if crate::hotkeys::check_shortcut(&text).is_err() {
+        out.refused_shortcuts += 1;
+    } else if !used.insert(k) {
+        out.cleared_shortcuts += 1;
+    } else {
+        out.offered.push(OfferedShortcut {
+            folder,
+            snippet,
+            label: label.to_string(),
+            hotkey: text,
+        });
     }
+}
+
+/// Set the shortcuts `merge_folders` offered, after the person said yes: each goes back on its
+/// folder or snippet, if that item is still there without a shortcut, the shortcut still passes
+/// `hotkeys::check_shortcut`, and nothing took it meanwhile. How many were set.
+pub fn turn_on_shortcuts(store: &mut Store, offered: &[OfferedShortcut]) -> usize {
+    let mut used = shortcuts_in_use(store);
+    let mut set = 0;
+    for o in offered {
+        let Some(k) = shortcut_key(&o.hotkey) else {
+            continue;
+        };
+        if crate::hotkeys::check_shortcut(&o.hotkey).is_err() || used.contains(&k) {
+            continue;
+        }
+        let Some(f) = store.folders.iter_mut().find(|f| f.id == o.folder) else {
+            continue;
+        };
+        let slot = match o.snippet {
+            None => &mut f.hotkey,
+            Some(id) => match f.snippets.iter_mut().find(|s| s.id == id) {
+                Some(sn) => &mut sn.hotkey,
+                None => continue,
+            },
+        };
+        if slot.trim().is_empty() {
+            *slot = o.hotkey.clone();
+            used.insert(k);
+            set += 1;
+        }
+    }
+    if set > 0 {
+        store.touch();
+    }
+    set
 }
 
 /// The same snippet: title, text and picture size alike.
@@ -504,9 +646,10 @@ fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
 /// - `into: None`: from All snippets, the empty Snippets screen or the welcome. A folder whose
 ///   name matches an existing one (any capitals) is merged into it; the others are added.
 ///
-/// Either way a snippet that is already in the target folder is skipped, every new item gets a
-/// fresh id, and a shortcut that something else already uses is left empty, so an export read
-/// back in never makes two folders or snippets answer the same keys.
+/// Either way a snippet that is already in the target folder is skipped and every new item gets
+/// a fresh id. No shortcut from the file is set here (a shared file could otherwise take over
+/// keys in every app): each one is refused, left empty because something already uses it, or
+/// offered in `Imported::offered` for `turn_on_shortcuts` once the person says yes.
 pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -> Imported {
     let SnippetsFile {
         folders,
@@ -526,7 +669,8 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
         });
         let Some(ti) = target.and_then(|id| store.folders.iter().position(|x| x.id == id)) else {
             f.id = store.new_id();
-            claim_shortcut(&mut f.hotkey, &mut used, &mut out.cleared_shortcuts);
+            let name = f.name.clone();
+            claim_shortcut(&mut f.hotkey, &name, (f.id, None), &mut used, &mut out);
             let snippets = std::mem::take(&mut f.snippets);
             store.folders.push(f);
             let new = store.folders.len() - 1;
@@ -544,7 +688,9 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
                 let png = pictures.remove(&sn.id);
                 sn.id = store.new_id();
                 save_picture(store, &mut sn, png);
-                claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
+                let at = (store.folders[new].id, Some(sn.id));
+                let title = sn.title.clone();
+                claim_shortcut(&mut sn.hotkey, &title, at, &mut used, &mut out);
                 store.folders[new].snippets.push(sn);
                 out.snippets += 1;
             }
@@ -562,7 +708,9 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
             let png = pictures.remove(&sn.id);
             sn.id = store.new_id();
             save_picture(store, &mut sn, png);
-            claim_shortcut(&mut sn.hotkey, &mut used, &mut out.cleared_shortcuts);
+            let at = (store.folders[ti].id, Some(sn.id));
+            let title = sn.title.clone();
+            claim_shortcut(&mut sn.hotkey, &title, at, &mut used, &mut out);
             store.folders[ti].snippets.push(sn);
             out.snippets += 1;
         }
@@ -594,18 +742,26 @@ const MAX_PICTURE_PIXELS: u64 = 50_000_000;
 /// An imported PNG as RGBA, if it is one and not larger than `MAX_PICTURE_PIXELS`. The size is
 /// read from the header first, so an oversized picture is never decoded.
 fn decode_picture(png: &[u8]) -> Option<image::RgbaImage> {
-    let reader =
-        || image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
-    let (w, h) = reader().into_dimensions().ok()?;
-    if u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS {
+    if png_pixels(png)? > MAX_PICTURE_PIXELS {
         return None;
     }
-    Some(reader().decode().ok()?.to_rgba8())
+    Some(png_reader(png).decode().ok()?.to_rgba8())
 }
 
-/// The message after an import: what was added, then what was skipped or left without its
-/// shortcut. `folder`: the folder it was imported into (from its own pop-over).
-pub fn imported_message(r: Imported, folder: Option<&str>) -> String {
+fn png_reader(png: &[u8]) -> image::ImageReader<std::io::Cursor<&[u8]>> {
+    image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png)
+}
+
+/// How many pixels a PNG has, read from its header only (None: not a readable PNG).
+fn png_pixels(png: &[u8]) -> Option<u64> {
+    let (w, h) = png_reader(png).into_dimensions().ok()?;
+    Some(u64::from(w) * u64::from(h))
+}
+
+/// The message after an import: what was added, then what was skipped, then how many shortcuts
+/// came with the file and what became of each. `folder`: the folder it was imported into (from
+/// its own pop-over).
+pub fn imported_message(r: &Imported, folder: Option<&str>) -> String {
     use crate::i18n::{t, tf, tn};
     let mut parts = vec![if r.snippets == 0 && r.new_folders == 0 {
         t("Nothing new: those snippets are already here.").to_string()
@@ -624,6 +780,31 @@ pub fn imported_message(r: Imported, folder: Option<&str>) -> String {
             r.skipped,
             "{} was already there and was skipped.",
             "{} were already there and were skipped.",
+        ));
+    }
+    if r.file_shortcuts() > 0 {
+        parts.push(tn(
+            r.file_shortcuts(),
+            "The file came with {} shortcut.",
+            "The file came with {} shortcuts.",
+        ));
+    }
+    if r.turned_on > 0 {
+        parts.push(tn(r.turned_on, "{} was turned on.", "{} were turned on."));
+    }
+    let left_off = r.offered.len() - r.turned_on.min(r.offered.len());
+    if left_off > 0 {
+        parts.push(tn(
+            left_off,
+            "{} was left off: set it on the Snippets screen if you want it.",
+            "{} were left off: set them on the Snippets screen if you want them.",
+        ));
+    }
+    if r.refused_shortcuts > 0 {
+        parts.push(tn(
+            r.refused_shortcuts,
+            "{} wasn't allowed (a plain key or one the system uses, like copy or paste) and was removed.",
+            "{} weren't allowed (plain keys or ones the system uses, like copy or paste) and were removed.",
         ));
     }
     if r.cleared_shortcuts > 0 {
@@ -671,6 +852,169 @@ pub fn backup_json(store: &Store) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Security review: a shared snippets file must not take over keys in every app. Its
+    /// shortcuts are never set by the import itself; ones that are plain keys or that the
+    /// system relies on are removed; usable ones wait for a yes; the message counts them all.
+    #[test]
+    fn imported_shortcuts_never_take_effect_on_their_own() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let file = parse_snippets(
+            r#"[{"id": 9, "name": "Pack", "enabled": true, "hotkey": "Enter", "snippets": [
+                {"id": 1, "title": "paste", "content": "a", "hotkey": "CmdOrCtrl+V"},
+                {"id": 2, "title": "space", "content": "b", "hotkey": "Space"},
+                {"id": 3, "title": "fine", "content": "c", "hotkey": "CmdOrCtrl+Alt+K"},
+                {"id": 4, "title": "taken", "content": "d", "hotkey": "CmdOrCtrl+Shift+V"}
+            ]}]"#,
+        )
+        .unwrap();
+        let mut s = Store::empty(None);
+        assert_eq!(s.settings.hotkey_history, "CmdOrCtrl+Shift+V");
+        let mut r = merge_folders(&mut s, file, None);
+        assert_eq!((r.new_folders, r.snippets), (1, 4));
+        assert_eq!(r.refused_shortcuts, 3, "Enter, CmdOrCtrl+V, Space");
+        assert_eq!(r.cleared_shortcuts, 1, "already the history shortcut");
+        assert_eq!(r.offered.len(), 1);
+        assert_eq!(r.offered[0].hotkey, "CmdOrCtrl+Alt+K");
+        assert_eq!(r.offered[0].label, "fine");
+        assert_eq!(r.file_shortcuts(), 5);
+        let f = &s.folders[0];
+        assert!(
+            f.hotkey.is_empty() && f.snippets.iter().all(|sn| sn.hotkey.is_empty()),
+            "nothing is set before a yes"
+        );
+        assert_eq!(
+            imported_message(&r, None),
+            "Added 1 folder with 4 snippets. The file came with 5 shortcuts. 1 was left off: set \
+             it on the Snippets screen if you want it. 3 weren't allowed (plain keys or ones the \
+             system uses, like copy or paste) and were removed. 1 shortcut was already in use and \
+             was left empty."
+        );
+
+        // A yes sets the usable one, once.
+        r.turned_on = turn_on_shortcuts(&mut s, &r.offered);
+        assert_eq!(r.turned_on, 1);
+        let fine = &s.folders[0].snippets[2];
+        assert_eq!(
+            (fine.title.as_str(), fine.hotkey.as_str()),
+            ("fine", "CmdOrCtrl+Alt+K")
+        );
+        assert_eq!(turn_on_shortcuts(&mut s, &r.offered), 0, "already set");
+        assert!(
+            imported_message(&r, None)
+                .contains("The file came with 5 shortcuts. 1 was turned on. 3 weren't allowed")
+        );
+    }
+
+    /// Restoring one's own backup on a fresh install: every shortcut comes back with one yes.
+    #[test]
+    fn a_backups_shortcuts_come_back_with_one_yes() {
+        let mut a = Store::empty(None);
+        a.folders.push(Folder {
+            id: 7,
+            name: "Replies".into(),
+            enabled: true,
+            hotkey: "CmdOrCtrl+Alt+R".into(),
+            snippets: vec![Snippet {
+                id: 8,
+                title: "Thanks".into(),
+                content: "Thank you!".into(),
+                hotkey: "CmdOrCtrl+Alt+T".into(),
+                ..Default::default()
+            }],
+        });
+        let mut fresh = Store::empty(None);
+        let r = merge_folders(&mut fresh, parse_snippets(&backup_json(&a)).unwrap(), None);
+        assert_eq!((r.refused_shortcuts, r.cleared_shortcuts), (0, 0));
+        assert_eq!(turn_on_shortcuts(&mut fresh, &r.offered), 2);
+        let f = &fresh.folders[0];
+        assert_eq!(f.hotkey, "CmdOrCtrl+Alt+R");
+        assert_eq!(f.snippets[0].hotkey, "CmdOrCtrl+Alt+T");
+    }
+
+    /// Security review: an import file larger than the limit is refused before it is read.
+    #[test]
+    fn an_oversized_import_file_is_refused() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("import-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("big.json");
+        std::fs::write(&p, format!("[{}]", " ".repeat(100))).unwrap();
+        assert!(matches!(
+            read_capped(&p, 50),
+            Err(ImportError::TooLarge(102))
+        ));
+        assert_eq!(read_capped(&p, 102).unwrap().len(), 102);
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert_eq!(
+            ImportError::TooLarge(300 * 1024 * 1024).to_string(),
+            "That file is too large to import (300 MB; the most is 256 MB)."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A PNG that is only a header claiming `w`×`h` pixels (enough for the size check).
+    fn png_header(w: u32, h: u32) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFFu32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 {
+                        0xEDB8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+            out.extend((data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend(data);
+            out.extend(&body);
+            out.extend(crc(&body).to_be_bytes());
+        }
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = w.to_be_bytes().to_vec();
+        ihdr.extend(h.to_be_bytes());
+        ihdr.extend([8, 6, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(&mut out, b"IDAT", &[0x78, 0x9c]);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    /// Security review: many pictures that are each within the limit, but together would ask
+    /// for many gigabytes, make the import fail with a clear message (nothing is decoded).
+    #[test]
+    fn too_many_pixels_in_one_import_are_refused() {
+        use base64::Engine;
+        let side = 7000; // 49 million pixels: within MAX_PICTURE_PIXELS
+        assert_eq!(png_pixels(&png_header(side, side)), Some(49_000_000));
+        let file = |n: usize| {
+            let png = base64::engine::general_purpose::STANDARD.encode(png_header(side, side));
+            let snippets: Vec<serde_json::Value> = (0..n)
+                .map(|i| {
+                    serde_json::json!({"id": i, "title": format!("p{i}"), "content": "",
+                        "image": [side, side], PNG_KEY: png})
+                })
+                .collect();
+            serde_json::json!([{"id": 1, "name": "Big", "enabled": true, "snippets": snippets}])
+                .to_string()
+        };
+        // 8 × 49 = 392 million: fits. 9 × 49 = 441 million: refused.
+        assert_eq!(parse_snippets(&file(8)).unwrap().pictures.len(), 8);
+        let err = parse_snippets(&file(9)).unwrap_err();
+        assert!(matches!(err, ImportError::TooManyPixels));
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert_eq!(
+            err.to_string(),
+            "The pictures in that file are too large to import together (the most is 400 \
+             million pixels in all)."
+        );
+    }
 
     /// #128: an imported picture whose file can't be written is kept, not dropped: it stays
     /// in memory and the next save that can writes it.
@@ -887,14 +1231,16 @@ mod tests {
         let before = files(&mut a);
         let r = merge_folders(&mut a, read_snippets_file(&export).unwrap(), None);
         assert_eq!(
-            r,
-            Imported {
-                new_folders: 1,
-                snippets: 2,
-                skipped: 0,
-                cleared_shortcuts: 0
-            }
+            (r.new_folders, r.snippets, r.skipped, r.cleared_shortcuts),
+            (1, 2, 0, 0)
         );
+        assert_eq!(r.refused_shortcuts, 0);
+        assert!(!r.offered.is_empty(), "its shortcuts are offered");
+        assert!(
+            a.folders.last().unwrap().hotkey.is_empty(),
+            "but not set before a yes"
+        );
+        assert_eq!(turn_on_shortcuts(&mut a, &r.offered), r.offered.len());
         let back = picture_of(a.folders.last().unwrap());
         assert_ne!(back.id, pic, "a fresh id");
         assert_eq!(back.image, Some((3, 2)));

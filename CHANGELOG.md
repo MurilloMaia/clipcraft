@@ -12,6 +12,17 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Security
+- **Shortcuts in an imported snippets file no longer turn on by themselves.** After an import,
+  ClipCraft asks once whether to turn on the shortcuts that came with the file, listing them;
+  restoring your own backup is a single "Yes". Shortcuts that are a plain key (such as Enter or
+  Space) or a combination the system relies on (such as ⌘C, ⌘V, ⌘Z, ⌘Q, ⌘Tab or ⌘Space, and
+  the Ctrl versions) are never accepted, whether they come from an import, are recorded in
+  Settings, or are already in your stored settings or snippets. The import message says how
+  many shortcuts came with the file and what happened to each.
+- **Imports have size limits.** A file larger than 256 MB, or whose pictures add up to more
+  than 400 million pixels, is refused with a message saying so, instead of using up memory.
+
 ## [0.8.1] - 2026-11-29
 
 ### Fixed

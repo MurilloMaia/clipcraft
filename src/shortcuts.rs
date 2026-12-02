@@ -87,12 +87,11 @@ impl Mods {
 }
 
 /// Build the shortcut text from modifiers and a key name ("P", "1", "Space", "F5", "Comma"…).
-/// A plain key (or Shift + key) would fire while typing anywhere, so it needs a real modifier —
-/// except function keys, which are fine alone.
+/// None for what may not be a global shortcut (`hotkeys::check_shortcut`, the one rule for
+/// every source): a plain key or Shift + key, which would fire while typing anywhere (function
+/// keys are fine alone), or a combination the system relies on, such as ⌘V.
 pub fn combo_text(m: Mods, key: &str) -> Option<String> {
-    let function_key =
-        key.len() >= 2 && key.starts_with('F') && key[1..].chars().all(|c| c.is_ascii_digit());
-    if key.is_empty() || !(m.any_real() || function_key) {
+    if key.is_empty() {
         return None;
     }
     let mut parts: Vec<&str> = Vec::new();
@@ -109,7 +108,8 @@ pub fn combo_text(m: Mods, key: &str) -> Option<String> {
         parts.push("Shift");
     }
     parts.push(key);
-    Some(parts.join("+"))
+    let text = parts.join("+");
+    crate::hotkeys::check_shortcut(&text).ok().map(|_| text)
 }
 
 /// The name the global-shortcut library uses for an egui key.
@@ -828,6 +828,9 @@ mod tests {
         );
         // A plain letter (or Shift + letter) is refused; a function key alone is fine.
         assert!(shortcut_text(Key::P, egui_mods(false, false, true, false)).is_none());
+        // So is a combination the system relies on (the same rule as imports and start-up).
+        assert!(shortcut_text(Key::V, egui_mods(true, false, false, false)).is_none());
+        assert!(shortcut_text(Key::Space, egui_mods(true, false, false, false)).is_none());
         let f5 = shortcut_text(Key::F5, egui_mods(false, false, false, false)).expect("F5 alone");
         assert!(HotKey::from_str(&f5).is_ok());
     }
