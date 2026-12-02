@@ -1,17 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- ClipCraft icon, hand-tuned for 16 px: every edge on the pixel grid, one picked row only.
-     Same colours as clipcraft.svg. Rendered at 1:1 by examples/make_icons.rs. -->
+<!-- Hand-tuned 16 px version of the illustrated clipboard. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <defs>
-    <linearGradient id="tile" x1="0" y1="1" x2="0" y2="15" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7DB0FF"/>
-      <stop offset="0.5" stop-color="#1F5FD0"/>
-      <stop offset="1" stop-color="#1B55BD"/>
-    </linearGradient>
-  </defs>
-  <rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="url(#tile)"/>
-  <rect x="4" y="4" width="8" height="10" rx="1" fill="#FFFFFF"/>
-  <rect x="5" y="7" width="6" height="2" fill="#1F5FD0"/>
-  <rect x="5" y="11" width="4" height="1" fill="#9DA6B5"/>
-  <rect x="5" y="2" width="6" height="3" rx="1" fill="#14181F"/>
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="#E85F4D"/>
+  <rect x="4" y="4" width="8" height="10" rx="1" fill="#F7F2E7" stroke="#17191C" stroke-width="0.7"/>
+  <rect x="6" y="2" width="4" height="3" rx="1" fill="#F7F2E7" stroke="#17191C" stroke-width="0.7"/>
+  <rect x="5" y="7" width="6" height="2" rx="0.4" fill="#D9E6FF" stroke="#17191C" stroke-width="0.4"/>
+  <path d="M5.7 7.9l.55.5 1-.95" fill="none" stroke="#1F5FD0" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8 8h2m-4 3h4m-4 1.4h3" fill="none" stroke="#17191C" stroke-width="0.55" stroke-linecap="round"/>
 </svg>

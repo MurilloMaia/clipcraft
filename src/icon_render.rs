@@ -34,8 +34,7 @@ pub const LINUX_PNG: [u32; 9] = [16, 22, 24, 32, 48, 64, 128, 256, 512];
 /// 256 for large views).
 pub const ICO: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
 
-/// The files of `ClipCraft.iconset` (turned into `clipcraft.icns` by `iconutil`) and their
-/// pixel sizes.
+/// The PNG files of `ClipCraft.iconset` and their pixel sizes.
 pub const ICONSET: [(&str, u32); 10] = [
     ("icon_16x16.png", 16),
     ("icon_16x16@2x.png", 32),
@@ -48,6 +47,9 @@ pub const ICONSET: [(&str, u32); 10] = [
     ("icon_512x512.png", 512),
     ("icon_512x512@2x.png", 1024),
 ];
+
+/// Unique pixel sizes stored in the macOS ICNS container.
+pub const ICNS: [u32; 7] = [16, 32, 64, 128, 256, 512, 1024];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -155,6 +157,32 @@ pub fn ico_bytes(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
     for (_, data) in &entries {
         out.extend_from_slice(data);
     }
+    out
+}
+
+/// A macOS ICNS container with PNG-backed images at each standard resolution.
+pub fn icns_bytes(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut chunks = Vec::new();
+    for (n, rgba) in images {
+        let kind: &[u8; 4] = match *n {
+            16 => b"icp4",
+            32 => b"icp5",
+            64 => b"icp6",
+            128 => b"ic07",
+            256 => b"ic08",
+            512 => b"ic09",
+            1024 => b"ic10",
+            _ => panic!("unsupported ICNS image size: {n}"),
+        };
+        let png = png_bytes(rgba.clone(), *n);
+        chunks.extend_from_slice(kind);
+        chunks.extend_from_slice(&((png.len() + 8) as u32).to_be_bytes());
+        chunks.extend_from_slice(&png);
+    }
+    let mut out = Vec::with_capacity(chunks.len() + 8);
+    out.extend_from_slice(b"icns");
+    out.extend_from_slice(&((chunks.len() + 8) as u32).to_be_bytes());
+    out.extend_from_slice(&chunks);
     out
 }
 
@@ -298,7 +326,7 @@ mod tests {
         }
     }
 
-    /// The .icns has all ten slots; macOS takes the tuned art up to 32 px and the master
+    /// The iconset source has all ten slots; macOS takes tuned art up to 32 px and the master
     /// (with its margin) from 64 px up.
     #[test]
     fn iconset_has_every_macos_slot() {
@@ -339,6 +367,47 @@ mod tests {
         assert_eq!(sizes, ICO);
     }
 
+    /// The images of an .icns written by `icns_bytes`, as (type, size, straight RGBA).
+    fn icns_images(icns: &[u8]) -> Vec<([u8; 4], u32, Vec<u8>)> {
+        assert_eq!(&icns[..4], b"icns");
+        let total = u32::from_be_bytes(icns[4..8].try_into().unwrap()) as usize;
+        assert_eq!(total, icns.len(), "the header length covers the file");
+        let mut at = 8;
+        let mut out = Vec::new();
+        while at < icns.len() {
+            let kind: [u8; 4] = icns[at..at + 4].try_into().unwrap();
+            let len = u32::from_be_bytes(icns[at + 4..at + 8].try_into().unwrap()) as usize;
+            let (n, px) = decode(&icns[at + 8..at + len]);
+            out.push((kind, n, px));
+            at += len;
+        }
+        assert_eq!(at, icns.len());
+        out
+    }
+
+    #[test]
+    fn icns_lists_every_macos_size() {
+        let images: Vec<(u32, Vec<u8>)> = ICNS
+            .iter()
+            .map(|&n| (n, vec![0; (n * n * 4) as usize]))
+            .collect();
+        let kinds: Vec<([u8; 4], u32)> = icns_images(&icns_bytes(&images))
+            .into_iter()
+            .map(|(k, n, _)| (k, n))
+            .collect();
+        let want: Vec<([u8; 4], u32)> = [
+            (*b"icp4", 16),
+            (*b"icp5", 32),
+            (*b"icp6", 64),
+            (*b"ic07", 128),
+            (*b"ic08", 256),
+            (*b"ic09", 512),
+            (*b"ic10", 1024),
+        ]
+        .into();
+        assert_eq!(kinds, want);
+    }
+
     /// The committed bitmaps are what the SVGs make today (run scripts/make-icons.sh after an
     /// SVG change). A little slack lets another CPU round a few pixels differently.
     #[test]
@@ -367,6 +436,23 @@ mod tests {
             assert!(
                 max_diff(&px, &icon(n, Platform::Windows)) <= 3,
                 "clipcraft.ico ({n} px) is out of date: run scripts/make-icons.sh"
+            );
+        }
+        let icns = std::fs::read(format!(
+            "{}/assets/icons/clipcraft.icns",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("clipcraft.icns");
+        let images = icns_images(&icns);
+        assert_eq!(
+            images.iter().map(|(_, n, _)| *n).collect::<Vec<_>>(),
+            ICNS,
+            "clipcraft.icns is out of date"
+        );
+        for (_, n, px) in images {
+            assert!(
+                max_diff(&px, &icon(n, Platform::Mac)) <= 3,
+                "clipcraft.icns ({n} px) is out of date: run scripts/make-icons.sh"
             );
         }
     }

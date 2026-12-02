@@ -12,6 +12,11 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **New app icon: an illustrated clipboard** on a warm coral tile, with a blue selected row.
+  Small sizes are drawn separately so they stay sharp, and the macOS menu-bar mark follows the
+  same design (still a single colour that the system tints).
+
 ### Security
 - **Deleted text no longer lingers in the history file.** After Clear history, Save to
   Secrets, Make temporary and on quit, ClipCraft now overwrites what was removed in

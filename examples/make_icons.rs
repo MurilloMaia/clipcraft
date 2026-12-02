@@ -1,15 +1,16 @@
 //! Writes the app icon files used by the installers, from the SVG artwork in `assets/icons/`.
 //!
 //! Usage: cargo run --example make_icons -- <out dir>
-//! Writes <out>/png/<size>.png (freedesktop hicolor sizes), <out>/clipcraft.ico and
-//! <out>/ClipCraft.iconset/ (turn that into clipcraft.icns with `iconutil -c icns`;
-//! scripts/make-icons.sh does both steps). Which artwork makes which size is described in
-//! `src/icon_render.rs`.
+//! Writes <out>/png/<size>.png (freedesktop hicolor sizes), <out>/clipcraft.ico,
+//! <out>/clipcraft.icns and <out>/ClipCraft.iconset/. Which artwork makes which size is
+//! described in `src/icon_render.rs`.
 
 #[path = "../src/icon_render.rs"]
 mod icon_render;
 
-use icon_render::{ICO, ICONSET, LINUX_PNG, Platform, ico_bytes, icon, png_bytes};
+use icon_render::{
+    ICNS, ICO, ICONSET, LINUX_PNG, Platform, icns_bytes, ico_bytes, icon, png_bytes,
+};
 use std::path::Path;
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -44,6 +45,10 @@ fn main() {
         .map(|&n| (n, icon(n, Platform::Windows)))
         .collect();
     write(&out.join("clipcraft.ico"), &ico_bytes(&images));
+
+    let mac_images: Vec<(u32, Vec<u8>)> =
+        ICNS.iter().map(|&n| (n, icon(n, Platform::Mac))).collect();
+    write(&out.join("clipcraft.icns"), &icns_bytes(&mac_images));
 
     let set = out.join("ClipCraft.iconset");
     for (name, n) in ICONSET {

@@ -1,25 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- ClipCraft icon, hand-tuned for 40 px (Windows taskbar at 125 %): clipcraft-32.svg at 1.25x
-     with every edge snapped back onto the pixel grid.
-     Same colours as clipcraft.svg. Rendered at 1:1 by examples/make_icons.rs. -->
+<!-- Hand-tuned 40 px version of the illustrated clipboard. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <defs>
-    <path id="body" transform="scale(1.25)" d="M31 16 L30.97 21.92 L30.88 23.8 L30.74 25.15 L30.53 26.21 L30.26 27.1 L29.93 27.86 L29.53 28.5 L29.06 29.06 L28.5 29.53 L27.86 29.93 L27.1 30.26 L26.21 30.53 L25.15 30.74 L23.8 30.88 L21.92 30.97 L16 31 L10.08 30.97 L8.2 30.88 L6.85 30.74 L5.79 30.53 L4.9 30.26 L4.14 29.93 L3.5 29.53 L2.94 29.06 L2.47 28.5 L2.07 27.86 L1.74 27.1 L1.47 26.21 L1.26 25.15 L1.12 23.8 L1.03 21.92 L1 16 L1.03 10.08 L1.12 8.2 L1.26 6.85 L1.47 5.79 L1.74 4.9 L2.07 4.14 L2.47 3.5 L2.94 2.94 L3.5 2.47 L4.14 2.07 L4.9 1.74 L5.79 1.47 L6.85 1.26 L8.2 1.12 L10.08 1.03 L16 1 L21.92 1.03 L23.8 1.12 L25.15 1.26 L26.21 1.47 L27.1 1.74 L27.86 2.07 L28.5 2.47 L29.06 2.94 L29.53 3.5 L29.93 4.14 L30.26 4.9 L30.53 5.79 L30.74 6.85 L30.88 8.2 L30.97 10.08Z"/>
-    <clipPath id="inside"><use href="#body"/></clipPath>
-    <linearGradient id="tile" x1="0" y1="1.25" x2="0" y2="38.75" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7DB0FF"/>
-      <stop offset="0.4" stop-color="#1F5FD0"/>
-      <stop offset="1" stop-color="#1B55BD"/>
-    </linearGradient>
-  </defs>
-  <use href="#body" fill="url(#tile)"/>
-  <rect x="1" y="1.25" width="38" height="1.25" fill="#FFFFFF" fill-opacity="0.35" clip-path="url(#inside)"/>
-  <rect x="10" y="10" width="20" height="25" rx="3" fill="#FFFFFF"/>
-  <rect x="12" y="15" width="16" height="8" rx="2" fill="#DCE8FB"/>
-  <rect x="14" y="17" width="2" height="4" rx="1" fill="#1F5FD0"/>
-  <rect x="18" y="18" width="7" height="2" fill="#1B55BD"/>
-  <rect x="18" y="25" width="9" height="2" fill="#9DA6B5"/>
-  <rect x="18" y="29" width="6" height="2" fill="#9DA6B5"/>
-  <rect x="15" y="6" width="10" height="6" rx="2.5" fill="#14181F"/>
-  <rect x="18" y="8" width="4" height="2" rx="1" fill="#7DB0FF"/>
+  <rect x="1" y="1" width="38" height="38" rx="10" fill="#E85F4D"/>
+  <path d="M10 11q0-2.5 2.5-2.5h15q2.5 0 2.5 2.5v20q0 2.5-2.5 2.5h-15Q10 33.5 10 31Z" fill="#F7F2E7" stroke="#17191C" stroke-width="2.2"/>
+  <path d="M15 9V7q0-2.5 2.5-2.5h5Q25 4.5 25 7v5H15Z" fill="#F7F2E7" stroke="#17191C" stroke-width="2.2"/>
+  <path d="M13 14q7-.6 14 0v6q-7 .6-14 0Z" fill="#D9E6FF" stroke="#17191C" stroke-width="1.4"/>
+  <path d="m15 16.7 1.7 1.5 2.7-3m1.5.2h4.1M14 24h12m-12 4h9" fill="none" stroke="#17191C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M9 15l-2 1.4m2 2.3-2 1.4m24-5.1 2-1.4m-2 3.7 2-1.4M12 34l-.8 2m16.6-2 .8 2" stroke="#17191C" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M11 12l1.1.8m15 .2 1.1-.8m-16 18 1.5.7m12.5-.7-1.5.7" stroke="#17191C" stroke-width="0.9" stroke-linecap="round"/>
 </svg>
