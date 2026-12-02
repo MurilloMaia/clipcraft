@@ -12,6 +12,15 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Security
+- **Password managers' clipboard marks are honoured on Windows and Linux.** Passwords that
+  KeePass, KeePassXC, 1Password, Bitwarden and others mark as private are now treated as
+  confidential (or not recorded at all) on Windows and Linux too, not only on macOS, instead
+  of relying on ClipCraft's own guess.
+- **Secrets and sensitive items ClipCraft copies are marked as private.** Win+V history, the
+  cloud clipboard, Universal Clipboard, Klipper and other clipboard managers now leave them
+  alone.
+
 ## [0.8.1] - 2026-11-29
 
 ### Fixed

@@ -98,11 +98,13 @@ ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Which app is in front, on X11 (already used by enigo and arboard; pure Rust).
 x11rb = "0.14"
+# Password managers' clipboard mark under Wayland (already used by arboard through egui-winit).
+wl-clipboard-rs = "0.9.5"
 # The update check on Linux: rustls with the Mozilla root list, so no OpenSSL either.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }
