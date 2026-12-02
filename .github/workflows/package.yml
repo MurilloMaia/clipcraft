@@ -221,6 +221,22 @@ jobs:
     env:
       # The newest glibc symbol version the binary may need (Ubuntu 22.04's; Debian 12 has 2.36).
       MAX_GLIBC: "2.35"
+      # The tools that build the AppImage, pinned and checked by SHA-256 (see "Fetch the AppImage
+      # build tools"). Renovate proposes new versions on the Dependency Dashboard; the SHA-256
+      # next to a version must be updated in the same PR, or that step fails on purpose.
+      # renovate: datasource=github-releases depName=linuxdeploy/linuxdeploy versioning=regex:^1-alpha-(?<major>\d{8})-(?<minor>\d+)$
+      LINUXDEPLOY_VERSION: 1-alpha-20251107-1
+      LINUXDEPLOY_SHA256: c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+      # This AppImage bundles appimagetool, so pinning it pins appimagetool too.
+      # renovate: datasource=github-releases depName=linuxdeploy/linuxdeploy-plugin-appimage versioning=regex:^1-alpha-(?<major>\d{8})-(?<minor>\d+)$
+      LINUXDEPLOY_PLUGIN_APPIMAGE_VERSION: 1-alpha-20250213-1
+      LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256: 992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
+      # The runtime at the front of every AppImage (appimagetool would download "continuous").
+      # renovate: datasource=github-releases depName=AppImage/type2-runtime versioning=regex:^(?<major>\d{8})$
+      APPIMAGE_RUNTIME_VERSION: "20251108"
+      APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+      # cargo-packager's AppRun (fixed URL, release "apprun-old"; no versions to follow).
+      APPRUN_SHA256: f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -244,8 +260,54 @@ jobs:
             echo "::error::the binary needs glibc $need, newer than $MAX_GLIBC"
             exit 1
           fi
-      - name: Make packages
-        run: cargo packager --release --formats deb,appimage
+      # cargo-packager 0.11.8 downloads AppRun, linuxdeploy and linuxdeploy-plugin-appimage into
+      # <cache dir>/.cargo-packager/AppImage only when a file is missing there, unchecked and
+      # partly from moving "continuous" URLs, and appimagetool then downloads the "continuous"
+      # runtime. That is how an upstream change broke this job, and how unreviewed code could end
+      # up in the AppImage. So put pinned, checked copies there first, mode 0755 (AppRun is copied
+      # into the AppImage keeping its mode, and appimagetool now rejects anything below 0755).
+      - name: Fetch the AppImage build tools (pinned, SHA-256 checked)
+        run: |
+          tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          dl="$RUNNER_TEMP/appimage-tools"
+          rm -rf "$tools" "$dl"
+          mkdir -p "$tools" "$dl"
+          fetch() { # <name cargo-packager looks for> <url> <sha256>
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 -o "$dl/$1" "$2"
+            if ! echo "$3  $dl/$1" | sha256sum --check --strict -; then
+              echo "::error::$1 from $2 does not have the pinned SHA-256 $3"
+              exit 1
+            fi
+            install -m 0755 "$dl/$1" "$tools/$1"
+          }
+          gh=https://github.com
+          fetch AppRun-x86_64 "$gh/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64" "$APPRUN_SHA256"
+          fetch linuxdeploy-x86_64.AppImage "$gh/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY_VERSION/linuxdeploy-x86_64.AppImage" "$LINUXDEPLOY_SHA256"
+          fetch linuxdeploy-plugin-appimage.AppImage "$gh/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/$LINUXDEPLOY_PLUGIN_APPIMAGE_VERSION/linuxdeploy-plugin-appimage-x86_64.AppImage" "$LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256"
+          fetch runtime-x86_64 "$gh/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-x86_64" "$APPIMAGE_RUNTIME_SHA256"
+          ls -l "$tools"
+          # cargo-packager reads `cargo metadata`, which needs every crate of every target.
+          cargo fetch --locked
+      # Without network, so nothing can be downloaded here: everything comes from the step above
+      # (a new user and network namespace; no FUSE in there, hence APPIMAGE_EXTRACT_AND_RUN).
+      - name: Make packages (offline)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          export LDAI_RUNTIME_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage/runtime-x86_64"
+          unshare --user --map-root-user --net -- cargo packager --release --formats deb,appimage
+      - name: Check the AppImage
+        run: |
+          appimage=$(ls "$GITHUB_WORKSPACE"/dist/*.AppImage)
+          ls -l "$appimage"
+          [[ -x "$appimage" ]] || { echo "::error::the AppImage is not executable"; exit 1; }
+          cd "$RUNNER_TEMP"
+          "$appimage" --appimage-extract AppRun > /dev/null
+          mode=$(stat -c %a squashfs-root/AppRun)
+          echo "AppRun mode: $mode"
+          [[ "$mode" == 755 ]] || { echo "::error::AppRun has mode $mode, not 755"; exit 1; }
+          rm -rf squashfs-root
       - name: Check the .deb
         run: |
           deb=$(ls dist/*.deb)
