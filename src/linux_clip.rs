@@ -44,9 +44,19 @@ fn wayland_types() -> Option<(Vec<String>, Option<Vec<u8>>)> {
             MimeType::Specific(HINT),
         )
         .ok()?;
-        let mut buf = Vec::new();
-        pipe.take(HINT_MAX as u64).read_to_end(&mut buf).ok()?;
-        Some(buf)
+        // The app that owns the clipboard writes into the pipe; one that never does (or never
+        // closes it) must not stall the watcher, so the read waits at most `WAIT`. A reader
+        // left behind ends when that app closes the pipe or exits.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("clipboard-mark".into())
+            .spawn(move || {
+                let mut buf = Vec::new();
+                let read = pipe.take(HINT_MAX as u64).read_to_end(&mut buf);
+                let _ = tx.send(read.ok().map(|_| buf));
+            })
+            .ok()?;
+        rx.recv_timeout(WAIT).ok().flatten()
     });
     Some((types, hint.flatten()))
 }

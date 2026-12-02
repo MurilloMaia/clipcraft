@@ -620,15 +620,21 @@ impl ShelfApp {
             return self.screenshot.is_some();
         };
         // Seen before it lands, so the watcher never takes our own copy for a new one.
-        let before =
-            std::mem::replace(&mut self.store.lock_or_recover().last_seen, hash_text(text));
+        let h = hash_text(text);
+        let before = std::mem::replace(&mut self.store.lock_or_recover().last_seen, h);
         let ok = if conceal {
             crate::platform::set_concealed_text(cb, text)
         } else {
             cb.set_text(text.to_string()).is_ok()
         };
-        if !ok {
-            self.store.lock_or_recover().last_seen = before;
+        let mut s = self.store.lock_or_recover();
+        if ok {
+            // Again after it lands: the watcher may have read the old clipboard in between and
+            // remembered that instead, and would then take our copy for a new one.
+            s.last_seen = h;
+        } else if s.last_seen == h {
+            // Nothing landed: put back what was seen, unless the watcher has moved on since.
+            s.last_seen = before;
         }
         ok
     }
