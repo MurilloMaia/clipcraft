@@ -227,6 +227,8 @@ jobs:
           fetch linuxdeploy-plugin-appimage.AppImage "$gh/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/$LINUXDEPLOY_PLUGIN_APPIMAGE_VERSION/linuxdeploy-plugin-appimage-x86_64.AppImage" "$LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256"
           fetch runtime-x86_64 "$gh/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-x86_64" "$APPIMAGE_RUNTIME_SHA256"
           ls -l "$tools"
+          # cargo-packager reads `cargo metadata`, which needs every crate of every target.
+          cargo fetch --locked
       # Without network, so nothing can be downloaded here: everything comes from the step above
       # (a new user and network namespace; no FUSE in there, hence APPIMAGE_EXTRACT_AND_RUN).
       - name: Make packages (offline)
