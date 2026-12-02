@@ -126,9 +126,15 @@ the Security tab as a code-scanning alert. State on 2026-11-29:
 - [x] **Vulnerabilities:** the four "unmaintained" notices that `deny.toml` already ignores
       (RUSTSEC-2026-0192, -0370, -0371, -0372; #84) are ignored in
       [osv-scanner.toml](../osv-scanner.toml) too, with the same reasons, and in
-      [fuzz/osv-scanner.toml](../fuzz/osv-scanner.toml) for the fuzz crate's own
-      `Cargo.lock` (OSV-Scanner reads only the file next to each lockfile). Keep the three
-      lists in sync.
+      [fuzz/osv-scanner.toml](../fuzz/osv-scanner.toml) and
+      [tests/keyring-compat/osv-scanner.toml](../tests/keyring-compat/osv-scanner.toml)
+      (only the zbus crates) for those crates' own `Cargo.lock` files (OSV-Scanner reads only
+      the file next to each lockfile). Keep all four lists in sync.
+- [x] **CodeQL alerts:** the first scan's 11 alerts were reviewed on 2026-12-02 and dismissed
+      with a reason on each: `rust/hard-coded-cryptographic-value` on egui widget `id_salt`
+      strings and on the zeroed buffer that `secrets::fingerprint` fills with the per-install
+      key from `getrandom` (false positives), and `rust/cleartext-logging` on `assert!`
+      messages in `#[cfg(test)]` code and in the keyring-compat CI harness (test code).
 - [x] **Fuzzing:** cargo-fuzz (libFuzzer) targets in [fuzz/](../fuzz/README.md) for the
       parsers of outside input: `import_snippets` (snippet exports, backups and Clipy's XML),
       `settings_file` (`settings.json`), `release_json` (the update check's GitHub answer
