@@ -13,12 +13,27 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Security
+- **More secrets are recognised when you copy them.** Long hexadecimal keys, more kinds of
+  access tokens (GitHub, Stripe test keys, npm, Hugging Face, Slack app tokens, AWS temporary
+  keys and others), passwords inside links such as `postgres://user:password@host`,
+  `Authorization`/`Bearer` headers, `.env` lines such as `API_KEY=…`, and private keys of any
+  size are now treated as secret keys. A git commit hash (40 characters) and IDs such as UUIDs
+  are not, and a UUID is no longer mistaken for a password.
+- **The Linux updater only replaces ClipCraft's own AppImage.** A ClipCraft started from
+  another application's AppImage (a terminal or launcher) no longer treats that application's
+  file as its own when updating or when "Start when I log in" is turned on.
+- **"Open the release page" opens only this project's release pages**, also when the address
+  contains encoded characters.
+- **macOS builds without a Developer ID now use the hardened runtime**, so other programs
+  can't load their code into ClipCraft and use its permissions.
+- Releases are now published only from commits on the main branch.
 - **Shortcuts in an imported snippets file no longer turn on by themselves.** After an import,
   ClipCraft asks once whether to turn on the shortcuts that came with the file, listing them;
-  restoring your own backup is a single click on "Turn them on", and the default answer keeps them off. Shortcuts that are a plain key (such as Enter or
-  Space) or a combination the system relies on (such as ⌘C, ⌘V, ⌘Z, ⌘Q, ⌘Tab or ⌘Space, the
-  Ctrl versions of the editing keys, Alt+Tab and Alt+F4) are never accepted, whether they come from an import, are recorded in
-  Settings, or are already in your stored settings or snippets. The import message says how
+  restoring your own backup is a single click on "Turn them on", and the default answer keeps
+  them off. Shortcuts that are a plain key (such as Enter or Space) or a combination the
+  system relies on (such as ⌘C, ⌘V, ⌘Z, ⌘Q, ⌘Tab or ⌘Space, the Ctrl versions of the editing
+  keys, Alt+Tab and Alt+F4) are never accepted, whether they come from an import, are recorded
+  in Settings, or are already in your stored settings or snippets. The import message says how
   many shortcuts came with the file and what happened to each. Recording a combination that
   isn't allowed now says why under the box. Launcher keys such as ⌥Space and ⌃Space stay
   allowed.

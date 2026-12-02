@@ -155,8 +155,13 @@ elif has_identity "$LOCAL_IDENTITY"; then
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$LOCAL_IDENTITY" "$APP"
 else
-  log "Signing mode: ad-hoc (no APPLE_SIGNING_IDENTITY and no \"$LOCAL_IDENTITY\" identity; this Mac only, permissions reset on every build)"
-  codesign --force --sign - "$APP"
+  log "Signing mode: ad-hoc (no APPLE_SIGNING_IDENTITY and no \"$LOCAL_IDENTITY\" identity; hardened runtime, this Mac only, permissions reset on every build)"
+  # Hardened runtime here too (published builds use this branch until #55): without it another
+  # program of the same user could load its own code into ClipCraft (DYLD_INSERT_LIBRARIES)
+  # and use ClipCraft's Accessibility and keychain permissions.
+  codesign --force --options runtime --entitlements "$ENTITLEMENTS" \
+    --sign - "$APP/Contents/MacOS/$BIN"
+  codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign - "$APP"
 fi
 codesign --verify --strict --verbose=2 "$APP"
 
