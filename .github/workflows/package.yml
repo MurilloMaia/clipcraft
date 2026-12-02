@@ -43,7 +43,7 @@ env:
 jobs:
   macos:
     name: macOS (.dmg)
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       # Same as `minimum-system-version` in Cargo.toml, for both architectures (rustc's own
