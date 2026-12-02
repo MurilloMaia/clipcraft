@@ -1182,6 +1182,109 @@ fn check_bundle(app: &Path, version: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// macOS: the designated requirement of every release signed with the project's self-signed
+/// release certificate (`packaging/macos/clipcraft-release-signing.crt`, SHA-1 `41301fbb…`; see
+/// docs/macos-signing.md). macOS ties the Accessibility permission and keychain access to it, so
+/// it must never change. Pinned in `scripts/package-macos.sh` and
+/// `.github/workflows/package.yml` too: change all three together.
+#[cfg(any(target_os = "macos", test))]
+pub const RELEASE_REQUIREMENT: &str = r#"identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30""#;
+
+/// The requirement in `codesign -d -r-` output: the text after `designated =>`. An ad-hoc
+/// signature's implicit one is printed as `# designated => cdhash H"…"`; it is returned too.
+#[cfg(any(target_os = "macos", test))]
+fn designated_requirement(codesign_output: &str) -> Option<&str> {
+    codesign_output.lines().find_map(|line| {
+        let line = line.trim().trim_start_matches('#').trim_start();
+        line.strip_prefix("designated =>")
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+    })
+}
+
+/// Is `dr` the release requirement? Runs of white space don't count, anything else does.
+#[cfg(any(target_os = "macos", test))]
+fn is_release_requirement(dr: &str) -> bool {
+    dr.split_whitespace()
+        .eq(RELEASE_REQUIREMENT.split_whitespace())
+}
+
+/// What a staged update's signature must satisfy, given this copy's own designated requirement
+/// (`None`: unsigned, or it couldn't be read).
+///
+/// - This copy carries the release requirement: the update must carry it too, so an update can
+///   never replace a release-signed ClipCraft with an ad-hoc or differently signed one (which
+///   would also lose the permissions).
+/// - Anything else (ad-hoc releases up to 0.8, ad-hoc CI builds from main, a copy built with the
+///   local identity, an unsigned one): only `codesign --verify --strict`, as before. Such a copy
+///   can't keep its permissions across an update anyway, and this is how it moves on to a
+///   release-signed version.
+#[cfg(any(target_os = "macos", test))]
+fn required_signer(own: Option<&str>) -> Option<&'static str> {
+    own.filter(|dr| is_release_requirement(dr))
+        .map(|_| RELEASE_REQUIREMENT)
+}
+
+/// The decision of [`required_signer`] applied to the staged app's designated requirement.
+/// (`stage_app` also has `codesign` check the staged app against the requirement itself; this
+/// catches the wrong signer with a clear message first.)
+#[cfg(any(target_os = "macos", test))]
+fn check_signer(own: Option<&str>, staged: Option<&str>) -> Result<(), String> {
+    match required_signer(own) {
+        None => Ok(()),
+        Some(_) if staged.is_some_and(is_release_requirement) => Ok(()),
+        Some(_) => Err(format!(
+            "it isn't signed with ClipCraft's release certificate, like this copy is ({})",
+            staged.unwrap_or("no signature")
+        )),
+    }
+}
+
+/// macOS: the designated requirement of the code at `path` (`codesign -d -r-`), if it is signed.
+#[cfg(target_os = "macos")]
+fn designated_of(path: &Path) -> Option<String> {
+    use std::process::Stdio;
+    let out = std::process::Command::new("/usr/bin/codesign")
+        .arg("-d")
+        .arg("-r-")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    designated_requirement(&String::from_utf8_lossy(&out.stdout)).map(str::to_owned)
+}
+
+/// macOS: this copy's own designated requirement, read once from the `.app` it runs from (`None`
+/// when it isn't in an `.app`, or isn't signed).
+#[cfg(target_os = "macos")]
+fn own_requirement() -> Option<&'static str> {
+    static OWN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        designated_of(&app_bundle_of(&exe)?)
+    })
+    .as_deref()
+}
+
+/// Is this copy signed with the project's release certificate? Then macOS should keep its
+/// paste permission and keychain access across an update (About says so). Always false off
+/// macOS. The first call on macOS runs `codesign` once; [`Installer::prepare`] makes it on the
+/// background thread, before About asks.
+pub fn release_signed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        own_requirement().is_some_and(is_release_requirement)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// The helper that swaps the new copy in after ClipCraft quits: it waits (up to a minute) for
 /// process `$1` to end, moves `$2` (the current copy) to `$4`, `$3` (the staged copy) to `$2`,
 /// and puts the old one back if that second move fails. Then it starts `$2`, whichever version
@@ -1278,7 +1381,25 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
                 OsStr::new("--strict"),
                 staged.as_os_str(),
             ],
-        )
+        )?;
+        // A release-signed copy only takes an update signed the same way (`required_signer`).
+        let own = own_requirement();
+        check_signer(own, designated_of(&staged).as_deref())?;
+        if let Some(requirement) = required_signer(own) {
+            // `-R =<text>`: the requirement as text, checked by codesign against the signature.
+            let requirement = format!("={requirement}");
+            run_quiet(
+                "/usr/bin/codesign",
+                &[
+                    OsStr::new("--verify"),
+                    OsStr::new("--strict"),
+                    OsStr::new("-R"),
+                    OsStr::new(&requirement),
+                    staged.as_os_str(),
+                ],
+            )?;
+        }
+        Ok(())
     })();
     let _ = run_quiet(
         "/usr/bin/hdiutil",
@@ -1340,6 +1461,8 @@ impl Installer for System {
         match kind {
             #[cfg(target_os = "macos")]
             Kind::Dmg => {
+                // Read this copy's signature now, off the UI thread (About asks for it).
+                let _ = release_signed();
                 let exe = std::env::current_exe().map_err(|e| Error::Prepare(e.to_string()))?;
                 let Some(current) = app_bundle_of(&exe) else {
                     return Ok(Prepared::OpenFile {
@@ -1510,6 +1633,97 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<Asset> {
         list.iter().map(|n| asset(n)).collect()
+    }
+
+    /// `codesign -d -r-` output for an ad-hoc copy (0.8 releases) and a local-identity build.
+    const ADHOC_DR: &str = r#"cdhash H"9004932cfde84732f2d1d881701185615e6063b2" or cdhash H"8ce42cd7a910c634754982e0241952dbc2355467""#;
+    const LOCAL_DR: &str = r#"identifier "io.github.murillomaia.clipcraft" and certificate root = H"da3a780a88c9169ffed3720c5abcaab55bf8588a""#;
+
+    #[test]
+    fn reads_the_designated_requirement_from_codesign_output() {
+        assert_eq!(
+            designated_requirement(&format!("designated => {RELEASE_REQUIREMENT}\n")),
+            Some(RELEASE_REQUIREMENT)
+        );
+        // Ad-hoc: an implicit requirement, printed as a comment.
+        assert_eq!(
+            designated_requirement(&format!("# designated => {ADHOC_DR}\n")),
+            Some(ADHOC_DR)
+        );
+        assert_eq!(designated_requirement("Executable=/x\n"), None);
+        assert_eq!(designated_requirement("designated => \n"), None);
+        assert_eq!(designated_requirement(""), None);
+    }
+
+    #[test]
+    fn the_release_requirement_is_matched_exactly() {
+        assert!(is_release_requirement(RELEASE_REQUIREMENT));
+        assert!(is_release_requirement(&format!(
+            "  {RELEASE_REQUIREMENT}\n"
+        )));
+        assert!(is_release_requirement(
+            &RELEASE_REQUIREMENT.replace(" and ", "  and\t")
+        ));
+        assert!(!is_release_requirement(ADHOC_DR));
+        assert!(!is_release_requirement(LOCAL_DR));
+        // Another bundle id with the same certificate, or more alternatives: not ours.
+        assert!(!is_release_requirement(&RELEASE_REQUIREMENT.replace(
+            "io.github.murillomaia.clipcraft",
+            "com.example.other"
+        )));
+        assert!(!is_release_requirement(&format!(
+            "{RELEASE_REQUIREMENT} or {ADHOC_DR}"
+        )));
+        assert!(!is_release_requirement(""));
+        // The pinned certificate is the published one (scripts/package-macos.sh pins its SHA-1).
+        assert!(RELEASE_REQUIREMENT.contains(r#"H"41301fbbab6d139c1cedf91ce7f0417ae85ece30""#));
+    }
+
+    #[test]
+    fn a_release_signed_copy_only_takes_a_release_signed_update() {
+        let own = Some(RELEASE_REQUIREMENT);
+        assert_eq!(required_signer(own), Some(RELEASE_REQUIREMENT));
+        assert_eq!(check_signer(own, Some(RELEASE_REQUIREMENT)), Ok(()));
+        for staged in [Some(ADHOC_DR), Some(LOCAL_DR), Some(""), None] {
+            let err = check_signer(own, staged).unwrap_err();
+            assert!(err.contains("release certificate"), "{staged:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn other_copies_keep_todays_check() {
+        // Ad-hoc (0.8 and CI builds), the local identity, unsigned or unreadable: no requirement,
+        // so they can move to a release-signed version, or to anything that passes --verify.
+        for own in [Some(ADHOC_DR), Some(LOCAL_DR), None] {
+            assert_eq!(required_signer(own), None, "{own:?}");
+            for staged in [
+                Some(RELEASE_REQUIREMENT),
+                Some(ADHOC_DR),
+                Some(LOCAL_DR),
+                None,
+            ] {
+                assert_eq!(check_signer(own, staged), Ok(()), "{own:?} -> {staged:?}");
+            }
+        }
+    }
+
+    /// The same requirement is pinned in the packaging script and the workflow.
+    #[test]
+    fn the_release_requirement_is_pinned_in_the_packaging_too() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let script = std::fs::read_to_string(root.join("scripts/package-macos.sh")).unwrap();
+        assert!(
+            script.contains(&format!("RELEASE_REQUIREMENT='{RELEASE_REQUIREMENT}'")),
+            "scripts/package-macos.sh"
+        );
+        assert!(script.contains("RELEASE_CERT_SHA1=\"41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30\""));
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/package.yml")).unwrap();
+        // Line by line: a Windows checkout may have CRLF line endings.
+        let line = format!("RELEASE_REQUIREMENT: {RELEASE_REQUIREMENT}");
+        assert!(
+            workflow.lines().any(|l| l.trim() == line),
+            ".github/workflows/package.yml"
+        );
     }
 
     /// Today's names, as cargo-packager and package-macos.sh write them.

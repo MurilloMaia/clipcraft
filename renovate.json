@@ -71,6 +71,14 @@
       "schedule": ["* 0-5 1 * *"]
     },
     {
+      "description": "The AppImage build tools in package.yml are pinned together with a SHA-256 that Renovate cannot update, so each new version waits for approval on the Dependency Dashboard and gets its own PR, where the SHA-256 is updated by hand (the job fails until it is).",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["linuxdeploy/linuxdeploy", "linuxdeploy/linuxdeploy-plugin-appimage", "AppImage/type2-runtime"],
+      "groupName": "AppImage build tools",
+      "groupSlug": "appimage-tools",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Runner images (macos-26, ubuntu-26.04; ubuntu-22.04 stays on purpose for the Linux packages' glibc, see package.yml and #82): approve on the Dependency Dashboard.",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["github-runner"],
@@ -95,10 +103,10 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Tool versions in the workflows, marked with a `# renovate: datasource=<d> depName=<name>` comment on the line above.",
+      "description": "Tool versions in the workflows, marked with a `# renovate: datasource=<d> depName=<name> [versioning=<v>]` comment on the line above.",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+[A-Za-z_-]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s+[A-Za-z_-]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
       ]
     }
   ]

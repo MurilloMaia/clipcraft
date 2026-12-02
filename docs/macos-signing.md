@@ -2,27 +2,116 @@
 
 Without a Developer ID signature, macOS warns that ClipCraft "cannot be checked for
 malicious software" on other Macs, and an ad-hoc signed build makes it forget the
-Accessibility permission and the keychain access every time the app changes (a local
-identity, below, fixes that on your own Mac). Signing with a Developer ID certificate and notarizing with
-Apple removes the warning, and keeps both permissions across updates (macOS ties them to
-the bundle id `io.github.murillomaia.clipcraft` plus the team that signed it).
+Accessibility permission and the keychain access every time the app changes. Releases are
+therefore signed with the **project's own release certificate** (self-signed, below): every
+release then has the same designated requirement, so macOS can keep both permissions from
+one version to the next. The first-open warning stays until releases are signed with a
+Developer ID and notarized by Apple (#55); the scripts are ready for that too.
 
 `scripts/package-macos.sh` does everything; it reads the credentials below from the
 environment and skips the steps whose credentials are missing.
 
-## The three signing modes
+## The four signing modes
 
 The script picks the first one that applies and says which in its log (`Signing mode: …`).
-Its last line sums it up: `signed=1` is Developer ID, `local=1` is the local identity, and
-both `0` is ad-hoc. `trusted=1` means the signing certificate is trusted for code signing;
+Its last line sums it up: `signed=1` is Developer ID, `project=1` is the project's release
+identity, `local=1` is the local identity, and all `0` is ad-hoc. `trusted=1` means the
+signing certificate is trusted for code signing on the Mac that built it;
 `local=1 trusted=0` means the local identity still needs the trust step below, and the
 script prints a WARNING with the commands.
 
 | Mode | When | Use it for |
 | --- | --- | --- |
-| **Developer ID** | `APPLE_SIGNING_IDENTITY` is set | Builds for other people. Signed, notarized (with the notary credentials), no Gatekeeper warning. This always wins. |
+| **Developer ID** | `APPLE_SIGNING_IDENTITY` is set | Builds for other people, once there is an Apple Developer account (#55). Signed, notarized (with the notary credentials), no Gatekeeper warning. This always wins. |
+| **Project identity** | `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` are set (the release workflow) | Published releases. Hardened runtime, no timestamp, a fixed designated requirement, not notarized. |
 | **Local identity** | A code-signing identity named `LOCAL_SIGNING_IDENTITY` (default `ClipCraft Local Signing`) is in the keychain | Builds you install on your own Mac. Hardened runtime, no timestamp, not notarized. |
-| **Ad-hoc** | Neither of the above (CI without secrets, or a Mac without the local identity) | A quick build on this Mac. Hardened runtime, not notarized. |
+| **Ad-hoc** | None of the above (CI builds from main, or a Mac without the local identity) | A quick build on this Mac. Hardened runtime, not notarized. |
+
+## The project's release identity
+
+| | |
+| --- | --- |
+| Certificate | `CN=ClipCraft Release Signing (self-signed), O=ClipCraft open-source project`, RSA 3072, Code Signing only, valid until 2036-11-29 |
+| SHA-1 | `41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30` |
+| Public certificate | [`packaging/macos/clipcraft-release-signing.crt`](../packaging/macos/clipcraft-release-signing.crt) |
+| Designated requirement | `identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"` |
+
+Releases from this one on are signed with it, so you can check that a copy of ClipCraft is
+one the project published:
+
+```bash
+codesign -d -r- /Applications/ClipCraft.app
+# designated => identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"
+codesign --verify --strict --verbose=2 \
+  -R '=identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"' /Applications/ClipCraft.app
+openssl x509 -in packaging/macos/clipcraft-release-signing.crt -noout -fingerprint -sha1
+# SHA1 Fingerprint=41:30:1F:BB:AB:6D:13:9C:1C:ED:F9:1C:E7:F0:41:7A:E8:5E:CE:30
+```
+
+How releases use it:
+
+- The private key and its `.p12` never leave the maintainer's Mac and the GitHub
+  **`release` environment**, whose secrets `MACOS_SIGNING_P12_BASE64` (the `.p12`, base64 on
+  one line) and `MACOS_SIGNING_P12_PASSWORD` are handed only to deployments from `v*` tags.
+  Only the macOS job of `.github/workflows/package.yml` enters that environment, and only when
+  `release.yml` calls it; CI builds from main stay ad-hoc and never see the secrets.
+- `scripts/package-macos.sh` imports the `.p12` into a temporary keychain under
+  `$RUNNER_TEMP` with a random password, before building, and fails unless the identity in it
+  has exactly the pinned SHA-1. It signs the binary and the app by that SHA-1 from that
+  keychain only (`--keychain`), with `--options runtime`, the entitlements and the designated
+  requirement written out (`-r "=designated => …"`), so the requirement never drifts. It
+  then checks `codesign -d -r-` prints exactly that requirement and
+  `codesign --verify --strict -R …` passes, and deletes the keychain on exit (the workflow
+  also removes it in a step that always runs).
+- The `.dmg` itself is not signed with this certificate: other Macs don't trust it, so the
+  signature would add nothing Gatekeeper accepts. The app inside carries the signature, and
+  the release's `SHA256SUMS.txt` and build-provenance attestation cover the `.dmg`.
+- The updater: a copy signed with this identity only installs an update whose app satisfies
+  the same requirement (`codesign --verify --strict -R`), so an update can't replace it with an
+  ad-hoc or differently signed app. A copy that isn't (an ad-hoc release up to 0.8, a CI or
+  local build) keeps the old check, `codesign --verify --strict`, which is how it moves on to
+  a release-signed version. See [updates.md](updates.md).
+- **Moving to a Developer ID later (#55)** changes the designated requirement, which the
+  updater of release-signed copies refuses. Before the first Developer ID release, ship a
+  release, still signed with this identity, whose updater also accepts the Developer ID
+  requirement (and plan for macOS asking for the permissions once more at that switch).
+
+**The certificate is not trusted on users' Macs**, and that is fine for signing: `codesign`
+and the update check only compare the certificate's hash. Whether macOS's privacy system keeps
+the Accessibility permission for a requirement whose certificate it doesn't trust is less
+certain: with the local identity, below, it refused until the certificate was trusted. The
+first update from one release-signed version to the next will tell. If pasting is refused
+after such an update even though the switch is on, the [Troubleshooting](#troubleshooting)
+steps apply, and trusting the published certificate for code signing (as for the local
+identity) makes it stick:
+
+```bash
+security add-trusted-cert -r trustRoot -p codeSign \
+  -k ~/Library/Keychains/login.keychain-db packaging/macos/clipcraft-release-signing.crt
+```
+
+(That trust is for code signing only and covers only what this key signs. Check the SHA-1
+above first.)
+
+### Making a new release identity (only if the key is lost or exposed)
+
+A new certificate changes the designated requirement: every release-signed copy then refuses
+the update, and macOS asks for the permissions again. Avoid it; if it must happen, plan a
+transition release as for the Developer ID above. A new one can be made like this:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -days 3650 -keyout key.pem -out codesign.crt \
+  -subj "/CN=ClipCraft Release Signing (self-signed)/O=ClipCraft open-source project" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=critical,codeSigning" \
+  -addext "basicConstraints=critical,CA:false"
+openssl pkcs12 -export -inkey key.pem -in codesign.crt -out identity.p12   # add -legacy on OpenSSL 3
+base64 -i identity.p12 | tr -d '\n'   # the MACOS_SIGNING_P12_BASE64 secret
+```
+
+Then replace `packaging/macos/clipcraft-release-signing.crt`, and the SHA-1 and requirement in
+`scripts/package-macos.sh`, `.github/workflows/package.yml` and `src/update_install.rs`
+(`RELEASE_REQUIREMENT`; a test checks the three agree).
 
 ### Why the local identity matters
 
@@ -41,8 +130,10 @@ root = H"…"` and keeps refusing the permission, even though `codesign` signed 
 
 (If the switch already shows on but pasting is blocked, see [Troubleshooting](#troubleshooting).)
 
-The local identity is for local builds only: it is self-signed, so other Macs don't trust it
-and it can't be notarized. Builds handed to other people still need a Developer ID (#55).
+The local identity is for local builds only: its key stays on your Mac. Published builds use
+the project's release identity, above. Note that a copy signed with the local identity
+installs release updates (it doesn't carry the release requirement), but macOS then asks for
+the permissions again, since the signature changed.
 
 ### Making a local identity (one time per Mac)
 
@@ -133,19 +224,24 @@ Gatekeeper check (`spctl`).
 
 ## In GitHub Actions
 
-The release workflow (`.github/workflows/release.yml`) runs the same script. Add these
-repository secrets (Settings → Secrets and variables → Actions):
+The release workflow (`.github/workflows/release.yml`) runs the same script through
+`package.yml`. Today it signs with the project's release identity: the `release`
+environment's `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` (see above). A
+release fails if no signing identity is available, rather than shipping an ad-hoc app.
+
+For a Developer ID (#55), add these secrets (Settings → Secrets and variables → Actions)
+and pass them through `release.yml`; they take precedence over the project identity:
 
 `APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` (the text of the `.p8` file).
 
-If they are absent the workflow still builds an unsigned `.dmg`, and says so in the job log.
+CI builds from main (`ci.yml`) are always ad-hoc, and say so in the job log.
 
 ## Checking a build
 
 ```bash
 codesign --verify --strict --verbose=2 dist/ClipCraft.app
-codesign -dr - dist/ClipCraft.app   # local identity: "certificate root = H…", not a cdhash
+codesign -dr - dist/ClipCraft.app   # project or local identity: "certificate root = H…", not a cdhash
 spctl --assess --type execute --verbose=2 dist/ClipCraft.app   # "source=Notarized Developer ID"
 xcrun stapler validate dist/ClipCraft_*.dmg
 ```

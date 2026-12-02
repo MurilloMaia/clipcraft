@@ -139,6 +139,14 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
      `ClipCraft.app` is checked (bundle id `io.github.murillomaia.clipcraft`, the expected
      version) and copied with `ditto` to a hidden `.ClipCraft.app.update` beside the running
      app, checked again with `codesign --verify --strict`, and the image is unmounted. If the
+     running copy is signed with the project's release certificate (its designated
+     requirement is `RELEASE_REQUIREMENT` in `src/update_install.rs`, see
+     [macos-signing.md](macos-signing.md#the-projects-release-identity)), the staged app must
+     satisfy that same requirement too (`codesign --verify --strict -R =<requirement>`), or
+     the update stops with "Couldn't get the update ready": an update can't swap a
+     release-signed ClipCraft for an ad-hoc or differently signed one. A copy that isn't
+     release-signed (ad-hoc releases up to 0.8, CI and local builds) keeps the plain check, so
+     it can move on to a release-signed version. If the
      app's folder can't be written (or this copy isn't an installed `.app`), About offers
      "Open the disk image" instead.
    - **Windows:** the verified `setup.exe` is kept as it is.
@@ -180,22 +188,32 @@ runs.
 
 macOS ties the Accessibility (paste) permission and the keychain "Always Allow" choice to the
 app's signature (its designated requirement, see [macos-signing.md](macos-signing.md)).
-Releases are not signed with a Developer ID yet (#55): the release workflow builds them
-ad-hoc, and a copy you built yourself may use the self-signed local identity. Either way the
-new version is signed differently from the copy it replaces, so **after an update macOS will
-probably ask again** to switch on ClipCraft under Privacy & Security → Accessibility (the
-switch may still show on, for the old copy) and to let ClipCraft use its keychain items.
-Nothing is lost: the secrets stay in the keychain, they only need that permission again. About
-says this next to "Restart to update" and "Open the disk image". ClipCraft does not try to
-work around it; a Developer ID signature (#55) is the fix. If pasting stays blocked, see
-[Troubleshooting](macos-signing.md#troubleshooting).
+
+- **Release-signed copy to a release-signed update:** releases are signed with the project's
+  release certificate, so both have the same designated requirement and macOS should keep
+  both permissions. About says so next to "Restart to update".
+- **Any other copy** (an ad-hoc release up to 0.8, a CI build, a copy built with the local
+  identity): the new version is signed differently from the copy it replaces, so **after the
+  update macOS will probably ask once more** to switch on ClipCraft under Privacy & Security →
+  Accessibility (the switch may still show on, for the old copy) and to let ClipCraft use its
+  keychain items. Later updates between release-signed versions should keep them. About says
+  this next to "Restart to update" and "Open the disk image".
+
+Nothing is lost either way: the secrets stay in the keychain, they only need that permission
+again. If pasting stays blocked, see [Troubleshooting](macos-signing.md#troubleshooting).
+Gatekeeper's first-open warning stays until releases are signed with a Developer ID and
+notarized (#55).
 
 ### What only a real release can check
 
 - GitHub's real redirect target for asset downloads (the tests use a fake one on 127.0.0.1).
 - macOS: Gatekeeper on the swapped app. ClipCraft's own download carries no quarantine flag,
-  but a release that isn't signed and notarized (#55) may still be refused, and
-  `codesign --verify` must pass on the published app.
+  but a release that isn't signed with a Developer ID and notarized (#55) may still be
+  refused, and `codesign --verify` must pass on the published app.
+- macOS: that the Accessibility permission and keychain access really carry over from one
+  release-signed version to the next (the certificate is self-signed and not trusted on
+  users' Macs; see [macos-signing.md](macos-signing.md#the-projects-release-identity)), and
+  that the release-signed check accepts the next real release.
 - Windows: SmartScreen on the unsigned installer (#56), and the installer's own exit (ClipCraft
   has quit by then, so it can't see the exit code).
 - Linux: `xdg-open` on a `.deb` depends on the desktop's software installer.

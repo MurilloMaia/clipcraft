@@ -9,10 +9,13 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
 `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel, `OUT_DIR=<dir>`
 for another folder). It signs in
-one of three modes, and logs which:
+one of four modes, and logs which:
 
-- **Developer ID** when `APPLE_SIGNING_IDENTITY` is set (plus notarization). This is for
-  builds other people use.
+- **Developer ID** when `APPLE_SIGNING_IDENTITY` is set (plus notarization). Not set up yet
+  (#55).
+- Otherwise the **project's release identity** when `MACOS_SIGNING_P12_BASE64` and
+  `MACOS_SIGNING_P12_PASSWORD` are set: what the release workflow uses, from its `release`
+  environment. Self-signed, with a fixed designated requirement, not notarized.
 - Otherwise a **local identity**, when the keychain has a code-signing identity named
   `ClipCraft Local Signing` (or `LOCAL_SIGNING_IDENTITY`).
 - Otherwise **ad-hoc**.

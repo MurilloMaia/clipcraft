@@ -31,8 +31,11 @@
 # Every asset also gets a signed build-provenance attestation (Sigstore, through GitHub):
 #   gh attestation verify ClipCraft_<version>_universal.dmg --repo MurilloMaia/clipcraft
 #
-# The installers are unsigned until the signing secrets exist (#55 macOS, #56 Windows);
-# package.yml signs only when they are there.
+# macOS: the app is signed with the project's self-signed release identity (the secrets of the
+# `release` environment; package.yml fails the release without them), so every release has the
+# same designated requirement and macOS can keep its permissions across updates. It is not a
+# Developer ID and not notarized yet (#55): Gatekeeper still warns on first open. The Windows
+# installer is unsigned (#56).
 name: Release
 
 on:
@@ -90,9 +93,13 @@ jobs:
     with:
       sign: true
       release: true
-    # Only the signing secrets, by name (no `secrets: inherit`). None exist yet: the builds
-    # come out unsigned, and package.yml says so in a warning.
+    # Only the signing secrets, by name (no `secrets: inherit`). MACOS_SIGNING_P12_* exist only
+    # in the `release` environment: this job can't enter an environment, so here they resolve to
+    # empty, and package.yml's macOS job, which enters `release` for release builds, receives
+    # the environment's values. The APPLE_* (Developer ID, #55) don't exist yet.
     secrets:
+      MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+      MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}

@@ -78,7 +78,11 @@ Things we especially want to hear about:
 
 ## Builds
 
-The macOS and Windows builds are not code-signed yet ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)). Only download ClipCraft
+The macOS app is signed with the project's self-signed release certificate
+([`packaging/macos/clipcraft-release-signing.crt`](packaging/macos/clipcraft-release-signing.crt), SHA-1
+`41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30`; [how to check it](docs/macos-signing.md#the-projects-release-identity)),
+not with an Apple Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and an installed copy only accepts updates signed
+with the same certificate. The Windows build is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)). Only download ClipCraft
 from this repository's [Releases page](https://github.com/MurilloMaia/clipcraft/releases), or
 build it from source. Each release has a `SHA256SUMS.txt`, signed with the minisign release
 key (`SHA256SUMS.txt.minisig`, public key

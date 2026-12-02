@@ -139,9 +139,10 @@ The macOS and Windows builds are unsigned, and the README says so and explains h
 them. Before the first public release, decide:
 
 - [ ] **macOS ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)):** an Apple Developer account (paid, yearly) for a Developer ID
-      certificate and notarization. Without it, users must use "Open Anyway", and macOS may
-      ask for the Accessibility and keychain permissions again after updates. The scripts are
-      ready: [macos-signing.md](macos-signing.md).
+      certificate and notarization. Without it, users must use "Open Anyway". Releases are
+      signed with the project's self-signed certificate meanwhile, so permissions should
+      carry over between updates. The scripts are ready:
+      [macos-signing.md](macos-signing.md).
 - [ ] **Windows ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)):** a code-signing certificate, or a service such as Azure Trusted
       Signing or SignPath (free for some open-source projects). Without it, SmartScreen warns
       on every download.

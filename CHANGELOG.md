@@ -13,6 +13,13 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Changed
+- **macOS builds are signed with a stable project certificate.** Releases are now signed
+  with ClipCraft's own release certificate instead of a one-off signature, so the
+  Accessibility (paste) and Keychain permissions should carry over to future updates. The
+  update to this version asks for them once more. macOS still warns the first time you open
+  ClipCraft, until it is signed with an Apple Developer ID. An installed copy now only
+  accepts updates signed with the same certificate. The public certificate is in
+  `packaging/macos/clipcraft-release-signing.crt`. (#55)
 - **New app icon: an illustrated clipboard** on a warm coral tile, with a blue selected row.
   Small sizes are drawn separately so they stay sharp, and the macOS menu-bar mark follows the
   same design (still a single colour that the system tints).
@@ -68,6 +75,14 @@ build-provenance attestation for every file.
   allowed.
 - **Imports have size limits.** A file larger than 256 MB, or whose pictures add up to more
   than 1 billion pixels, is refused with a message saying so, instead of using up memory.
+- **The tools that build the Linux AppImage are pinned and checked.** linuxdeploy, its
+  AppImage plugin (which includes appimagetool), the AppImage runtime and AppRun are now
+  fixed versions whose SHA-256 is checked before use, and the packages are built without
+  network access, instead of fetching whatever "continuous" build was newest.
+
+### Fixed
+- **The Linux AppImage builds again.** A new upstream appimagetool refused the AppImage's
+  start script because of its file mode, so no AppImage was produced.
 
 ## [0.8.1] - 2026-11-29
 
