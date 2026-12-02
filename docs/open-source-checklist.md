@@ -64,10 +64,10 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
       Windows and Linux, written in Rust with egui." Website: leave empty, or the Releases page.
 - [ ] **Topics:** for example `clipboard-manager`, `clipboard`, `rust`, `egui`, `macos`,
       `windows`, `linux`, `privacy`, `snippets`, `productivity`, `desktop-app`.
-- [ ] **Social preview image:** Settings → General → Social preview. `docs/images/history-dark.png`
-      works (GitHub asks for at least 640×320, ideally 1280×640).
-- [ ] **Features:** keep Issues on. Decide on Discussions (if you turn it on, add a "Questions"
-      link to `.github/ISSUE_TEMPLATE/config.yml`). Turn off Wiki and Projects if unused.
+- [ ] **Social preview image:** upload [docs/images/social-preview.png](images/social-preview.png)
+      (1280×640) under Settings → General → Social preview. GitHub has no API for this.
+- [x] **Features:** Issues on. Discussions on since 2026-12-02; the issue forms' chooser links
+      to its Q&A category (`.github/ISSUE_TEMPLATE/config.yml`).
 - [ ] **Labels:** the issue forms add `bug` and `enhancement`. Check both labels exist.
 - [ ] **Branch protection for `main`:** require a pull request, and the CI checks once
       Actions is back on. Block force-pushes.
@@ -76,10 +76,36 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [ ] **Code security:** turn on secret scanning with push protection, Dependabot alerts and
       the dependency graph (free for public repositories). Renovate stays the update bot, so
       Dependabot version updates can stay off.
-- [ ] **Project board:** [design/roadmap.md](../design/roadmap.md) links to a user project
-      (`users/MurilloMaia/projects/3`). Make that project public too, or remove the link.
+- [x] **Project board:** the roadmap project (`users/MurilloMaia/projects/3`), linked from
+      [design/roadmap.md](../design/roadmap.md), is public since 2026-12-02.
 
-## 4. GitHub Actions
+### Done on 2026-12-02
+
+- [x] Discussions enabled (categories: Announcements, General, Ideas, Polls, Q&A, Show and
+      tell).
+- [x] Homepage set to the latest release (`releases/latest`).
+- [x] Immutable releases on: a published release's assets and tag cannot be changed.
+- [x] Ruleset `release tags` protects `v*` tags.
+- [x] Signed commits required on `main` (squash merges are signed by GitHub).
+- [x] Roadmap project board #3 made public.
+
+## 4. Community files
+
+On 2026-12-02 these joined the README, CONTRIBUTING, Code of Conduct, SECURITY, CODEOWNERS,
+issue forms, pull request template, CHANGELOG, licences and ARCHITECTURE.md:
+
+- [x] [SUPPORT.md](../SUPPORT.md): where questions, bugs, feature requests and security
+      reports go. GitHub links it from the issue chooser. Linked from README and CONTRIBUTING.
+- [x] "Ask a question" link (Discussions → Q&A) in
+      [.github/ISSUE_TEMPLATE/config.yml](../.github/ISSUE_TEMPLATE/config.yml).
+- [x] [CITATION.cff](../CITATION.cff) (CFF 1.2.0, checked with `cffconvert --validate`):
+      GitHub shows "Cite this repository". Update `version` and `date-released` with each
+      release.
+- [x] OpenSSF Scorecard and CodeQL badges in [README.md](../README.md).
+- [x] [docs/images/social-preview.png](images/social-preview.png), 1280×640; upload it by
+      hand (section 3).
+
+## 5. GitHub Actions
 
 - [ ] **Turn Actions back on** (Settings → Actions → General). Then:
   - The CI badge at the top of [README.md](../README.md) is already on; it shows "no status"
@@ -90,7 +116,7 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
     `secrets: inherit`), and only on a tag push. Secrets are never passed to workflows
     started from forks, but check this again before adding any.
 
-## 5. Signing
+## 6. Signing
 
 The macOS and Windows builds are unsigned, and the README says so and explains how to open
 them. Before the first public release, decide:
@@ -105,7 +131,7 @@ them. Before the first public release, decide:
 - [ ] Or publish unsigned builds for now and say so in the release notes, as the README
       already does.
 
-## 6. Before the first public release
+## 7. Before the first public release
 
 - [ ] Publish a release, so the README's install steps, the update check and the Releases
       link have something to point at. Until then, the README sends people to build from
@@ -116,7 +142,7 @@ them. Before the first public release, decide:
       builds ClipCraft. egui 0.37 needs at least 1.95, which is what the README and
       CONTRIBUTING say today.
 
-## 7. OpenSSF Scorecard
+## 8. OpenSSF Scorecard
 
 [scorecard.yml](../.github/workflows/scorecard.yml) runs the checks and puts each low score in
 the Security tab as a code-scanning alert. State on 2026-11-29:
@@ -154,7 +180,7 @@ Low on purpose, or fixes itself:
 - **CI-Tests:** counts recent merged pull requests that ran CI. It rises as pull requests
   merge with Actions on.
 
-## 8. Already fine to publish
+## 9. Already fine to publish
 
 - **Design and wireframes.** [docs/wireframes/](wireframes/README.md) (the Slate design, its
   FigCraft file, 104 PNG frames, contrast tables and the scripts that build them),

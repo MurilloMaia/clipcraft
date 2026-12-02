@@ -10,6 +10,8 @@ Searchable history, snippets with their own shortcuts, and secrets kept in your 
 keychain. Everything stays on your computer.
 
 [![CI](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MurilloMaia/clipcraft/badge)](https://scorecard.dev/viewer/?uri=github.com/MurilloMaia/clipcraft)
 [![Latest release](https://img.shields.io/github/v/release/MurilloMaia/clipcraft?include_prereleases&sort=semver)](https://github.com/MurilloMaia/clipcraft/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV 1.95](https://img.shields.io/badge/MSRV-1.95-orange.svg?logo=rust)](Cargo.toml)
@@ -341,6 +343,9 @@ Contributions are welcome: bug reports, translations, fixes and features. Please
 pass, and how to render screenshots of any screen without touching your own data
 ([docs/testing.md](docs/testing.md)). Everyone taking part is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Questions and help: see [SUPPORT.md](SUPPORT.md) (Q&A in
+[Discussions](https://github.com/MurilloMaia/clipcraft/discussions/categories/q-a)).
 
 For a map of the code (modules, data flow, threads, persistence), see [ARCHITECTURE.md](ARCHITECTURE.md).
 
