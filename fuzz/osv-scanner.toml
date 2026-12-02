@@ -4,7 +4,7 @@
 # Scorecard's Vulnerabilities check scans every lockfile in the repository.
 #
 # The same entries as ../osv-scanner.toml, which follows `[advisories] ignore` in ../deny.toml:
-# keep all three in sync (same ids, same reasons).
+# keep them and tests/keyring-compat/osv-scanner.toml in sync (same ids, same reasons).
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0192"

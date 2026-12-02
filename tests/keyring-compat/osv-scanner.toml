@@ -1,0 +1,20 @@
+# OSV-Scanner (https://google.github.io/osv-scanner/configuration/) for
+# tests/keyring-compat/Cargo.lock, this test crate's own lockfile. OSV-Scanner reads only the
+# osv-scanner.toml next to the scanned lockfile, and OpenSSF Scorecard's Vulnerabilities check
+# scans every lockfile in the repository.
+#
+# The zbus entries of ../../osv-scanner.toml (which follows `[advisories] ignore` in
+# ../../deny.toml); ttf-parser is left out because this lockfile doesn't contain it. Keep them
+# in sync (same ids, same reasons).
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
