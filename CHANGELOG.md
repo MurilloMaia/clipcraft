@@ -7,7 +7,7 @@ All notable changes to ClipCraft are written down here. The format follows
 To release: move the notes from "Unreleased" under a new version heading, set the same
 `version` in `Cargo.toml` and in `CITATION.cff` (with `date-released`), commit, and push a
 tag `v<version>`. The release workflow builds
-the installers and publishes them as a GitHub release, with `SHA256SUMS.txt` and a
+the installers and publishes them as a GitHub release, with a signed `SHA256SUMS.txt` and a
 build-provenance attestation for every file.
 
 ## [Unreleased]
@@ -18,6 +18,12 @@ build-provenance attestation for every file.
   same design (still a single colour that the system tints).
 
 ### Security
+- **Updates are now signed and checked against keys built into the app.** Each release's
+  `SHA256SUMS.txt` is signed with the ClipCraft release key (`SHA256SUMS.txt.minisig`,
+  minisign), and "Download and install" installs a new version only when that signature is
+  valid for one of the two keys built into ClipCraft and names that exact version. A release
+  without a valid signature isn't installed; About says so and points to the release page.
+  Fixes findings from a security review.
 - **Password managers' clipboard marks are honoured on Windows and Linux.** Passwords that
   KeePass, KeePassXC, 1Password, Bitwarden and others mark as private are now treated as
   confidential (or not recorded at all) on Windows and Linux too, not only on macOS, instead

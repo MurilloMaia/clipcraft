@@ -10,6 +10,7 @@ reads input from outside ClipCraft. Each target is a thin wrapper around a funct
 | `settings_file`   | `settings.json` from any version (unknown fields, old values)              |
 | `release_json`    | GitHub's `releases/latest` answer, the asset choice and the link checks    |
 | `sha256sums`      | a release's `SHA256SUMS.txt`                                               |
+| `minisig`         | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
 
 ## Running
 

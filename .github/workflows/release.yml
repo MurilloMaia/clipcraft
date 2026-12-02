@@ -12,6 +12,16 @@
 #   clipcraft_<version>_amd64.deb         Linux x86_64, Debian/Ubuntu package
 #   SHA256SUMS.txt                        `sha256sum` format, one "<64 hex>  <name>" line for
 #                                         each of the four files above (and nothing else)
+#   SHA256SUMS.txt.minisig                minisign signature of SHA256SUMS.txt by the release
+#                                         key, trusted comment
+#                                         "timestamp:<unix> file:SHA256SUMS.txt version:<version>"
+#
+# The app (every version after 0.8.1) installs an update only when SHA256SUMS.txt.minisig is valid for
+# one of the public keys built into it (src/update_install.rs, SIGNING_KEYS), so every release
+# must have it: the publish job fails without it. Check by hand with
+#   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
+# The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
+# `release` environment, which only `v*` tags can use. See docs/updates.md.
 #
 # <version> is the tag without its "v". Where to find them:
 #   latest:   https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
@@ -95,6 +105,8 @@ jobs:
     needs: [check, package]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    # Holds the minisign release key; its deployment policy lets only `v*` tags in.
+    environment: release
     permissions:
       contents: write # create the release and upload its assets
       id-token: write # sign the provenance attestation (Sigstore)
@@ -131,6 +143,50 @@ jobs:
           mv "$RUNNER_TEMP/SHA256SUMS.txt" release/
           (cd release && sha256sum --check --strict SHA256SUMS.txt)
           cat release/SHA256SUMS.txt
+      # Ubuntu's own package: apt checks it against the archive's signing keys.
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          minisign -v
+      # The app refuses an update without this signature, so a failure here stops the release.
+      - name: Sign SHA256SUMS.txt
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MINISIGN_SECRET_KEY" || -z "$MINISIGN_PASSWORD" ]]; then
+            echo "::error::MINISIGN_SECRET_KEY and MINISIGN_PASSWORD must be set in the release environment"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f -- "$key"' EXIT
+          # Only this user can read the key file; printf is a builtin, so neither secret shows
+          # up in a process list, and the password goes in on stdin.
+          (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
+          printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$key" \
+            -m release/SHA256SUMS.txt -x release/SHA256SUMS.txt.minisig \
+            -c "ClipCraft $VERSION release signature" \
+            -t "timestamp:$(date +%s) file:SHA256SUMS.txt version:$VERSION"
+          rm -f -- "$key"
+          test -s release/SHA256SUMS.txt.minisig
+      - name: Check the signature as the app will
+        env:
+          # The primary key: the first of SIGNING_KEYS in src/update_install.rs.
+          MINISIGN_PUBLIC_KEY: RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
+        run: |
+          set -euo pipefail
+          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" src/update_install.rs \
+            || { echo "::error::The app doesn't have the key this release is checked with"; exit 1; }
+          minisign -V -P "$MINISIGN_PUBLIC_KEY" \
+            -m release/SHA256SUMS.txt -x release/SHA256SUMS.txt.minisig
+          trusted="$(sed -n 3p release/SHA256SUMS.txt.minisig)"
+          if [[ "$trusted" != "trusted comment: timestamp:"*" file:SHA256SUMS.txt version:$VERSION" ]]; then
+            echo "::error::Unexpected trusted comment: $trusted"
+            exit 1
+          fi
+          cat release/SHA256SUMS.txt.minisig
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

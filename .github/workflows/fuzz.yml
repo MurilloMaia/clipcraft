@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [import_snippets, settings_file, release_json, sha256sums]
+        target: [import_snippets, settings_file, release_json, sha256sums, minisig]
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:

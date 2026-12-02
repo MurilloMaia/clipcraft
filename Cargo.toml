@@ -66,6 +66,9 @@ global-hotkey = "0.10.0"
 # the tree through keyring on Linux).
 hmac = "0.13.0"
 sha2 = { version = "0.11.1", default-features = false }
+# Release signatures (M1): SHA256SUMS.txt.minisig is checked against the keys built into the
+# app before an update is installed. Verification only, pure Rust, no dependencies of its own.
+minisign-verify = "0.3.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Local dates (#83): the system time zone, read through the OS on macOS and Windows.
 jiff = "1.0.3"
@@ -118,6 +121,8 @@ block2 = "0.6"
 # the icons come out the same on every system).
 [dev-dependencies]
 resvg = { version = "0.50.0", default-features = false }
+# The update tests sign their own checksum files with a key made in the test (never a real one).
+minisign = { version = "0.10.0", default-features = false }
 
 # Installers: `cargo packager` (https://github.com/crabnebula-dev/cargo-packager).
 # scripts/package-macos.sh wraps it on macOS to add signing, notarization and the .dmg.

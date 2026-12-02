@@ -177,6 +177,8 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
         Error::NoChecksum => t("This version has no published checksum for your system's download, so nothing was downloaded or installed.").to_string(),
         Error::BadSums => t("The published checksums can't be read, so nothing was installed.").to_string(),
         Error::Mismatch => t("The download didn't match its published checksum, so it was deleted. Nothing was installed.").to_string(),
+        Error::Unsigned => t("This version's checksums aren't signed, so nothing was downloaded or installed. To update, download it yourself from the release page.").to_string(),
+        Error::BadSignature(_) => t("This version's checksums aren't signed with a ClipCraft release key, so nothing was downloaded or installed. To update, download it yourself from the release page.").to_string(),
         Error::Offline => t("The download stopped: there's no connection. Nothing was installed. Try again later.").to_string(),
         Error::Timeout => t("The download stopped: the connection stalled. Nothing was installed. Try again later.").to_string(),
         Error::Refused(code) => tf("The download stopped: GitHub answered {}. Nothing was installed. Try again later.", &[code]),
@@ -1084,6 +1086,8 @@ mod tests {
         for e in [
             Error::NoChecksum,
             Error::BadSums,
+            Error::Unsigned,
+            Error::BadSignature(crate::update_install::SigError::Invalid),
             Error::Mismatch,
             Error::Offline,
             Error::Timeout,

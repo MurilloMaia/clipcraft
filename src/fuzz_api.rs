@@ -20,6 +20,7 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("settings_file", settings_file),
     ("release_json", release_json),
     ("sha256sums", sha256sums),
+    ("minisig", minisig),
 ];
 
 /// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
@@ -152,6 +153,21 @@ pub fn sha256sums(data: &[u8]) {
     for name in ["ClipCraft_0.8.0_universal.dmg", "SHA256SUMS.txt"] {
         let _ = update_install::expected_sum(&sums, name);
         let _ = update_install::expected_sum(&sums, &name.to_uppercase());
+    }
+}
+
+/// A release's `SHA256SUMS.txt.minisig`, as "Download and install" reads it (as lossy UTF-8),
+/// checked against the keys built into the app. Nobody fuzzing holds a release key, so nothing
+/// may ever pass: not as the signature of a fixed file, nor of the input itself.
+pub fn minisig(data: &[u8]) {
+    let text = String::from_utf8_lossy(data);
+    let keys = update_install::SIGNING_KEYS;
+    for sums in [
+        b"".as_slice(),
+        b"0000  ClipCraft_0.8.0_universal.dmg\n",
+        data,
+    ] {
+        assert!(update_install::verify_sums(sums, &text, keys, "SHA256SUMS.txt", "0.8.0").is_err());
     }
 }
 
