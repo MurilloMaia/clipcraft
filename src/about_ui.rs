@@ -950,7 +950,7 @@ impl ShelfApp {
                     if in_db { "database" } else { "file" },
                     human_size(disk),
                 );
-                if self.set_clipboard_text(&details) {
+                if self.set_clipboard_text(&details, false) {
                     self.toasts.success(ctx, t("Support details copied"));
                 } else {
                     self.toasts.clipboard_error(ctx);
