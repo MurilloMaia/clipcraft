@@ -5,7 +5,8 @@ All notable changes to ClipCraft are written down here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 To release: move the notes from "Unreleased" under a new version heading, set the same
-`version` in `Cargo.toml`, commit, and push a tag `v<version>`. The release workflow builds
+`version` in `Cargo.toml` and in `CITATION.cff` (with `date-released`), commit, and push a
+tag `v<version>`. The release workflow builds
 the installers and publishes them as a GitHub release, with `SHA256SUMS.txt` and a
 build-provenance attestation for every file.
 

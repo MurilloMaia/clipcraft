@@ -9,6 +9,8 @@ problems go through [SECURITY.md](SECURITY.md), not public issues.
 
 ## Before you start
 
+- **Questions:** ask in [Discussions → Q&A](https://github.com/MurilloMaia/clipcraft/discussions/categories/q-a).
+  [SUPPORT.md](SUPPORT.md) says where each kind of request goes.
 - **Bugs:** search the [issues](https://github.com/MurilloMaia/clipcraft/issues) first, then
   open one with the bug report form. Remove anything private from screenshots and logs: a
   clipboard manager shows what you copied.
