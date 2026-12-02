@@ -1983,6 +1983,68 @@ pub const PT: &[(&str, &str)] = &[
         "{} shortcuts were already in use and were left empty.",
         "{} atalhos já estavam em uso e ficaram vazios.",
     ),
+    // Shortcuts that came with an imported file, and import limits (security review)
+    (
+        "The file came with {} shortcut.",
+        "O arquivo trazia {} atalho.",
+    ),
+    (
+        "The file came with {} shortcuts.",
+        "O arquivo trazia {} atalhos.",
+    ),
+    ("{} was turned on.", "{} foi ativado."),
+    ("{} were turned on.", "{} foram ativados."),
+    (
+        "{} was left off: set it on the Snippets screen if you want it.",
+        "{} ficou desativado: defina-o na tela Snippets se quiser.",
+    ),
+    (
+        "{} were left off: set them on the Snippets screen if you want them.",
+        "{} ficaram desativados: defina-os na tela Snippets se quiser.",
+    ),
+    (
+        "{} wasn't allowed (a plain key or one the system uses, like copy or paste) and was removed.",
+        "{} não era permitido (uma tecla sozinha ou uma que o sistema usa, como copiar ou colar) e foi removido.",
+    ),
+    (
+        "{} weren't allowed (plain keys or ones the system uses, like copy or paste) and were removed.",
+        "{} não eram permitidos (teclas sozinhas ou que o sistema usa, como copiar ou colar) e foram removidos.",
+    ),
+    (
+        "Turn on the {} shortcut that came with this file?",
+        "Ativar o atalho que veio com este arquivo ({})?",
+    ),
+    (
+        "Turn on the {} shortcuts that came with this file?",
+        "Ativar os {} atalhos que vieram com este arquivo?",
+    ),
+    (
+        "They will work in every app. Turn them on only if you trust where the file came from (your own backup, for example).",
+        "Eles vão funcionar em todos os apps. Ative-os só se você confia na origem do arquivo (o seu próprio backup, por exemplo).",
+    ),
+    ("and {} more", "e mais {}"),
+    ("Keep them off", "Deixar desativados"),
+    ("Turn them on", "Ativar"),
+    (
+        "{} needs ⌘, ⌃ or ⌥, or it would fire while typing",
+        "{} precisa de ⌘, ⌃ ou ⌥, senão dispararia ao digitar",
+    ),
+    (
+        "{} needs Ctrl, Alt or Win, or it would fire while typing",
+        "{} precisa de Ctrl, Alt ou Win, senão dispararia ao digitar",
+    ),
+    (
+        "{} is kept for the system and other apps (copy, paste, undo, switching apps)",
+        "{} é reservado para o sistema e outros apps (copiar, colar, desfazer, trocar de app)",
+    ),
+    (
+        "That file is too large to import ({} MB; the most is {} MB).",
+        "Esse arquivo é grande demais para importar ({} MB; o máximo é {} MB).",
+    ),
+    (
+        "The pictures in that file are too large to import together (the most is {} million pixels in all).",
+        "As imagens desse arquivo são grandes demais para importar juntas (o máximo é {} milhões de pixels no total).",
+    ),
     ("Using an item", "Usar um item"),
     (
         "The same everywhere: window, pop-up, menu-bar menu, and a folder's or snippet's own shortcut.",

@@ -35,8 +35,18 @@ pub fn import_snippets(data: &[u8]) {
         return;
     };
     let mut store = Store::empty(None);
-    let first = importer::merge_folders(&mut store, file, None);
-    let _ = importer::imported_message(first, None);
+    let mut first = importer::merge_folders(&mut store, file, None);
+    // Said yes to the shortcuts it came with: only ones the rule allows are ever set.
+    first.turned_on = importer::turn_on_shortcuts(&mut store, &first.offered);
+    let _ = importer::imported_message(&first, None);
+    for f in &store.folders {
+        for hk in std::iter::once(&f.hotkey).chain(f.snippets.iter().map(|s| &s.hotkey)) {
+            assert!(
+                hk.is_empty() || crate::hotkeys::check_shortcut(hk).is_ok(),
+                "an imported shortcut the rule refuses was set: {hk}"
+            );
+        }
+    }
 
     let export = importer::export_json(&store, &store.folders).expect("an export is written");
     let export = std::str::from_utf8(&export).expect("an export is UTF-8");
