@@ -12,6 +12,11 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **New app icon: an illustrated clipboard** on a warm coral tile, with a blue selected row.
+  Small sizes are drawn separately so they stay sharp, and the macOS menu-bar mark follows the
+  same design (still a single colour that the system tints).
+
 ### Security
 - **Updates are now signed and checked against keys built into the app.** Each release's
   `SHA256SUMS.txt` is signed with the ClipCraft release key (`SHA256SUMS.txt.minisig`,
@@ -19,6 +24,17 @@ build-provenance attestation for every file.
   valid for one of the two keys built into ClipCraft and names that exact version. A release
   without a valid signature isn't installed; About says so and points to the release page.
   Fixes findings from a security review.
+- **Deleted text no longer lingers in the history file.** After Clear history, Save to
+  Secrets, Make temporary and on quit, ClipCraft now overwrites what was removed in
+  `history.db` and empties its log, so the old text can't be read back from the file.
+  Fixes findings from a security review.
+- **Your data folder is private to your account.** On macOS and Linux the ClipCraft folder
+  and every file in it (history, pictures, settings, snippets), as well as exports and
+  backups, are now readable only by you; an existing folder is tightened at start.
+- **A pending clipboard wipe now happens on quit.** A secret or temporary item still on the
+  clipboard is wiped when ClipCraft quits or restarts to update, instead of staying there.
+- **Pictures marked confidential are no longer saved to disk** unless Settings → Types says
+  to save confidential copies like anything else.
 - **More secrets are recognised when you copy them.** Long hexadecimal keys, more kinds of
   access tokens (GitHub, Stripe test keys, npm, Hugging Face, Slack app tokens, AWS temporary
   keys and others), passwords inside links such as `postgres://user:password@host`,

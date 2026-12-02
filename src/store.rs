@@ -814,6 +814,11 @@ pub struct Store {
     image_ops: std::collections::BTreeMap<u64, (u64, crate::save::ImageOp)>,
     /// The last change number given to `image_ops`.
     image_change: u64,
+    /// What the next save must remove from history.db's files beyond the rows themselves
+    /// (after "Clear history", "Save to Secrets", "Make temporary", quitting), and the number
+    /// of the last such request: it is dropped only once a save did it for that request.
+    scrub: crate::db::Scrub,
+    scrub_change: u64,
     /// The last save number given out by [`Store::begin_save`], and the newest one whose
     /// result [`Store::finish_save`] took.
     pub(crate) save_seq: u64,
@@ -863,6 +868,8 @@ impl Store {
             newer_history: None,
             image_ops: std::collections::BTreeMap::new(),
             image_change: 0,
+            scrub: crate::db::Scrub::None,
+            scrub_change: 0,
             save_seq: 0,
             finished_seq: 0,
             saver: None,
@@ -909,7 +916,10 @@ impl Store {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => s.note_unreadable("secrets.json", &e),
             }
-            let _ = std::fs::create_dir_all(dir.join("images"));
+            // Only its owner may open the data folder and its files (Unix: 0700 / 0600).
+            let _ = crate::private::dir(dir);
+            crate::private::tighten_data_dir(dir);
+            let _ = crate::private::dir(&dir.join("images"));
             match read_or_set_aside(dir, "settings.json", Settings::from_file) {
                 Ok(Some(v)) => s.settings = v,
                 Ok(None) => {}
@@ -1241,7 +1251,22 @@ impl Store {
                 .map(|(id, (change, op))| (*id, *change, op.clone()))
                 .collect(),
             key: self.fp_key.filter(|_| self.unsaved_key),
+            scrub: (self.scrub_change, self.scrub),
         })
+    }
+
+    /// Have the next save remove at least `how` of what was deleted from history.db's files
+    /// (see [`crate::db::Scrub`]), with the store unlocked like the rest of the save.
+    pub(crate) fn request_scrub(&mut self, how: crate::db::Scrub) {
+        self.scrub = self.scrub.max(how);
+        self.scrub_change += 1;
+        self.dirty = true;
+    }
+
+    /// The scrub still waiting for a save (tests).
+    #[cfg(test)]
+    pub(crate) fn pending_scrub(&self) -> crate::db::Scrub {
+        self.scrub
     }
 
     /// Step 3 of a save: take what [`crate::save::SaveJob::run`] did. A superseded job wrote
@@ -1254,6 +1279,12 @@ impl Store {
         }
         let stale = out.seq < self.finished_seq;
         self.finished_seq = self.finished_seq.max(out.seq);
+        if out
+            .scrubbed
+            .is_some_and(|change| change == self.scrub_change)
+        {
+            self.scrub = crate::db::Scrub::None;
+        }
         for (id, change) in out.images_done {
             // Unless the picture was asked for again since (put back, or deleted).
             if self.image_ops.get(&id).is_some_and(|(c, _)| *c == change) {
@@ -1421,6 +1452,8 @@ impl Store {
             i += 1;
         }
         if changed {
+            // The plain copies may still be in history.db's log.
+            self.request_scrub(crate::db::Scrub::Checkpoint);
             self.touch();
         }
         changed
@@ -1847,6 +1880,8 @@ impl Store {
         } else {
             self.add_secret_ref(secret_id);
         }
+        // The plain text may still be in history.db's log.
+        self.request_scrub(crate::db::Scrub::Checkpoint);
         self.touch();
     }
 
@@ -2063,6 +2098,8 @@ impl Store {
 
     pub fn clear(&mut self, keep_pinned: bool) {
         self.clears += 1;
+        // What was cleared mustn't stay readable in history.db's free pages or its log.
+        self.request_scrub(crate::db::Scrub::Vacuum);
         let ids: Vec<u64> = self
             .clips
             .iter()
@@ -2072,6 +2109,24 @@ impl Store {
         for id in ids {
             self.remove(id);
         }
+    }
+
+    /// What must not stay on the clipboard once ClipCraft quits, as text hashes: the secrets
+    /// copied and waiting to be wiped, items that just expired, and (when "Also wipe them from
+    /// the clipboard" is on) temporary items, which would have expired meanwhile. The pending
+    /// lists are emptied.
+    pub fn quit_wipes(&mut self) -> Vec<u64> {
+        let mut hashes: Vec<u64> = std::mem::take(&mut self.expired_hashes);
+        hashes.extend(self.clipboard_wipes.drain(..).map(|(h, _)| h));
+        if self.settings.clear_clipboard_on_expire {
+            hashes.extend(
+                self.clips
+                    .iter()
+                    .filter(|c| c.sensitive.is_some() && c.expires_at.is_some())
+                    .map(|c| c.hash),
+            );
+        }
+        hashes
     }
 
     /// Remove sensitive items whose time is up, and old items if an age limit is set.
@@ -5254,5 +5309,156 @@ pub(crate) mod tests {
             (first.accent, first.glow, first.backdrop),
             (Accent::Blue, 0.0, Backdrop::Plain)
         );
+    }
+
+    /// Every byte of history.db and its log, to look for text that should be gone.
+    fn history_bytes(dir: &std::path::Path) -> Vec<u8> {
+        let mut all = Vec::new();
+        for f in ["history.db", "history.db-wal"] {
+            if let Ok(b) = std::fs::read(dir.join(f)) {
+                all.extend(b);
+            }
+        }
+        all
+    }
+
+    fn hits(hay: &[u8], needle: &str) -> usize {
+        hay.windows(needle.len())
+            .filter(|w| *w == needle.as_bytes())
+            .count()
+    }
+
+    /// Security review (M2): text deleted by "Clear history", or saved to Secrets, can't be read
+    /// back from history.db or its log, neither while ClipCraft runs nor after it closed.
+    #[test]
+    fn cleared_and_secret_text_is_gone_from_the_history_files() {
+        const MARK: &str = "scrub-marker-qzx";
+        const SECRET: &str = "plain-secret-zq7-hunter";
+        let dir = test_dir("scrub-history");
+        {
+            let mut s = Store::load_from(Some(dir.clone()));
+            s.vault = crate::secrets::Vault::memory(HashMap::new());
+            s.settings.max_history = 1000;
+            s.settings.detect_sensitive = false;
+            for i in 0..40 {
+                s.add_text(format!("{MARK} {i:02} some note text"));
+            }
+            s.add_text(SECRET.into());
+            s.save().unwrap();
+        }
+        // Closed and opened again: the rows are in the database file itself now.
+        assert!(hits(&history_bytes(&dir), MARK) >= 40);
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
+        let id = s
+            .clips
+            .iter()
+            .find(|c| c.text() == Some(SECRET))
+            .unwrap()
+            .id;
+
+        // Save to Secrets: the plain text goes from the files with the next save.
+        s.convert_to_secret_ref(id, 9_999);
+        assert_eq!(s.pending_scrub(), crate::db::Scrub::Checkpoint);
+        s.save().unwrap();
+        assert_eq!(
+            s.pending_scrub(),
+            crate::db::Scrub::None,
+            "done by the save"
+        );
+        assert_eq!(hits(&history_bytes(&dir), SECRET), 0, "the secret's text");
+
+        // Clear history: nothing of what was cleared is left in either file.
+        s.clear(false);
+        assert_eq!(s.pending_scrub(), crate::db::Scrub::Vacuum);
+        s.save().unwrap();
+        let open = history_bytes(&dir);
+        assert_eq!(hits(&open, MARK), 0, "cleared text, while open");
+        assert_eq!(hits(&open, SECRET), 0);
+        drop(s);
+        let closed = history_bytes(&dir);
+        assert_eq!(hits(&closed, MARK), 0, "cleared text, after closing");
+        assert_eq!(hits(&closed, SECRET), 0);
+        // And what is there still loads.
+        let s = Store::load_from(Some(dir.clone()));
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text().is_none_or(|t| !t.contains(MARK)))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A newer scrub request outlives the result of a save taken before it.
+    #[test]
+    fn a_scrub_request_stays_until_a_save_did_it() {
+        let dir = test_dir("scrub-pending");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
+        s.add_text("one".into());
+        s.request_scrub(crate::db::Scrub::Checkpoint);
+        let job = s.begin_save().unwrap();
+        // Asked again (stronger) while that save is written: its result doesn't drop it.
+        s.clear(false);
+        let out = job.run();
+        assert!(out.scrubbed.is_some());
+        s.finish_save(out).unwrap();
+        assert_eq!(s.pending_scrub(), crate::db::Scrub::Vacuum);
+        s.save().unwrap();
+        assert_eq!(s.pending_scrub(), crate::db::Scrub::None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Security review (L2): the data folder lets only its owner in, and every file ClipCraft
+    /// writes there (the history and its log, pictures, the JSON files) is owner-only.
+    #[cfg(unix)]
+    #[test]
+    fn data_files_are_owner_only() {
+        use crate::private::tests::mode;
+        let dir = test_dir("owner-only");
+        let mut s = Store::load_from(Some(dir.clone()));
+        s.vault = crate::secrets::Vault::memory(HashMap::new());
+        s.add_text("note".into());
+        s.add_image(2, 1, vec![9; 8], 77);
+        s.save().unwrap();
+        let img = s.clips.iter().find(|c| c.is_image()).unwrap().id;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&dir.join("images")), 0o700);
+        for f in [
+            "history.db".to_string(),
+            "history.db-wal".to_string(),
+            "history.db-shm".to_string(),
+            "settings.json".to_string(),
+            "snippets.json".to_string(),
+            "secrets.json".to_string(),
+            format!("images/{img}.png"),
+        ] {
+            assert_eq!(mode(&dir.join(&f)), 0o600, "{f}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Security review (L3): what quitting must wipe from the clipboard: secrets waiting to be
+    /// wiped, items that just expired and, with "Also wipe them from the clipboard", temporary
+    /// items.
+    #[test]
+    fn quitting_wipes_pending_clipboard_values() {
+        let mut s = Store::empty(None);
+        s.settings.clear_clipboard_on_expire = true;
+        s.clipboard_wipes
+            .push((hash_text("secret value"), now_secs() + 60));
+        s.expired_hashes.push(hash_text("just expired"));
+        s.add_text_marked("from a password manager".into(), true);
+        s.add_text("ordinary".into());
+        let wipes = s.quit_wipes();
+        for t in ["secret value", "just expired", "from a password manager"] {
+            assert!(wipes.contains(&hash_text(t)), "{t}");
+        }
+        assert!(!wipes.contains(&hash_text("ordinary")));
+        assert!(s.clipboard_wipes.is_empty() && s.expired_hashes.is_empty());
+
+        // Off: temporary items stay on the clipboard, as they would when they expire.
+        s.settings.clear_clipboard_on_expire = false;
+        assert!(s.quit_wipes().is_empty());
     }
 }

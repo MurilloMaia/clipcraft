@@ -551,7 +551,23 @@ fn glyph(style: TrayIconStyle, n: usize) -> Vec<bool> {
             fill(8.0, 6.0, 11.0, 42.0);
             fill(33.0, 6.0, 36.0, 42.0);
             fill(15.0, 2.0, 29.0, 10.0);
-            for l in [17.0, 24.0, 31.0] {
+            // Match the app mark's selected history row in the monochrome menu-bar version.
+            for (x, y) in [
+                (15.0, 17.0),
+                (16.0, 18.0),
+                (17.0, 19.0),
+                (18.0, 20.0),
+                (19.0, 19.0),
+                (20.0, 18.0),
+                (21.0, 17.0),
+                (22.0, 16.0),
+                (23.0, 15.0),
+                (24.0, 14.0),
+            ] {
+                fill(x, y, x + 2.0, y + 2.0);
+            }
+            fill(26.0, 16.0, 31.0, 19.0);
+            for l in [24.0, 31.0] {
                 fill(15.0, l, 29.0, l + 3.0);
             }
         }

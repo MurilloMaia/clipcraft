@@ -104,6 +104,8 @@ pub struct SaveJob {
     pub(crate) images: Vec<(u64, u64, ImageOp)>,
     /// A fingerprint key still to write (`KeyOrigin::Unsaved`).
     pub(crate) key: Option<crate::secrets::FpKey>,
+    /// (request number, what) to remove from history.db's files after writing the rows.
+    pub(crate) scrub: (u64, crate::db::Scrub),
 }
 
 /// What a [`SaveJob`] did, for [`Store::finish_save`].
@@ -117,6 +119,9 @@ pub struct SaveOutcome {
     /// The key and whether it was written (false: the file holds a key by then, or can't be
     /// read, and was left alone).
     pub(crate) key: Option<(crate::secrets::FpKey, bool)>,
+    /// The scrub request number this save carried out (None: none was asked, or it couldn't
+    /// be done yet and the next save tries again).
+    pub(crate) scrubbed: Option<u64>,
 }
 
 impl SaveJob {
@@ -132,6 +137,7 @@ impl SaveJob {
             files,
             images,
             key,
+            scrub,
         } = self;
         let mut out = SaveOutcome {
             seq,
@@ -139,6 +145,7 @@ impl SaveJob {
             failed: Vec::new(),
             images_done: Vec::new(),
             key: None,
+            scrubbed: None,
         };
         let mut disk = disk.lock_or_recover();
         if seq <= disk.last_seq {
@@ -150,8 +157,8 @@ impl SaveJob {
         if let Some(hook) = &mut disk.hook {
             hook();
         }
-        // If the folder can't be made, the writes below say why.
-        let _ = std::fs::create_dir_all(&dir);
+        // If the folder can't be made, the writes below say why. Only its owner may open it.
+        let _ = crate::private::dir(&dir);
         // Pictures first, so a row in history.db never names a picture that isn't written yet.
         let listed: std::collections::HashSet<u64> = images.iter().map(|(id, _, _)| *id).collect();
         disk.images_done.retain(|id, _| listed.contains(id));
@@ -187,10 +194,26 @@ impl SaveJob {
         // Sensitive items were left out of `clips`. Without a database (history.db unreadable,
         // or couldn't be made) the history stays in memory: no history.json is written in its
         // place, as that would be taken into an empty database later as if it were old history.
-        if let Some(db) = &mut disk.db
-            && let Err(e) = db.sync(&clips, next_id)
-        {
-            out.failed.push(SaveFailure::History(e));
+        let synced = match &mut disk.db {
+            Some(db) => match db.sync(&clips, next_id) {
+                Ok(_) => true,
+                Err(e) => {
+                    out.failed.push(SaveFailure::History(e));
+                    false
+                }
+            },
+            None => true,
+        };
+        // Then what was deleted is removed from the files too (`Store::request_scrub`): here,
+        // on the save thread, since a VACUUM takes a moment. A failure is only logged; the
+        // request stays and the next save tries again.
+        let (change, how) = scrub;
+        if synced && how != crate::db::Scrub::None {
+            match disk.db.as_mut().map(|db| db.scrub(how)) {
+                None | Some(Ok(true)) => out.scrubbed = Some(change),
+                Some(Ok(false)) => eprintln!("history.db's log is in use; emptied by a later save"),
+                Some(Err(e)) => eprintln!("history.db couldn't be tidied ({e}); will try again"),
+            }
         }
         for f in files {
             let file = f.name();
@@ -226,11 +249,11 @@ fn content_hash(bytes: &[u8]) -> u64 {
 
 /// Write `bytes` to `path`: into `path.tmp` first, synced to the disk, then renamed over
 /// `path`, so a crash or a power cut leaves the old file or the new one, never a part or an
-/// empty one. On failure `path` is as it was.
+/// empty one. On failure `path` is as it was. Only its owner may read it (Unix: 0600).
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
+    let mut f = crate::private::create(&tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
@@ -238,13 +261,18 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn write_png(path: &Path, img: &Picture) -> Result<(), image::ImageError> {
+    use std::io::Write;
     let Some(buf) = image::RgbaImage::from_raw(img.0 as u32, img.1 as u32, img.2.clone()) else {
         return Ok(());
     };
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::private::dir(dir)?;
     }
-    buf.save(path)
+    // Owner-only from the start (Unix: 0600), like the other files in the data folder.
+    let mut f = std::io::BufWriter::new(crate::private::create(path)?);
+    buf.write_to(&mut f, image::ImageFormat::Png)?;
+    f.flush()?;
+    Ok(())
 }
 
 /// Save now on this thread, without holding the store lock while writing: the final save on
@@ -321,6 +349,7 @@ impl Saver {
                             failed: vec![SaveFailure::Panicked],
                             images_done: Vec::new(),
                             key: None,
+                            scrubbed: None,
                         });
                     // Nor a panic while recording the result: the thread must keep saving.
                     let recorded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

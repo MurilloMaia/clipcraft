@@ -86,6 +86,8 @@ the checks, say so in the pull request.
 [CI](.github/workflows/ci.yml) runs the same checks on macOS, Windows and Linux for every pull
 request (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
+A docs-only pull request (Markdown, `docs/`, `design/`, issue templates; the list is in
+[scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.
 
 If you change a parser of outside input (the snippets importer, `settings.json`, the update
 check or `SHA256SUMS.txt`), also run its fuzz target for a minute or two: see

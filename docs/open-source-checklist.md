@@ -71,6 +71,9 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [ ] **Labels:** the issue forms add `bug` and `enhancement`. Check both labels exist.
 - [ ] **Branch protection for `main`:** require a pull request, and the CI checks once
       Actions is back on. Block force-pushes.
+      On docs-only changes those checks still report, as quick successes: ci.yml's `changes`
+      job skips the build steps, not the jobs (scripts/ci-code-changed.sh), so never put a
+      `paths-ignore` on ci.yml, or a required check would wait forever.
       [.github/CODEOWNERS](../.github/CODEOWNERS) makes `@MurilloMaia` the default reviewer;
       "Require review from Code Owners" is optional for a single maintainer.
 - [ ] **Code security:** turn on secret scanning with push protection, Dependabot alerts and
@@ -87,6 +90,11 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [x] Immutable releases on: a published release's assets and tag cannot be changed.
 - [x] Ruleset `release tags` protects `v*` tags.
 - [x] Signed commits required on `main` (squash merges are signed by GitHub).
+- [x] Required checks on `main`: rustfmt, cargo-deny, MSRV, and Build and test on Windows and
+      Ubuntu. The macOS build and test job still runs on every pull request and on `main`, but
+      doesn't block a merge: macOS is the maintainer's own platform, every change is built and
+      tested on a Mac before its pull request is opened, and hosted macOS runners can queue for
+      a long time.
 - [x] Roadmap project board #3 made public.
 
 ## 4. Community files
