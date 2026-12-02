@@ -195,9 +195,39 @@ mod tests {
         }
     }
 
-    /// Each target has its file in `fuzz/fuzz_targets/` and its `[[bin]]` in `fuzz/Cargo.toml`,
-    /// and every dependency of ClipCraft is a dependency of the fuzz crate too (it builds the
-    /// app's own source, so a dependency added here and not there breaks the fuzz build).
+    #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+    struct Dependency {
+        name: String,
+        rename: Option<String>,
+        target: Option<String>,
+        kind: Option<String>,
+        req: String,
+        uses_default_features: bool,
+        features: std::collections::BTreeSet<String>,
+    }
+
+    fn dependencies(directory: &std::path::Path) -> Vec<Dependency> {
+        let output = std::process::Command::new(env!("CARGO"))
+            .current_dir(directory)
+            .args([
+                "metadata",
+                "--offline",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
+            .output()
+            .expect("run cargo metadata");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let mut metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        serde_json::from_value(metadata["packages"][0]["dependencies"].take()).unwrap()
+    }
+
+    /// The fuzz crate builds the app's source with the same dependency versions and features.
     #[test]
     fn the_fuzz_crate_matches_the_app() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -206,30 +236,24 @@ mod tests {
             assert!(dir.join(format!("fuzz/fuzz_targets/{name}.rs")).is_file());
             assert!(fuzz.contains(&format!("name = \"{name}\"")), "{name}");
         }
-        let app = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
-        let deps = |manifest: &str| -> Vec<(String, String)> {
-            let mut out = Vec::new();
-            let mut section = String::new();
-            for line in manifest.lines().map(str::trim) {
-                if line.starts_with('[') {
-                    section = line.to_string();
-                } else if section.ends_with("dependencies]")
-                    && section != "[dev-dependencies]"
-                    && let Some((name, _)) = line.split_once(" = ")
-                    && !name.starts_with('#')
-                {
-                    out.push((section.clone(), name.trim().to_string()));
-                }
-            }
-            out
-        };
-        let fuzz_deps = deps(&fuzz);
-        for dep in deps(&app) {
-            assert!(
-                fuzz_deps.contains(&dep),
-                "{} {} is missing from fuzz/Cargo.toml",
-                dep.0,
-                dep.1
+        let fuzz_deps = dependencies(&dir.join("fuzz"));
+        for dep in dependencies(dir)
+            .into_iter()
+            .filter(|d| d.kind.as_deref() != Some("dev"))
+        {
+            let matching = fuzz_deps
+                .iter()
+                .find(|d| {
+                    d.name == dep.name
+                        && d.rename == dep.rename
+                        && d.target == dep.target
+                        && d.kind == dep.kind
+                })
+                .unwrap_or_else(|| panic!("missing dependency in fuzz/Cargo.toml: {dep:?}"));
+            assert_eq!(
+                &dep, matching,
+                "{} differs between Cargo.toml and fuzz/Cargo.toml",
+                dep.name
             );
         }
     }
