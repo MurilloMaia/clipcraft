@@ -87,6 +87,14 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "site/video: HyperFrames, which renders the website's film (several releases a day upstream). One monthly PR, only for versions at least a week old. The film in site/media/ is not re-rendered by an update; run site/video/render.sh if the new version should be used for it.",
+      "matchFileNames": ["site/video/**"],
+      "groupName": "Website film tooling",
+      "groupSlug": "site-film",
+      "minimumReleaseAge": "7 days",
+      "schedule": ["* 0-5 1 * *"]
+    },
+    {
       "description": "tests/keyring-compat (#85) holds keyring at exactly 3.6.3 (what ClipCraft 0.3 used) on purpose, and its keyring 4 side is set from ClipCraft's own Cargo.lock by sync-lock.sh in the workflow. Never update it.",
       "matchFileNames": ["tests/keyring-compat/**"],
       "enabled": false

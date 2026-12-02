@@ -1,0 +1,1257 @@
+/* ClipCraft website. Hand-written, no framework.
+
+   Dark first: the dark palette is the default, and the light one applies when the system asks
+   for light or the visitor picks it (theme.js sets data-theme on <html>). Colours are tokens;
+   every text pair meets WCAG AA in both palettes. The coral comes from the app icon (#e85f4d),
+   lightened for text on dark and darkened for text and buttons on light.
+
+   Motion is opt-in: theme.js adds the class "motion" to <html> only when scripts run and the
+   visitor has not asked for reduced motion. Without that class the page is a plain, static
+   document: nothing is hidden, nothing sticks, nothing moves. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-semibold.otf") format("opentype");
+  font-weight: 600 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0d0e11;
+  --bg-alt: #121419;
+  --surface: #171a20;
+  --text: #eceef2;
+  --muted: #a7adb8;
+  --border: #2a2e37;
+  --border-strong: #6f7682;
+  --accent: #f08371;
+  --accent-hover: #f59a8b;
+  --accent-text: #17191c;
+  --link: #f59585;
+  --tile: #e85f4d;
+  --callout-bg: #251a18;
+  --callout-border: #f08371;
+  --code-bg: #171a20;
+  --focus: #8ab4ff;
+  --header-bg: rgb(13 14 17 / 78%);
+  --glow-a: rgb(232 95 77 / 28%);
+  --glow-b: rgb(88 132 255 / 18%);
+  --numeral: rgb(240 131 113 / 16%);
+  --shadow: 0 2px 4px rgb(0 0 0 / 45%), 0 30px 80px rgb(0 0 0 / 55%);
+  --radius: 16px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* The light palette, written once and applied in two cases (the system prefers light and the
+   visitor has not chosen dark, or the visitor chose light), hence the repeated block. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #fbf8f3;
+    --bg-alt: #f3eee5;
+    --surface: #ffffff;
+    --text: #1b1d21;
+    --muted: #545a64;
+    --border: #e3dccf;
+    --border-strong: #8a8375;
+    --accent: #b03e2e;
+    --accent-hover: #963324;
+    --accent-text: #ffffff;
+    --link: #a93a2b;
+    --callout-bg: #fdeee9;
+    --callout-border: #e85f4d;
+    --code-bg: #f1ece3;
+    --focus: #1d4ed8;
+    --header-bg: rgb(251 248 243 / 82%);
+    --glow-a: rgb(232 95 77 / 22%);
+    --glow-b: rgb(88 132 255 / 12%);
+    --numeral: rgb(176 62 46 / 14%);
+    --shadow: 0 1px 2px rgb(23 25 28 / 8%), 0 24px 60px rgb(23 25 28 / 16%);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fbf8f3;
+  --bg-alt: #f3eee5;
+  --surface: #ffffff;
+  --text: #1b1d21;
+  --muted: #545a64;
+  --border: #e3dccf;
+  --border-strong: #8a8375;
+  --accent: #b03e2e;
+  --accent-hover: #963324;
+  --accent-text: #ffffff;
+  --link: #a93a2b;
+  --callout-bg: #fdeee9;
+  --callout-border: #e85f4d;
+  --code-bg: #f1ece3;
+  --focus: #1d4ed8;
+  --header-bg: rgb(251 248 243 / 82%);
+  --glow-a: rgb(232 95 77 / 22%);
+  --glow-b: rgb(88 132 255 / 12%);
+  --numeral: rgb(176 62 46 / 14%);
+  --shadow: 0 1px 2px rgb(23 25 28 / 8%), 0 24px 60px rgb(23 25 28 / 16%);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 5rem;
+}
+html.motion {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: clamp(2rem, 1.2rem + 3.4vw, 3.75rem);
+  font-weight: 700;
+}
+h3 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+p {
+  margin: 0 0 1em;
+}
+em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+code {
+  background: var(--code-bg);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+  overflow-wrap: anywhere;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  text-align: center;
+  line-height: 1.4;
+}
+kbd + kbd {
+  margin-left: 0.15em;
+}
+pre {
+  position: relative;
+  margin: 0 0 1.25em;
+  padding: 1rem 1.1rem;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: 1em;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+.wide {
+  max-width: 1360px;
+}
+.narrow {
+  max-width: 860px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 30;
+  padding: 0.6rem 1rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* Reading progress: a thin coral line, drawn by the scroll position itself where the browser
+   can do that in CSS. Hidden everywhere else. */
+.progress {
+  display: none;
+}
+
+/* Header */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--header-bg);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid var(--border);
+}
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 3.75rem;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.site-header nav {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.nav-list {
+  display: flex;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav-list a {
+  display: block;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.nav-list a:hover {
+  background: var(--surface);
+}
+.theme-toggle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.theme-toggle:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+.theme-toggle svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Hero */
+.hero {
+  position: relative;
+  padding: clamp(3rem, 9vh, 6.5rem) 0 clamp(3rem, 8vw, 6rem);
+  text-align: center;
+  overflow: clip;
+  isolation: isolate;
+}
+.hero-lights {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 10%, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 10%, transparent 75%);
+}
+.hero-lights i {
+  position: absolute;
+  width: min(70rem, 120vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.hero-lights i:first-child {
+  left: -22%;
+  top: -34rem;
+  background: radial-gradient(closest-side, var(--glow-a), transparent);
+}
+.hero-lights i:last-child {
+  right: -26%;
+  top: -6rem;
+  background: radial-gradient(closest-side, var(--glow-b), transparent);
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 1.6rem;
+  padding: 0.35rem 1rem 0.35rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-align: left;
+  line-height: 1.3;
+}
+.eyebrow img {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+.hero h1 {
+  margin: 0 auto 0.35em;
+  max-width: 12ch;
+  font-size: clamp(3.1rem, 1rem + 10.5vw, 9rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+}
+.lede {
+  margin: 0 auto 2rem;
+  max-width: 44rem;
+  color: var(--muted);
+  font-size: clamp(1.1rem, 1rem + 0.6vw, 1.4rem);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.8rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3.1rem;
+  padding: 0.7rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 1.05rem;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.button-primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 10px 30px var(--glow-a);
+}
+.button-primary:hover {
+  background: var(--accent-hover);
+}
+.button-secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.button-secondary:hover {
+  border-color: var(--text);
+}
+html.motion .button:hover {
+  transform: translateY(-2px);
+}
+.cta-note {
+  margin: 1.2rem auto 0;
+  max-width: 40rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* The film */
+.film {
+  margin: clamp(2.5rem, 6vw, 5rem) 0 0;
+}
+.film-frame {
+  position: relative;
+  border-radius: clamp(12px, 1.6vw, 26px);
+  background: #0d0e11;
+  border: 1px solid var(--border);
+  box-shadow:
+    var(--shadow),
+    0 0 120px var(--glow-a);
+  overflow: hidden;
+  transform-origin: 50% 0;
+}
+.film video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0d0e11;
+}
+.film figcaption {
+  margin: 1.1rem auto 0;
+  max-width: 52rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.film figcaption p {
+  margin: 0 0 0.4rem;
+}
+.film details {
+  text-align: left;
+}
+.film summary {
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.3rem 0.6rem;
+  border-radius: 8px;
+  color: var(--link);
+  cursor: pointer;
+  text-align: center;
+}
+.film details ol {
+  margin: 0.9rem 0 0;
+  padding: 1.1rem 1.3rem 1.1rem 2.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.film details li + li {
+  margin-top: 0.6rem;
+}
+.film details strong {
+  color: var(--text);
+}
+
+/* Sections */
+.section,
+.story,
+.privacy {
+  padding: clamp(4rem, 10vw, 8rem) 0;
+}
+.section-alt {
+  background: var(--bg-alt);
+  border-block: 1px solid var(--border);
+}
+.section-head {
+  max-width: 54rem;
+  margin-bottom: clamp(2rem, 5vw, 3.5rem);
+}
+.kicker,
+.step-no {
+  margin: 0 0 1rem;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.step-no span {
+  display: inline-block;
+  margin-right: 0.6rem;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  letter-spacing: 0.06em;
+}
+.section-lede {
+  max-width: 46rem;
+  color: var(--muted);
+  font-size: clamp(1.1rem, 1rem + 0.5vw, 1.35rem);
+  line-height: 1.5;
+}
+.more {
+  color: var(--muted);
+  font-size: 0.98rem;
+}
+
+/* The tour: one step per screen. On a wide screen with motion on, the words and the picture
+   of a step stay in place while you scroll through it, then give way to the next step. The
+   page still scrolls at its own speed: nothing takes the wheel away from you. */
+.story {
+  position: relative;
+  padding-bottom: 0;
+}
+.step {
+  display: grid;
+  gap: 1.75rem;
+  padding-block: clamp(2.5rem, 7vw, 4rem);
+}
+.step h3 {
+  font-size: clamp(2rem, 1.1rem + 3.6vw, 4rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+.step-text p {
+  color: var(--muted);
+  font-size: clamp(1.08rem, 1rem + 0.4vw, 1.25rem);
+  line-height: 1.55;
+}
+.step-text .step-no {
+  color: var(--accent);
+  font-size: 0.95rem;
+}
+.facts {
+  margin: 1.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+.facts li {
+  position: relative;
+  padding: 0.75rem 0 0.75rem 1.6rem;
+  border-top: 1px solid var(--border);
+}
+.facts li::before {
+  content: "";
+  position: absolute;
+  left: 0.15rem;
+  top: 1.35rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.step-visual {
+  margin: 0;
+  min-width: 0;
+}
+.frame {
+  border-radius: clamp(10px, 1.2vw, 18px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.frame img {
+  display: block;
+  width: 100%;
+}
+.step-visual figcaption {
+  margin-top: 0.9rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-align: center;
+}
+/* A close-up: the same real screenshot, enlarged inside a clipped frame. */
+.crop {
+  position: relative;
+}
+.crop img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+.crop-paste {
+  aspect-ratio: 880 / 640;
+}
+.crop-paste img {
+  width: 250%;
+  right: 0;
+  top: 0;
+}
+.crop-secret {
+  aspect-ratio: 680 / 830;
+  max-width: 34rem;
+  margin-inline: auto;
+}
+.crop-secret img {
+  width: 211.8%;
+  right: 0;
+  top: 0;
+}
+/* Light and dark versions of one screenshot: only the one for the current palette is shown,
+   and because both are lazy, only that one is downloaded. */
+.only-light {
+  display: none !important;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .only-light {
+    display: block !important;
+  }
+  :root:not([data-theme="dark"]) .only-dark {
+    display: none !important;
+  }
+}
+:root[data-theme="light"] .only-light {
+  display: block !important;
+}
+:root[data-theme="light"] .only-dark {
+  display: none !important;
+}
+
+.chapters {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .step.wrap {
+    max-width: 1360px;
+  }
+  .step {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: clamp(2.5rem, 5vw, 5rem);
+    align-items: start;
+    padding-block: 5rem;
+  }
+  .step-flip .step-text {
+    order: 2;
+  }
+  html.motion .step {
+    min-height: 120vh;
+    padding-block: 0;
+    margin-bottom: 14vh;
+  }
+  /* Roughly centred in the window: half the window, minus about half their own height. */
+  html.motion .step > .step-text {
+    position: sticky;
+    top: max(5.5rem, 50vh - 16rem);
+  }
+  html.motion .step > .step-visual {
+    position: sticky;
+    top: max(5.5rem, 50vh - 15rem);
+  }
+}
+
+/* Chapter dots at the right edge, on wide screens, while the tour is on screen. */
+@media (min-width: 1380px) {
+  html.js .chapters {
+    display: block;
+    position: fixed;
+    right: 1.1rem;
+    top: 50%;
+    z-index: 10;
+    transform: translateY(-50%);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.3s,
+      visibility 0.3s;
+  }
+  html.js .chapters.is-on {
+    opacity: 1;
+    visibility: visible;
+  }
+  .chapters ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chapters a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: 1.9rem;
+    padding-right: 1.5rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .chapters a::after {
+    content: "";
+    position: absolute;
+    right: 0.2rem;
+    top: 50%;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: -0.25rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--border-strong);
+    transition:
+      background-color 0.2s,
+      transform 0.2s;
+  }
+  .chapters span {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .chapters a:hover span,
+  .chapters a:focus-visible span,
+  .chapters a[aria-current] span {
+    opacity: 1;
+  }
+  .chapters a[aria-current] {
+    color: var(--text);
+  }
+  .chapters a[aria-current]::after {
+    background: var(--accent);
+    border-color: var(--accent);
+    transform: scale(1.4);
+  }
+}
+
+/* Privacy */
+.privacy {
+  position: relative;
+  background: var(--bg-alt);
+  border-block: 1px solid var(--border);
+  overflow: clip;
+}
+.manifesto {
+  margin: 0 0 clamp(2.5rem, 6vw, 5rem);
+  font-size: clamp(2.6rem, 0.6rem + 9.4vw, 8.5rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+}
+.manifesto span {
+  display: block;
+}
+.manifesto span:last-child {
+  color: var(--accent);
+}
+.privacy h2 {
+  font-size: clamp(1.7rem, 1.2rem + 2vw, 2.75rem);
+}
+.privacy-grid {
+  display: grid;
+  gap: 2rem;
+}
+@media (min-width: 960px) {
+  .privacy-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: clamp(2.5rem, 5vw, 5rem);
+  }
+}
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checklist li {
+  position: relative;
+  padding: 1.15rem 0 1.15rem 2.6rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.checklist li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.checklist strong {
+  color: var(--text);
+}
+.checklist li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1.2rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.checklist li::after {
+  content: "";
+  position: absolute;
+  left: 0.5rem;
+  top: 1.55rem;
+  width: 0.45rem;
+  height: 0.75rem;
+  border: solid var(--accent-text);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+/* Features */
+.wide-shot {
+  max-width: 62rem;
+  margin: 0 auto clamp(2.5rem, 6vw, 4rem);
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feature {
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.feature svg {
+  width: 2rem;
+  height: 2rem;
+  margin-bottom: 0.9rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.feature p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Install */
+.callout {
+  margin: 0 0 1.75rem;
+  padding: 1rem 1.2rem;
+  background: var(--callout-bg);
+  border-left: 4px solid var(--callout-border);
+  border-radius: 10px;
+}
+.callout p {
+  margin: 0;
+}
+.install-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.install-card {
+  min-width: 0;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.install-card h3 {
+  font-size: 1.5rem;
+}
+.install-card.is-current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.install-card .badge {
+  display: inline-block;
+  margin-left: 0.6rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+.install-card ol {
+  margin: 0;
+  padding-left: 1.3rem;
+}
+.install-card li {
+  margin-bottom: 0.6rem;
+}
+.req,
+.small {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.copy-button {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 0.85rem var(--font);
+  cursor: pointer;
+}
+.copy-button:hover {
+  border-color: var(--text);
+}
+.copy-wrap {
+  position: relative;
+}
+.copy-wrap pre {
+  padding-top: 3rem;
+}
+
+/* Links */
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links a {
+  display: block;
+  height: 100%;
+  padding: 1.1rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+.links a:hover {
+  border-color: var(--accent);
+}
+.links strong {
+  display: block;
+}
+.links span {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* Closing call */
+.finale {
+  position: relative;
+  padding: clamp(5rem, 14vw, 10rem) 0;
+  text-align: center;
+  background: radial-gradient(ellipse 60% 70% at 50% 100%, var(--glow-a), transparent 70%);
+}
+.finale img {
+  filter: drop-shadow(0 18px 36px var(--glow-a));
+}
+.finale h2 {
+  margin: 1rem auto 0.6em;
+  font-size: clamp(2.6rem, 1rem + 7.5vw, 6.5rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.site-footer {
+  padding: 2rem 0 2.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.footer-inner p {
+  margin: 0 0 0.4rem;
+}
+
+/* 404 */
+.not-found {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+.not-found h1 {
+  font-size: clamp(2.2rem, 1.5rem + 3vw, 3.5rem);
+  margin: 1rem 0 0;
+}
+.not-found p {
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  /* One row: the icon alone stands for the name (the link keeps its label). */
+  .brand span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .site-header nav {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .nav-list a {
+    padding: 0.55rem 0.45rem;
+    font-size: 0.9rem;
+  }
+  /* The tour starts right under the first screen; its link is the one a phone can spare. */
+  .nav-list li:first-child {
+    display: none;
+  }
+  .eyebrow span {
+    font-size: 0.85rem;
+  }
+  .button {
+    width: 100%;
+  }
+  .film-frame {
+    margin-inline: -0.5rem;
+  }
+  .copy-button {
+    padding: 0.5rem 0.9rem;
+  }
+}
+
+/* Motion. Everything below needs html.motion, which theme.js sets only when scripts run and
+   the visitor has not asked for reduced motion. */
+
+/* Things that come into view rise into place. main.js adds .in when they are on screen. */
+html.motion .reveal {
+  opacity: 0;
+  transform: translateY(2.2rem);
+  transition:
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html.motion .step-visual.reveal {
+  transform: translateY(3rem) scale(0.95);
+}
+html.motion .reveal.in {
+  opacity: 1;
+  transform: none;
+}
+html.motion .checklist .reveal:nth-child(2),
+html.motion .features .reveal:nth-child(2),
+html.motion .install-grid .reveal:nth-child(2) {
+  transition-delay: 0.08s;
+}
+html.motion .checklist .reveal:nth-child(3),
+html.motion .features .reveal:nth-child(3),
+html.motion .install-grid .reveal:nth-child(3) {
+  transition-delay: 0.16s;
+}
+html.motion .checklist .reveal:nth-child(4) {
+  transition-delay: 0.24s;
+}
+html.motion .checklist .reveal:nth-child(5) {
+  transition-delay: 0.32s;
+}
+
+/* The first screen arrives in order: label, headline, text, buttons, film. */
+html.motion .hero-inner > *,
+html.motion .film {
+  animation: arrive 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+html.motion .hero-inner > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+html.motion .hero-inner > :nth-child(3) {
+  animation-delay: 0.18s;
+}
+html.motion .hero-inner > :nth-child(4) {
+  animation-delay: 0.26s;
+}
+html.motion .hero-inner > :nth-child(5) {
+  animation-delay: 0.32s;
+}
+html.motion .film {
+  animation-delay: 0.4s;
+}
+html.motion .hero-lights i {
+  animation: drift 18s ease-in-out infinite alternate;
+}
+html.motion .hero-lights i:last-child {
+  animation-duration: 23s;
+  animation-direction: alternate-reverse;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(1.8rem);
+  }
+}
+@keyframes drift {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, 4%, 0) scale(1.12);
+  }
+}
+
+/* Tied to the scroll position itself, where the browser supports it (no script involved):
+   the progress line, the film growing to full size as it comes up the screen, and the three
+   lines of the privacy statement sliding in from the side. */
+@supports (animation-timeline: view()) {
+  html.motion .progress {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 25;
+    height: 3px;
+    background: var(--accent);
+    transform-origin: 0 50%;
+    animation: fill linear both;
+    animation-timeline: scroll(root block);
+  }
+  html.motion .film-frame {
+    animation: grow linear both;
+    animation-timeline: view();
+    animation-range: entry 10% cover 42%;
+  }
+  html.motion .manifesto span {
+    animation: slide linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 38%;
+  }
+  html.motion .manifesto span:nth-child(2) {
+    animation-range: entry 20% cover 44%;
+  }
+  html.motion .manifesto span:nth-child(3) {
+    animation-range: entry 40% cover 50%;
+  }
+  html.motion .finale h2 {
+    animation: swell linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 45%;
+  }
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes grow {
+  from {
+    transform: perspective(1400px) rotateX(9deg) scale(0.86);
+  }
+}
+@keyframes slide {
+  from {
+    opacity: 0.15;
+    transform: translateX(-6vw);
+  }
+}
+@keyframes swell {
+  from {
+    opacity: 0.2;
+    transform: scale(0.82);
+  }
+}
+
+/* A second guard: if the system setting changes after the page loaded, stop at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  html.motion .reveal {
+    opacity: 1;
+    transform: none;
+  }
+  html.motion .step {
+    min-height: 0;
+    padding-block: 5rem;
+  }
+  html.motion .step {
+    margin-bottom: 0;
+  }
+  html.motion .step > .step-text,
+  html.motion .step > .step-visual {
+    position: static;
+  }
+}
+
+@media print {
+  .site-header,
+  .chapters,
+  .progress,
+  .film video {
+    display: none !important;
+  }
+}
