@@ -80,7 +80,7 @@ in `.github/workflows/ci.yml`).
 The icon is drawn as SVG in `assets/icons/`, and every bitmap is generated from it:
 
 - `clipcraft.svg` is the master: a 1024 px canvas on the macOS grid (824 px continuous-corner
-  body, 100 px margin, drop shadow). Its colours are Slate tokens.
+  coral tile, 100 px margin, soft shadow), with a hand-inked clipboard and blue selected row.
 - `clipcraft-16.svg`, `-20`, `-22`, `-24`, `-32`, `-40` and `-48` are hand-tuned versions for
   those sizes: drawn on their own pixel grid with fewer details, so nothing blurs.
 
@@ -98,12 +98,12 @@ writes:
 | `png/<n>.png` | 16, 22, 24, 32, 48, 64, 128, 256, 512 | Linux: cargo-packager installs each as `hicolor/<n>x<n>/apps/clipcraft.png`. The window icon and the Windows/Linux tray icon embed `256.png` (macOS) or `48.png`, and `32.png`. The icon on Settings → About draws `256.png` on macOS (the window icon again) and `48.png` or `256.png` elsewhere, whichever fits its pixel size best, so Windows and Linux also embed `256.png` |
 | `clipcraft.svg` (as is) | scalable | Linux: `hicolor/scalable/apps/clipcraft.svg`, through `files` in the deb and AppImage settings |
 | `clipcraft.ico` | 16, 20, 24, 32, 40, 48, 64, 256 | Windows: the NSIS installer. A tight crop of the master (no margin or shadow), BMP images below 256 px |
-| `clipcraft.icns` | 16 to 1024 (10 slots) | macOS: the .app (needs `iconutil`, so macOS only) |
+| `clipcraft.icns` | 16 to 1024 (7 pixel sizes) | macOS: the .app |
 
 `src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
 no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
 
-To check a build: `iconutil -c iconset ClipCraft.app/Contents/Resources/clipcraft.icns -o x.iconset`
+To check a build: `iconutil --convert iconset --output x.iconset ClipCraft.app/Contents/Resources/clipcraft.icns`
 and `sips -g pixelWidth -g hasAlpha x.iconset/*`.
 
 Not done yet:
