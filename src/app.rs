@@ -633,7 +633,9 @@ impl ShelfApp {
 
     /// Put `text` on the system clipboard. Never in practice mode (docs/specs/tours.md §4.3):
     /// `pick` doesn't get here then, and this says no, quietly, in case something else does.
-    pub(crate) fn set_clipboard_text(&mut self, text: &str) -> bool {
+    /// `conceal` (secrets and sensitive items) marks the copy so other clipboard managers, the
+    /// system's clipboard history and clipboard sync leave it alone.
+    pub(crate) fn set_clipboard_text(&mut self, text: &str, conceal: bool) -> bool {
         if self.practising() {
             return false;
         }
@@ -641,12 +643,24 @@ impl ShelfApp {
         let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
         };
-        if cb.set_text(text.to_string()).is_ok() {
-            self.store.lock_or_recover().last_seen = hash_text(text);
-            true
+        // Seen before it lands, so the watcher never takes our own copy for a new one.
+        let h = hash_text(text);
+        let before = std::mem::replace(&mut self.store.lock_or_recover().last_seen, h);
+        let ok = if conceal {
+            crate::platform::set_concealed_text(cb, text)
         } else {
-            false
+            cb.set_text(text.to_string()).is_ok()
+        };
+        let mut s = self.store.lock_or_recover();
+        if ok {
+            // Again after it lands: the watcher may have read the old clipboard in between and
+            // remembered that instead, and would then take our copy for a new one.
+            s.last_seen = h;
+        } else if s.last_seen == h {
+            // Nothing landed: put back what was seen, unless the watcher has moved on since.
+            s.last_seen = before;
         }
+        ok
     }
 
     /// Put a picture on the system clipboard, and remember it as seen so it isn't recorded as
@@ -675,13 +689,13 @@ impl ShelfApp {
     /// Put a history item back on the clipboard, and optionally paste it.
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         self.history.flash = Some((id, ctx.input(|i| i.time)));
-        let (data, img) = {
+        let (data, img, sensitive) = {
             let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
                 return;
             };
             let img = if c.is_image() { s.image(id) } else { None };
-            (c.data, img)
+            (c.data, img, c.sensitive.is_some())
         };
         if let ClipData::Secret { secret_id } = data {
             self.use_secret(ctx, secret_id, paste);
@@ -689,7 +703,7 @@ impl ShelfApp {
         }
         let ok = match &data {
             ClipData::Text(t) => {
-                let ok = self.set_clipboard_text(t);
+                let ok = self.set_clipboard_text(t, sensitive);
                 self.store.lock_or_recover().mark_used(id);
                 ok
             }
@@ -716,7 +730,7 @@ impl ShelfApp {
         let value = crate::store::use_secret_in(&self.store, id);
         match value {
             Ok(v) => {
-                if self.set_clipboard_text(&v) {
+                if self.set_clipboard_text(&v, true) {
                     let mut s = self.store.lock_or_recover();
                     if s.settings.clear_clipboard_on_expire {
                         let at = now_secs() + s.settings.sensitive_ttl_secs as u64;
@@ -813,7 +827,7 @@ impl ShelfApp {
             .as_mut()
             .and_then(|c| c.get_text().ok());
         let text = store::expand_placeholders(content, current.as_deref());
-        if self.set_clipboard_text(&text) {
+        if self.set_clipboard_text(&text, false) {
             self.after_use(ctx, paste);
         } else {
             self.toasts.clipboard_error(ctx);

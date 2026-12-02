@@ -18,6 +18,13 @@ build-provenance attestation for every file.
   same design (still a single colour that the system tints).
 
 ### Security
+- **Password managers' clipboard marks are honoured on Windows and Linux.** Passwords that
+  KeePass, KeePassXC, 1Password, Bitwarden and others mark as private are now treated as
+  confidential (or not recorded at all) on Windows and Linux too, not only on macOS, instead
+  of relying on ClipCraft's own guess.
+- **Secrets and sensitive items ClipCraft copies are marked as private.** Win+V history, the
+  cloud clipboard, Universal Clipboard, Klipper and other clipboard managers now leave them
+  alone.
 - **Deleted text no longer lingers in the history file.** After Clear history, Save to
   Secrets, Make temporary and on quit, ClipCraft now overwrites what was removed in
   `history.db` and empties its log, so the old text can't be read back from the file.

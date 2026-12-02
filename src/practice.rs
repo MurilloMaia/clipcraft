@@ -1316,7 +1316,7 @@ mod tests {
         let mut app = app_on(&ctx, real);
         app.enter_practice(&ctx, Some(&DELETE));
         practise_everything(&ctx, &mut app);
-        assert!(!app.set_clipboard_text("a direct call"));
+        assert!(!app.set_clipboard_text("a direct call", false));
         assert!(!app.set_clipboard_image(&(1, 1, vec![0; 4])));
         assert_eq!(app.clipboard.writes, 0);
         let picked = app
@@ -2104,7 +2104,7 @@ mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("app.rs", "pick", 0),
-        ("app.rs", "set_clipboard_text", 1),
+        ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
@@ -2165,6 +2165,12 @@ mod tests {
             "open_url",
             1,
             "the browser call itself; every caller is scanned",
+        ),
+        (
+            "platform.rs",
+            "set_concealed_text",
+            1,
+            "the marked clipboard write itself; every caller is scanned",
         ),
         (
             "platform.rs",
@@ -2331,6 +2337,7 @@ mod tests {
     const OUTSIDE: &[&str] = &[
         "set_clipboard_text(",
         "set_clipboard_image(",
+        "set_concealed_text(",
         ".set_image(",
         ".set_text(",
         "copy_text(",

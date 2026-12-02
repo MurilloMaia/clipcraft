@@ -36,6 +36,8 @@ mod icon_render;
 mod icons;
 mod importer;
 mod keys;
+#[cfg(target_os = "linux")]
+mod linux_clip;
 mod monitor;
 mod onboarding;
 mod platform;
