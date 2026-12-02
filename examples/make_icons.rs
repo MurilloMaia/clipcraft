@@ -8,9 +8,7 @@
 #[path = "../src/icon_render.rs"]
 mod icon_render;
 
-use icon_render::{
-    ICNS, ICO, ICONSET, LINUX_PNG, Platform, icns_bytes, ico_bytes, icon, png_bytes,
-};
+use icon_render::{ICNS, ICO, ICONSET, LINUX_PNG, Platform, icns_bytes, ico_bytes, icon, png_bytes};
 use std::path::Path;
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -46,8 +44,10 @@ fn main() {
         .collect();
     write(&out.join("clipcraft.ico"), &ico_bytes(&images));
 
-    let mac_images: Vec<(u32, Vec<u8>)> =
-        ICNS.iter().map(|&n| (n, icon(n, Platform::Mac))).collect();
+    let mac_images: Vec<(u32, Vec<u8>)> = ICNS
+        .iter()
+        .map(|&n| (n, icon(n, Platform::Mac)))
+        .collect();
     write(&out.join("clipcraft.icns"), &icns_bytes(&mac_images));
 
     let set = out.join("ClipCraft.iconset");
