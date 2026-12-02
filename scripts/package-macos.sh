@@ -55,8 +55,13 @@ RELEASE_REQUIREMENT='identifier "io.github.murillomaia.clipcraft" and certificat
 KEYCHAIN=""
 RELEASE_KEYCHAIN=""
 KC_DIR=""
+KC_PASS_FILE=""
+ORIGINAL_KEYCHAINS=() # the user's keychain search list before the project keychain joined it
 cleanup() {
   local kc
+  if [[ ${#ORIGINAL_KEYCHAINS[@]} -gt 0 ]]; then
+    security list-keychains -d user -s "${ORIGINAL_KEYCHAINS[@]}" >/dev/null 2>&1 || true
+  fi
   for kc in "$KEYCHAIN" "$RELEASE_KEYCHAIN"; do
     if [[ -n "$kc" ]]; then security delete-keychain "$kc" >/dev/null 2>&1 || true; fi
   done
@@ -89,6 +94,17 @@ if [[ -z "${APPLE_SIGNING_IDENTITY:-}" && -n "${MACOS_SIGNING_P12_BASE64:-}" ]];
     exit "$status"
   )
   security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$RELEASE_KEYCHAIN" >/dev/null
+  # codesign only finds an identity in a keychain that is on the search list, even with
+  # --keychain (the v0.8.2 release job failed with "no identity found" without this). Put the
+  # temporary keychain first; cleanup() restores the original list.
+  while IFS= read -r kc; do
+    kc="${kc#"${kc%%[![:space:]]*}"}"; kc="${kc%\"}"; kc="${kc#\"}"
+    [[ -n "$kc" ]] && ORIGINAL_KEYCHAINS+=("$kc")
+  done < <(security list-keychains -d user)
+  security list-keychains -d user -s "$RELEASE_KEYCHAIN" "${ORIGINAL_KEYCHAINS[@]}"
+  # Kept (owner-only) to unlock the keychain again right before signing: the build can be long.
+  KC_PASS_FILE="$KC_DIR/keychain-password"
+  (umask 077 && printf '%s' "$KC_PASS" > "$KC_PASS_FILE")
   unset KC_PASS
   # The identity must be exactly the pinned one (self-signed, so not "valid": no -v).
   found="$(security find-identity -p codesigning "$RELEASE_KEYCHAIN" |
@@ -201,6 +217,7 @@ if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
 elif [[ $PROJECT == 1 ]]; then
   log "Signing mode: project identity $RELEASE_CERT_SHA1 (hardened runtime, self-signed, not notarized)"
   /usr/bin/xattr -cr "$APP"
+  security unlock-keychain -p "$(cat "$KC_PASS_FILE")" "$RELEASE_KEYCHAIN"
   # By SHA-1 from the temporary keychain only, with the designated requirement written out so
   # it never depends on what codesign would derive.
   for target in "$APP/Contents/MacOS/$BIN" "$APP"; do
