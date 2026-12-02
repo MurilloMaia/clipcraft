@@ -2568,13 +2568,17 @@ fn day_month_year(t: jiff::civil::Date) -> String {
 
 pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
     let t = text.trim();
+    // A private key is one whatever the size (an 8192-bit RSA key, a kubeconfig).
+    if is_private_key_block(t) {
+        return Some(Sensitive::SecretKey);
+    }
     if t.is_empty() || t.len() > 4096 {
         return None;
     }
     if is_card_number(t) {
         return Some(Sensitive::Card);
     }
-    if is_secret_key(t) {
+    if is_secret_key(t) || has_embedded_secret(t) {
         return Some(Sensitive::SecretKey);
     }
     if is_password_like(t) {
@@ -2609,10 +2613,18 @@ fn is_card_number(t: &str) -> bool {
     sum % 10 == 0
 }
 
+/// `-----BEGIN … PRIVATE KEY-----` anywhere (PEM, OpenSSH, inside a kubeconfig or a chain).
+fn is_private_key_block(t: &str) -> bool {
+    t.match_indices("-----BEGIN").any(|(i, _)| {
+        t[i..]
+            .lines()
+            .next()
+            .is_some_and(|l| l.contains("PRIVATE KEY"))
+    })
+}
+
+/// One word that is a key or token on its own.
 fn is_secret_key(t: &str) -> bool {
-    if t.contains("-----BEGIN") && t.contains("PRIVATE KEY") {
-        return true;
-    }
     if t.contains(char::is_whitespace) || t.len() < 16 {
         return false;
     }
@@ -2630,7 +2642,7 @@ fn is_secret_key(t: &str) -> bool {
         "AIza",
         "AKIA",
     ];
-    if PREFIXES.iter().any(|p| t.starts_with(p)) {
+    if PREFIXES.iter().any(|p| t.starts_with(p)) || is_prefixed_token(t) || is_long_hex(t) {
         return true;
     }
     // JSON web token: three base64url parts.
@@ -2644,12 +2656,173 @@ fn is_secret_key(t: &str) -> bool {
         })
 }
 
+/// Shorter or more word-like prefixes: the rest must also look generated (long enough, only
+/// the token's own characters, a digit somewhere), so `hf_model_name` is not a key.
+fn is_prefixed_token(t: &str) -> bool {
+    // (prefix, shortest rest, letters and digits only)
+    const TOKENS: [(&str, usize, bool); 18] = [
+        ("ghu_", 30, true),
+        ("ghr_", 30, true),
+        ("sk_test_", 16, true),
+        ("rk_test_", 16, true),
+        ("whsec_", 24, true),
+        ("npm_", 30, true),
+        ("hf_", 30, true),
+        ("shpat_", 32, true),
+        ("shpss_", 32, true),
+        ("shpca_", 32, true),
+        ("shppa_", 32, true),
+        ("xoxa-", 20, false),
+        ("xoxe-", 20, false),
+        ("xoxs-", 20, false),
+        ("xapp-", 20, false),
+        ("pypi-", 50, false),
+        ("SG.", 40, false),
+        ("glrt-", 20, false),
+    ];
+    let generated = |rest: &str, min: usize, alnum: bool| {
+        rest.len() >= min
+            && rest.chars().any(|c| c.is_ascii_digit())
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || (!alnum && matches!(c, '-' | '_' | '.')))
+    };
+    if TOKENS.iter().any(|&(p, min, alnum)| {
+        t.strip_prefix(p)
+            .is_some_and(|rest| generated(rest, min, alnum))
+    }) {
+        return true;
+    }
+    // AWS temporary access key id: ASIA and 16 capitals or digits.
+    t.len() == 20
+        && t.starts_with("ASIA")
+        && t[4..].chars().any(|c| c.is_ascii_digit())
+        && t.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+/// 32 or more hex digits (an API key, a wallet's private key; `0x` in front or not). Exactly
+/// 40 is left alone on purpose: that is a git commit (or an Ethereum address), copied all the
+/// time and not secret.
+fn is_long_hex(t: &str) -> bool {
+    let h = t.strip_prefix("0x").unwrap_or(t);
+    h.len() >= 32
+        && h.len() != 40
+        && h.chars().all(|c| c.is_ascii_hexdigit())
+        && h.chars().any(|c| c.is_ascii_digit())
+        && h.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// A secret inside longer text: a password in a link (`postgres://user:pass@host`), an
+/// `Authorization:` or `Bearer` header, or a `.env` line such as `API_KEY=…`.
+fn has_embedded_secret(t: &str) -> bool {
+    t.split_whitespace().any(url_has_password)
+        || t.lines().any(|l| is_auth_header(l) || is_env_secret(l))
+}
+
+/// `scheme://user:password@host…` (the user may be empty, as in `redis://:pw@host`).
+fn url_has_password(word: &str) -> bool {
+    let Some((scheme, rest)) = word.split_once("://") else {
+        return false;
+    };
+    if !scheme.ends_with(|c: char| c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.rsplit_once('@').is_some_and(|(user_info, host)| {
+        !host.is_empty()
+            && user_info
+                .split_once(':')
+                .is_some_and(|(_, pw)| !pw.is_empty())
+    })
+}
+
+/// `Authorization: <scheme> <credential>`, or `Bearer <token>` on its own (curl -H, a header
+/// value copied from the browser's tools).
+fn is_auth_header(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if let Some(i) = lower.find("authorization:") {
+        let words: Vec<&str> = line[i + "authorization:".len()..]
+            .split_whitespace()
+            .collect();
+        // Not a placeholder: `Bearer $TOKEN`, `Bearer <token>`, `Bearer {token}`.
+        let real = |c: &str, min: usize| {
+            let c = c.trim_end_matches(['"', '\'', ',']);
+            c.len() >= min && !c.starts_with(['$', '<', '{', '%'])
+        };
+        return match words.as_slice() {
+            [credential] => real(credential, 16),
+            [_, credential, ..] => real(credential, 8),
+            [] => false,
+        };
+    }
+    lower.match_indices("bearer ").any(|(i, _)| {
+        let starts_word = lower[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        let token = line[i + "bearer ".len()..]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['"', '\'', ',']);
+        starts_word
+            && token.len() >= 16
+            && token.chars().any(|c| c.is_ascii_digit())
+            && token
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~+/=".contains(c))
+    })
+}
+
+/// `NAME=value` (or `export NAME=value`) where the name says it holds a secret.
+fn is_env_secret(line: &str) -> bool {
+    let line = line.trim();
+    let line = line.strip_prefix("export ").unwrap_or(line);
+    let Some((name, value)) = line.split_once('=') else {
+        return false;
+    };
+    let name = name.trim_end();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    {
+        return false;
+    }
+    const SECRET_NAMES: [&str; 9] = [
+        "SECRET",
+        "TOKEN",
+        "PASSWORD",
+        "PASSWD",
+        "API_KEY",
+        "APIKEY",
+        "PRIVATE_KEY",
+        "ACCESS_KEY",
+        "CREDENTIAL",
+    ];
+    if !SECRET_NAMES.iter().any(|n| name.contains(n)) {
+        return false;
+    }
+    // Not a placeholder (`${X}`, `<your key>`), a path, a link or a number (`TOKEN_TTL=3600`).
+    let value = value.trim().trim_matches(['"', '\'']);
+    value.chars().count() >= 8
+        && !value.starts_with(['$', '<', '/', '~', '.'])
+        && !value.contains("://")
+        && !value.chars().all(|c| c.is_ascii_digit())
+}
+
 fn is_password_like(t: &str) -> bool {
     let n = t.chars().count();
     if !(8..=64).contains(&n) || t.contains(char::is_whitespace) {
         return false;
     }
     if t.contains("://") || t.starts_with('/') || t.starts_with('~') || t.starts_with('.') {
+        return false;
+    }
+    // A UUID (8-4-4-4-12 hex) is an identifier, not a password.
+    let groups: Vec<usize> = t.split('-').map(str::len).collect();
+    if groups == [8, 4, 4, 4, 12] && t.chars().all(|c| c == '-' || c.is_ascii_hexdigit()) {
         return false;
     }
     if t.contains('@') && t.rsplit('@').next().is_some_and(|d| d.contains('.')) && !t.contains('!')
@@ -2666,7 +2839,18 @@ fn is_password_like(t: &str) -> bool {
     }
     // Code-like tokens (foo.bar(), a::b, x=y) are not passwords.
     let codey = ["()", "::", "->", "=>", "</", "/>", "{", "}", ";"];
-    !codey.iter().any(|s| t.contains(s))
+    if codey.iter().any(|s| t.contains(s)) {
+        return false;
+    }
+    // A setting such as `TOKEN_TTL=3600` or `LOG_LEVEL=debug2`: `is_env_secret` already
+    // looked at it and found no secret.
+    !t.split_once('=').is_some_and(|(name, _)| {
+        name.len() >= 3
+            && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    })
 }
 
 pub fn mask(text: &str, kind: Sensitive) -> String {
@@ -4353,6 +4537,120 @@ pub(crate) mod tests {
         );
         assert_eq!(detect_sensitive("someone@example.com"), None);
         assert_eq!(detect_sensitive("Vec::<u8>::new()"), None);
+    }
+
+    /// Made-up values, built at run time so no secret scanner mistakes them for real ones.
+    fn fake(prefix: &str, unit: &str, n: usize) -> String {
+        format!("{prefix}{}", unit.repeat(n))
+    }
+
+    #[test]
+    fn detects_more_secret_shapes() {
+        let key = |t: &str| detect_sensitive(t) == Some(Sensitive::SecretKey);
+        // Long hex: API keys, a wallet's private key.
+        assert!(key(&fake("", "a1b2c3d4", 4)), "32 hex");
+        assert!(key(&fake("", "9f86d081", 8)), "64 hex");
+        assert!(key(&fake("0x", "9f86d081", 8)), "0x and 64 hex");
+        assert!(key(&fake("", "9F86D081", 6)), "48 capital hex");
+        // More token prefixes, also longer than 64 characters.
+        for t in [
+            fake("ghu_", "aB3d", 9),
+            fake("ghr_", "aB3d", 9),
+            fake("sk_test_", "aB3d", 6),
+            fake("rk_test_", "aB3d", 6),
+            fake("npm_", "aB3d", 9),
+            fake("hf_", "aB3d", 9),
+            fake("shpat_", "a1b2", 8),
+            fake("xapp-1-", "A0B1-", 6),
+            fake("xoxs-", "1234-", 6),
+            fake("pypi-", "AgEIcHlwaS5vcmc_", 5),
+            fake("SG.", "aB3d-", 4) + &fake(".", "aB3d", 11),
+            fake("ASIA", "Q7X2", 4),
+            fake("sk_test_", "aB3d", 30),
+        ] {
+            assert!(key(&t), "{t}");
+        }
+        // Passwords in links.
+        assert!(key("postgres://app:Hunter2pw@db.internal:5432/app"));
+        assert!(key("redis://:s3cretpw@localhost:6379"));
+        assert!(key(
+            "DATABASE_URL is mysql://root:pw123456@10.0.0.2/x, use it"
+        ));
+        // Headers and .env blocks.
+        let bearer = fake("Bearer ", "aB3d", 8);
+        assert!(key(&bearer));
+        assert!(key(&format!("curl -H 'Authorization: {bearer}' https://x")));
+        assert!(key("Authorization: Basic dXNlcjpwYXNzd29yZA=="));
+        assert!(key(&format!(
+            "DEBUG=true\nPORT=8080\nSTRIPE_SECRET={}\n",
+            fake("", "aB3d", 6)
+        )));
+        assert!(key("export GITHUB_TOKEN=\"abc123def456ghi\""));
+        assert!(key("DB_PASSWORD = correct-horse-battery"));
+        // A private key whatever the size, also inside other text.
+        let pem = format!(
+            "-----BEGIN RSA PRIVATE KEY-----\n{}\n-----END RSA PRIVATE KEY-----",
+            fake("", "MIIJKAIBAAKCAgEA", 400)
+        );
+        assert!(pem.len() > 4096);
+        assert!(key(&pem));
+        assert!(key(&format!(
+            "apiVersion: v1\nclient-key-data: x\n{pem}\nusers: []"
+        )));
+        assert!(key(&format!(
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n{pem}"
+        )));
+    }
+
+    #[test]
+    fn leaves_ordinary_text_alone() {
+        let none = |t: &str| detect_sensitive(t).is_none();
+        // A git commit (40 hex) is copied all the time and is not secret; short ones neither.
+        assert!(none("e251072b5d1c0e7a8f3b9c2d4e6f8a0b1c3d5e7f"));
+        assert!(none("e251072"));
+        assert!(none(
+            "Reverts e251072b5d1c0e7a8f3b9c2d4e6f8a0b1c3d5e7f, which broke the build"
+        ));
+        // UUIDs, numbers, words that only look like prefixes.
+        assert!(none("123e4567-e89b-12d3-a456-426614174000"));
+        assert!(none("12345678901234567890123456789012"));
+        assert!(none("abcdefabcdefabcdefabcdefabcdefab"));
+        assert!(none("hf_model_name_for_the_checkpoint"));
+        assert!(none("ASIAN_FOOD_MARKET_LIST"));
+        assert!(none("sk_test_helpers_module"));
+        // Links without a password.
+        assert!(none("https://github.com/MurilloMaia/clipcraft/pull/12"));
+        assert!(none("ssh://git@github.com/MurilloMaia/clipcraft.git"));
+        assert!(none("https://user@example.com/x"));
+        assert!(none("https://example.com/a:b@c"));
+        assert!(none("http://localhost:8080/login?next=/a@b"));
+        // Prose and code that mention these words.
+        assert!(none("The bearer of this letter is my friend."));
+        assert!(none("Send the Authorization: header with your token."));
+        assert!(none(
+            "curl -H \"Authorization: Bearer $GITHUB_TOKEN\" https://x"
+        ));
+        assert!(none("Authorization: Bearer <token>"));
+        assert!(none("let token = std::env::var(\"API_TOKEN\")?;"));
+        // .env lines that are not secrets.
+        assert!(none(
+            "PATH=/usr/local/bin:/usr/bin\nDEBUG=true\nHOME=/home/me"
+        ));
+        assert!(none("API_TOKEN=${API_TOKEN}"));
+        assert!(none("TOKEN_TTL=3600"));
+        assert!(none("GOOGLE_APPLICATION_CREDENTIALS=/etc/app/creds.json"));
+        assert!(none("TOKEN_URL=https://example.com/oauth/token"));
+        assert!(none("SECRET=short"));
+        // A certificate or public key is not a private key.
+        assert!(none(
+            "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+        ));
+        assert!(none(
+            "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----"
+        ));
+        assert!(none(
+            &"Notes about PRIVATE KEY handling.\nAnd about -----BEGIN markers.\n".repeat(100)
+        ));
     }
 
     #[test]

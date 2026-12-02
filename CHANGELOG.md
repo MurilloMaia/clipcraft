@@ -24,6 +24,20 @@ build-provenance attestation for every file.
   clipboard is wiped when ClipCraft quits or restarts to update, instead of staying there.
 - **Pictures marked confidential are no longer saved to disk** unless Settings → Types says
   to save confidential copies like anything else.
+- **More secrets are recognised when you copy them.** Long hexadecimal keys, more kinds of
+  access tokens (GitHub, Stripe test keys, npm, Hugging Face, Slack app tokens, AWS temporary
+  keys and others), passwords inside links such as `postgres://user:password@host`,
+  `Authorization`/`Bearer` headers, `.env` lines such as `API_KEY=…`, and private keys of any
+  size are now treated as secret keys. A git commit hash (40 characters) and IDs such as UUIDs
+  are not, and a UUID is no longer mistaken for a password.
+- **The Linux updater only replaces ClipCraft's own AppImage.** A ClipCraft started from
+  another application's AppImage (a terminal or launcher) no longer treats that application's
+  file as its own when updating or when "Start when I log in" is turned on.
+- **"Open the release page" opens only this project's release pages**, also when the address
+  contains encoded characters.
+- **macOS builds without a Developer ID now use the hardened runtime**, so other programs
+  can't load their code into ClipCraft and use its permissions.
+- Releases are now published only from commits on the main branch.
 
 ## [0.8.1] - 2026-11-29
 
