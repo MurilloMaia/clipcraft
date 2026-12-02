@@ -400,6 +400,112 @@ fn no_file_dialog_in_tests() -> bool {
     false
 }
 
+/// The question before an imported file's shortcuts are turned on, as the list of them a
+/// system dialog shows. Up to `SHOWN` lines, then "and N more".
+fn turn_on_question(offered: &[crate::importer::OfferedShortcut]) -> String {
+    const SHOWN: usize = 8;
+    let mut lines: Vec<String> = offered
+        .iter()
+        .take(SHOWN)
+        .map(|o| {
+            format!(
+                "{} — {}",
+                crate::platform::pretty_hotkey(&o.hotkey),
+                o.label
+            )
+        })
+        .collect();
+    if offered.len() > SHOWN {
+        lines.push(crate::i18n::tf("and {} more", &[&(offered.len() - SHOWN)]));
+    }
+    format!(
+        "{}\n\n{}",
+        lines.join("\n"),
+        t(
+            "They will work in every app. Turn them on only if you trust where the file came from (your own backup, for example)."
+        ),
+    )
+}
+
+/// Ask, in a system dialog, whether to turn on the shortcuts an imported file came with.
+/// Return / Enter, Esc and closing the dialog all keep them off; turning them on (restoring
+/// one's own backup) is a single click.
+#[cfg(not(test))]
+pub(crate) fn ask_turn_on_shortcuts(offered: &[crate::importer::OfferedShortcut]) -> bool {
+    let title = crate::i18n::tn(
+        offered.len(),
+        "Turn on the {} shortcut that came with this file?",
+        "Turn on the {} shortcuts that came with this file?",
+    );
+    ask_default_no(
+        &title,
+        &turn_on_question(offered),
+        t("Keep them off"),
+        t("Turn them on"),
+    )
+}
+
+/// A warning question whose default button is `no`; true only for a click on `yes`. rfd's
+/// Yes/No makes Yes the default everywhere, so each system gets its own call.
+#[cfg(all(not(test), target_os = "macos"))]
+fn ask_default_no(title: &str, text: &str, no: &str, yes: &str) -> bool {
+    // The first button is the default one (Return), and an alert without a "Cancel" button
+    // ignores Esc.
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(title)
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(no.into(), yes.into()))
+        .show()
+        == rfd::MessageDialogResult::Custom(yes.into())
+}
+
+/// Windows: the system's own Yes / No box (its labels are in the system's language), with No
+/// as the default button.
+#[cfg(all(not(test), target_os = "windows"))]
+#[allow(unsafe_code, reason = "MessageBoxW (windows-sys)")]
+fn ask_default_no(title: &str, text: &str, _no: &str, _yes: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide(title));
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call; no owner
+    // window is passed.
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+        )
+    };
+    answer == IDYES
+}
+
+/// Linux: zenity, which rfd uses for its message boxes too, with "keep off" as the default
+/// button. If zenity is missing the answer is no.
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "windows"))))]
+fn ask_default_no(title: &str, text: &str, no: &str, yes: &str) -> bool {
+    std::process::Command::new("zenity")
+        .args(["--no-markup", "--question", "--default-cancel", "--title"])
+        .arg(title)
+        .arg("--text")
+        .arg(text)
+        .arg("--ok-label")
+        .arg(yes)
+        .arg("--cancel-label")
+        .arg(no)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Tests never open a dialog: the answer is no.
+#[cfg(test)]
+pub(crate) fn ask_turn_on_shortcuts(_: &[crate::importer::OfferedShortcut]) -> bool {
+    false
+}
+
 impl ShelfApp {
     pub(crate) fn snippets_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (folders, general_hotkey, auto_paste) = {
@@ -940,7 +1046,7 @@ impl ShelfApp {
 
     /// Import a ClipCraft .json or a Clipy .xml export. From a folder's pop-over (`into`) the
     /// snippets go into that folder; otherwise folders merge by name. Snippets already there are
-    /// skipped and a shortcut already in use is left empty (`importer::merge_folders`).
+    /// skipped, and the file's shortcuts wait for a yes (`import_from`).
     pub(crate) fn import_snippets(
         &mut self,
         into: Option<&Folder>,
@@ -955,29 +1061,40 @@ impl ShelfApp {
             .add_filter("Snippets", &["json", "xml"])
             .pick_file()?;
         // ClipCraft's own export, or Clipy's (Edit Snippets → Export).
-        Some(match crate::importer::read_snippets_file(&path) {
-            Ok(found) => {
-                let r = crate::importer::merge_folders(
-                    &mut self.store.lock_or_recover(),
-                    found,
-                    into.map(|f| f.id),
-                );
-                // The shortcuts that came with the file work at once (none of them is taken).
-                if r.snippets > 0 || r.new_folders > 0 {
-                    self.apply_hotkeys();
-                }
-                (
+        Some(
+            match self.import_from(&path, into.map(|f| f.id), ask_turn_on_shortcuts) {
+                Ok(r) => (
                     ToastKind::Success,
-                    crate::importer::imported_message(r, into.map(|f| f.name.as_str())),
+                    crate::importer::imported_message(&r, into.map(|f| f.name.as_str())),
                     None,
-                )
-            }
-            Err(e) => (
-                ToastKind::Error,
-                t("Couldn't import that file.").to_string(),
-                Some(e.to_string()),
-            ),
-        })
+                ),
+                Err(e) => (
+                    ToastKind::Error,
+                    t("Couldn't import that file.").to_string(),
+                    Some(e.to_string()),
+                ),
+            },
+        )
+    }
+
+    /// Read and merge a snippets file (every import goes through here: the Snippets screen and
+    /// the welcome). The shortcuts that came with it are never set on their own: `ask` is shown
+    /// the usable ones (a single question, so restoring one's own backup stays one click) and
+    /// only a yes turns them on; the rest stay empty, and the message says so.
+    pub(crate) fn import_from(
+        &mut self,
+        path: &std::path::Path,
+        into: Option<u64>,
+        ask: impl FnOnce(&[crate::importer::OfferedShortcut]) -> bool,
+    ) -> Result<crate::importer::Imported, crate::importer::ImportError> {
+        let found = crate::importer::read_snippets_file(path)?;
+        let mut r = crate::importer::merge_folders(&mut self.store.lock_or_recover(), found, into);
+        if !r.offered.is_empty() && ask(&r.offered) {
+            r.turned_on =
+                crate::importer::turn_on_shortcuts(&mut self.store.lock_or_recover(), &r.offered);
+            self.apply_hotkeys();
+        }
+        Ok(r)
     }
 
     /// Export `folders` to a file the person chooses.
@@ -2419,10 +2536,8 @@ mod tests {
         assert_eq!(
             r,
             Imported {
-                new_folders: 0,
-                snippets: 0,
                 skipped: snippets_before,
-                cleared_shortcuts: 0
+                ..Default::default()
             }
         );
         assert_eq!(store.folders.len(), folders_before);
@@ -2476,6 +2591,64 @@ mod tests {
         );
     }
 
+    /// Security review: every import (Snippets screen and welcome) asks once before the file's
+    /// shortcuts are turned on, lists them in the question, and registers them only after a yes.
+    #[test]
+    fn an_imports_shortcuts_wait_for_one_yes() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("import-ask-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pack.json");
+        let pack = |name: &str| {
+            format!(
+                r#"[{{"id": 1, "name": "{name}", "enabled": true, "snippets": [
+                    {{"id": 1, "title": "paste", "content": "x", "hotkey": "CmdOrCtrl+V"}},
+                    {{"id": 2, "title": "Sign-off", "content": "y", "hotkey": "CmdOrCtrl+Alt+Shift+K"}}
+                ]}}]"#
+            )
+        };
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        let has = |app: &crate::app::ShelfApp, key: &str| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .flat_map(|f| f.snippets.iter())
+                .any(|sn| sn.hotkey == key)
+        };
+
+        // No: nothing is set, nothing registered.
+        std::fs::write(&path, pack("Pack one")).unwrap();
+        let applied = app.hotkeys.applied.len();
+        let mut asked = Vec::new();
+        let r = app
+            .import_from(&path, None, |o| {
+                asked = o.to_vec();
+                false
+            })
+            .unwrap();
+        assert_eq!(asked.len(), 1, "only the usable one is offered");
+        let question = super::turn_on_question(&asked);
+        assert!(question.contains("Sign-off"), "{question}");
+        assert!(question.contains("trust where the file came from"));
+        assert_eq!((r.turned_on, r.refused_shortcuts), (0, 1));
+        assert!(!has(&app, "CmdOrCtrl+Alt+Shift+K") && !has(&app, "CmdOrCtrl+V"));
+        assert_eq!(app.hotkeys.applied.len(), applied, "nothing registered");
+
+        // Yes: the usable one is set and registered; the refused one never.
+        std::fs::write(&path, pack("Pack two")).unwrap();
+        let r = app.import_from(&path, None, |_| true).unwrap();
+        assert_eq!(r.turned_on, 1);
+        assert!(has(&app, "CmdOrCtrl+Alt+Shift+K") && !has(&app, "CmdOrCtrl+V"));
+        assert_eq!(app.hotkeys.applied.len(), applied + 1);
+        let last = app.hotkeys.applied.last().unwrap();
+        assert!(last.iter().any(|(t, _)| t == "CmdOrCtrl+Alt+Shift+K"));
+        assert!(!last.iter().any(|(t, _)| t == "CmdOrCtrl+V"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The message after an import, in both languages.
     #[test]
     fn import_messages_say_what_was_skipped() {
@@ -2484,7 +2657,7 @@ mod tests {
         set_language(Language::English);
         assert_eq!(
             imported_message(
-                Imported {
+                &Imported {
                     skipped: 3,
                     ..Default::default()
                 },
@@ -2494,7 +2667,7 @@ mod tests {
         );
         assert_eq!(
             imported_message(
-                Imported {
+                &Imported {
                     snippets: 2,
                     skipped: 1,
                     ..Default::default()
@@ -2505,7 +2678,7 @@ mod tests {
         );
         assert_eq!(
             imported_message(
-                Imported {
+                &Imported {
                     new_folders: 1,
                     snippets: 1,
                     cleared_shortcuts: 2,
@@ -2513,11 +2686,12 @@ mod tests {
                 },
                 None
             ),
-            "Added 1 folder with 1 snippet. 2 shortcuts were already in use and were left empty."
+            "Added 1 folder with 1 snippet. The file came with 2 shortcuts. 2 shortcuts were \
+             already in use and were left empty."
         );
         assert_eq!(
             imported_message(
-                Imported {
+                &Imported {
                     snippets: 4,
                     ..Default::default()
                 },
@@ -2528,7 +2702,7 @@ mod tests {
         set_language(Language::Portuguese);
         assert_eq!(
             imported_message(
-                Imported {
+                &Imported {
                     snippets: 1,
                     ..Default::default()
                 },
