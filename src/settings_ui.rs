@@ -290,7 +290,7 @@ pub fn title_bar_key(
 
 /// The look hooks of check pictures (`--screenshot` runs only), read through `var`:
 /// `CLIPCRAFT_THEME` (system, light, dark, midnight, sepia, forest, high-contrast),
-/// `CLIPCRAFT_ACCENT` (cyan, blue, violet, emerald, amber, rose), `CLIPCRAFT_FX` (on: glow 1.0,
+/// `CLIPCRAFT_ACCENT` (coral, cyan, blue, violet, emerald, amber, rose), `CLIPCRAFT_FX` (on: glow 1.0,
 /// glass 0.5, still grid; off: none of them), and `CLIPCRAFT_DENSITY` (compact,
 /// comfortable, spacious).
 pub fn apply_look_hooks(st: &mut store::Settings, var: impl Fn(&str) -> Option<String>) {

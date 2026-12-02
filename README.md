@@ -66,7 +66,7 @@ account and no server.
 - **Keyboard first.** Almost every action has a key, and holding <kbd>⌘</kbd> / <kbd>Ctrl</kbd>
   shows them on screen.
 - **Looks at home.** Six colour themes (Light, Dark, Midnight, Sepia, Forest, High contrast)
-  plus one that follows your system, six accent colours, three densities and four interface
+  plus one that follows your system, seven accent colours, three densities and four interface
   sizes. Every colour pair meets WCAG AA contrast, and a test checks it.
 - **Accessible.** Screen-reader names and a visible focus ring on every hand-drawn control,
   and a reduce-motion setting that starts from your system's choice.

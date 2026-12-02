@@ -1,4 +1,4 @@
-//! The "Slate" look (docs/specs/slate.md): design tokens, the six colour themes and six accents,
+//! The "Slate" look (docs/specs/slate.md): design tokens, the six colour themes and seven accents,
 //! the theme engine (`palette_for`), egui's own style (`apply_style`), motion and the
 //! accessibility helpers. Every colour value equals `docs/wireframes/tools/tokens.py`, and a test
 //! checks that it does (`contrast_tests::rust_tokens_equal_tokens_py`).
@@ -329,6 +329,7 @@ impl Pal {
 /// Accent colors offered in Settings → Appearance (for the Default colour theme only).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Accent {
+    Coral,
     Cyan,
     Blue,
     Violet,
@@ -347,7 +348,8 @@ pub struct AccentTokens {
 }
 
 impl Accent {
-    pub const ALL: [Accent; 6] = [
+    pub const ALL: [Accent; 7] = [
+        Accent::Coral,
         Accent::Cyan,
         Accent::Blue,
         Accent::Violet,
@@ -358,6 +360,7 @@ impl Accent {
 
     pub fn name(self) -> &'static str {
         match self {
+            Accent::Coral => crate::i18n::t("Coral"),
             Accent::Cyan => crate::i18n::t("Cyan"),
             Accent::Blue => crate::i18n::t("Blue"),
             Accent::Violet => crate::i18n::t("Violet"),
@@ -371,6 +374,8 @@ impl Accent {
     /// Blue is Slate's own: its two sets equal the Light and Dark themes' columns.
     pub fn tokens(self, dark: bool) -> AccentTokens {
         let [fill, on_fill, text, selected] = match (self, dark) {
+            (Accent::Coral, false) => [0xB83F2F, 0xFFFFFF, 0xAE3A2E, 0xF8E4E0],
+            (Accent::Coral, true) => [0xF08070, 0x2A1410, 0xFF9A8D, 0x4A2926],
             (Accent::Cyan, false) => [0x006BA1, 0xFFFFFF, 0x006091, 0xDBEAF2],
             (Accent::Cyan, true) => [0x22E4FF, 0x041B1F, 0x3DE7FF, 0x183941],
             (Accent::Blue, false) => [0x1F5FD0, 0xFFFFFF, 0x1B55BD, 0xDCE8FB],
@@ -428,7 +433,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             color: ColorTheme::Default,
-            accent: Accent::Blue,
+            accent: Accent::Coral,
             glow: 0.0,
             glass: 0.0,
             backdrop: Backdrop::Plain,
@@ -860,7 +865,7 @@ pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t.clamp(0.0, 1.0)
 }
 
-/// Every palette the app can show (the six theme cards × the six accents), named, as the
+/// Every palette the app can show (the six theme cards × the seven accents), named, as the
 /// contrast tests check them (spec §7.3), for other modules' contrast tests.
 #[cfg(test)]
 pub(crate) fn contrast_palettes() -> Vec<(String, Pal)> {
@@ -2191,7 +2196,7 @@ mod tests {
 }
 
 /// WCAG contrast over every palette the app can show (spec §7.3): the six theme cards (Light,
-/// Dark, Midnight, Sepia, Forest, High contrast) × the six accents, each built by `palette_for`,
+/// Dark, Midnight, Sepia, Forest, High contrast) × the seven accents, each built by `palette_for`,
 /// the call the app makes. Successor of the 0.4 tests `control_edges_reach_three_to_one_in_both_themes`,
 /// `text_colors_reach_four_and_a_half_to_one_in_both_themes`, `light_grid_is_fainter`,
 /// `egui_weak_text_is_the_weak_color`, `egui_widgets_use_the_strong_edge` and

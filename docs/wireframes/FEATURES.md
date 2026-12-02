@@ -196,7 +196,7 @@ On Windows and Linux `⌘` reads `Ctrl`, `⌥` reads `Alt`, `⇧` reads `Shift`,
 | Screen-reader names for every button, tab, chip, row and switch, with state; hidden items read "Hidden item"; secrets by name only | Annotations in the `.figcraft` file (category "Accessible name"); shown in `12-01-screen-reader-names` |
 | Focus ring and Tab order in reading order, including a row's pin and bin | `01-13-history-keyboard-focus`, `12-02-focus-order-and-targets` |
 | Enter presses the focused button; in a list Enter uses the selected item | Note in `12-02` |
-| Contrast AA in every theme and accent | Six themes and six accents (Light and Dark) checked by `tools/tokens.py`; tables in `README.md` and `CONTRAST.md`; accents shown in `00-05-accents` |
+| Contrast AA in every theme and accent | Six themes and seven accents (Light and Dark) checked by `tools/tokens.py`; tables in `README.md` and `CONTRAST.md`; accents shown in `00-05-accents` |
 | Text at least 11 pt, controls at least 32 pt (the status-bar button and every segment included) | `00-02-type-space-radius`, `12-02` |
 | Interface size 0.9 / 1.0 / 1.15 / 1.3, density, reduce motion | `04-02-appearance`; what Reduce motion changes: `00-06-motion` |
 | English and Portuguese | `01-15-history-pt`, `01-16-history-narrow-pt`, `02-06-snippets-pt`, `03-05-secrets-pt`, `04-12-general-pt`, `05-07-popup-pt`, `06-03-welcome-pt`, `07-11-dialogs-pt` |
@@ -218,7 +218,7 @@ On Windows and Linux `⌘` reads `Ctrl`, `⌥` reads `Alt`, `⇧` reads `Shift`,
 
 | Item | Decision |
 |---|---|
-| Accent colour, Glow, Glass panels, Background (grid) come from the current "Cryo Console" look | All four are kept and work as today. The six accents apply to the Default colour theme in Light and Dark (`00-05-accents`); the four optional colour themes bring their own accent. Glow, glass and the grid work in Light, Dark, Midnight, Sepia and Forest (`04-02-appearance`, `11-09-history-light-effects`, `11-10-history-dark-effects`, `11-03-history-midnight`); only the new High contrast theme draws none of them. Most frames are drawn with the effects off for clarity. Which defaults to ship is the owner's decision. |
+| Accent colour, Glow, Glass panels, Background (grid) come from the current "Cryo Console" look | All four are kept and work as today. The seven accents apply to the Default colour theme in Light and Dark (`00-05-accents`); the four optional colour themes bring their own accent. Glow, glass and the grid work in Light, Dark, Midnight, Sepia and Forest (`04-02-appearance`, `11-09-history-light-effects`, `11-10-history-dark-effects`, `11-03-history-midnight`); only the new High contrast theme draws none of them. Most frames are drawn with the effects off for clarity. Which defaults to ship is the owner's decision. |
 | Theme switch in the top bar (in the old design spec, not in today's build) | Stays in Settings → Appearance, as in today's build |
 | "Link" and "file" item kinds | The app stores links as plain text and does not store files. Links get a chain-link tile in the row (`01-01-history-text`), nothing else. No file kind is designed. |
 | The count beside each snippet folder | Kept: the sidebar shows the count and, on a second line, the shortcut. Two lines were chosen because "Todos os snippets" plus a count plus "Ctrl+Shift+B" does not fit on one line in the 224 pt sidebar. |

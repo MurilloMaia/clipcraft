@@ -12,6 +12,10 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **Coral is now the default accent** for new installs, matching the icon; saved accent choices
+  remain unchanged.
+
 ## [0.8.2] - 2026-12-02
 
 This release fixes the findings of an independent security review, signs updates, and gives

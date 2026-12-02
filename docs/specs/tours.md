@@ -58,7 +58,7 @@ Words used here:
   action, and always has a way out ("Show me", "Skip").
 - A tour can never add to, change or delete the person's history, Secrets or Snippets. It
   never writes the system clipboard and never touches the system vault. §4 says how.
-- The overlay follows Slate: tokens, all 6 themes and 6 accents, the contrast bar of slate.md
+- The overlay follows Slate: tokens, all 6 themes and 7 accents, the contrast bar of slate.md
   §7.3, full keyboard use, screen-reader names, and Reduce motion.
 - It is cheap to keep in sync. Tests fail when an anchor disappears, a string lacks Portuguese,
   or a step can't be drawn.
@@ -363,7 +363,7 @@ none.
 - **Goal:** make it look right and speak their language.
 - **Steps today:** Settings → Appearance: a live preview; Language (Match system / English /
   Português); seven theme cards (System, Light, Dark, Midnight, Sepia, Forest, High contrast:
-  six themes plus System); six accents (Default theme only; the others say "This theme has its
+  six themes plus System); seven accents (Default theme only; the others say "This theme has its
   own accent."); Glow, Glass panels, Background; Density; Interface size; Icons; monospace
   previews; Reduce motion (starts from the system's choice, #42).
 - **Platform differences:** System follows the OS's light or dark mode. On X11 the title bar
@@ -1301,7 +1301,7 @@ interface sizes 1.0 and 1.3 (§9.4).
 - With Reduce motion: no move, no pulse. The card and ring fade at `MOTION_FAST` (the opacity
   exception), and the hole jumps.
 
-**Six themes and six accents.** Every colour above comes from `Pal` through `palette_for`, so
+**Six themes and seven accents.** Every colour above comes from `Pal` through `palette_for`, so
 all 36 palettes work with no special cases, except High contrast's zero dim. Glow, glass and
 the grid don't apply to the card: it is `raised`, as dialogs are.
 

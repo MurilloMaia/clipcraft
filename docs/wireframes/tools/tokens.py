@@ -1,7 +1,7 @@
 """ClipCraft "Slate" design tokens: six themes, plus the WCAG contrast check.
 
 Run `python3 tokens.py` to print every checked pair and fail on any below AA
-(4.5:1 for text, 3:1 for controls / non-text), for the six themes and for the six accents.
+(4.5:1 for text, 3:1 for controls / non-text), for the six themes and for the seven accents.
 The selected row has headroom targets (5.0 / 3.3), glass panels are checked composited, and same-hue
 fills must differ in lightness by 1.08 : 1.
 `python3 tokens.py --md` and `--accents-md` print the Markdown tables of ../CONTRAST.md.
@@ -125,12 +125,13 @@ def check_glass():
     return bad
 
 
-# The six accent colours of Settings → Appearance (src/theme.rs: Accent::ALL). They apply to
+# The seven accent colours of Settings → Appearance (src/theme.rs: Accent::ALL). They apply to
 # the Default colour theme, so each has a Light and a Dark set: fill, text on the fill, accent
-# text / focus ring, and the selected-row tint. Blue is the Default theme's own accent above.
+# text / focus ring, and the selected-row tint. Coral is the new-install brand default.
 # Fills are the app's own (theme.rs `Accent::colors`); text and tints are derived from them.
 ACCENT_KEYS = ["accent/fill", "accent/on-fill", "accent/text", "bg/selected"]
 ACCENTS = {
+    "Coral":   {"Light": ["#B83F2F", "#FFFFFF", "#AE3A2E", "#F8E4E0"], "Dark": ["#F08070", "#2A1410", "#FF9A8D", "#4A2926"]},
     "Cyan":    {"Light": ["#006BA1", "#FFFFFF", "#006091", "#DBEAF2"], "Dark": ["#22E4FF", "#041B1F", "#3DE7FF", "#183941"]},
     "Blue":    {"Light": ["#1F5FD0", "#FFFFFF", "#1B55BD", "#DCE8FB"], "Dark": ["#7DB0FF", "#0B1626", "#8CBBFF", "#293346"]},
     "Violet":  {"Light": ["#6247EB", "#FFFFFF", "#5840D4", "#E9E5FC"], "Dark": ["#B59CFF", "#16131F", "#BEA8FF", "#333046"]},

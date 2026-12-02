@@ -11,7 +11,7 @@ This folder is a proposal only. No app code changes with it.
 | [`clipcraft-slate.figcraft`](clipcraft-slate.figcraft) | The FigCraft document: 14 pages, 104 frames, 75 variables (39 colours in 6 theme modes, 5 accent colours in 12 accent modes, 31 sizes in 4 system modes), 12 styles (9 text styles with line heights, 3 elevation styles), a Button component set (5 kinds × 5 states) and 7 more components, 2 537 accessible-name annotations |
 | `png/` | One PNG per frame at 1.5×, exported by FigCraft, in a folder per page |
 | [`FEATURES.md`](FEATURES.md) | The feature inventory, each feature mapped to its frame |
-| [`CONTRAST.md`](CONTRAST.md) | Contrast ratio of all 89 checked colour pairs in the six themes (plus 10 glass-composited pairs and the lightness-apart pairs), and of the 26 accent pairs for the six accents in Light and Dark |
+| [`CONTRAST.md`](CONTRAST.md) | Contrast ratio of all 89 checked colour pairs in the six themes (plus 10 glass-composited pairs and the lightness-apart pairs), and of the 26 accent pairs for the seven accents in Light and Dark |
 | [`CRITIQUE.md`](CRITIQUE.md) | The adversarial critique this revision answers; see [Changes after critique](#changes-after-critique) |
 | `tools/` | The scripts that build the document with FigCraft commands, and the contrast check |
 
@@ -55,7 +55,7 @@ The rules that keep it calm (all applied after the critique):
 | Preview actions: Paste, Copy only, Pin, More ▾, Delete | Same order; More is an icon button "More actions" | Fits in 340 pt in both languages |
 | Shortcut badges inline | 16 pt neutral badges, absolute, centred on the top edge of each control; row numbers become keycaps in the same 20 pt slot; the strip overlays the bottom of the content | Nothing moves or re-truncates while ⌘ / Ctrl is held |
 | Glow, glass, moving grid | Kept, and working in Light, Dark, Midnight, Sepia and Forest. The frames are drawn with them off, except `04-02-appearance`, `11-03-history-midnight`, `11-09-history-light-effects` and `11-10-history-dark-effects` | See "Effects" below |
-| Light and dark themes with six accents | One Theme grid: System, Light, Dark, Midnight, Sepia, Forest, High contrast; six accents for Light and Dark | The owner asked for optional colour themes; one control instead of three |
+| Light and dark themes with seven accents | One Theme grid: System, Light, Dark, Midnight, Sepia, Forest, High contrast; seven accents for Light and Dark | The owner asked for optional colour themes; one control instead of three |
 | Chips 26 pt, some controls under 32 pt | Every control is at least 32 pt (status-bar button and segments included), rows 40 pt in the window and the pop-up, text never under 11 pt | Kept and tightened from 0.4.0 |
 | Status bar with four counts | Status bar with the last-copy line or the key hint, the global shortcut and the keyboard button | Counts are in the sidebar; each thing is said once |
 | Settings groups | No cards: a Heading 15 title and rows, 24 pt between groups, a 600 pt column, a 200 pt label column | Hierarchy from type and space, not boxes |
@@ -192,33 +192,59 @@ system's own tray bars and title-bar buttons.
 
 ### Accents
 
-The app's six accents (`Accent::ALL` in `src/theme.rs`: Cyan, Blue, Violet, Emerald, Amber,
-Rose) apply to the Light and Dark themes. Each has four values per mode:
+The app's seven accents (`Accent::ALL` in `src/theme.rs`: Coral, Cyan, Blue, Violet, Emerald,
+Amber, Rose) apply to the Light and Dark themes. Each has four values per mode:
 the fill, the text on the fill, the accent text (also the focus ring in Dark; in Light the
-ring is the fill), and the selected-row tint. The fills are the app's own values, unchanged,
-except Blue, which uses Slate's base blue (`#1F5FD0` / `#7DB0FF`) instead of today's
-`#2E59E5` / `#6E9BFF` (`Accent::colors()` in `src/theme.rs`).
+ring is the fill), and the selected-row tint. Coral is the new-install default and echoes the illustrated clipboard icon. Blue remains the base Light/Dark palette accent (`#1F5FD0` / `#7DB0FF`); its values are retained.
 The other three are derived from the fill. `tools/tokens.py` runs the 26 pairs that involve an
-accent token or the selected tint for every accent in both modes: all 312 pass, so no fill had
-to be changed. In Dark the selected tint is the window colour mixed with a little of the accent (Cyan 16 %,
+accent token or the selected tint for every accent in both modes: all 364 pass, so no fill had
+to be changed. In Dark the selected tint is the window colour mixed with a little of the accent (Coral 18 %, Cyan 16 %,
 Blue 18 %, Violet 18 %, Emerald 14 %, Amber 16 %, Rose 20 %): chosen so that weak text on a selected
 row reaches 5.0:1 and control borders 3.3:1, with headroom, not the bare 4.5 / 3.0. The row keeps its
 bar, which carries the selection. Frame: `00-05-accents`. Full table in [CONTRAST.md](CONTRAST.md).
 
-| Token | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `accent/fill` | `#006BA1` | `#22E4FF` | `#1F5FD0` | `#7DB0FF` | `#6247EB` | `#B59CFF` | `#0B7449` | `#3DF5A0` | `#8B5B00` | `#FFC24A` | `#BF285D` | `#FF7AA8` |
-| `accent/on-fill` | `#FFFFFF` | `#041B1F` | `#FFFFFF` | `#0B1626` | `#FFFFFF` | `#16131F` | `#FFFFFF` | `#071D13` | `#FFFFFF` | `#1F1709` | `#FFFFFF` | `#1F0F14` |
-| `accent/text` | `#006091` | `#3DE7FF` | `#1B55BD` | `#8CBBFF` | `#5840D4` | `#BEA8FF` | `#0A6842` | `#54F6AB` | `#7D5200` | `#FFC960` | `#AC2454` | `#FF8AB2` |
-| `bg/selected` | `#DBEAF2` | `#183941` | `#DCE8FB` | `#293346` | `#E9E5FC` | `#333046` | `#DDECE6` | `#1B372F` | `#EFE8DB` | `#3B3324` | `#F6E1E8` | `#452C39` |
+| Token | Coral Light | Coral Dark | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `accent/fill` | `#B83F2F` | `#F08070` | `#006BA1` | `#22E4FF` | `#1F5FD0` | `#7DB0FF` | `#6247EB` | `#B59CFF` | `#0B7449` | `#3DF5A0` | `#8B5B00` | `#FFC24A` | `#BF285D` | `#FF7AA8` |
+| `accent/on-fill` | `#FFFFFF` | `#2A1410` | `#FFFFFF` | `#041B1F` | `#FFFFFF` | `#0B1626` | `#FFFFFF` | `#16131F` | `#FFFFFF` | `#071D13` | `#FFFFFF` | `#1F1709` | `#FFFFFF` | `#1F0F14` |
+| `accent/text` | `#AE3A2E` | `#FF9A8D` | `#006091` | `#3DE7FF` | `#1B55BD` | `#8CBBFF` | `#5840D4` | `#BEA8FF` | `#0A6842` | `#54F6AB` | `#7D5200` | `#FFC960` | `#AC2454` | `#FF8AB2` |
+| `bg/selected` | `#F8E4E0` | `#4A2926` | `#DBEAF2` | `#183941` | `#DCE8FB` | `#293346` | `#E9E5FC` | `#333046` | `#DDECE6` | `#1B372F` | `#EFE8DB` | `#3B3324` | `#F6E1E8` | `#452C39` |
 
-| Lowest ratio | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| text pairs (need 4.5) | 5.12 | 5.03 | 5.10 | 5.17 | 5.13 | 5.18 | 5.17 | 5.24 | 5.18 | 5.08 | 5.06 | 5.12 |
-| control / non-text pairs (need 3.0) | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
-| `text/tertiary` on `bg/selected` (need 5.0) | 5.17 | 5.03 | 5.14 | 5.17 | 5.17 | 5.18 | 5.21 | 5.24 | 5.22 | 5.08 | 5.10 | 5.12 |
-| `border/control` on `bg/selected` (need 3.3) | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
+| Foreground on background | Needs | Coral Light | Coral Dark | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `text/primary` on `bg/selected` | 4.5:1 | 14.54 | 11.55 | 14.46 | 11.12 | 14.39 | 11.41 | 14.47 | 11.44 | 14.59 | 11.57 | 14.60 | 11.22 | 14.28 | 11.30 |
+| `text/secondary` on `bg/selected` | 4.5:1 | 7.42 | 7.63 | 7.38 | 7.34 | 7.34 | 7.54 | 7.39 | 7.56 | 7.45 | 7.64 | 7.45 | 7.41 | 7.29 | 7.47 |
+| `text/tertiary` on `bg/selected` | 5.0:1 | 5.20 | 5.23 | 5.17 | 5.03 | 5.14 | 5.17 | 5.17 | 5.18 | 5.21 | 5.24 | 5.22 | 5.08 | 5.10 | 5.12 |
+| `accent/text` on `bg/window` | 4.5:1 | 5.69 | 8.68 | 6.36 | 11.90 | 6.36 | 9.02 | 6.32 | 8.65 | 6.38 | 12.81 | 6.36 | 11.65 | 6.25 | 8.06 |
+| `accent/text` on `bg/sidebar` | 4.5:1 | 5.25 | 9.08 | 5.87 | 12.46 | 5.87 | 9.45 | 5.83 | 9.06 | 5.89 | 13.41 | 5.87 | 12.20 | 5.77 | 8.44 |
+| `accent/text` on `bg/surface` | 4.5:1 | 6.10 | 7.87 | 6.81 | 10.80 | 6.82 | 8.18 | 6.78 | 7.85 | 6.84 | 11.62 | 6.82 | 10.57 | 6.70 | 7.31 |
+| `accent/text` on `bg/raised` | 4.5:1 | 6.10 | 7.02 | 6.81 | 9.63 | 6.82 | 7.30 | 6.78 | 7.00 | 6.84 | 10.36 | 6.82 | 9.43 | 6.70 | 6.52 |
+| `accent/text` on `bg/hover` | 4.5:1 | 4.92 | 6.63 | 5.50 | 9.10 | 5.50 | 6.90 | 5.47 | 6.62 | 5.51 | 9.80 | 5.50 | 8.91 | 5.40 | 6.16 |
+| `accent/text` on `bg/selected` | 4.5:1 | 4.98 | 6.27 | 5.54 | 8.28 | 5.51 | 6.44 | 5.51 | 6.20 | 5.60 | 9.27 | 5.60 | 8.18 | 5.38 | 5.70 |
+| `kind/pinned` on `bg/selected` | 4.5:1 | 5.58 | 7.51 | 5.54 | 7.23 | 5.51 | 7.42 | 5.55 | 7.44 | 5.59 | 7.52 | 5.60 | 7.30 | 5.47 | 7.35 |
+| `kind/temporary` on `bg/selected` | 4.5:1 | 5.40 | 6.25 | 5.36 | 6.02 | 5.34 | 6.18 | 5.37 | 6.19 | 5.41 | 6.26 | 5.42 | 6.07 | 5.30 | 6.12 |
+| `kind/secret` on `bg/selected` | 4.5:1 | 5.49 | 5.97 | 5.46 | 5.74 | 5.43 | 5.90 | 5.46 | 5.91 | 5.51 | 5.98 | 5.51 | 5.80 | 5.39 | 5.84 |
+| `state/danger` on `bg/selected` | 4.5:1 | 5.29 | 5.35 | 5.26 | 5.15 | 5.23 | 5.29 | 5.26 | 5.30 | 5.30 | 5.36 | 5.31 | 5.20 | 5.19 | 5.24 |
+| `state/success` on `bg/selected` | 4.5:1 | 5.15 | 7.30 | 5.12 | 7.02 | 5.10 | 7.21 | 5.13 | 7.23 | 5.17 | 7.31 | 5.18 | 7.09 | 5.06 | 7.14 |
+| `accent/on-fill` on `accent/fill` | 4.5:1 | 5.54 | 6.66 | 5.80 | 11.52 | 5.82 | 8.23 | 5.80 | 7.99 | 5.82 | 12.37 | 5.84 | 11.03 | 5.71 | 7.57 |
+| `focus/ring` on `bg/window` | 3.0:1 | 5.17 | 8.68 | 5.42 | 11.90 | 5.43 | 9.02 | 5.41 | 8.65 | 5.43 | 12.81 | 5.45 | 11.65 | 5.33 | 8.06 |
+| `accent/fill` on `bg/window` | 3.0:1 | 5.17 | 6.79 | 5.42 | 11.51 | 5.43 | 8.06 | 5.41 | 7.75 | 5.43 | 12.49 | 5.45 | 11.05 | 5.33 | 7.27 |
+| `focus/ring` on `bg/sidebar` | 3.0:1 | 4.77 | 9.08 | 5.00 | 12.46 | 5.01 | 9.45 | 4.99 | 9.06 | 5.01 | 13.41 | 5.03 | 12.20 | 4.92 | 8.44 |
+| `accent/fill` on `bg/sidebar` | 3.0:1 | 4.77 | 7.11 | 5.00 | 12.05 | 5.01 | 8.44 | 4.99 | 8.11 | 5.01 | 13.08 | 5.03 | 11.57 | 4.92 | 7.62 |
+| `focus/ring` on `bg/surface` | 3.0:1 | 5.54 | 7.87 | 5.80 | 10.80 | 5.82 | 8.18 | 5.80 | 7.85 | 5.82 | 11.62 | 5.84 | 10.57 | 5.71 | 7.31 |
+| `accent/fill` on `bg/surface` | 3.0:1 | 5.54 | 6.16 | 5.80 | 10.44 | 5.82 | 7.31 | 5.80 | 7.03 | 5.82 | 11.33 | 5.84 | 10.03 | 5.71 | 6.60 |
+| `focus/ring` on `bg/raised` | 3.0:1 | 5.54 | 7.02 | 5.80 | 9.63 | 5.82 | 7.30 | 5.80 | 7.00 | 5.82 | 10.36 | 5.84 | 9.43 | 5.71 | 6.52 |
+| `accent/fill` on `bg/raised` | 3.0:1 | 5.54 | 5.49 | 5.80 | 9.31 | 5.82 | 6.52 | 5.80 | 6.27 | 5.82 | 10.10 | 5.84 | 8.94 | 5.71 | 5.89 |
+| `focus/ring` on `bg/selected` | 3.0:1 | 4.53 | 6.27 | 4.72 | 8.28 | 4.71 | 6.44 | 4.72 | 6.20 | 4.77 | 9.27 | 4.80 | 8.18 | 4.58 | 5.70 |
+| `accent/fill` on `bg/selected` | 3.0:1 | 4.53 | 4.91 | 4.72 | 8.00 | 4.71 | 5.75 | 4.72 | 5.55 | 4.77 | 9.04 | 4.80 | 7.76 | 4.58 | 5.14 |
+| `border/control` on `bg/selected` | 3.3:1 | 3.44 | 3.50 | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
 
+| Lowest ratio | Coral Light | Coral Dark | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| text pairs (need 4.5) | 4.92 | 5.23 | 5.12 | 5.03 | 5.10 | 5.17 | 5.13 | 5.18 | 5.17 | 5.24 | 5.18 | 5.08 | 5.06 | 5.12 |
+| control / non-text pairs (need 3.0) | 3.44 | 3.50 | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
+| `text/tertiary` on `bg/selected` (need 5.0) | 5.20 | 5.23 | 5.17 | 5.03 | 5.14 | 5.17 | 5.17 | 5.18 | 5.21 | 5.24 | 5.22 | 5.08 | 5.10 | 5.12 |
+| `border/control` on `bg/selected` (need 3.3) | 3.44 | 3.50 | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
 
 ### Type, space, shape
 
@@ -413,7 +439,7 @@ whole window shadow on one background.
   unchanged, so it is not redrawn.
 - With the reserved pin and time slots, a History title has about 160 pt in the 900 pt window (about
   25 characters) before it truncates; the detail panel shows the whole text.
-- The four optional colour themes use their own accent; the six accents are defined for Light and Dark only.
+- The four optional colour themes use their own accent; the seven accents are defined for Light and Dark only.
 - The code colours are a small sample (keyword, string, number, comment), not all 21 languages.
 - Tray menus and title bars are approximations of each system.
 
@@ -493,7 +519,7 @@ removed or renamed; `06-01`, `06-02` and `06-03` keep their names and now show p
 | [`00-02-type-space-radius`](png/00-design-system/00-02-type-space-radius.png) | Five type steps with line heights and where each is used, spacing, radii, heights, elevation, font fallbacks |
 | [`00-03-components`](png/00-design-system/00-03-components.png) | Components in light and dark, with their states (default, hover, pressed / selected, focus, disabled): buttons, fields, choices, badges, keycaps, status lines, sidebar items, rows, banners, menu, toasts, dialog |
 | [`00-04-icons`](png/00-design-system/00-04-icons.png) | The line-icon set |
-| [`00-05-accents`](png/00-design-system/00-05-accents.png) | The six accents in Light and Dark, with their values and contrast (the NEW and `py` badges are the real badge) |
+| [`00-05-accents`](png/00-design-system/00-05-accents.png) | The seven accents in Light and Dark, with their values and contrast (the NEW and `py` badges are the real badge) |
 | [`00-06-motion`](png/00-design-system/00-06-motion.png) | Motion tokens and what moves |
 
 ### 01 History

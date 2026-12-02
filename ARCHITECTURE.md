@@ -91,7 +91,7 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 
 | Module | What it does |
 | --- | --- |
-| `theme.rs` | The Slate design tokens, six colour themes and six accents (`Pal`, `palette_for`), egui style (`apply_style`), motion, contrast helpers and the headless accessibility test helpers (`a11y_check`). |
+| `theme.rs` | The Slate design tokens, six colour themes and seven accents (`Pal`, `palette_for`), egui style (`apply_style`), motion, contrast helpers and the headless accessibility test helpers (`a11y_check`). |
 | `widgets.rs` | One function per Slate component (buttons, chips, rows, inputs, switches, segmented controls...), plus the components gallery. |
 | `icons.rs`, `app_icon.rs`, `fonts.rs` | Painter-drawn line icons, the window and tray icon (PNGs rendered from `assets/icons/*.svg`; `icon_render.rs` makes them, tests only), and the bundled Inter font (monospace stays egui's own). |
 | `keys.rs`, `shortcuts.rs` | The list of keyboard shortcuts (strip and Settings page) and the list keys (`ListKeys`, `step`); the one place that records a new shortcut (`RecorderState`). |
