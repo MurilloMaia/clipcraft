@@ -80,6 +80,17 @@ Things we especially want to hear about:
 
 The macOS and Windows builds are not code-signed yet ([#55](https://github.com/MurilloMaia/clipcraft/issues/55), [#56](https://github.com/MurilloMaia/clipcraft/issues/56)). Only download ClipCraft
 from this repository's [Releases page](https://github.com/MurilloMaia/clipcraft/releases), or
-build it from source. Each release has a `SHA256SUMS.txt` and a build-provenance attestation
+build it from source. Each release has a `SHA256SUMS.txt`, signed with the minisign release
+key (`SHA256SUMS.txt.minisig`, public key
+`RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg`), and a build-provenance attestation
 for every file; [README → Verifying downloads](README.md#verifying-downloads) shows how to
 check them.
+
+The in-app updater installs a new version only when its `SHA256SUMS.txt` carries a valid
+signature by one of the two public keys built into the app (the release key above and an
+offline backup), for that file and that version. Someone who can upload or replace release
+files but doesn't have the private key (for example with a stolen GitHub session or token)
+can't get an update installed that way. The private key lives only in a GitHub Actions
+environment that only `v*` tag runs of the release workflow can use, and the backup is kept
+offline. How the keys are kept and rotated is in
+[docs/updates.md](docs/updates.md#release-signing-keys).

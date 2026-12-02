@@ -169,18 +169,23 @@ extension.
 
 ### Verifying downloads
 
-Every release lists a `SHA256SUMS.txt` with the checksum of each installer, and GitHub keeps a
-signed build-provenance attestation for each file, which proves it was built from this
-repository by its release workflow. To check a download, put `SHA256SUMS.txt` next to it and
-run:
+Every release lists a `SHA256SUMS.txt` with the checksum of each installer, signed with the
+ClipCraft release key in `SHA256SUMS.txt.minisig` ([minisign](https://jedisct1.github.io/minisign/)),
+and GitHub keeps a signed build-provenance attestation for each file, which proves it was built
+from this repository by its release workflow. To check a download, put `SHA256SUMS.txt` and
+`SHA256SUMS.txt.minisig` next to it and run:
 
 ```bash
+minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 sha256sum -c SHA256SUMS.txt --ignore-missing      # macOS: shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 gh attestation verify <file> --repo MurilloMaia/clipcraft
 ```
 
-Both should report the file as OK. The in-app updater does the checksum check for you, and
-never installs a file that doesn't match.
+minisign should say "Signature and comment signature verified" (its trusted comment names the
+version), and the other two should report the file as OK. The key above is the release key
+(key id `794848951FA622E5`); [docs/updates.md](docs/updates.md#release-signing-keys) explains
+the backup key. The in-app updater does all of this for you, with the keys built into the app,
+and never installs a file whose checksums aren't signed or that doesn't match.
 
 ## Usage
 

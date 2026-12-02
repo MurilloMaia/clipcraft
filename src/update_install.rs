@@ -6,18 +6,23 @@
 //!
 //! 1. **Pick the files** from the release's assets ([`pick_asset`], one table, [`RULES`]): the
 //!    installer for this system and processor, and `SHA256SUMS.txt`.
-//! 2. **Read the checksums** first ([`parse_sums`]). No entry for the installer: stop before
+//! 2. **Check the signature** of `SHA256SUMS.txt` (`SHA256SUMS.txt.minisig`, [`verify_sums`])
+//!    against the minisign keys built into the app ([`SIGNING_KEYS`]), and that its trusted
+//!    comment names this file and this version. No valid signature: stop before downloading the
+//!    installer. Whoever can publish a release can write the checksums too; only the release key
+//!    (kept out of the repository) can sign them.
+//! 3. **Read the checksums** ([`parse_sums`]). No entry for the installer: stop before
 //!    downloading anything.
-//! 3. **Download** the installer to a fresh temporary folder, with progress and Cancel
+//! 4. **Download** the installer to a fresh temporary folder, with progress and Cancel
 //!    ([`download_to_file`]). Only HTTPS, only GitHub's download hosts ([`allowed_url`], checked
 //!    again on every redirect), only up to [`MAX_INSTALLER`] bytes, and exactly the size the
 //!    release says. Cancel or any failure deletes the partial file.
-//! 4. **Verify** its SHA-256 against the published one. A mismatch deletes it: an unverified
+//! 5. **Verify** its SHA-256 against the published one. A mismatch deletes it: an unverified
 //!    file is never handed on.
-//! 5. **Prepare** it for this system ([`Installer::prepare`]): on macOS the new `ClipCraft.app`
+//! 6. **Prepare** it for this system ([`Installer::prepare`]): on macOS the new `ClipCraft.app`
 //!    is copied out of the disk image beside the current one; on Linux the AppImage is copied
 //!    beside `$APPIMAGE`; the Windows installer and the `.deb` are kept as they are.
-//! 6. **Ready.** Nothing restarts until the person presses "Restart to update"
+//! 7. **Ready.** Nothing restarts until the person presses "Restart to update"
 //!    ([`hand_off`]): a small helper swaps the new copy in after ClipCraft quits (and puts the
 //!    old one back if the swap fails), or the Windows installer runs. The `.deb`, and a Mac
 //!    copy in a folder ClipCraft can't write to, are opened for the person instead.
@@ -44,6 +49,23 @@ pub const MAX_INSTALLER: u64 = 512 * 1024 * 1024;
 
 /// The biggest checksum file we read.
 const MAX_SUMS: u64 = 64 * 1024;
+
+/// The signature of the checksum file is published beside it, under its name plus this.
+pub const SIG_SUFFIX: &str = ".minisig";
+
+/// The biggest signature file we read (a minisign signature is about 300 bytes).
+const MAX_SIG: u64 = 4 * 1024;
+
+/// The minisign public keys a release's checksum file must be signed with (either one). See
+/// docs/updates.md for how they are kept and rotated.
+pub const SIGNING_KEYS: &[&str] = &[
+    // Primary, key id 794848951FA622E5: signs every release, from the `release` environment of
+    // `.github/workflows/release.yml`.
+    "RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg",
+    // Backup, key id 4A655DD8107DC728: kept offline, never on GitHub. Signs only if the primary
+    // is lost or must be replaced.
+    "RWQox30Q2F1lSkzWNQfbSnnGWaqg94y7F84rs9FcUaS9A/yeAxxniHTE",
+];
 
 /// Redirects followed per download (GitHub uses one: github.com → its asset host).
 const MAX_REDIRECTS: usize = 5;
@@ -218,10 +240,17 @@ pub fn pick_sums(assets: &[Asset]) -> Option<&Asset> {
         .find_map(|n| assets.iter().find(|a| a.name.eq_ignore_ascii_case(n)))
 }
 
-/// Can this release be installed from here (an installer and its checksums are published)?
+/// The signature of the checksum file `sums` among `assets` (`SHA256SUMS.txt.minisig`).
+pub fn pick_sig<'a>(assets: &'a [Asset], sums: &Asset) -> Option<&'a Asset> {
+    let want = format!("{}{SIG_SUFFIX}", sums.name);
+    assets.iter().find(|a| a.name.eq_ignore_ascii_case(&want))
+}
+
+/// Can this release be installed from here (an installer, its checksums and their signature
+/// are published)? Without them, About points to the release page instead.
 pub fn installable(release: &Release, target: Option<Target>) -> bool {
     target.is_some_and(|t| pick_asset(&release.assets, t).is_some())
-        && pick_sums(&release.assets).is_some()
+        && pick_sums(&release.assets).is_some_and(|s| pick_sig(&release.assets, s).is_some())
 }
 
 /// How this copy was installed, from what the system says: macOS and Windows always have their
@@ -306,6 +335,79 @@ pub fn parse_sums(text: &str) -> Result<HashMap<String, [u8; 32]>, SumsError> {
     Ok(out)
 }
 
+// ------------------------------------------------------------------ signature
+
+/// Why the checksum file's signature is not accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigError {
+    /// Not a minisign signature (or not the pre-hashed kind `minisign -S` makes).
+    Unreadable,
+    /// Made with a key that isn't one of the keys built in.
+    UnknownKey,
+    /// Made with a known key's id, but it doesn't match the file (changed after signing).
+    Invalid,
+    /// The trusted comment doesn't name this checksum file.
+    WrongFile,
+    /// The trusted comment doesn't name this version (a signature of another release).
+    WrongVersion,
+}
+
+/// Is `sig` (a `.minisig` file) a valid signature of the checksum file `sums`, published as
+/// `file` in the release of `version`, by one of `keys` (minisign public keys, base64)?
+///
+/// The trusted comment is signed too. The release workflow writes
+/// `timestamp:<unix> file:<name> version:<version>` there; both `file:` and `version:` must be
+/// there exactly once and match, so a signature can't be moved to another file or release.
+pub fn verify_sums(
+    sums: &[u8],
+    sig: &str,
+    keys: &[&str],
+    file: &str,
+    version: &str,
+) -> Result<(), SigError> {
+    let sig = minisign_verify::Signature::decode(sig).map_err(|_| SigError::Unreadable)?;
+    let mut result = Err(SigError::UnknownKey);
+    for key in keys {
+        let Ok(key) = minisign_verify::PublicKey::from_base64(key) else {
+            continue;
+        };
+        // Legacy (not pre-hashed) signatures are refused: minisign hasn't made them by default
+        // for years, and the release workflow never does.
+        match key.verify(sums, &sig, false) {
+            Ok(()) => {
+                result = Ok(());
+                break;
+            }
+            Err(minisign_verify::Error::UnexpectedKeyId) => {}
+            Err(minisign_verify::Error::UnexpectedAlgorithm) => result = Err(SigError::Unreadable),
+            Err(_) => result = Err(SigError::Invalid),
+        }
+    }
+    result?;
+    trusted_comment_names(sig.trusted_comment(), file, version)
+}
+
+/// Does the (verified) trusted comment name `file` and `version`, each exactly once?
+fn trusted_comment_names(comment: &str, file: &str, version: &str) -> Result<(), SigError> {
+    let mut files = Vec::new();
+    let mut versions = Vec::new();
+    for word in comment.split_whitespace() {
+        if let Some(f) = word.strip_prefix("file:") {
+            files.push(f);
+        } else if let Some(v) = word.strip_prefix("version:") {
+            versions.push(v);
+        }
+    }
+    if files.as_slice() != [file] {
+        return Err(SigError::WrongFile);
+    }
+    let want = crate::update::parse_version(version);
+    match versions.as_slice() {
+        [v] if want.is_some() && crate::update::parse_version(v) == want => Ok(()),
+        _ => Err(SigError::WrongVersion),
+    }
+}
+
 /// 64 hex digits (any case) → 32 bytes.
 fn parse_hex(hex: &str) -> Option<[u8; 32]> {
     let b = hex.as_bytes();
@@ -363,6 +465,11 @@ pub enum Error {
     WrongSize,
     /// The checksum file isn't readable.
     BadSums,
+    /// The release publishes no signature for its checksum file.
+    Unsigned,
+    /// The checksum file's signature isn't valid, isn't by a key built into the app, or is
+    /// for another file or version.
+    BadSignature(SigError),
     /// Writing the download failed (disk full, permissions, …).
     Disk(String),
     /// Getting the new version ready failed (mount, copy, check).
@@ -704,11 +811,16 @@ pub fn download_to_file(
     got
 }
 
-/// Download a small text (the checksum file) into memory.
-fn download_text(url: &str, net: &Net, cancel: &AtomicBool) -> Result<Option<String>, Error> {
+/// Download a small file (the checksum file, its signature) into memory, at most `max` bytes.
+fn download_small(
+    url: &str,
+    net: &Net,
+    max: u64,
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<u8>>, Error> {
     let mut buf = Vec::new();
-    let sum = stream(url, net, &mut buf, None, MAX_SUMS, cancel, &mut |_, _| {})?;
-    Ok(sum.map(|_| String::from_utf8_lossy(&buf).into_owned()))
+    let sum = stream(url, net, &mut buf, None, max, cancel, &mut |_, _| {})?;
+    Ok(sum.map(|_| buf))
 }
 
 // ------------------------------------------------------------------ the seam
@@ -733,6 +845,8 @@ pub struct Job {
     /// The temporary folder for this download (emptied first, removed on failure).
     pub dir: PathBuf,
     pub net: Net,
+    /// The keys the checksum file must be signed with: [`SIGNING_KEYS`] (tests: their own).
+    pub keys: Vec<String>,
 }
 
 impl Job {
@@ -757,6 +871,7 @@ impl Job {
             target,
             dir,
             net: Net::REAL,
+            keys: SIGNING_KEYS.iter().map(ToString::to_string).collect(),
         }
     }
 }
@@ -796,19 +911,39 @@ fn steps(
     let version = job.release.version.clone();
     let asset = pick_asset(&job.release.assets, job.target).ok_or(Error::NoAsset)?;
     let sums_asset = pick_sums(&job.release.assets).ok_or(Error::NoChecksum)?;
+    let sig_asset = pick_sig(&job.release.assets, sums_asset).ok_or(Error::Unsigned)?;
     // The links come from settings.json too (the last check's answer): checked again here, and
-    // the checksums must come from the same release (the same tag folder) as the installer.
+    // the checksums and their signature must come from the same release (the same tag folder)
+    // as the installer.
     if !release_link(&asset.url, &job.net)
         || !release_link(&sums_asset.url, &job.net)
+        || !release_link(&sig_asset.url, &job.net)
         || release_folder(&asset.url) != release_folder(&sums_asset.url)
+        || release_folder(&asset.url) != release_folder(&sig_asset.url)
     {
         return Err(Error::BadHost);
     }
     // The checksum first: without one for this file, nothing is downloaded.
-    let Some(text) = download_text(&sums_asset.url, &job.net, cancel)? else {
+    let Some(raw) = download_small(&sums_asset.url, &job.net, MAX_SUMS, cancel)? else {
         return Ok(None);
     };
-    let sums = parse_sums(&text).map_err(|_| Error::BadSums)?;
+    let sig = match download_small(&sig_asset.url, &job.net, MAX_SIG, cancel) {
+        Ok(Some(sig)) => sig,
+        Ok(None) => return Ok(None),
+        Err(Error::Refused(404)) => return Err(Error::Unsigned),
+        Err(e) => return Err(e),
+    };
+    // Only a checksum file signed with a key built into the app is read at all.
+    let keys: Vec<&str> = job.keys.iter().map(String::as_str).collect();
+    verify_sums(
+        &raw,
+        &String::from_utf8_lossy(&sig),
+        &keys,
+        &sums_asset.name,
+        &version,
+    )
+    .map_err(Error::BadSignature)?;
+    let sums = parse_sums(&String::from_utf8_lossy(&raw)).map_err(|_| Error::BadSums)?;
     let want = expected_sum(&sums, &asset.name).ok_or(Error::NoChecksum)?;
     if asset.size > MAX_INSTALLER {
         return Err(Error::WrongSize);
@@ -1320,6 +1455,7 @@ pub fn demo_assets(version: &str) -> Vec<Asset> {
         format!("clipcraft_{version}_amd64.deb"),
         format!("clipcraft_{version}_arm64.deb"),
         "SHA256SUMS.txt".to_string(),
+        "SHA256SUMS.txt.minisig".to_string(),
     ]
     .into_iter()
     .map(|name| Asset {
@@ -1334,6 +1470,7 @@ pub fn demo_assets(version: &str) -> Vec<Asset> {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    use std::sync::LazyLock;
     use std::sync::atomic::AtomicUsize;
 
     fn asset(name: &str) -> Asset {
@@ -1357,6 +1494,7 @@ mod tests {
         "ClipCraft_0.8.0_x86_64.AppImage",
         "clipcraft_0.8.0_amd64.deb",
         "SHA256SUMS.txt",
+        "SHA256SUMS.txt.minisig",
     ];
 
     fn pick(list: &[&str], kind: Kind, arch: Arch) -> Option<String> {
@@ -1394,6 +1532,28 @@ mod tests {
             pick_sums(&names(TODAY)).map(|a| a.name.as_str()),
             Some("SHA256SUMS.txt")
         );
+        let all = names(TODAY);
+        assert_eq!(
+            pick_sig(&all, pick_sums(&all).unwrap()).map(|a| a.name.as_str()),
+            Some("SHA256SUMS.txt.minisig")
+        );
+    }
+
+    /// Copies that don't know about signatures (0.8.0, 0.8.1: the same `pick_asset` and
+    /// `pick_sums` as here) never take `SHA256SUMS.txt.minisig` for an installer or for the
+    /// checksums, so a signed release still installs there as before.
+    #[test]
+    fn the_signature_is_never_taken_for_another_file() {
+        let sig = ["SHA256SUMS.txt.minisig"];
+        for kind in [Kind::Dmg, Kind::NsisSetup, Kind::AppImage, Kind::Deb] {
+            for arch in [Arch::X86_64, Arch::Aarch64, Arch::Other] {
+                assert_eq!(pick(&sig, kind, arch), None);
+            }
+        }
+        assert_eq!(pick_sums(&names(&sig)), None);
+        // The signature of another file isn't this one's.
+        let other = names(&["SHA256SUMS.txt", "SHA256SUMS.minisig", "sums.txt.minisig"]);
+        assert_eq!(pick_sig(&other, &other[0]), None);
     }
 
     #[test]
@@ -1495,6 +1655,21 @@ mod tests {
                 })
             ),
             "no checksums, no install"
+        );
+        assert!(
+            !installable(
+                &Release {
+                    version: "0.8.0".into(),
+                    url: String::new(),
+                    notes: String::new(),
+                    assets: names(&TODAY[..5])
+                },
+                Some(Target {
+                    kind: Kind::Dmg,
+                    arch: Arch::Aarch64
+                })
+            ),
+            "checksums without a signature, no install"
         );
         assert!(installable(
             &Release {
@@ -1979,6 +2154,179 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    // ---------------------------------------------------------------- signatures
+
+    /// Test keys, made for this test run (never the real ones, which are not in the repo).
+    static TEST_KEY: LazyLock<minisign::KeyPair> =
+        LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+    static OTHER_KEY: LazyLock<minisign::KeyPair> =
+        LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+
+    const SIG_PATH: &str = "/dl/SHA256SUMS.txt.minisig";
+
+    fn public_key(key: &minisign::KeyPair) -> String {
+        key.pk.to_base64()
+    }
+
+    /// `data` signed with `key` as `minisign -S -t <trusted>` would.
+    fn test_sign(key: &minisign::KeyPair, data: &[u8], trusted: &str) -> String {
+        minisign::sign(
+            Some(&key.pk),
+            &key.sk,
+            std::io::Cursor::new(data),
+            Some(trusted),
+            Some("signature from a test key"),
+        )
+        .unwrap()
+        .into_string()
+    }
+
+    /// The trusted comment the release workflow writes.
+    fn comment(file: &str, version: &str) -> String {
+        format!("timestamp:1764633600 file:{file} version:{version}")
+    }
+
+    #[test]
+    fn the_built_in_keys_are_the_published_ones() {
+        use base64::Engine as _;
+        let ids: Vec<String> = SIGNING_KEYS
+            .iter()
+            .map(|k| {
+                assert!(minisign_verify::PublicKey::from_base64(k).is_ok(), "{k}");
+                let raw = base64::engine::general_purpose::STANDARD.decode(k).unwrap();
+                assert_eq!(&raw[..2], b"Ed", "an Ed25519 key");
+                // minisign shows the key id as the little-endian number in its bytes 2..10.
+                raw[2..10]
+                    .iter()
+                    .rev()
+                    .map(|b| format!("{b:02X}"))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(ids, ["794848951FA622E5", "4A655DD8107DC728"]);
+    }
+
+    /// A signature made by the minisign command line (0.12) with the release workflow's exact
+    /// commands, by a throwaway key whose private half was deleted right after: the format the
+    /// workflow writes is the one the app reads.
+    #[test]
+    fn reads_what_the_minisign_tool_writes() {
+        const PUBLIC: &str = "RWSIKSLHIAkwIY3G8deQXeYQkt8hQXTqc6PFSCvfFxFNacVsM117kYh1";
+        const SIG: &str = "untrusted comment: ClipCraft 0.9.0 release signature
+RUSIKSLHIAkwIckC4tRx1OBwEVFUTtMtuqkbxbIJyJiZMfCovoDZcrP/9OtfzF6vxmP+hStsI03PXMM27/aKcXWy9+coFq2zHww=
+trusted comment: timestamp:1796218883 file:SHA256SUMS.txt version:0.9.0
+XAvYnaeW8UUIN233Cgg9GdmnXshb7V0sLxSaIjjGxeWPMCdF2hDZ6fhvvsdnMJ2aURMI3AgDRaD5I8lyESeHBg==
+";
+        let sums = format!("{}  ClipCraft_0.8.0_universal.dmg\n", "0".repeat(64));
+        let check = |sums: &str, version| {
+            verify_sums(sums.as_bytes(), SIG, &[PUBLIC], "SHA256SUMS.txt", version)
+        };
+        assert_eq!(check(&sums, "0.9.0"), Ok(()));
+        assert_eq!(
+            check(&sums.replace('0', "1"), "0.9.0"),
+            Err(SigError::Invalid)
+        );
+        assert_eq!(check(&sums, "0.8.1"), Err(SigError::WrongVersion));
+        assert_eq!(
+            verify_sums(
+                sums.as_bytes(),
+                SIG,
+                SIGNING_KEYS,
+                "SHA256SUMS.txt",
+                "0.9.0"
+            ),
+            Err(SigError::UnknownKey)
+        );
+    }
+
+    #[test]
+    fn only_signed_checksums_of_this_release_pass() {
+        let sums = format!("{SUM_A}  ClipCraft_0.9.0_universal.dmg\n").into_bytes();
+        let ours = public_key(&TEST_KEY);
+        let backup = public_key(&OTHER_KEY);
+        let file = "SHA256SUMS.txt";
+        let good = test_sign(&TEST_KEY, &sums, &comment(file, "0.9.0"));
+        let check = |data: &[u8], sig: &str, keys: &[&str], version: &str| {
+            verify_sums(data, sig, keys, file, version)
+        };
+        assert_eq!(check(&sums, &good, &[&ours], "0.9.0"), Ok(()));
+        // Either built-in key will do (the backup signs only if the primary is gone).
+        assert_eq!(check(&sums, &good, &[&backup, &ours], "0.9.0"), Ok(()));
+        let by_backup = test_sign(&OTHER_KEY, &sums, &comment(file, "0.9.0"));
+        assert_eq!(check(&sums, &by_backup, &[&ours, &backup], "0.9.0"), Ok(()));
+        // The version the update check found, however its tag was written.
+        assert_eq!(check(&sums, &good, &[&ours], "v0.9.0"), Ok(()));
+
+        // Changed after signing: one byte is enough.
+        let mut tampered = sums.clone();
+        tampered[0] = b'0';
+        assert_eq!(
+            check(&tampered, &good, &[&ours], "0.9.0"),
+            Err(SigError::Invalid)
+        );
+        let mut more = sums.clone();
+        more.extend_from_slice(format!("{SUM_A}  evil.exe\n").as_bytes());
+        assert_eq!(
+            check(&more, &good, &[&ours], "0.9.0"),
+            Err(SigError::Invalid)
+        );
+        // Signed, but by a key that isn't built in.
+        assert_eq!(
+            check(&sums, &by_backup, &[&ours], "0.9.0"),
+            Err(SigError::UnknownKey)
+        );
+        assert_eq!(check(&sums, &good, &[], "0.9.0"), Err(SigError::UnknownKey));
+        // A real signature of another release, put into this one.
+        assert_eq!(
+            check(&sums, &good, &[&ours], "0.9.1"),
+            Err(SigError::WrongVersion)
+        );
+        let old = test_sign(&TEST_KEY, &sums, &comment(file, "0.8.1"));
+        assert_eq!(
+            check(&sums, &old, &[&ours], "0.9.0"),
+            Err(SigError::WrongVersion)
+        );
+        // A signature of another file (the same bytes under another name).
+        let other_file = test_sign(&TEST_KEY, &sums, &comment("notes.txt", "0.9.0"));
+        assert_eq!(
+            check(&sums, &other_file, &[&ours], "0.9.0"),
+            Err(SigError::WrongFile)
+        );
+        // The trusted comment must say both, once each.
+        for trusted in [
+            "timestamp:1764633600".to_string(),
+            "file:SHA256SUMS.txt".to_string(),
+            format!("{} file:SHA256SUMS.txt", comment(file, "0.9.0")),
+            format!("{} version:0.8.0", comment(file, "0.9.0")),
+            "file:SHA256SUMS.txt version:".to_string(),
+        ] {
+            let sig = test_sign(&TEST_KEY, &sums, &trusted);
+            assert!(check(&sums, &sig, &[&ours], "0.9.0").is_err(), "{trusted}");
+        }
+        // The untrusted comment is not part of the signature: changing it changes nothing.
+        let relabelled = good.replacen("signature from a test key", "anything", 1);
+        assert_eq!(check(&sums, &relabelled, &[&ours], "0.9.0"), Ok(()));
+        // The trusted comment is: changing it breaks the signature.
+        let edited = good.replacen("version:0.9.0", "version:0.9.1", 1);
+        assert_eq!(
+            check(&sums, &edited, &[&ours], "0.9.1"),
+            Err(SigError::Invalid)
+        );
+        // Not a signature at all.
+        for bad in [
+            "",
+            "untrusted comment: x\n",
+            "hello\nworld\n",
+            &good[..good.len() / 2],
+        ] {
+            assert_eq!(
+                check(&sums, bad, &[&ours], "0.9.0"),
+                Err(SigError::Unreadable),
+                "{bad:?}"
+            );
+        }
+    }
+
     // ---------------------------------------------------------------- the pipeline
 
     fn local() -> Net {
@@ -2052,7 +2400,20 @@ mod tests {
 
     /// A fake GitHub on 127.0.0.1: answers each path from `routes` (status line, headers, body),
     /// as many requests as come. `{base}` in a header is replaced by the server's address.
-    fn fake_server(routes: Vec<(&'static str, String, Vec<u8>)>) -> String {
+    ///
+    /// A route for `/dl/SHA256SUMS.txt` without one for its `.minisig` gets a valid signature
+    /// from the test key ([`test_sign`], version 0.8.0), as every release has.
+    fn fake_server(mut routes: Vec<(&'static str, String, Vec<u8>)>) -> String {
+        let sums = routes
+            .iter()
+            .find(|(p, _, _)| *p == "/dl/SHA256SUMS.txt")
+            .map(|(_, _, body)| body.clone());
+        if let Some(sums) = sums
+            && !routes.iter().any(|(p, _, _)| *p == SIG_PATH)
+        {
+            let sig = test_sign(&TEST_KEY, &sums, &comment("SHA256SUMS.txt", "0.8.0"));
+            routes.push((SIG_PATH, "200 OK".into(), sig.into_bytes()));
+        }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let b2 = base.clone();
@@ -2130,6 +2491,11 @@ mod tests {
                         url: format!("{base}/dl/SHA256SUMS.txt"),
                         size: 0,
                     },
+                    Asset {
+                        name: "SHA256SUMS.txt.minisig".into(),
+                        url: format!("{base}{SIG_PATH}"),
+                        size: 0,
+                    },
                 ],
             },
             target: Target {
@@ -2138,6 +2504,7 @@ mod tests {
             },
             dir: dir.to_path_buf(),
             net: local(),
+            keys: vec![public_key(&TEST_KEY)],
         }
     }
 
@@ -2302,6 +2669,89 @@ mod tests {
             }
         );
         assert_eq!(fake.prepared.load(Ordering::Relaxed), 0);
+    }
+
+    /// Checksums without a valid signature by a built-in key are never read, and the installer
+    /// is never requested (the fake server doesn't know its path: asking would end in 404).
+    #[test]
+    fn unsigned_checksums_no_download() {
+        let sums = format!("{SUM_A}  {SETUP}\n").into_bytes();
+        let failed = |error| Phase::Failed {
+            version: "0.8.0".into(),
+            error,
+        };
+        let fake = Fake::default();
+        let dir = tmp_dir("unsigned");
+        let serve = |sig: Option<String>| {
+            let mut routes = vec![("/dl/SHA256SUMS.txt", "200 OK".into(), sums.clone())];
+            routes.push(match sig {
+                Some(sig) => (SIG_PATH, "200 OK".into(), sig.into_bytes()),
+                // Listed in the release, but gone from the server.
+                None => (SIG_PATH, "404 Not Found".into(), vec![]),
+            });
+            fake_server(routes)
+        };
+        // The release lists no signature.
+        let base = serve(None);
+        let mut j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        j.release.assets.truncate(2);
+        assert_eq!(run_job(&j, &fake), failed(Error::Unsigned));
+        // It lists one, but it isn't there.
+        let j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        assert_eq!(run_job(&j, &fake), failed(Error::Unsigned));
+        // Signed by a key the app doesn't know.
+        let other = test_sign(&OTHER_KEY, &sums, &comment("SHA256SUMS.txt", "0.8.0"));
+        let base = serve(Some(other));
+        let j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        assert_eq!(
+            run_job(&j, &fake),
+            failed(Error::BadSignature(SigError::UnknownKey))
+        );
+        // Signed for another version (an older release's file and signature, reused).
+        let old = test_sign(&TEST_KEY, &sums, &comment("SHA256SUMS.txt", "0.7.0"));
+        let base = serve(Some(old));
+        let j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        assert_eq!(
+            run_job(&j, &fake),
+            failed(Error::BadSignature(SigError::WrongVersion))
+        );
+        // A good signature of other checksums.
+        let elsewhere = test_sign(
+            &TEST_KEY,
+            format!("{SUM_A}  other.dmg\n").as_bytes(),
+            &comment("SHA256SUMS.txt", "0.8.0"),
+        );
+        let base = serve(Some(elsewhere));
+        let j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        assert_eq!(
+            run_job(&j, &fake),
+            failed(Error::BadSignature(SigError::Invalid))
+        );
+        // Garbage.
+        let base = serve(Some("not a signature".into()));
+        let j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        assert_eq!(
+            run_job(&j, &fake),
+            failed(Error::BadSignature(SigError::Unreadable))
+        );
+        // The signature from another release's folder: refused before any download.
+        let mut j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        j.release.assets[2].url = format!("{base}/other{SIG_PATH}");
+        assert_eq!(run_job(&j, &fake), failed(Error::BadHost));
+        // The real keys don't know the test key.
+        let base = serve(Some(test_sign(
+            &TEST_KEY,
+            &sums,
+            &comment("SHA256SUMS.txt", "0.8.0"),
+        )));
+        let mut j = job(&base, &dir, SETUP, 10, Kind::NsisSetup);
+        j.keys = SIGNING_KEYS.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            run_job(&j, &fake),
+            failed(Error::BadSignature(SigError::UnknownKey))
+        );
+        assert_eq!(fake.prepared.load(Ordering::Relaxed), 0);
+        assert!(!dir.exists());
     }
 
     #[test]

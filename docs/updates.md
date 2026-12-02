@@ -67,7 +67,8 @@ A check is a single HTTPS GET to `api.github.com` with these headers:
 The check sends no cookies, accounts, identifiers or tokens, and never anything you copied.
 GitHub sees the request's IP address, as it does for any web request. "Download and install"
 (only when you press it) sends the same User-Agent, with `Accept: application/octet-stream`,
-to fetch `SHA256SUMS.txt` and the installer from GitHub. A test checks the
+to fetch `SHA256SUMS.txt`, its signature `SHA256SUMS.txt.minisig` and the installer from
+GitHub. A test checks the
 exact headers against a local fake server (`checks_a_local_fake_feed`).
 
 ## TLS
@@ -85,7 +86,8 @@ links. Any other link in the answer is dropped.
 ## Download and install
 
 When About shows a newer version, it also offers **Download and install** if the release has
-an installer for this system and a `SHA256SUMS.txt`. The code is `src/update_install.rs`.
+an installer for this system, a `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.minisig`.
+Without them About points to the release page instead. The code is `src/update_install.rs`.
 
 ### Which file
 
@@ -102,14 +104,22 @@ names can follow the release workflow:
 | Linux, run as an AppImage (`$APPIMAGE` set) | `ClipCraft_<v>_x86_64.AppImage` | ends `.AppImage`, this processor |
 | Linux, installed from the `.deb` (`/usr/bin/clipcraft` and dpkg lists `clipcraft`) | `clipcraft_<v>_amd64.deb` | ends `.deb`, this processor |
 | checksums | `SHA256SUMS.txt` | that name (also `SHA256SUMS`, `sha256sums.txt`) |
+| signature | `SHA256SUMS.txt.minisig` | the checksum file's name plus `.minisig` |
 
 Names are matched without regard to case. A name for another processor is never taken. A copy
 built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page.
 
 ### Steps
 
-1. **Checksums first.** `SHA256SUMS.txt` (at most 64 KB) is read; both the `sha256sum`
-   format (`<hex>  <name>`, `<hex> *<name>`) and the BSD one (`SHA256 (<name>) = <hex>`) are
+1. **Signed checksums first.** `SHA256SUMS.txt` (at most 64 KB) and `SHA256SUMS.txt.minisig`
+   (at most 4 KB) are downloaded, with the same host rules and from the same release as the
+   installer. The signature must be valid for one of the two minisign public keys built into
+   the app (`SIGNING_KEYS`, see [Release signing keys](#release-signing-keys)), and its
+   trusted comment (signed too) must name `file:SHA256SUMS.txt` and `version:<this version>`,
+   so a signature can't be reused from another file or an older release. A missing or invalid
+   signature stops here: nothing is downloaded, and About says to get the version from the
+   release page instead. Only then is the file read; both the `sha256sum` format
+   (`<hex>  <name>`, `<hex> *<name>`) and the BSD one (`SHA256 (<name>) = <hex>`) are
    understood. If it lists nothing for the installer, nothing is downloaded.
 2. **Download** to `<temp>/clipcraft-update-<version>-<unique>/<name>.part` on a background thread,
    with progress and Cancel. Only HTTPS, only `github.com`, `objects.githubusercontent.com`
@@ -119,7 +129,8 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
    and the folder. The folder is made new for each download, readable only by you (0700),
    and never one that already exists, so on Linux (where `/tmp` is shared) nobody else can
    swap the file between the check and its use. The links are checked again (this
-   repository's release downloads, the installer and `SHA256SUMS.txt` from the same release)
+   repository's release downloads, the installer, `SHA256SUMS.txt` and its signature from the
+   same release)
    even when they come from the last check saved in `settings.json`.
 3. **Verify** the SHA-256. A mismatch deletes the file and says so. An unverified file is
    never installed or opened.
@@ -154,7 +165,7 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
 
 ### Failures
 
-Every failure (no checksum, mismatch, offline, stalled, HTTP error, unexpected host, wrong
+Every failure (no checksum, no or a bad signature, mismatch, offline, stalled, HTTP error, unexpected host, wrong
 size, disk full, mount or copy failed) ends in a line in About that says what happened and
 that nothing was installed (or that the current version is unchanged), with "Try again".
 
@@ -188,6 +199,47 @@ work around it; a Developer ID signature (#55) is the fix. If pasting stays bloc
 - Windows: SmartScreen on the unsigned installer (#56), and the installer's own exit (ClipCraft
   has quit by then, so it can't see the exit code).
 - Linux: `xdg-open` on a `.deb` depends on the desktop's software installer.
+
+## Release signing keys
+
+The release workflow signs `SHA256SUMS.txt` with [minisign](https://jedisct1.github.io/minisign/)
+and the app checks that signature before it reads the checksums. Without it, whoever can
+publish a release (a stolen GitHub session or token, a compromised release job) could write the
+installer and its checksum alike. Two public keys are built into the app
+(`SIGNING_KEYS` in `src/update_install.rs`); a signature by either one is accepted:
+
+| Key | Key id | Public key | Where the private key is |
+|---|---|---|---|
+| Primary | `794848951FA622E5` | `RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg` | GitHub Actions environment `release` (deployment policy: `v*` tags only), secrets `MINISIGN_SECRET_KEY` (the password-protected key file) and `MINISIGN_PASSWORD` |
+| Backup | `4A655DD8107DC728` | `RWQox30Q2F1lSkzWNQfbSnnGWaqg94y7F84rs9FcUaS9A/yeAxxniHTE` | offline only, with its password, never on GitHub or on a machine that builds releases |
+
+The publish job of `.github/workflows/release.yml` writes the key to a file under
+`$RUNNER_TEMP` (mode 0600), signs with the password on stdin and the trusted comment
+`timestamp:<unix> file:SHA256SUMS.txt version:<version>`, deletes the key file, checks the
+signature with the primary public key (and that the app has that key), and only then uploads
+`SHA256SUMS.txt.minisig` with the other assets. If signing fails the release isn't published:
+copies newer than 0.8.1 refuse to install an update without the signature. (0.8.0 and 0.8.1
+don't know about it and ignore the extra file.)
+
+### Rotating a key
+
+A new app version can only bring new keys if the copies already installed trust it, so a
+rotation always ships through a release signed by a key those copies have:
+
+1. Make a new pair (`minisign -G`), with a password, on an offline machine.
+2. Release a version whose `SIGNING_KEYS` holds the new key (and the key that stays), signed by
+   a key the installed copies know: the primary if it is still safe, else the backup.
+3. Put the new private key and its password into the `release` environment (replacing the old
+   secrets), and update the public key in `release.yml`, README.md and SECURITY.md.
+4. Once most copies run a version with the new key, the old one can be dropped from
+   `SIGNING_KEYS` in a later release.
+
+If the primary key leaks: delete its secrets from GitHub at once, release the next version
+signed by hand with the backup key (with a new primary built in, as above; the workflow signs
+and checks with the primary only, so sign `SHA256SUMS.txt` offline and add the `.minisig` to that
+release by hand), and make a new backup. A copy that is never updated keeps trusting the old keys; that is the reason the backup
+exists and stays offline. If both keys were lost, installed copies could only be updated by
+downloading the new version by hand.
 
 ## Checking it by hand
 

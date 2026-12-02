@@ -7,10 +7,18 @@ All notable changes to ClipCraft are written down here. The format follows
 To release: move the notes from "Unreleased" under a new version heading, set the same
 `version` in `Cargo.toml` and in `CITATION.cff` (with `date-released`), commit, and push a
 tag `v<version>`. The release workflow builds
-the installers and publishes them as a GitHub release, with `SHA256SUMS.txt` and a
+the installers and publishes them as a GitHub release, with a signed `SHA256SUMS.txt` and a
 build-provenance attestation for every file.
 
 ## [Unreleased]
+
+### Security
+- **Updates are now signed and checked against keys built into the app.** Each release's
+  `SHA256SUMS.txt` is signed with the ClipCraft release key (`SHA256SUMS.txt.minisig`,
+  minisign), and "Download and install" installs a new version only when that signature is
+  valid for one of the two keys built into ClipCraft and names that exact version. A release
+  without a valid signature isn't installed; About says so and points to the release page.
+  Fixes findings from a security review.
 
 ## [0.8.1] - 2026-11-29
 

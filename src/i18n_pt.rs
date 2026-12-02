@@ -1609,6 +1609,14 @@ pub const PT: &[(&str, &str)] = &[
         "Não deu para ler os checksums publicados, então nada foi instalado.",
     ),
     (
+        "This version's checksums aren't signed, so nothing was downloaded or installed. To update, download it yourself from the release page.",
+        "Os checksums desta versão não estão assinados, então nada foi baixado nem instalado. Para atualizar, baixe você mesmo pela página da versão.",
+    ),
+    (
+        "This version's checksums aren't signed with a ClipCraft release key, so nothing was downloaded or installed. To update, download it yourself from the release page.",
+        "Os checksums desta versão não estão assinados com uma chave de release do ClipCraft, então nada foi baixado nem instalado. Para atualizar, baixe você mesmo pela página da versão.",
+    ),
+    (
         "The download didn't match its published checksum, so it was deleted. Nothing was installed.",
         "O download não bateu com o checksum publicado, então foi apagado. Nada foi instalado.",
     ),
