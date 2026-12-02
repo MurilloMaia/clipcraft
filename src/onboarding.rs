@@ -696,7 +696,7 @@ impl ShelfApp {
                 if w::button_icon(ui, Kind::Secondary, Some(crate::icons::Icon::Export), "Save a backup first…").clicked()
                     && let Some(path) = rfd::FileDialog::new().set_file_name("clipcraft-backup.json").save_file() {
                         let json = importer::backup_json(&self.store.lock_or_recover());
-                        match std::fs::write(&path, json) {
+                        match crate::private::write(&path, json) {
                             Ok(()) => self.toasts.success(ctx, t("Backup saved")),
                             Err(e) => self.toasts.error(ctx, t("Couldn't save the backup. Try another folder."), Some(e.to_string())),
                         }
