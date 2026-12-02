@@ -1,6 +1,8 @@
 /target/
 /shots/
 /dist/
+# The built website (site/build.sh)
+/_site/
 
 # Local editor / tool state
 /.idea/

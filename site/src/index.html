@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>ClipCraft: a private, keyboard-first clipboard manager</title>
+  <meta name="description" content="ClipCraft is a free, open-source clipboard manager for macOS, Windows and Linux. Searchable history, snippets with their own shortcuts, and secrets kept in your system's keychain. Everything stays on your computer.">
+  <link rel="canonical" href="https://murillomaia.github.io/clipcraft/">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbf8f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ClipCraft">
+  <meta property="og:title" content="ClipCraft: a private, keyboard-first clipboard manager">
+  <meta property="og:description" content="Searchable history, snippets with their own shortcuts, and secrets kept in your system's keychain. For macOS, Windows and Linux. Everything stays on your computer.">
+  <meta property="og:url" content="https://murillomaia.github.io/clipcraft/">
+  <meta property="og:image" content="https://murillomaia.github.io/clipcraft/images/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="ClipCraft: a private, keyboard-first clipboard manager for macOS, Windows and Linux, next to its History screen">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ClipCraft: a private, keyboard-first clipboard manager">
+  <meta name="twitter:description" content="Searchable history, snippets with their own shortcuts, and secrets kept in your system's keychain. Everything stays on your computer.">
+  <meta name="twitter:image" content="https://murillomaia.github.io/clipcraft/images/social-preview.png">
+  <meta name="twitter:image:alt" content="ClipCraft: a private, keyboard-first clipboard manager for macOS, Windows and Linux, next to its History screen">
+
+  <link rel="icon" href="icons/clipcraft-32.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="icons/256.png">
+  <link rel="preload" href="fonts/inter-regular.otf" as="font" type="font/otf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="ClipCraft home">
+        <img src="icons/clipcraft-32.svg" width="32" height="32" alt="">
+        <span>ClipCraft</span>
+      </a>
+      <nav aria-label="Main">
+        <ul class="nav-list">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#privacy">Privacy</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#verify">Verify</a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-inner">
+        <img class="hero-icon" src="icons/256.png" width="112" height="112" alt="ClipCraft icon: a hand-drawn clipboard on a coral tile">
+        <h1 id="hero-title">ClipCraft</h1>
+        <p class="tagline">A private, keyboard-first clipboard manager for macOS, Windows and Linux.</p>
+        <p class="lede">Searchable history, snippets with their own shortcuts, and secrets kept in your system's keychain. Everything stays on your computer.</p>
+        <div class="cta">
+          <a class="button button-primary" id="download" href="https://github.com/MurilloMaia/clipcraft/releases/latest">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="download-label">Download</span>
+          </a>
+          <a class="button button-secondary" href="https://github.com/MurilloMaia/clipcraft">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+        <p class="cta-note" id="download-note">Free and open source. Installers for macOS, Windows and Linux are on the <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">latest release</a>.</p>
+      </div>
+      <div class="wrap">
+        <picture class="shot shot-hero">
+          <source media="(prefers-color-scheme: dark)" srcset="images/history-dark.png">
+          <img src="images/history-light.png" width="2200" height="1314" alt="ClipCraft's History screen: a sidebar with filters, the list of copied items, and a detail panel for the selected item">
+        </picture>
+      </div>
+    </section>
+
+    <section id="features" class="section" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Everything you copy, one key away</h2>
+        <p class="section-lede">A native app written in Rust: a single binary, no web view, no account and no server.</p>
+        <ul class="features">
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h1m3 0h2m3 0h1M7 14h10"/></svg>
+            <h3>Keyboard-first history</h3>
+            <p>Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux) in any app, type a few letters, press <kbd>Enter</kbd>, and the item is pasted where you were. Search by exact words, fuzzy letters or a pattern; pin what you keep reaching for.</p>
+          </li>
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M9 13h6"/></svg>
+            <h3>Snippets with shortcuts</h3>
+            <p>Reusable text and pictures in folders. Each folder and each snippet can have its own global shortcut, and snippets can fill in <code>{date}</code>, <code>{time}</code> and <code>{clipboard}</code>. Import from Clipy on macOS.</p>
+          </li>
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            <h3>Secrets in your keychain</h3>
+            <p>Save any item under a name. The value goes to the macOS Keychain, Windows Credential Manager or Linux Secret Service; History shows only a lock and the name.</p>
+          </li>
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l2 2M10 3h4"/></svg>
+            <h3>Temporary items</h3>
+            <p>Passwords, card numbers and API keys are spotted as you copy them, hidden, and removed after 60 seconds (from 10 s to 1 h), with an optional wipe of the clipboard. They are never written to disk.</p>
+          </li>
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4M14 5l-4 14"/></svg>
+            <h3>Code detection</h3>
+            <p>Text that looks like code is shown with its language (Python, Rust, SQL, shell and more) and can be formatted.</p>
+          </li>
+          <li class="feature">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
+            <h3>macOS, Windows and Linux</h3>
+            <p>Lives in the menu bar or system tray. Seven colour themes that meet WCAG AA contrast, screen-reader names, a visible focus ring, and English and Portuguese (Brazil).</p>
+          </li>
+        </ul>
+
+        <div class="gallery">
+          <figure>
+            <img src="images/popup.png" width="1440" height="960" loading="lazy" decoding="async" alt="The quick pop-up, with a temporary card number selected and masked">
+            <figcaption>The quick pop-up opens at the mouse pointer, in any app.</figcaption>
+          </figure>
+          <figure>
+            <img src="images/snippets.png" width="2200" height="1360" loading="lazy" decoding="async" alt="The Snippets screen: folders in the sidebar, the snippet list, and the snippet editor with a field to record its own shortcut">
+            <figcaption>Snippets in folders, each with its own shortcut.</figcaption>
+          </figure>
+          <figure class="gallery-wide">
+            <img src="images/appearance.png" width="2200" height="1360" loading="lazy" decoding="async" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and six accent colours">
+            <figcaption>Settings → Appearance: seven theme cards and six accent colours.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="section section-alt" aria-labelledby="privacy-title">
+      <div class="wrap narrow">
+        <h2 id="privacy-title">Everything stays on your computer</h2>
+        <p class="section-lede">ClipCraft holds everything you copy, so it is built to keep that to itself.</p>
+        <ul class="checklist">
+          <li><strong>Local only.</strong> History, snippets and settings are files in your own data folder. There is no account, no sync, no telemetry, no analytics and no crash reporting.</li>
+          <li><strong>Secrets stay in your system's vault.</strong> A saved secret's value is written only to the macOS Keychain, Windows Credential Manager or Linux Secret Service. Starting ClipCraft never opens the vault.</li>
+          <li><strong>Sensitive text is spotted for you.</strong> Card numbers, private keys, API tokens and password-like words are hidden and, by default, become temporary. Copies that password managers mark as confidential are honoured.</li>
+          <li><strong>You decide what is saved.</strong> Pause saving with one switch, skip the next copy, exclude apps, add your own ignore patterns, or clear the history on a schedule.</li>
+          <li><strong>One network request, and you can turn it off.</strong> Once a day ClipCraft asks GitHub Releases whether a newer version exists. The request carries only the app version and the name of your operating system, never anything you copied. Switch it off in Settings → Privacy &amp; secrets.</li>
+        </ul>
+        <p class="more">How detection, temporary items and secrets work: <a href="https://github.com/MurilloMaia/clipcraft/blob/main/design/privacy-logic.md">privacy logic</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/updates.md">update check</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/SECURITY.md">security policy</a></p>
+      </div>
+    </section>
+
+    <section id="install" class="section" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">Install</h2>
+        <p class="section-lede">Download the installer for your system from the <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">latest release</a>, or <a href="https://github.com/MurilloMaia/clipcraft#build-from-source">build it from source</a>.</p>
+        <div class="callout" role="note">
+          <p><strong>The macOS and Windows installers are not code-signed yet</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/55">#55</a>, <a href="https://github.com/MurilloMaia/clipcraft/issues/56">#56</a>), so your system will warn you the first time you open them. The steps below show how to get past that warning. Only do it for files you downloaded from ClipCraft's Releases page, and <a href="#verify">verify them</a> first.</p>
+        </div>
+        <div class="install-grid">
+          <article class="install-card" data-os="mac" aria-labelledby="install-mac">
+            <h3 id="install-mac">macOS</h3>
+            <p class="req">macOS 11 Big Sur or later, Apple Silicon or Intel.</p>
+            <ol>
+              <li>Download <code>ClipCraft_&lt;version&gt;_universal.dmg</code> and drag <strong>ClipCraft</strong> to <strong>Applications</strong>.</li>
+              <li>Open it. macOS says it "cannot be checked for malicious software" because it is not notarised yet. Click <strong>Done</strong>, then go to <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose <strong>Open</strong>.)</li>
+              <li>To let ClipCraft paste for you, allow it under <strong>Privacy &amp; Security → Accessibility</strong> when it asks.</li>
+            </ol>
+          </article>
+          <article class="install-card" data-os="windows" aria-labelledby="install-windows">
+            <h3 id="install-windows">Windows</h3>
+            <p class="req">64-bit Windows. No administrator rights needed.</p>
+            <ol>
+              <li>Download <code>ClipCraft_&lt;version&gt;_x64-setup.exe</code> and run it. It installs for your user only.</li>
+              <li>If Microsoft Defender SmartScreen shows "Windows protected your PC", click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+            </ol>
+          </article>
+          <article class="install-card" data-os="linux" aria-labelledby="install-linux">
+            <h3 id="install-linux">Linux</h3>
+            <p class="req">X11 or Wayland, x86-64.</p>
+            <p>Download the <code>.deb</code> (Debian, Ubuntu and derivatives) or the <code>.AppImage</code> (anything else):</p>
+            <pre><code>sudo apt install ./clipcraft_&lt;version&gt;_amd64.deb
+# or
+chmod +x ClipCraft_&lt;version&gt;_x86_64.AppImage
+./ClipCraft_&lt;version&gt;_x86_64.AppImage</code></pre>
+            <p class="small">The tray icon uses StatusNotifierItem; GNOME needs the AppIndicator extension. On Wayland, app exclusions and global shortcuts may be limited.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="verify" class="section section-alt" aria-labelledby="verify-title">
+      <div class="wrap narrow">
+        <h2 id="verify-title">Verify your download</h2>
+        <p>Every release lists a <code>SHA256SUMS.txt</code> with the checksum of each installer, signed with the ClipCraft release key in <code>SHA256SUMS.txt.minisig</code> (<a href="https://jedisct1.github.io/minisign/">minisign</a>). GitHub also keeps a signed build-provenance attestation for each file, which proves it was built from ClipCraft's repository by its release workflow. Put <code>SHA256SUMS.txt</code> and <code>SHA256SUMS.txt.minisig</code> next to the download and run:</p>
+        <pre class="copyable"><code>minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
+sha256sum -c SHA256SUMS.txt --ignore-missing      # macOS: shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+gh attestation verify &lt;file&gt; --repo MurilloMaia/clipcraft</code></pre>
+        <p>minisign should say "Signature and comment signature verified" (its trusted comment names the version), and the other two should report the file as OK. The key above is the release key (key id <code>794848951FA622E5</code>); <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/updates.md#release-signing-keys">docs/updates.md</a> explains the backup key. The in-app updater does all of this for you, with the keys built into the app.</p>
+      </div>
+    </section>
+
+    <section id="community" class="section" aria-labelledby="community-title">
+      <div class="wrap">
+        <h2 id="community-title">Open source, in the open</h2>
+        <p class="section-lede">Over 550 unit tests on macOS, Windows and Linux, strict lints, actions pinned to commit SHAs, and a documented design. Contributions are welcome: bug reports, translations, fixes and features.</p>
+        <ul class="links">
+          <li><a href="https://github.com/MurilloMaia/clipcraft#readme"><strong>README</strong><span>Features, usage and every shortcut</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each version</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/blob/main/CONTRIBUTING.md"><strong>Contributing</strong><span>Set-up, checks and screenshots</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/blob/main/ARCHITECTURE.md"><strong>Architecture</strong><span>Modules, threads and data flow</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/discussions"><strong>Discussions</strong><span>Questions, ideas and show and tell</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/blob/main/SECURITY.md"><strong>Security</strong><span>Report a problem privately</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/blob/main/design/roadmap.md"><strong>Roadmap</strong><span>What comes next</span></a></li>
+          <li><a href="https://github.com/MurilloMaia/clipcraft/tree/main/docs"><strong>Docs</strong><span>Packaging, testing and updates</span></a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>ClipCraft is licensed under <a href="https://github.com/MurilloMaia/clipcraft/blob/main/LICENSE-MIT">MIT</a> OR <a href="https://github.com/MurilloMaia/clipcraft/blob/main/LICENSE-APACHE">Apache-2.0</a>. Interface font: Inter (<a href="fonts/LICENSE-Inter.txt">SIL Open Font License</a>).</p>
+      <p>This page sets no cookies and loads nothing from other sites.</p>
+    </div>
+  </footer>
+</body>
+</html>

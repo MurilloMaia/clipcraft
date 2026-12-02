@@ -1,0 +1,6 @@
+# Crawlers read robots.txt only at the root of a host, so on a project page this file is
+# advisory; it points at the sitemap.
+User-agent: *
+Allow: /
+
+Sitemap: https://murillomaia.github.io/clipcraft/sitemap.xml

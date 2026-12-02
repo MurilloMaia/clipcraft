@@ -9,6 +9,8 @@
 Searchable history, snippets with their own shortcuts, and secrets kept in your system's
 keychain. Everything stays on your computer.
 
+**[murillomaia.github.io/clipcraft](https://murillomaia.github.io/clipcraft/)**
+
 [![CI](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MurilloMaia/clipcraft/badge)](https://scorecard.dev/viewer/?uri=github.com/MurilloMaia/clipcraft)

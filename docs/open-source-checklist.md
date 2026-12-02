@@ -61,7 +61,8 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
       vulnerability reporting → Enable. [SECURITY.md](../SECURITY.md) and the issue forms
       link to it, and the link only works once this is on.
 - [ ] **Description:** for example "A private, keyboard-first clipboard manager for macOS,
-      Windows and Linux, written in Rust with egui." Website: leave empty, or the Releases page.
+      Windows and Linux, written in Rust with egui." Website: the project site,
+      `https://murillomaia.github.io/clipcraft/` (section 5), once it is deployed.
 - [ ] **Topics:** for example `clipboard-manager`, `clipboard`, `rust`, `egui`, `macos`,
       `windows`, `linux`, `privacy`, `snippets`, `productivity`, `desktop-app`.
 - [ ] **Social preview image:** upload [docs/images/social-preview.png](images/social-preview.png)
@@ -123,6 +124,14 @@ issue forms, pull request template, CHANGELOG, licences and ARCHITECTURE.md:
   - `release.yml` passes only the named Apple signing secrets to `package.yml` (no
     `secrets: inherit`), and only on a tag push. Secrets are never passed to workflows
     started from forks, but check this again before adding any.
+
+- [ ] **Project website on GitHub Pages:** Settings → Pages → Build and deployment → Source:
+      **GitHub Actions**. [pages.yml](../.github/workflows/pages.yml) then builds `site/` (the
+      hand-written page in `site/src/`, plus screenshots, icons and fonts copied from
+      `docs/images/` and `assets/` by `site/build.sh`), checks it offline with `site/check.py`,
+      and deploys it to <https://murillomaia.github.io/clipcraft/> on every push to `main` that
+      touches them. Pull requests only build and check. Run the first deploy by hand
+      (Actions → Pages → Run workflow), then set the repository's Website to the site.
 
 ## 6. Signing
 
