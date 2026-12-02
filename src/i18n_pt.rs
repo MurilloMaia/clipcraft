@@ -1585,8 +1585,12 @@ pub const PT: &[(&str, &str)] = &[
         "Seu histórico, snippets, secrets e configurações continuam como estão.",
     ),
     (
-        "Afterwards macOS will probably ask you again to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items: until releases are signed with a Developer ID, macOS treats each new version as a different app.",
-        "Depois, o macOS provavelmente vai pedir de novo para permitir colar (Privacidade e Segurança → Acessibilidade) e para deixar o ClipCraft usar os itens dele no Keychain: até as versões serem assinadas com um Developer ID, o macOS trata cada versão nova como outro app.",
+        "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.",
+        "Depois, o macOS provavelmente vai pedir mais uma vez para permitir colar (Privacidade e Segurança → Acessibilidade) e para deixar o ClipCraft usar os itens dele no Keychain, porque esta cópia é assinada de forma diferente da versão nova. As próximas atualizações devem manter essas permissões.",
+    ),
+    (
+        "macOS should keep ClipCraft's permission to paste and its keychain access: the new version is signed with the same ClipCraft certificate as this one. If it asks again, allow it once more under Privacy & Security → Accessibility.",
+        "O macOS deve manter a permissão do ClipCraft para colar e o acesso aos itens dele no Keychain: a versão nova é assinada com o mesmo certificado do ClipCraft que esta. Se ele pedir de novo, permita mais uma vez em Privacidade e Segurança → Acessibilidade.",
     ),
     (
         "Or in a terminal: sudo apt install {}",
