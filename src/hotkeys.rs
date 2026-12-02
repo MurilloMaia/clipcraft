@@ -7,7 +7,7 @@ use crate::store::{self, Store};
 use crate::sync::LockExt;
 use crate::tours::TourEvent;
 use eframe::egui;
-use global_hotkey::hotkey::HotKey;
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -68,6 +68,117 @@ pub(crate) fn wanted(s: &Store) -> Vec<(String, String, HotTarget)> {
     wanted
 }
 
+/// Why a shortcut can't be a global one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// Not something the shortcut library can read (its words).
+    Unreadable(String),
+    /// A plain key (or Shift + key) would fire while typing anywhere.
+    NeedsModifier,
+    /// A combination the system and other apps rely on (copy, paste, undo, switching apps…).
+    Reserved,
+}
+
+/// Combinations kept for the system and other apps. Taking one as a global shortcut would
+/// swallow it everywhere (⌘V would paste a snippet instead of the clipboard).
+///
+/// Kept short on purpose: `apply` also checks stored shortcuts, so anything listed here stops
+/// working for someone who set it before. Ordinary launcher keys (⌥Space, ⌃Space) stay allowed;
+/// only ⌘Space (Spotlight; the Windows key + Space switches the keyboard layout) is kept.
+fn reserved(mods: Modifiers, key: Code) -> bool {
+    use Code::*;
+    let ctrl_or_cmd = mods == Modifiers::CONTROL || mods == Modifiers::META;
+    let with_shift =
+        mods == Modifiers::CONTROL | Modifiers::SHIFT || mods == Modifiers::META | Modifiers::SHIFT;
+    (ctrl_or_cmd && matches!(key, KeyC | KeyV | KeyX | KeyZ | KeyA | KeyQ | KeyW | Tab))
+        || (mods == Modifiers::META && key == Space)
+        || (with_shift && matches!(key, KeyZ | Tab))
+        || (mods == Modifiers::ALT && matches!(key, Tab | F4))
+}
+
+/// A function key (F1…F35): fine alone, nothing types it.
+fn function_key(key: Code) -> bool {
+    let name = format!("{key:?}");
+    name.len() >= 2 && name.starts_with('F') && name[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// The one rule for what may be a global shortcut, wherever it comes from: recorded in a box
+/// (`shortcuts::combo_check`), brought in with an imported file (`importer::merge_folders`), or
+/// read from the stored settings and snippets (`HotkeysState::apply`). It needs ⌘, ⌃ or ⌥ (a
+/// function key may be alone), and must not be a combination the system relies on.
+pub(crate) fn check_shortcut(text: &str) -> Result<HotKey, Refused> {
+    let h = HotKey::from_str(text.trim()).map_err(|e| Refused::Unreadable(e.to_string()))?;
+    let real = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
+    if !h.mods.intersects(real) && !function_key(h.key) {
+        return Err(Refused::NeedsModifier);
+    }
+    if reserved(h.mods, h.key) {
+        return Err(Refused::Reserved);
+    }
+    Ok(h)
+}
+
+/// Why `text` was refused, in a sentence: shown by the recorder when the keys pressed can't be
+/// a shortcut, and (after the shortcut's name) by Settings and the banners.
+pub(crate) fn refused_text(text: &str, why: &Refused) -> String {
+    let keys = platform::pretty_hotkey(text);
+    match why {
+        Refused::Unreadable(e) => e.clone(),
+        Refused::NeedsModifier => crate::i18n::tf(
+            crate::theme::per_os(
+                "{} needs ⌘, ⌃ or ⌥, or it would fire while typing",
+                "{} needs Ctrl, Alt or Win, or it would fire while typing",
+            ),
+            &[&keys],
+        ),
+        Refused::Reserved => crate::i18n::tf(
+            "{} is kept for the system and other apps (copy, paste, undo, switching apps)",
+            &[&keys],
+        ),
+    }
+}
+
+/// The sentence Settings and the banners show for a refused shortcut.
+fn refusal(label: &str, text: &str, why: &Refused) -> String {
+    format!("{label}: {}", refused_text(text, why))
+}
+
+/// A shortcut `apply` registers.
+struct Planned {
+    label: String,
+    text: String,
+    key: HotKey,
+    target: HotTarget,
+}
+
+/// What `apply` registers out of `wanted`: the shortcuts that pass `check_shortcut` (the first
+/// of two alike wins), and a sentence for each one left out.
+fn plan(wanted: Vec<(String, String, HotTarget)>) -> (Vec<Planned>, Vec<String>) {
+    let mut keep: Vec<Planned> = Vec::new();
+    let mut errors = Vec::new();
+    for (label, text, target) in wanted {
+        if text.is_empty() {
+            continue;
+        }
+        match check_shortcut(&text) {
+            Ok(h) if keep.iter().any(|p| p.key.id() == h.id()) => {
+                errors.push(crate::i18n::tf(
+                    "{}: {} is already used by another shortcut",
+                    &[&label, &platform::pretty_hotkey(&text)],
+                ));
+            }
+            Ok(key) => keep.push(Planned {
+                label,
+                text,
+                key,
+                target,
+            }),
+            Err(why) => errors.push(refusal(&label, &text, &why)),
+        }
+    }
+    (keep, errors)
+}
+
 impl HotkeysState {
     /// Register every shortcut from Settings (and drop the old ones). The app always passes
     /// the real store (`ShelfApp::apply_hotkeys`), also in practice mode.
@@ -85,30 +196,21 @@ impl HotkeysState {
         for (h, _) in hk.registered.drain(..) {
             let _ = hk.manager.unregister(h);
         }
-        let wanted = wanted(&store.lock_or_recover());
-        let mut errors = Vec::new();
-        let mut used: Vec<u32> = Vec::new();
-        for (label, text, target) in wanted {
-            if text.is_empty() {
-                continue;
-            }
-            match HotKey::from_str(&text) {
-                Ok(h) if used.contains(&h.id()) => {
-                    errors.push(crate::i18n::tf(
-                        "{}: {} is already used by another shortcut",
-                        &[&label, &platform::pretty_hotkey(&text)],
-                    ));
+        // Checked on every apply, so a stored file holding a shortcut the rule refuses (edited
+        // by hand, or written before the rule) never registers it, at start or later.
+        let (keep, mut errors) = plan(wanted(&store.lock_or_recover()));
+        for Planned {
+            label,
+            text,
+            key,
+            target,
+        } in keep
+        {
+            match hk.manager.register(key) {
+                Ok(()) => hk.registered.push((key, target)),
+                Err(e) => {
+                    errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
                 }
-                Ok(h) => match hk.manager.register(h) {
-                    Ok(()) => {
-                        used.push(h.id());
-                        hk.registered.push((h, target));
-                    }
-                    Err(e) => {
-                        errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
-                    }
-                },
-                Err(e) => errors.push(format!("{label}: {e}")),
             }
         }
         self.error = if errors.is_empty() {
@@ -321,5 +423,110 @@ impl ShelfApp {
         }
         self.history.focus_search = true;
         self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Security review: the one rule every source of a shortcut goes through.
+    #[test]
+    fn plain_keys_and_system_combinations_are_refused() {
+        for bare in [
+            "Enter",
+            "Escape",
+            "Tab",
+            "Space",
+            "KeyA",
+            "A",
+            "Shift+KeyA",
+            "Shift+Tab",
+        ] {
+            assert_eq!(
+                check_shortcut(bare).err(),
+                Some(Refused::NeedsModifier),
+                "{bare}"
+            );
+        }
+        for system in [
+            "CmdOrCtrl+V",
+            "CmdOrCtrl+C",
+            "Cmd+X",
+            "Ctrl+Z",
+            "Cmd+Shift+Z",
+            "Ctrl+A",
+            "Cmd+Q",
+            "Ctrl+W",
+            "Cmd+Tab",
+            "Ctrl+Shift+Tab",
+            "Cmd+Space",
+            "Alt+Tab",
+            "Alt+F4",
+        ] {
+            assert_eq!(
+                check_shortcut(system).err(),
+                Some(Refused::Reserved),
+                "{system}"
+            );
+        }
+        assert!(matches!(
+            check_shortcut("Cmd+Nope"),
+            Err(Refused::Unreadable(_))
+        ));
+        // The defaults, the samples, function keys alone and other mixes are fine.
+        for fine in [
+            "CmdOrCtrl+Shift+V",
+            "CmdOrCtrl+Shift+B",
+            "CmdOrCtrl+Alt+R",
+            "Ctrl+Alt+V",
+            "Cmd+Ctrl+Shift+P",
+            "F5",
+            "Shift+F12",
+            " CmdOrCtrl+Alt+K ",
+            // Common launcher keys people set on purpose before the rule: still allowed.
+            "Alt+Space",
+            "Ctrl+Space",
+            "Ctrl+Alt+Space",
+        ] {
+            assert!(check_shortcut(fine).is_ok(), "{fine}");
+        }
+    }
+
+    /// Security review: a stored settings or snippets file that already holds a refused
+    /// shortcut (edited by hand, or imported before the rule) never registers it at start.
+    #[test]
+    fn stored_shortcuts_the_rule_refuses_are_never_registered() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let mut s = Store::empty(None);
+        s.folders.push(store::Folder {
+            id: 1,
+            name: "Pack".into(),
+            enabled: true,
+            hotkey: "Enter".into(),
+            snippets: vec![
+                store::Snippet {
+                    id: 2,
+                    title: "paste".into(),
+                    hotkey: "CmdOrCtrl+V".into(),
+                    ..Default::default()
+                },
+                store::Snippet {
+                    id: 3,
+                    title: "fine".into(),
+                    hotkey: "CmdOrCtrl+Alt+K".into(),
+                    ..Default::default()
+                },
+            ],
+        });
+        let (keep, errors) = plan(wanted(&s));
+        let targets: Vec<HotTarget> = keep.iter().map(|p| p.target).collect();
+        assert!(targets.contains(&HotTarget::Snippet(3)));
+        assert!(targets.contains(&HotTarget::Action(HotAction::History)));
+        assert!(!targets.contains(&HotTarget::Folder(1)));
+        assert!(!targets.contains(&HotTarget::Snippet(2)));
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(errors[0].starts_with("Pack: ") && errors[0].contains("fire while typing"));
+        assert!(errors[1].starts_with("paste: ") && errors[1].contains("kept for the system"));
     }
 }
