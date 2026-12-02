@@ -50,7 +50,7 @@ concurrency:
 
 jobs:
   check:
-    name: Check the tag matches Cargo.toml
+    name: Check the tag is on main and matches Cargo.toml
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
@@ -59,6 +59,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Only commits that reached main are released: a tag pushed on any other commit (a
+      # branch, a fork's pull request fetched locally) stops here.
+      - name: Check the tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main"
+            exit 1
+          fi
       - id: v
         run: |
           version=$(scripts/version.sh)

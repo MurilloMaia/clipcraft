@@ -27,10 +27,12 @@ pub const RELEASES_URL: &str = "https://api.github.com/repos/MurilloMaia/clipcra
 const RELEASE_PAGES: &str = "https://github.com/MurilloMaia/clipcraft/releases/";
 
 /// Is `url` one of this repository's release pages (https, github.com)? Anything else, even
-/// from GitHub's answer or a hand-edited settings.json, is never opened.
+/// from GitHub's answer or a hand-edited settings.json, is never opened. Like
+/// `is_release_download`, no `%` (a browser decodes `%2e%2e` into `..` and leaves the
+/// repository), `?` or `#`.
 pub fn is_release_page(url: &str) -> bool {
     url.strip_prefix(RELEASE_PAGES).is_some_and(|rest| {
-        !rest.is_empty() && !rest.contains(['\\', '@', ' ']) && !rest.contains("..")
+        !rest.is_empty() && !rest.contains(['\\', '@', ' ', '?', '#', '%']) && !rest.contains("..")
     })
 }
 
@@ -599,6 +601,10 @@ mod tests {
             "https://github.com/someone-else/clipcraft/releases/tag/v0.5.0",
             "https://github.com/MurilloMaia/clipcraft/releases/",
             "https://github.com/MurilloMaia/clipcraft/releases/../../../x",
+            "https://github.com/MurilloMaia/clipcraft/releases/%2e%2e/%2e%2e/%2e%2e/someone-else/x/releases/tag/v9",
+            "https://github.com/MurilloMaia/clipcraft/releases/%2E%2E/x",
+            "https://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0?x=1",
+            "https://github.com/MurilloMaia/clipcraft/releases/tag/v0.5.0#x",
         ] {
             v["html_url"] = bad.into();
             let Outcome::Available(r) = decide(v.to_string().as_bytes(), "0.4.1") else {

@@ -815,11 +815,10 @@ pub enum LaunchAtLoginError {
 pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
     let exe = std::env::current_exe()?;
     // Inside an AppImage the program runs from a temporary mount that changes every start;
-    // the AppImage file itself is the thing to start at login.
+    // the AppImage file itself is the thing to start at login (only ClipCraft's own: see
+    // `own_appimage_from`).
     #[cfg(target_os = "linux")]
-    let exe = std::env::var_os("APPIMAGE")
-        .map(std::path::PathBuf::from)
-        .unwrap_or(exe);
+    let exe = crate::update_install::own_appimage().unwrap_or(exe);
     let launcher = auto_launch::AutoLaunchBuilder::new()
         .set_app_name("ClipCraft")
         .set_app_path(&exe.to_string_lossy())

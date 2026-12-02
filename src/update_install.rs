@@ -278,9 +278,35 @@ pub fn kind_for(
     }
 }
 
+/// The AppImage file this copy runs from: `$APPIMAGE`, but only when this program is inside
+/// that AppImage's mount (`$APPDIR`). Both variables are passed on to every program an
+/// AppImage starts, so a `.deb` or source-built ClipCraft started from another application's
+/// AppImage (a terminal, a launcher) sees that application's file there, and must never
+/// replace it or register it to start at login.
+pub fn own_appimage_from(
+    appimage: Option<PathBuf>,
+    appdir: Option<PathBuf>,
+    exe: &Path,
+) -> Option<PathBuf> {
+    let appimage = appimage.filter(|p| !p.as_os_str().is_empty())?;
+    let appdir = appdir.filter(|p| p.is_absolute())?;
+    let appdir = appdir.canonicalize().unwrap_or(appdir);
+    let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    (exe.starts_with(&appdir) && exe != appdir).then_some(appimage)
+}
+
+/// `own_appimage_from` with this process's environment and program.
+pub fn own_appimage() -> Option<PathBuf> {
+    own_appimage_from(
+        std::env::var_os("APPIMAGE").map(PathBuf::from),
+        std::env::var_os("APPDIR").map(PathBuf::from),
+        &std::env::current_exe().ok()?,
+    )
+}
+
 /// What this running copy would download, if it can update itself at all.
 pub fn detect() -> Option<Target> {
-    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let appimage = own_appimage();
     let exe = std::env::current_exe().unwrap_or_default();
     let dpkg = cfg!(target_os = "linux") && Path::new("/var/lib/dpkg/info/clipcraft.list").exists();
     let kind = kind_for(std::env::consts::OS, appimage.as_deref(), &exe, dpkg)?;
@@ -1335,8 +1361,7 @@ impl Installer for System {
             Kind::NsisSetup => Ok(Prepared::RunInstaller { file }),
             #[cfg(target_os = "linux")]
             Kind::AppImage => {
-                let current = std::env::var_os("APPIMAGE")
-                    .map(PathBuf::from)
+                let current = own_appimage()
                     .filter(|p| p.is_file())
                     .ok_or_else(|| Error::Prepare("APPIMAGE is not set".into()))?;
                 let dir = current.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -1728,6 +1753,38 @@ mod tests {
             "built from source"
         );
         assert_eq!(kind_for("freebsd", None, other, false), None);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn appimage_is_ours_only_from_inside_its_mount() {
+        let tmp = tmp_dir("own-appimage");
+        let mount = tmp.join(".mount_ClipCrXYZ");
+        std::fs::create_dir_all(mount.join("usr/bin")).unwrap();
+        let inside = mount.join("usr/bin/clipcraft");
+        std::fs::write(&inside, b"x").unwrap();
+        let image = tmp.join("ClipCraft.AppImage");
+        let ours = |exe: &Path, appdir: Option<&Path>| {
+            own_appimage_from(Some(image.clone()), appdir.map(Path::to_path_buf), exe)
+        };
+        assert_eq!(ours(&inside, Some(&mount)), Some(image.clone()));
+        // Started from another application's AppImage: its variables are inherited.
+        let other_mount = tmp.join(".mount_TerminXYZ");
+        std::fs::create_dir_all(&other_mount).unwrap();
+        let deb = Path::new("/usr/bin/clipcraft");
+        assert_eq!(ours(deb, Some(&other_mount)), None, ".deb copy");
+        assert_eq!(ours(&inside, Some(&other_mount)), None, "another mount");
+        assert_eq!(ours(&inside, None), None, "$APPDIR missing");
+        assert_eq!(ours(&inside, Some(Path::new("relative"))), None);
+        assert_eq!(ours(&mount, Some(&mount)), None, "the mount itself");
+        // A sibling folder whose name only starts the same is not inside.
+        let sibling = tmp.join(".mount_ClipCrXYZ2/clipcraft");
+        assert_eq!(ours(&sibling, Some(&mount)), None);
+        assert_eq!(own_appimage_from(None, Some(mount.clone()), &inside), None);
+        assert_eq!(
+            own_appimage_from(Some(PathBuf::new()), Some(mount.clone()), &inside),
+            None
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
