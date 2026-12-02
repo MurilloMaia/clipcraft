@@ -236,7 +236,7 @@ Values exactly as `ACCENTS` in `tokens.py`:
 
 | Accent | Mode | `accent_fill` | `accent_on_fill` | `accent_text` | `selected` |
 |---|---|---|---|---|---|
-| Coral | Light | `#C84B3A` | `#FFFFFF` | `#AE3A2E` | `#F8E4E0` |
+| Coral | Light | `#B83F2F` | `#FFFFFF` | `#AE3A2E` | `#F8E4E0` |
 | Coral | Dark | `#F08070` | `#2A1410` | `#FF9A8D` | `#4A2926` |
 | Cyan | Light | `#006BA1` | `#FFFFFF` | `#006091` | `#DBEAF2` |
 | Cyan | Dark | `#22E4FF` | `#041B1F` | `#3DE7FF` | `#183941` |
@@ -1108,7 +1108,7 @@ names are PNG names under `docs/wireframes/png/`.
   and checkbox inside a 32 pt row. A gallery test (§8.1) walks every clickable response the
   components draw and asserts height ≥ 32.
 
-### 7.3 Contrast tests: all 6 themes × 6 accents, from the code's own constants
+### 7.3 Contrast tests: all 6 themes × 7 accents, from the code's own constants
 
 Phase 1 replaces `control_edges_reach_three_to_one_in_both_themes`,
 `text_colors_reach_four_and_a_half_to_one_in_both_themes`, `light_grid_is_fainter`,

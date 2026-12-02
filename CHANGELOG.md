@@ -31,6 +31,9 @@ use a saved secret, for Keychain access; from now on those should carry over to 
   ClipCraft, until it is signed with an Apple Developer ID. An installed copy now only
   accepts updates signed with the same certificate. The public certificate is in
   `packaging/macos/clipcraft-release-signing.crt`. (#55)
+- **New app icon: an illustrated clipboard** on a warm coral tile, with a blue selected row.
+  Small sizes are drawn separately so they stay sharp, and the macOS menu-bar mark follows the
+  same design (still a single colour that the system tints).
 
 ### Security
 - **Updates are now signed and checked against keys built into the app.** Each release's

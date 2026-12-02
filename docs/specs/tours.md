@@ -58,7 +58,7 @@ Words used here:
   action, and always has a way out ("Show me", "Skip").
 - A tour can never add to, change or delete the person's history, Secrets or Snippets. It
   never writes the system clipboard and never touches the system vault. §4 says how.
-- The overlay follows Slate: tokens, all 6 themes and 6 accents, the contrast bar of slate.md
+- The overlay follows Slate: tokens, all 6 themes and 7 accents, the contrast bar of slate.md
   §7.3, full keyboard use, screen-reader names, and Reduce motion.
 - It is cheap to keep in sync. Tests fail when an anchor disappears, a string lacks Portuguese,
   or a step can't be drawn.

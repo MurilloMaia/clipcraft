@@ -374,7 +374,7 @@ impl Accent {
     /// Blue is Slate's own: its two sets equal the Light and Dark themes' columns.
     pub fn tokens(self, dark: bool) -> AccentTokens {
         let [fill, on_fill, text, selected] = match (self, dark) {
-            (Accent::Coral, false) => [0xC84B3A, 0xFFFFFF, 0xAE3A2E, 0xF8E4E0],
+            (Accent::Coral, false) => [0xB83F2F, 0xFFFFFF, 0xAE3A2E, 0xF8E4E0],
             (Accent::Coral, true) => [0xF08070, 0x2A1410, 0xFF9A8D, 0x4A2926],
             (Accent::Cyan, false) => [0x006BA1, 0xFFFFFF, 0x006091, 0xDBEAF2],
             (Accent::Cyan, true) => [0x22E4FF, 0x041B1F, 0x3DE7FF, 0x183941],

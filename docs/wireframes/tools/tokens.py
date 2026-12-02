@@ -131,7 +131,7 @@ def check_glass():
 # Fills are the app's own (theme.rs `Accent::colors`); text and tints are derived from them.
 ACCENT_KEYS = ["accent/fill", "accent/on-fill", "accent/text", "bg/selected"]
 ACCENTS = {
-    "Coral":   {"Light": ["#C84B3A", "#FFFFFF", "#AE3A2E", "#F8E4E0"], "Dark": ["#F08070", "#2A1410", "#FF9A8D", "#4A2926"]},
+    "Coral":   {"Light": ["#B83F2F", "#FFFFFF", "#AE3A2E", "#F8E4E0"], "Dark": ["#F08070", "#2A1410", "#FF9A8D", "#4A2926"]},
     "Cyan":    {"Light": ["#006BA1", "#FFFFFF", "#006091", "#DBEAF2"], "Dark": ["#22E4FF", "#041B1F", "#3DE7FF", "#183941"]},
     "Blue":    {"Light": ["#1F5FD0", "#FFFFFF", "#1B55BD", "#DCE8FB"], "Dark": ["#7DB0FF", "#0B1626", "#8CBBFF", "#293346"]},
     "Violet":  {"Light": ["#6247EB", "#FFFFFF", "#5840D4", "#E9E5FC"], "Dark": ["#B59CFF", "#16131F", "#BEA8FF", "#333046"]},
