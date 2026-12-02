@@ -4,11 +4,31 @@
 # the job needs no Linux build libraries.
 name: CodeQL
 
+# Docs-only changes skip it (not a required check, so a filter here blocks nothing); the
+# list follows scripts/ci-code-changed.sh. Workflow changes still run the `actions` analysis.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - docs/**
+      - design/**
+      - .github/ISSUE_TEMPLATE/**
+      - LICENSE-*
+      - CITATION.cff
+      - .gitleaksignore
+      - .editorconfig
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - docs/**
+      - design/**
+      - .github/ISSUE_TEMPLATE/**
+      - LICENSE-*
+      - CITATION.cff
+      - .gitleaksignore
+      - .editorconfig
   schedule:
     - cron: "23 5 * * 4" # Thursdays, 05:23 UTC
   workflow_dispatch:

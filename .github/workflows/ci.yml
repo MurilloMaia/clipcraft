@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 # A new push to a pull request cancels its older run. Runs on main are never cancelled, so
-# every commit there gets its installers.
+# every commit there that changes code gets its installers (docs-only commits build none).
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,56 +25,116 @@ env:
 # every checkout drops its token (`persist-credentials: false`): nothing here pushes.
 # Renovate keeps the pins current (helpers:pinGitHubActionDigests in renovate.json).
 jobs:
-  fmt:
-    name: Formatting (rustfmt)
+  # Which kind of change is this? Docs-only pull requests and pushes (scripts/ci-code-changed.sh
+  # lists what counts) skip the build, but every job below still runs and reports success, so
+  # the required checks on main never wait for a check that doesn't come. A skipped job would
+  # not do: a skipped matrix job reports one check named "Build and test (${{ matrix.os }})",
+  # never the per-system names branch protection asks for. Anything unclear (a new branch, a
+  # force push, a manual run, a failed fetch) counts as code.
+  changes:
+    name: Changed files
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      - name: Code or docs only?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          code=true
+          case "$EVENT" in
+            pull_request)
+              if files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
+                code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+              fi
+              ;;
+            push)
+              if [ "$FORCED" != true ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] &&
+                git fetch --no-tags --depth=1 origin "$BEFORE" &&
+                files="$(git -c core.quotePath=false diff --name-only --no-renames "$BEFORE" HEAD)"; then
+                code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+              fi
+              ;;
+          esac
+          # Only a clear `false` skips anything; an error or empty answer runs everything.
+          [ "$code" = false ] || code=true
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = true ]; then echo "Code changed: full CI."; else echo "Docs-only change: the build and tests are skipped."; fi
+
+  fmt:
+    name: Formatting (rustfmt)
+    needs: changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: needs.changes.outputs.code == 'true'
         with:
           toolchain: stable
           components: rustfmt
-      - run: cargo fmt --check
+      - if: needs.changes.outputs.code == 'true'
+        run: cargo fmt --check
 
   deny:
     name: Licences, advisories and sources (cargo-deny)
+    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       # A prebuilt cargo-deny, checked against the checksum in the action's own manifest; the
       # version moves with the action's pin. advisories.yml uses the same one.
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: needs.changes.outputs.code == 'true'
         with:
           tool: cargo-deny
-      - run: cargo deny --locked check
+      - if: needs.changes.outputs.code == 'true'
+        run: cargo deny --locked check
 
   msrv:
     name: Minimum supported Rust (1.95)
+    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       # Keep in step with `rust-version` in Cargo.toml.
       - uses: dtolnay/rust-toolchain@1961bfc0c4a8bf07e0a0c98e1e2459c642ea70a0 # 1.95
+        if: needs.changes.outputs.code == 'true'
         with:
           toolchain: "1.95"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.changes.outputs.code == 'true'
       - name: Linux libraries
+        if: needs.changes.outputs.code == 'true'
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
           sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
-      - run: cargo check --locked --all-targets
+      - if: needs.changes.outputs.code == 'true'
+        run: cargo check --locked --all-targets
 
   test:
     name: Build and test (${{ matrix.os }})
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -83,28 +143,34 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: needs.changes.outputs.code == 'true'
         with:
           toolchain: stable
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.changes.outputs.code == 'true'
       - name: Linux libraries
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
           sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: cargo build --locked --all-targets
       - name: Clippy
+        if: needs.changes.outputs.code == 'true'
         # On every system in the matrix, so the macOS and Windows `cfg` code is linted too.
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
+        if: needs.changes.outputs.code == 'true'
         # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
         run: cargo test --locked
       - name: Which app is in front, on a real X server (Linux)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get install -y xvfb openbox xterm xdotool
           Xvfb :99 -screen 0 1280x800x24 & sleep 2
@@ -117,8 +183,8 @@ jobs:
   # Unsigned installers from main, kept as workflow artifacts for 14 days (not published).
   # A job that calls a reusable workflow cannot set timeout-minutes; package.yml sets them.
   package:
-    needs: test
-    if: github.event_name != 'pull_request'
+    needs: [changes, test]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
     # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:

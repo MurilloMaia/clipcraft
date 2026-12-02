@@ -71,6 +71,9 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [ ] **Labels:** the issue forms add `bug` and `enhancement`. Check both labels exist.
 - [ ] **Branch protection for `main`:** require a pull request, and the CI checks once
       Actions is back on. Block force-pushes.
+      On docs-only changes those checks still report, as quick successes: ci.yml's `changes`
+      job skips the build steps, not the jobs (scripts/ci-code-changed.sh), so never put a
+      `paths-ignore` on ci.yml, or a required check would wait forever.
       [.github/CODEOWNERS](../.github/CODEOWNERS) makes `@MurilloMaia` the default reviewer;
       "Require review from Code Owners" is optional for a single maintainer.
 - [ ] **Code security:** turn on secret scanning with push protection, Dependabot alerts and
