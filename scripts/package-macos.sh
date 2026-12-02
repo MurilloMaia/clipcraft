@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
 # Build ClipCraft.app and ClipCraft_<version>_<arch>.dmg in dist/.
 #
-# It signs in one of three ways (see docs/macos-signing.md), first match wins:
+# It signs in one of four ways (see docs/macos-signing.md), first match wins:
 #   1. Developer ID: APPLE_SIGNING_IDENTITY is set. Signs, and notarizes when the notary
-#      credentials are there too. This is what releases use.
-#   2. Local identity: a code-signing identity named LOCAL_SIGNING_IDENTITY is in the keychain.
+#      credentials are there too. Not set up yet (#55).
+#   2. Project identity: MACOS_SIGNING_P12_BASE64 is set (the release workflow). Signs with the
+#      project's self-signed "ClipCraft Release Signing (self-signed)" certificate, pinned below
+#      by its SHA-1, with a fixed designated requirement, so every release has the same one and
+#      macOS can keep Accessibility and keychain permissions across updates. Not notarized:
+#      Gatekeeper still warns on first open. This is what releases use.
+#   3. Local identity: a code-signing identity named LOCAL_SIGNING_IDENTITY is in the keychain.
 #      Signs with it (hardened runtime, no timestamp) and skips notarization. For builds used
 #      on this Mac only: Accessibility and keychain permissions survive rebuilds, but only
 #      once the certificate is trusted for code signing (the script warns when it is not).
-#   3. Ad-hoc: neither of the above. Fine for this Mac only, and macOS forgets the
+#   4. Ad-hoc: none of the above. Fine for this Mac only, and macOS forgets the
 #      permissions on every build.
 #
 # Environment (all optional):
 #   OUT_DIR                      where the .app and .dmg go (default dist)
 #   UNIVERSAL=1                  build one binary for Apple Silicon and Intel (default: this Mac only)
 #   APPLE_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"; enables signing
+#   MACOS_SIGNING_P12_BASE64     base64 of the project identity's .p12 (CI only: imported into a
+#                                temporary keychain that is deleted on exit); enables mode 2
+#   MACOS_SIGNING_P12_PASSWORD   password of that .p12
 #   LOCAL_SIGNING_IDENTITY       name of a self-signed code-signing identity for local builds
-#                                (default "ClipCraft Local Signing"; used without APPLE_SIGNING_IDENTITY)
+#                                (default "ClipCraft Local Signing"; used without the two above)
 #   APPLE_CERTIFICATE            base64 of the Developer ID .p12 (CI: imported into a temporary keychain)
 #   APPLE_CERTIFICATE_PASSWORD   password of that .p12
 #   Notarization, either an App Store Connect API key:
@@ -35,6 +43,62 @@ VERSION="$(scripts/version.sh)"
 OUT="${OUT_DIR:-dist}"
 
 log() { printf '\n==> %s\n' "$*"; }
+
+# The project's release signing certificate (packaging/macos/clipcraft-release-signing.crt):
+# its SHA-1, and the designated requirement every release carries. src/update_install.rs has
+# the same requirement (RELEASE_REQUIREMENT): a copy signed this way only accepts an update
+# that satisfies it. Change them together, never one alone.
+RELEASE_CERT_SHA1="41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30"
+RELEASE_REQUIREMENT='identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"'
+
+# Temporary keychains made below, deleted however the script ends.
+KEYCHAIN=""
+RELEASE_KEYCHAIN=""
+KC_DIR=""
+cleanup() {
+  local kc
+  for kc in "$KEYCHAIN" "$RELEASE_KEYCHAIN"; do
+    if [[ -n "$kc" ]]; then security delete-keychain "$kc" >/dev/null 2>&1 || true; fi
+  done
+  if [[ -n "$KC_DIR" ]]; then rm -rf "$KC_DIR"; fi
+}
+trap cleanup EXIT
+
+# ---- project identity: import and check it before building ------------------------------
+# Done first so a wrong or missing certificate fails the release in seconds, not after the
+# build. The .p12 and its password come only from the environment and are never printed.
+PROJECT=0 # 1: signed with the project identity (mode 2)
+if [[ -z "${APPLE_SIGNING_IDENTITY:-}" && -n "${MACOS_SIGNING_P12_BASE64:-}" ]]; then
+  : "${MACOS_SIGNING_P12_PASSWORD:?MACOS_SIGNING_P12_PASSWORD is needed with MACOS_SIGNING_P12_BASE64}"
+  PROJECT=1
+  log "Importing the project signing identity into a temporary keychain"
+  KC_DIR="$(umask 077 && mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/clipcraft-signing.XXXXXX")"
+  RELEASE_KEYCHAIN="$KC_DIR/clipcraft-release-signing.keychain-db"
+  KC_PASS="$(openssl rand -hex 32)"
+  security create-keychain -p "$KC_PASS" "$RELEASE_KEYCHAIN"
+  security set-keychain-settings -lut 7200 "$RELEASE_KEYCHAIN"
+  security unlock-keychain -p "$KC_PASS" "$RELEASE_KEYCHAIN"
+  (
+    umask 077
+    p12="$KC_DIR/identity.p12"
+    printf '%s' "$MACOS_SIGNING_P12_BASE64" | base64 --decode > "$p12"
+    status=0
+    security import "$p12" -k "$RELEASE_KEYCHAIN" -f pkcs12 -P "$MACOS_SIGNING_P12_PASSWORD" \
+      -T /usr/bin/codesign >/dev/null || status=$?
+    rm -f "$p12"
+    exit "$status"
+  )
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$RELEASE_KEYCHAIN" >/dev/null
+  unset KC_PASS
+  # The identity must be exactly the pinned one (self-signed, so not "valid": no -v).
+  found="$(security find-identity -p codesigning "$RELEASE_KEYCHAIN" |
+    awk '$1 ~ /^[0-9]+\)$/ { print toupper($2) }' | sort -u)"
+  if [[ "$found" != "$RELEASE_CERT_SHA1" ]]; then
+    echo "The imported signing identity is not the project's (expected SHA-1 $RELEASE_CERT_SHA1, found: ${found:-none})" >&2
+    exit 1
+  fi
+  echo "Project identity $RELEASE_CERT_SHA1 is ready"
+fi
 
 # ---- build -----------------------------------------------------------------------------
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -68,10 +132,6 @@ test -d "$APP"
 cmp -s "$BIN_DIR/$BIN" "$APP/Contents/MacOS/$BIN" || { echo "packaged binary is not $BIN_DIR/$BIN" >&2; exit 1; }
 
 # ---- signing ---------------------------------------------------------------------------
-KEYCHAIN=""
-cleanup() { if [[ -n "$KEYCHAIN" ]]; then security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true; fi; }
-trap cleanup EXIT
-
 if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
   : "${APPLE_CERTIFICATE_PASSWORD:?APPLE_CERTIFICATE_PASSWORD is needed with APPLE_CERTIFICATE}"
   log "Importing the signing certificate into a temporary keychain"
@@ -138,6 +198,26 @@ if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
     --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/$BIN"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$APPLE_SIGNING_IDENTITY" "$APP"
+elif [[ $PROJECT == 1 ]]; then
+  log "Signing mode: project identity $RELEASE_CERT_SHA1 (hardened runtime, self-signed, not notarized)"
+  /usr/bin/xattr -cr "$APP"
+  # By SHA-1 from the temporary keychain only, with the designated requirement written out so
+  # it never depends on what codesign would derive.
+  for target in "$APP/Contents/MacOS/$BIN" "$APP"; do
+    codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
+      --keychain "$RELEASE_KEYCHAIN" --sign "$RELEASE_CERT_SHA1" \
+      -r "=designated => $RELEASE_REQUIREMENT" "$target"
+  done
+  for target in "$APP/Contents/MacOS/$BIN" "$APP"; do
+    dr="$(codesign -d -r- "$target" 2>/dev/null)"
+    if [[ "$dr" != "designated => $RELEASE_REQUIREMENT" ]]; then
+      printf 'Unexpected designated requirement on %s:\n  %s\nexpected:\n  designated => %s\n' \
+        "$target" "$dr" "$RELEASE_REQUIREMENT" >&2
+      exit 1
+    fi
+  done
+  codesign --verify --strict --verbose=2 -R "=$RELEASE_REQUIREMENT" "$APP"
+  echo "Designated requirement: $RELEASE_REQUIREMENT"
 elif has_identity "$LOCAL_IDENTITY"; then
   LOCAL=1
   log "Signing mode: local identity \"$LOCAL_IDENTITY\" (hardened runtime, this Mac only, not notarized)"
@@ -155,8 +235,8 @@ elif has_identity "$LOCAL_IDENTITY"; then
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$LOCAL_IDENTITY" "$APP"
 else
-  log "Signing mode: ad-hoc (no APPLE_SIGNING_IDENTITY and no \"$LOCAL_IDENTITY\" identity; hardened runtime, this Mac only, permissions reset on every build)"
-  # Hardened runtime here too (published builds use this branch until #55): without it another
+  log "Signing mode: ad-hoc (no APPLE_SIGNING_IDENTITY, no project identity and no \"$LOCAL_IDENTITY\" identity; hardened runtime, this Mac only, permissions reset on every build)"
+  # Hardened runtime here too (CI builds from main use this branch): without it another
   # program of the same user could load its own code into ClipCraft (DYLD_INSERT_LIBRARIES)
   # and use ClipCraft's Accessibility and keychain permissions.
   codesign --force --options runtime --entitlements "$ENTITLEMENTS" \
@@ -207,6 +287,9 @@ rm -f "$DMG"
 hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
 rm -rf "$STAGE"
 
+# The project identity does not sign the .dmg: its certificate is not trusted on other Macs,
+# so a signature there adds nothing Gatekeeper accepts. The release's SHA256SUMS.txt and its
+# build-provenance attestation cover the .dmg; the app inside carries the signature.
 if [[ $SIGNED == 1 ]]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
 elif [[ $LOCAL == 1 ]]; then
@@ -224,6 +307,6 @@ ls -lh "$DMG"
 if [[ $LOCAL == 1 && $TRUSTED == 0 ]]; then
   echo "WARNING: \"$LOCAL_IDENTITY\" is not trusted for code signing, so Accessibility will not stick (see above)." >&2
 fi
-# signed: Developer ID; local: the local identity; both 0 means ad-hoc.
-# trusted: the signing certificate is trusted for code signing (macOS permissions need it).
-echo "signed=$SIGNED notarized=$NOTARIZED local=$LOCAL trusted=$TRUSTED"
+# signed: Developer ID; project: the project identity; local: the local identity; all 0 means
+# ad-hoc. trusted: the signing certificate is trusted for code signing on this Mac.
+echo "signed=$SIGNED notarized=$NOTARIZED project=$PROJECT local=$LOCAL trusted=$TRUSTED"
