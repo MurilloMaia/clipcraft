@@ -172,12 +172,22 @@ jobs:
       - name: Which app is in front, on a real X server (Linux)
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xvfb openbox xterm xdotool
-          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          sudo apt-get install -y xvfb openbox xterm xdotool x11-utils
+          # Wait for each piece to be ready instead of fixed sleeps (#213): on a slow runner
+          # xdotool used to ask for focus before openbox managed windows.
+          wait_for() { # <what> <command...>: up to 30 s
+            local what=$1; shift
+            for _ in $(seq 1 60); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done
+            echo "::error::$what did not become ready"; return 1
+          }
+          Xvfb :99 -screen 0 1280x800x24 &
           export DISPLAY=:99
-          openbox & sleep 2
-          xterm & sleep 2
-          xdotool search --sync --class xterm windowactivate --sync
+          wait_for "Xvfb" xdpyinfo
+          openbox &
+          wait_for "openbox" sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"'
+          xterm &
+          wait_for "xterm" xdotool search --onlyvisible --class xterm
+          wait_for "xterm focus" sh -c 'xdotool search --onlyvisible --class xterm windowactivate --sync'
           CLIPCRAFT_TEST_X11_FRONT=XTerm cargo test --locked reads_the_active_window -- --nocapture
 
   # Unsigned installers from main, kept as workflow artifacts for 14 days (not published).
