@@ -1,0 +1,31 @@
+WEBVTT
+
+NOTE
+Text descriptions of the ClipCraft film (site/media/clipcraft-film.mp4). The film has no
+sound: these cues say what is on screen, for assistive technology that reads description
+tracks. The same text is on the page under "Read what the film shows". Keep the times in
+step with site/video/index.html.
+
+00:00:00.000 --> 00:00:03.200
+Copy once. Paste anytime. The ClipCraft icon, a hand-drawn clipboard on a coral tile.
+
+00:00:03.200 --> 00:00:09.000
+Capture: everything you copy is kept. In a notes app, a sentence, a link and a shell command are copied with Command C. Each lands at the top of ClipCraft's History list.
+
+00:00:09.000 --> 00:00:13.500
+Find: one shortcut, a few letters. Shift Command V opens the quick pop-up. Typing "launch" narrows the list to the one item that contains it.
+
+00:00:13.500 --> 00:00:17.000
+Paste: Enter, and it lands where you were. The pop-up closes and the sentence appears at the cursor in the note.
+
+00:00:17.000 --> 00:00:22.500
+Snippets: text you reuse, on its own shortcut. Option Command S writes the snippet Thanks into an email, with the date filled in.
+
+00:00:22.500 --> 00:00:29.500
+Secrets: sensitive copies remove themselves. A copied card number is masked, counts down from 60 seconds and disappears. A saved secret shows only a lock and a name; its value is kept in your system keychain.
+
+00:00:29.500 --> 00:00:32.200
+No account. No sync. No telemetry.
+
+00:00:32.200 --> 00:00:35.000
+ClipCraft. Copy once. Paste anytime. Free and open source, for macOS, Windows and Linux.

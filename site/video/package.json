@@ -1,0 +1,17 @@
+{
+  "name": "clipcraft-site-film",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Renders the film on the ClipCraft website with HyperFrames. Not part of the app.",
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "lint": "hyperframes lint .",
+    "render": "./render.sh"
+  },
+  "devDependencies": {
+    "hyperframes": "0.10.9"
+  }
+}

@@ -25,3 +25,9 @@
 
 # A global "Icon?" rule (for macOS Icon\r files) would hide this folder.
 !/assets/icons/
+
+# The website's film (site/video): npm packages, the fonts and icon render.sh copies in, and
+# HyperFrames' own state. The rendered film itself is committed in site/media/.
+/site/video/node_modules/
+/site/video/assets/
+/site/video/.hyperframes/

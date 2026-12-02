@@ -51,6 +51,42 @@ jobs:
         with:
           path: _site
 
+  # The film on the first screen is rendered ahead of time with HyperFrames and committed in
+  # site/media/ (see site/video/README.md), so the build above needs no Node, browser or FFmpeg.
+  # This job only checks that the film's source still passes HyperFrames' lint with the pinned
+  # version, which is what makes a Renovate update of it safe to review. It never deploys.
+  film:
+    name: Lint the film's source
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: pages-film-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      # HyperFrames is only a local tool here: no usage reports, no update check.
+      HYPERFRAMES_NO_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+      HYPERFRAMES_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No dependency cache: nothing from this job is published, and a cache is one more thing
+      # a pull request could poison.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: site/video/.nvmrc
+          package-manager-cache: false
+      # Exactly the locked versions, and no package install scripts.
+      - name: Install HyperFrames
+        working-directory: site/video
+        run: npm ci --ignore-scripts
+      - name: Lint the composition
+        working-directory: site/video
+        run: ./render.sh --check
+
   deploy:
     name: Deploy to GitHub Pages
     needs: build
