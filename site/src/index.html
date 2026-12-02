@@ -283,7 +283,7 @@
           <p class="section-lede">Download the installer for your system from the <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">latest release</a>, or <a href="https://github.com/MurilloMaia/clipcraft#build-from-source">build it from source</a>.</p>
         </header>
         <div class="callout" role="note">
-          <p><strong>The macOS and Windows installers are not code-signed yet</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/55">#55</a>, <a href="https://github.com/MurilloMaia/clipcraft/issues/56">#56</a>), so your system will warn you the first time you open them. The steps below show how to get past that warning. Only do it for files you downloaded from ClipCraft's Releases page, and <a href="#verify">verify them</a> first.</p>
+          <p><strong>The macOS app is signed only with the project's own certificate, not with an Apple Developer ID</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/55">#55</a>), <strong>and the Windows installer is not code-signed yet</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/56">#56</a>), so your system will warn you the first time you open them. The steps below show how to get past that warning. Only do it for files you downloaded from ClipCraft's Releases page, and <a href="#verify">verify them</a> first.</p>
         </div>
         <div class="install-grid">
           <article class="install-card reveal" data-os="mac" aria-labelledby="install-mac">
@@ -294,6 +294,7 @@
               <li>Open it. macOS says it "cannot be checked for malicious software" because it is not notarised yet. Click <strong>Done</strong>, then go to <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose <strong>Open</strong>.)</li>
               <li>To let ClipCraft paste for you, allow it under <strong>Privacy &amp; Security → Accessibility</strong> when it asks.</li>
             </ol>
+            <p>Releases are signed with the same project certificate (<a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/macos-signing.md#the-projects-release-identity">how to check it</a>), so macOS should keep the Accessibility and keychain permissions across updates.</p>
           </article>
           <article class="install-card reveal" data-os="windows" aria-labelledby="install-windows">
             <h3 id="install-windows">Windows</h3>
