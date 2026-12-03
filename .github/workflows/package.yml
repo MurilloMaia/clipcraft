@@ -17,6 +17,20 @@ on:
           runs in the `release` environment, and it fails unless the app gets signed
         type: boolean
         default: false
+      # ci.yml leaves macOS to macos.yml; macos.yml builds only macOS. The three default to true
+      # (and to true for workflow_dispatch, where they are not set), and release.yml builds all.
+      macos:
+        description: Build the macOS .dmg
+        type: boolean
+        default: true
+      windows:
+        description: Build the Windows installer
+        type: boolean
+        default: true
+      linux:
+        description: Build the Linux .deb and AppImage
+        type: boolean
+        default: true
     # Passed one by one by release.yml (never `secrets: inherit`). All optional here.
     # MACOS_SIGNING_P12_*: the project's self-signed release identity. They exist only as
     # secrets of the `release` environment (deployments from `v*` tags only), so only the macOS
@@ -55,9 +69,7 @@ jobs:
     name: macOS (.dmg)
     runs-on: macos-26
     timeout-minutes: 60
-    # Outside a release a missing macOS runner (GitHub capacity) must not fail the run; ci.yml's
-    # macos-gate still fails it if this job really ran and failed. A release stays strict.
-    continue-on-error: ${{ !inputs.release }}
+    if: ${{ inputs.macos != false }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
     # policy allows `v*` tags only. An empty name (ci.yml, workflow_dispatch) is no environment.
     environment: ${{ inputs.release && 'release' || '' }}
@@ -172,6 +184,7 @@ jobs:
 
   windows:
     name: Windows (installer .exe)
+    if: ${{ inputs.windows != false }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -216,6 +229,7 @@ jobs:
 
   linux:
     name: Linux (.deb, AppImage)
+    if: ${{ inputs.linux != false }}
     # Deliberately NOT ubuntu-26.04 (#82): a binary links against the build machine's glibc,
     # so packages built on 26.04 would not start on Debian 12 or Ubuntu 22.04/24.04. This is
     # the oldest Ubuntu image GitHub still offers (glibc 2.35); the check below keeps it so.

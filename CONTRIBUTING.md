@@ -83,8 +83,8 @@ The two `SQLITE3` variables stop the bundled SQLite from being compiled for Wind
 needs a Windows C toolchain; the check only type-checks the Rust code. If you can't run one of
 the checks, say so in the pull request.
 
-[CI](.github/workflows/ci.yml) runs the same checks on macOS, Windows and Linux for every pull
-request (pull requests from first-time contributors wait for a maintainer to approve the run).
+[CI](.github/workflows/ci.yml) runs the same checks on Windows and Linux for every pull
+request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`) (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
 A docs-only pull request (Markdown, `docs/`, `design/`, issue templates; the list is in
 [scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.

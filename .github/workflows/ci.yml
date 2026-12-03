@@ -6,6 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# macOS is deliberately not part of this workflow, see macos.yml.
 # Read-only token by default; no job here needs more.
 permissions:
   contents: read
@@ -138,13 +139,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, windows-latest, ubuntu-26.04]
+        os: [windows-latest, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # macOS arm64 runners are often too busy to take a job (it ends "not acquired by Runner of
-    # type hosted" after 15 minutes, no step started). That must not turn the run red, but a
-    # real macOS failure must: the `macos-gate` job below decides which one it was.
-    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.code == 'true'
@@ -200,7 +197,10 @@ jobs:
           wait_for "xterm as the active window" sh -c 'xprop -id "$(xdotool getactivewindow)" WM_CLASS | grep -q XTerm'
           CLIPCRAFT_TEST_X11_FRONT=XTerm cargo test --locked reads_the_active_window -- --nocapture
 
-  # Unsigned installers from main, kept as workflow artifacts for 14 days (not published).
+  # Unsigned Windows and Linux installers from main, kept as workflow artifacts for 14 days
+  # (not published). macOS is not here: its runners often cannot be had at all, and a job that
+  # never starts fails the whole run whatever `continue-on-error` says (run 47119509065), so
+  # macOS builds, tests and packages in its own workflow, macos.yml.
   # A job that calls a reusable workflow cannot set timeout-minutes; package.yml sets them.
   package:
     needs: [changes, test]
@@ -209,29 +209,4 @@ jobs:
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
       sign: false
-
-  # The macOS jobs above (and the .dmg in package.yml, except in a release) are
-  # continue-on-error so a missing runner doesn't fail the run; this job fails if one of them
-  # did start and then failed (scripts/ci-macos-gate.sh).
-  macos-gate:
-    name: macOS jobs (real failures only)
-    needs: [test, package]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Did a macOS job really fail?
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |
-            scripts/ci-macos-gate.sh
+      macos: false
