@@ -75,9 +75,12 @@ in `.github/workflows/ci.yml`).
   to a draft first and the release is made public only when all of them are there:
   `ClipCraft_<version>_universal.dmg`, `ClipCraft_<version>_x64-setup.exe`,
   `ClipCraft_<version>_x86_64.AppImage`, `clipcraft_<version>_amd64.deb` and
-  `SHA256SUMS.txt`. The update check and updater rely on these names (the comment at the
+  `SHA256SUMS.txt` (plus `SHA256SUMS.txt.minisig` and `clipcraft-<version>.intoto.jsonl`, the
+  build-provenance attestation as a file, whose `.intoto.jsonl` suffix is what OpenSSF
+  Scorecard looks for). The update check and updater rely on these names (the comment at the
   top of `release.yml` is the reference). Each asset has a build-provenance attestation:
-  `gh attestation verify <file> --repo MurilloMaia/clipcraft`.
+  `gh attestation verify <file> --repo MurilloMaia/clipcraft` (add
+  `--bundle clipcraft-<version>.intoto.jsonl` to check against the release's copy offline).
 - The app icon is described in [App icon](#app-icon) below.
 
 ## App icon

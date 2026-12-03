@@ -184,7 +184,12 @@ from this repository by its release workflow. To check a download, put `SHA256SU
 minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 sha256sum -c SHA256SUMS.txt --ignore-missing      # macOS: shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 gh attestation verify <file> --repo MurilloMaia/clipcraft
+# or offline, with the release's own copy of the attestation:
+gh attestation verify <file> --repo MurilloMaia/clipcraft --bundle clipcraft-<version>.intoto.jsonl
 ```
+
+`clipcraft-<version>.intoto.jsonl` is the build-provenance attestation itself, attached to each
+release (from the first release made after it was added).
 
 minisign should say "Signature and comment signature verified" (its trusted comment names the
 version), and the other two should report the file as OK. The key above is the release key
