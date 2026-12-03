@@ -92,8 +92,8 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
 - [x] Ruleset `release tags` protects `v*` tags.
 - [x] Signed commits required on `main` (squash merges are signed by GitHub).
 - [x] Required checks on `main`: rustfmt, cargo-deny, MSRV, and Build and test on Windows and
-      Ubuntu. The macOS build and test job still runs on every pull request and on `main`, but
-      doesn't block a merge: macOS is the maintainer's own platform, every change is built and
+      Ubuntu. macOS builds and tests in its own best-effort workflow (`macos.yml`, on `main`, weekly
+      and by hand), outside `CI`, so it can never block a merge or turn `CI` red: macOS is the maintainer's own platform, every change is built and
       tested on a Mac before its pull request is opened, and hosted macOS runners can queue for
       a long time.
 - [x] Roadmap project board #3 made public.

@@ -1,0 +1,89 @@
+# macOS, best effort. Kept out of `CI` on purpose: GitHub's macOS arm64 runners are often too
+# busy to take a job, which then ends "not acquired by Runner of type hosted" with no step run,
+# and such a job fails the whole workflow run even with `continue-on-error` (CI run
+# 47119509065). Nothing here is a required check. A release still builds and signs the .dmg
+# strictly through release.yml.
+name: macOS (best effort)
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, so a macOS-only break is noticed even when nobody pushes.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Same rule as ci.yml: a docs-only push builds nothing. Anything unclear counts as code.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Code or docs only?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          code=true
+          if [ "$EVENT" = push ]; then
+            if [ "$FORCED" != true ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] &&
+              git fetch --no-tags --depth=1 origin "$BEFORE" &&
+              files="$(git -c core.quotePath=false diff --name-only --no-renames "$BEFORE" HEAD)"; then
+              code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+            fi
+          fi
+          [ "$code" = false ] || code=true
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Build and test (macos-26)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: cargo build --locked --all-targets
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
+        run: cargo test --locked
+
+  # The unsigned .dmg from main, kept as a workflow artifact for 14 days (not published).
+  package:
+    needs: [changes, test]
+    if: needs.changes.outputs.code == 'true'
+    # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
+    uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
+    with:
+      sign: false
+      windows: false
+      linux: false

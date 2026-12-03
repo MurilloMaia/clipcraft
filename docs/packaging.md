@@ -62,8 +62,10 @@ in `.github/workflows/ci.yml`).
 
 ## CI and releases
 
-- `.github/workflows/ci.yml` builds and tests on macOS, Windows and Linux, and keeps unsigned
-  installers from `main` as workflow artifacts. GitHub Actions is switched off for this
+- `.github/workflows/ci.yml` builds and tests on Windows and Linux, and keeps unsigned
+  installers from `main` as workflow artifacts. `.github/workflows/macos.yml` ("macOS (best
+  effort)") does the same for macOS on `main`, weekly and by hand: hosted macOS runners are
+  often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`. GitHub Actions is switched off for this
   repository at the moment, so these workflows do not run until it is turned back on.
 - The version lives only in `Cargo.toml`. To release, move the notes under "Unreleased" in
   [CHANGELOG.md](../CHANGELOG.md) to a new version heading, set the same version in
