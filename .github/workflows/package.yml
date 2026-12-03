@@ -55,6 +55,9 @@ jobs:
     name: macOS (.dmg)
     runs-on: macos-26
     timeout-minutes: 60
+    # Outside a release a missing macOS runner (GitHub capacity) must not fail the run; ci.yml's
+    # macos-gate still fails it if this job really ran and failed. A release stays strict.
+    continue-on-error: ${{ !inputs.release }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
     # policy allows `v*` tags only. An empty name (ci.yml, workflow_dispatch) is no environment.
     environment: ${{ inputs.release && 'release' || '' }}
