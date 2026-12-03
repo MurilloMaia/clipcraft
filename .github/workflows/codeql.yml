@@ -4,33 +4,15 @@
 # the job needs no Linux build libraries.
 name: CodeQL
 
-# Docs-only changes skip it (not a required check, so a filter here blocks nothing); the
-# list follows scripts/ci-code-changed.sh. Workflow changes still run the `actions` analysis.
+# Runs on every pull request and every push to main, docs-only ones included: OpenSSF
+# Scorecard's SAST check counts the merged pull requests whose head commit has a code
+# scanning check run, so a path filter here would leave some commits without one and cost
+# score. Not a required check, so it never blocks a merge.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - docs/**
-      - design/**
-      - site/**
-      - .github/ISSUE_TEMPLATE/**
-      - LICENSE-*
-      - CITATION.cff
-      - .gitleaksignore
-      - .editorconfig
   pull_request:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - docs/**
-      - design/**
-      - site/**
-      - .github/ISSUE_TEMPLATE/**
-      - LICENSE-*
-      - CITATION.cff
-      - .gitleaksignore
-      - .editorconfig
   schedule:
     - cron: "23 5 * * 4" # Thursdays, 05:23 UTC
   workflow_dispatch:

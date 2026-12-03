@@ -87,7 +87,7 @@ from this repository's [Releases page](https://github.com/MurilloMaia/clipcraft/
 build it from source. Each release has a `SHA256SUMS.txt`, signed with the minisign release
 key (`SHA256SUMS.txt.minisig`, public key
 `RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg`), and a build-provenance attestation
-for every file; [README → Verifying downloads](README.md#verifying-downloads) shows how to
+for every file (also attached to the release as `clipcraft-<version>.intoto.jsonl`); [README → Verifying downloads](README.md#verifying-downloads) shows how to
 check them.
 
 The in-app updater installs a new version only when its `SHA256SUMS.txt` carries a valid
