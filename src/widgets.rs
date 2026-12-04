@@ -2002,6 +2002,12 @@ pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
     list_row_sized(ui, row, name, h, true)
 }
 
+/// `list_row_named` for a row that can also be dragged (#249): the Snippets screen's.
+pub fn list_row_named_dragging(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
+    let h = (tok::ROW_H * th::density(ui.ctx())).max(tok::CONTROL_H);
+    list_row_sensing(ui, row, name, h, true, Sense::click_and_drag())
+}
+
 /// `list_row_named` `height` points high (a taller picture row in the pop-up), everything
 /// vertically centred; `tile` false leaves the tile's place empty for a thumbnail drawn there.
 pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile: bool) -> Response {

@@ -1403,7 +1403,7 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |c| {
             StepCopy::new(
                 t("Add a snippet"),
-                t("Give it a title and type the text you reuse."),
+                t("Give it a title and type the text you reuse. Drag a row to put it where you want it."),
             )
             .try_it(
                 t("Try it: click New snippet, or press"),
@@ -5425,7 +5425,9 @@ pub(crate) mod tests {
         assert!(
             app.toasts.undo.as_ref().is_some_and(|u| match &u.deleted {
                 crate::undo::Deleted::Clip(d) => d.id() != id,
-                crate::undo::Deleted::Snippet(_) | crate::undo::Deleted::Snippets(_) => false,
+                crate::undo::Deleted::Snippet(_)
+                | crate::undo::Deleted::Snippets(_)
+                | crate::undo::Deleted::Moved(_) => false,
             }),
             "only the step's own sample can be undone"
         );

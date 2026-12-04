@@ -457,6 +457,17 @@ impl Default for SidebarOut {
     }
 }
 
+fn folder_rects_key() -> egui::Id {
+    egui::Id::unique("sidebar-folder-rects")
+}
+
+/// The snippet folders the sidebar showed this frame, and where: what a dragged snippet can be
+/// dropped on (#249). Empty in the narrow layout, where the folders are in a pop-up.
+pub(crate) fn folder_drop_rects(ctx: &egui::Context) -> Vec<(u64, Rect)> {
+    ctx.data(|d| d.get_temp(folder_rects_key()))
+        .unwrap_or_default()
+}
+
 fn sidebar_ids_key() -> egui::Id {
     egui::Id::unique("sidebar-item-ids")
 }
@@ -1326,6 +1337,18 @@ impl ShelfApp {
                 );
             });
         self.shell.content_left = w;
+        // Where the folders are, for a snippet dropped on one (#249).
+        let rects: Vec<(u64, Rect)> = out
+            .items
+            .iter()
+            .filter(|(_, r)| r.intersects(out.list_clip))
+            .filter_map(|(t, r)| match t {
+                NavTarget::Folder(id) => Some((*id, *r)),
+                _ => None,
+            })
+            .collect();
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(folder_rects_key(), rects));
         if let Some(target) = out.activated {
             self.choose(target);
         }

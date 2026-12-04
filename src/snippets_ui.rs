@@ -43,6 +43,38 @@ pub(crate) struct SnippetsState {
     pub(crate) picks: crate::selection::Selection,
     /// "Delete these snippets?" is asked, for the picked snippets.
     pub(crate) confirm_delete_multi: bool,
+    /// A press on a row that may become a drag (#249).
+    pub(crate) pending: Option<Pending>,
+    /// The snippets being dragged (#249).
+    pub(crate) drag: Option<SnippetDrag>,
+}
+
+/// A press on a snippet row: where, when, and which row.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pending {
+    id: u64,
+    origin: egui::Pos2,
+    start: f64,
+}
+
+/// A drag of one snippet, or of the picked ones as a block (#249).
+#[derive(Clone, Debug)]
+pub(crate) struct SnippetDrag {
+    /// The snippets that move, in list order.
+    ids: Vec<u64>,
+    /// Where on the row the pointer took hold.
+    grab: egui::Vec2,
+    /// Esc was pressed: the drop does nothing.
+    cancelled: bool,
+    /// Check pictures: the drag is shown held before this row (counted from 0).
+    hook_gap: Option<usize>,
+}
+
+/// What a move asks for: the snippets to move and where.
+#[derive(Clone, Debug)]
+enum MoveCmd {
+    Within(Vec<u64>, crate::reorder::MoveTo),
+    ToFolder(Vec<u64>, u64),
 }
 
 /// The Snippets search box.
@@ -81,7 +113,7 @@ pub(crate) fn set_popover_open(ctx: &egui::Context, open: bool) {
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
     // CLIPCRAFT_PICK picks rows of the Snippets screen (and of the pop-up's Snippets tab).
-    if var("CLIPCRAFT_PICK").is_some() {
+    if var("CLIPCRAFT_PICK").is_some() || var("CLIPCRAFT_DRAG").is_some() {
         return Some(Tab::Snippets);
     }
     match (
@@ -664,6 +696,7 @@ impl ShelfApp {
         // Esc clears the picks first; the next Esc does what it did before (#248). A question
         // asked in place keeps its own Esc.
         if self.snippets.picks.is_multi()
+            && self.snippets.drag.is_none()
             && !pop_open
             && !self.snippets.confirm_delete_multi
             && !self.dialog_open()
@@ -714,6 +747,32 @@ impl ShelfApp {
         let mut hotkeys_changed = false;
         // What to tell the person at the end of the frame: (kind, message, the system's words).
         let mut toast: Option<(ToastKind, String, Option<String>)> = None;
+        // Reordering works inside one folder with nothing typed in the search box: elsewhere the
+        // order shown is not the stored one (#249).
+        let can_reorder = !self.snippets.all && q.is_empty() && self.snippets.sel_folder.is_some();
+        let mut move_cmd: Option<MoveCmd> = None;
+        // ⌥↑ ⌥↓: the selected snippet, or the picked ones as a block, one place up or down.
+        if keys.reorder_up || keys.reorder_down {
+            let block = if self.snippets.picks.is_multi() {
+                self.snippets.picks.in_list_order(&ids)
+            } else {
+                self.snippets.sel_snippet.into_iter().collect()
+            };
+            let to = if keys.reorder_up {
+                crate::reorder::MoveTo::Up
+            } else {
+                crate::reorder::MoveTo::Down
+            };
+            if !can_reorder {
+                toast = Some((
+                    ToastKind::Info,
+                    t("Open a folder and clear the search to reorder").to_string(),
+                    None,
+                ));
+            } else if !block.is_empty() {
+                move_cmd = Some(MoveCmd::Within(block, to));
+            }
+        }
         // Code actions on the selected snippet (from the keys, or the buttons further down).
         let mut set_lang: Option<(u64, Option<crate::code::Lang>)> = None;
         let mut detect_lang: Option<u64> = None;
@@ -796,9 +855,15 @@ impl ShelfApp {
                         .inner_margin(Margin::same(16)),
                 )
                 .show(ui, |ui| {
-                    let out = self.multi_panel(ui, ctx, &rows, auto_paste);
+                    let out = self.multi_panel(ui, ctx, &rows, &folders, auto_paste);
                     if let Some(how) = out.use_how {
                         use_multi = Some(how);
+                    }
+                    if let Some(to) = out.move_to {
+                        move_cmd = Some(MoveCmd::ToFolder(
+                            self.snippets.picks.in_list_order(&ids),
+                            to,
+                        ));
                     }
                     if out.clear {
                         self.snippets.picks.clear();
@@ -982,6 +1047,7 @@ impl ShelfApp {
                     }
                     return;
                 }
+                let mut row_rects: Vec<(u64, Rect)> = Vec::new();
                 egui::ScrollArea::vertical()
                     .id_salt("snips")
                     .auto_shrink([false, false])
@@ -1013,11 +1079,17 @@ impl ShelfApp {
                                         ctx,
                                         sn,
                                         n + 1,
-                                        (
-                                            on,
-                                            cursor && !on,
-                                            rank.map(|r| (r, self.snippets.picks.len())),
-                                        ),
+                                        RowLook {
+                                            selected: on,
+                                            outlined: cursor && !on,
+                                            rank: rank.map(|r| (r, self.snippets.picks.len())),
+                                            can_move: can_reorder,
+                                            dragged: self
+                                                .snippets
+                                                .drag
+                                                .as_ref()
+                                                .is_some_and(|d| d.ids.contains(&sn.id)),
+                                        },
                                         if self.snippets.all {
                                             Some(f.name.as_str())
                                         } else {
@@ -1028,7 +1100,33 @@ impl ShelfApp {
                                         crate::shell::reveal_above_strip(ui, resp.rect);
                                     }
                                     crate::keys::note_row_focus(ctx, &resp);
-                                    if resp.clicked() {
+                                    row_rects.push((sn.id, resp.rect));
+                                    // A press that may turn into a drag. Not with Shift or ⌘
+                                    // (Ctrl) held: those clicks pick rows.
+                                    if resp.is_pointer_button_down_on()
+                                        && self.snippets.pending.is_none()
+                                        && self.snippets.drag.is_none()
+                                        && let Some((origin, start)) = ctx.input(|i| {
+                                            (i.pointer.primary_down()
+                                                && !i.modifiers.shift
+                                                && !i.modifiers.command)
+                                                .then(|| {
+                                                    i.pointer
+                                                        .press_origin()
+                                                        .zip(i.pointer.press_start_time())
+                                                })
+                                                .flatten()
+                                        })
+                                    {
+                                        self.snippets.pending = Some(Pending {
+                                            id: sn.id,
+                                            origin,
+                                            start,
+                                        });
+                                    }
+                                    // The click that ends a drag is not a click.
+                                    let dragging = self.snippets.drag.is_some();
+                                    if resp.clicked() && !dragging {
                                         // Shift-click a range, ⌘-click (Ctrl-click) one more or
                                         // one less, a plain click only this one (#248).
                                         let mods = ctx.input(|i| i.modifiers);
@@ -1046,6 +1144,7 @@ impl ShelfApp {
                                         }
                                     } else if resp.gained_focus()
                                         && !ctx.input(|i| i.pointer.any_down())
+                                        && !dragging
                                     {
                                         // Tab reached the row: the focus moves, the picks stay.
                                         self.snippets.sel_snippet = Some(sn.id);
@@ -1053,7 +1152,7 @@ impl ShelfApp {
                                             self.snippets.picks.collapse(sn.id);
                                         }
                                     }
-                                    if resp.double_clicked() {
+                                    if resp.double_clicked() && !dragging {
                                         use_now = Some((sn.id, How::Use));
                                     }
                                     if resp.secondary_clicked()
@@ -1065,6 +1164,11 @@ impl ShelfApp {
                                     // Right-click: "Paste" and "Copy only", as in History (#27).
                                     // On one of several picked rows they act on all of them.
                                     let in_multi = picked_multi(&self.snippets, sn.id);
+                                    let block = if in_multi {
+                                        self.snippets.picks.in_list_order(&ids)
+                                    } else {
+                                        vec![sn.id]
+                                    };
                                     resp.context_menu(|ui| {
                                         if let Some(how) = crate::app::use_menu(ui) {
                                             if in_multi {
@@ -1074,9 +1178,20 @@ impl ShelfApp {
                                                 use_now = Some((sn.id, how));
                                             }
                                         }
+                                        // Move up, down, to the top or bottom; to another folder.
+                                        // The first four need a folder and no search (#249).
+                                        if let Some(cmd) =
+                                            move_menu(ui, &block, &folders, f.id, can_reorder)
+                                        {
+                                            move_cmd = Some(cmd);
+                                        }
                                     });
                                 }
                             });
+                        // Dragging a row: the lifted row, the drop line, the folder under it.
+                        if let Some(cmd) = self.drag_step(ui, ctx, &row_rects, can_reorder) {
+                            move_cmd = Some(cmd);
+                        }
                         crate::shell::pad_for_strip(ui);
                     });
             });
@@ -1088,6 +1203,25 @@ impl ShelfApp {
         }
         if new_snippet {
             self.new_snippet();
+        }
+        #[allow(
+            clippy::collapsible_match,
+            reason = "a guard would run the move; this is clearer"
+        )]
+        match move_cmd {
+            Some(MoveCmd::Within(block, to)) => {
+                if let Some(folder) = self.snippets.sel_folder
+                    && self.reorder_snippets(ctx, folder, &block, to)
+                {
+                    self.shell.scroll_to_sel = true;
+                }
+            }
+            Some(MoveCmd::ToFolder(block, folder)) => {
+                if self.move_snippets_to_folder(ctx, &block, folder) {
+                    self.snippets.picks.clear();
+                }
+            }
+            None => {}
         }
         if delete_many {
             let gone = self.snippets.picks.in_list_order(&ids);
@@ -1185,6 +1319,271 @@ impl ShelfApp {
         }
     }
 
+    /// A press on a row becomes a drag after a few points of movement, or after a short hold
+    /// and then any movement (`reorder::drag_phase`). While it lasts, the dragged snippet (or
+    /// the picked ones, as a block) is drawn lifted under the pointer, a 2-point line shows
+    /// where it would land, the folder under the pointer is outlined, and the list scrolls near
+    /// its edges. Releasing asks for the move; Esc cancels it. Returns what to move, if so.
+    fn drag_step(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        rows: &[(u64, Rect)],
+        can_reorder: bool,
+    ) -> Option<MoveCmd> {
+        use crate::reorder::{DragPhase, auto_scroll, drag_phase, drop_index, drop_line_y};
+        let pal = th::pal(ctx);
+        let clip = ui.clip_rect();
+        let (down, pointer, now, dt) = ctx.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.latest_pos(),
+                i.time,
+                i.stable_dt.min(0.05),
+            )
+        });
+        let mut cmd = None;
+        if self.snippets.drag.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && let Some(d) = &mut self.snippets.drag
+        {
+            d.cancelled = true;
+        }
+        // The hook for check pictures holds the drag where it says, with no pointer.
+        let held_by_hook = self
+            .snippets
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.hook_gap.is_some());
+        let mut at = pointer;
+        if let Some(d) = &self.snippets.drag
+            && let Some(gap) = d.hook_gap
+        {
+            let y = rows.get(gap).map_or_else(
+                || rows.last().map_or(clip.top(), |r| r.1.bottom()),
+                |r| r.1.top(),
+            );
+            at = Some(pos2(clip.center().x, y + 1.0));
+        }
+        if let Some(p) = self.snippets.pending {
+            if !down {
+                // Let go: drop it where it is, or nowhere after Esc.
+                if let Some(d) = self.snippets.drag.take()
+                    && !d.cancelled
+                    && let Some(pos) = pointer
+                {
+                    cmd = self.drop_target(ctx, rows, &d, pos, can_reorder, clip);
+                }
+                self.snippets.pending = None;
+            } else if let Some(pos) = pointer {
+                let phase = drag_phase((pos - p.origin).length(), (now - p.start) as f32);
+                if phase != DragPhase::Pressed {
+                    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                if phase == DragPhase::Dragging && self.snippets.drag.is_none() {
+                    let order: Vec<u64> = rows.iter().map(|r| r.0).collect();
+                    let ids =
+                        if self.snippets.picks.is_multi() && self.snippets.picks.contains(p.id) {
+                            self.snippets.picks.in_list_order(&order)
+                        } else {
+                            self.snippets.picks.collapse(p.id);
+                            self.snippets.sel_snippet = Some(p.id);
+                            vec![p.id]
+                        };
+                    let from = rows
+                        .iter()
+                        .find(|r| r.0 == p.id)
+                        .map_or(p.origin, |r| r.1.left_top());
+                    self.snippets.drag = Some(SnippetDrag {
+                        ids,
+                        grab: p.origin - from,
+                        cancelled: false,
+                        hook_gap: None,
+                    });
+                }
+            }
+        }
+        let Some(d) = self.snippets.drag.clone() else {
+            return cmd;
+        };
+        if d.cancelled {
+            return cmd;
+        }
+        let Some(pos) = at else {
+            return cmd;
+        };
+        if !held_by_hook {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            ctx.request_repaint();
+        }
+        let moving = &d.ids;
+        let spans: Vec<(u64, f32, f32)> = rows
+            .iter()
+            .map(|(id, r)| (*id, r.top(), r.bottom()))
+            .collect();
+        let over_folder = crate::shell::folder_drop_rects(ctx)
+            .into_iter()
+            .find(|(_, r)| r.contains(pos));
+        let over_list = clip.contains(pos);
+        let painter = ui.painter();
+        // The drop line between the rows where it would land.
+        if over_list && can_reorder && over_folder.is_none() {
+            let index = drop_index(&spans, moving, pos.y);
+            if let Some(y) = drop_line_y(&spans, moving, index) {
+                let fixed = spans.iter().filter(|s| !moving.contains(&s.0)).count();
+                let gap = if index == 0 {
+                    y
+                } else if index >= fixed {
+                    y + 1.0
+                } else {
+                    y - 1.0
+                };
+                let line = Rect::from_min_max(
+                    pos2(clip.left() + 2.0, gap - 1.0),
+                    pos2(clip.right() - 2.0, gap + 1.0),
+                );
+                painter.rect_filled(line, CornerRadius::same(1), pal.accent_fill);
+                for x in [line.left(), line.right()] {
+                    painter.circle_filled(pos2(x, gap), 3.0, pal.accent_fill);
+                }
+            }
+        }
+        // Where reordering is off, say why next to the pointer.
+        if over_list && !can_reorder && over_folder.is_none() {
+            let tip = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("snippet-drag-tip"),
+            ));
+            let text = t("Open a folder and clear the search to reorder");
+            let g = tip.layout_no_wrap(
+                text.to_string(),
+                th::font_at(ctx, Step::Label, Weight::Regular),
+                pal.text_primary,
+            );
+            let r = Rect::from_min_size(pos + vec2(14.0, 18.0), g.size() + vec2(16.0, 10.0));
+            tip.rect_filled(r, CornerRadius::same(tok::R_BADGE), pal.raised);
+            tip.rect_stroke(
+                r,
+                CornerRadius::same(tok::R_BADGE),
+                Stroke::new(1.0, pal.border_subtle),
+                egui::StrokeKind::Inside,
+            );
+            tip.galley(r.min + vec2(8.0, 5.0), g, pal.text_primary);
+        }
+        // The folder under the pointer takes the snippet at its end.
+        if let Some((_, r)) = over_folder {
+            let tip = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("snippet-drop-folder"),
+            ));
+            let rad = CornerRadius::same(th::control_radius());
+            tip.rect_filled(r, rad, th::alpha(pal.accent_fill, 40));
+            tip.rect_stroke(
+                r,
+                rad,
+                Stroke::new(2.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+        }
+        // The lifted row (or the first of the block with how many), under the pointer.
+        if let Some((_, first)) = rows.iter().find(|r| moving.contains(&r.0)) {
+            let ghost = Rect::from_min_size(
+                pos2(first.left(), pos.y - d.grab.y),
+                vec2(first.width(), first.height()),
+            );
+            let title = {
+                let s = self.store.lock_or_recover();
+                s.snippet(moving[0])
+                    .map(|(_, sn)| sn.title.clone())
+                    .unwrap_or_default()
+            };
+            let layer = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("snippet-ghost"),
+            ));
+            let rad = CornerRadius::same(th::control_radius());
+            layer.add(
+                egui::Shadow {
+                    offset: [0, 3],
+                    blur: 12,
+                    spread: 0,
+                    color: Color32::from_black_alpha(70),
+                }
+                .as_shape(ghost, rad),
+            );
+            layer.rect_filled(ghost, rad, pal.raised);
+            layer.rect_stroke(
+                ghost,
+                rad,
+                Stroke::new(1.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+            let title = if title.trim().is_empty() {
+                t("Untitled").to_string()
+            } else {
+                title
+            };
+            th::text_elided(
+                &layer,
+                pos2(ghost.left() + 16.0, ghost.center().y),
+                Align2::LEFT_CENTER,
+                &title,
+                th::font_at(ctx, Step::Body, Weight::Regular),
+                pal.text_primary,
+                ghost.width() - 56.0,
+            );
+            if moving.len() > 1 {
+                paint_pick_badge(
+                    &layer,
+                    pos2(ghost.right() - 20.0, ghost.center().y),
+                    moving.len(),
+                    &pal,
+                );
+            }
+        }
+        // Near the top or bottom edge the list scrolls.
+        if over_list && !held_by_hook {
+            let v = auto_scroll(pos.y, clip.top(), clip.bottom());
+            if v != 0.0 {
+                ui.scroll_with_delta(vec2(0.0, -v * dt));
+            }
+        }
+        cmd
+    }
+
+    /// What dropping `d` at `pos` asks for: a folder under the pointer takes it at the end (but
+    /// not the folder it is in); inside the list it goes where the pointer is, if reordering
+    /// works here; anywhere else nothing.
+    fn drop_target(
+        &self,
+        ctx: &egui::Context,
+        rows: &[(u64, Rect)],
+        d: &SnippetDrag,
+        pos: egui::Pos2,
+        can_reorder: bool,
+        clip: Rect,
+    ) -> Option<MoveCmd> {
+        if let Some((fid, _)) = crate::shell::folder_drop_rects(ctx)
+            .into_iter()
+            .find(|(_, r)| r.contains(pos))
+        {
+            let inside = !self.snippets.all && self.snippets.sel_folder == Some(fid);
+            return (!inside).then(|| MoveCmd::ToFolder(d.ids.clone(), fid));
+        }
+        let inside_list = clip.contains(pos);
+        if !(can_reorder && inside_list) {
+            return None;
+        }
+        let spans: Vec<(u64, f32, f32)> = rows
+            .iter()
+            .map(|(id, r)| (*id, r.top(), r.bottom()))
+            .collect();
+        Some(MoveCmd::Within(
+            d.ids.clone(),
+            crate::reorder::MoveTo::Index(crate::reorder::drop_index(&spans, &d.ids, pos.y)),
+        ))
+    }
+
     /// The panel on the right while several snippets are picked: how many, in the order they
     /// will be pasted, Paste / Copy only, Clear selection and Delete (one question for all).
     fn multi_panel(
@@ -1192,6 +1591,7 @@ impl ShelfApp {
         ui: &mut egui::Ui,
         ctx: &egui::Context,
         rows: &[(u64, String)],
+        folders: &[Folder],
         auto_paste: bool,
     ) -> MultiOut {
         let pal = th::pal(ctx);
@@ -1243,6 +1643,23 @@ impl ShelfApp {
         {
             out.clear = true;
         }
+        ui.add_space(8.0);
+        field_label(ui, t("Move to folder"));
+        th::field_scope(ui, |ui| {
+            let combo = egui::ComboBox::from_id_salt("picks-folder")
+                .selected_text(t("Choose a folder"))
+                .width(220.0)
+                .wrap_mode(egui::TextWrapMode::Truncate)
+                .icon(w::select_chevron)
+                .show_ui(ui, |ui| {
+                    for f in folders {
+                        if ui.selectable_label(false, f.name.clone()).clicked() {
+                            out.move_to = Some(f.id);
+                        }
+                    }
+                });
+            w::name_control(combo.response, Some(t("Move to folder")));
+        });
         ui.add_space(8.0);
         let sep = self.store.lock_or_recover().settings.join_separator;
         help_line(
@@ -1325,6 +1742,29 @@ impl ShelfApp {
                     self.snippets.picks.toggle(*id, None);
                     self.snippets.sel_snippet = Some(*id);
                 }
+            }
+        }
+        // CLIPCRAFT_DRAG=2,4: the 2nd row is held in a drag, with the drop line before the 4th
+        // (the second number is optional: the end of the list).
+        if let Some(v) = var("CLIPCRAFT_DRAG") {
+            let mut n = v.split(',').filter_map(|n| n.trim().parse::<usize>().ok());
+            let rows: Vec<u64> = folders
+                .iter()
+                .filter(|f| self.snippets.all || Some(f.id) == self.snippets.sel_folder)
+                .flat_map(|f| f.snippets.iter().map(|sn| sn.id))
+                .collect();
+            if let Some(id) = n
+                .next()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| rows.get(i))
+            {
+                self.snippets.sel_snippet = Some(*id);
+                self.snippets.drag = Some(SnippetDrag {
+                    ids: vec![*id],
+                    grab: vec2(60.0, 15.0),
+                    cancelled: false,
+                    hook_gap: Some(n.next().map_or(rows.len(), |g| g.saturating_sub(1))),
+                });
             }
         }
         match var("CLIPCRAFT_CONFIRM").as_deref() {
@@ -2025,11 +2465,16 @@ impl ShelfApp {
         ctx: &egui::Context,
         sn: &Snippet,
         num: usize,
-        // (selected, only the focus row, number badge as (place, of how many)).
-        state: (bool, bool, Option<(usize, usize)>),
+        look: RowLook,
         folder: Option<&str>,
     ) -> egui::Response {
-        let (selected, outlined, rank) = state;
+        let RowLook {
+            selected,
+            outlined,
+            rank,
+            can_move,
+            dragged,
+        } = look;
         let pal = th::pal(ctx);
         let title = if sn.title.trim().is_empty() {
             t("Untitled")
@@ -2061,7 +2506,7 @@ impl ShelfApp {
             Some((n, of)) => tf("{}, {} of {} selected", &[&spoken, &n, &of]),
             None => spoken,
         };
-        let resp = w::list_row_named(
+        let resp = w::list_row_named_dragging(
             ui,
             &RowSpec {
                 index: Some(num),
@@ -2087,6 +2532,14 @@ impl ShelfApp {
             vec2(tok::TILE, tok::TILE),
         );
         let p = ui.painter_at(rect);
+        if dragged {
+            // The row that is being dragged stays behind, faded.
+            p.rect_filled(
+                rect,
+                CornerRadius::same(th::control_radius()),
+                th::alpha(pal.window, 150),
+            );
+        }
         if outlined {
             // The focus row while others are picked: outlined, not filled.
             p.rect_stroke(
@@ -2168,6 +2621,40 @@ impl ShelfApp {
             );
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        // The drag handle (⋮⋮) shows while the pointer is on the row; dimmer, with its reason on
+        // hover, where reordering is off. It doesn't change the row's layout.
+        let hand = Rect::from_min_size(rect.left_top(), vec2(18.0, rect.height()));
+        let over_handle = ui.rect_contains_pointer(hand) && resp.hovered();
+        if resp.hovered() || resp.has_focus() {
+            let color = if can_move {
+                pal.text_secondary
+            } else {
+                th::alpha(pal.text_tertiary, 110)
+            };
+            for dy in [-4.0, 0.0, 4.0] {
+                for dx in [-1.8, 1.8] {
+                    p.circle_filled(pos2(rect.left() + 12.0 + dx, cy + dy), 1.1, color);
+                }
+            }
+        }
+        if over_handle {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        let resp = if over_handle && !can_move {
+            resp.on_hover_text_at_pointer(t("Open a folder and clear the search to reorder"))
+        } else {
+            resp
+        };
+        if can_move {
+            // A screen reader hears that the row can be moved, and how.
+            resp.ctx.accesskit_node_builder(resp.id, |n| {
+                n.set_description(t(if cfg!(target_os = "macos") {
+                    "Can be moved: drag it, or press Option+Up or Option+Down"
+                } else {
+                    "Can be moved: drag it, or press Alt+Up or Alt+Down"
+                }));
+            });
+        }
         // Resting the pointer on a row shows its description here too.
         if sn.description.trim().is_empty() {
             resp
@@ -2175,6 +2662,81 @@ impl ShelfApp {
             resp.on_hover_text(sn.description.trim())
         }
     }
+}
+
+/// How a snippet row is drawn besides its snippet.
+#[derive(Clone, Copy)]
+struct RowLook {
+    /// Filled: picked, or the focus row when nothing is picked.
+    selected: bool,
+    /// The focus row while others are picked: only outlined.
+    outlined: bool,
+    /// The place in the pick order, and how many are picked.
+    rank: Option<(usize, usize)>,
+    /// Reordering works here (it doesn't in All, or while searching).
+    can_move: bool,
+    /// The row is being dragged.
+    dragged: bool,
+}
+
+/// The right-click menu's moves: up, down, top, bottom (only where `can_reorder`) and "Move to
+/// folder ▸" (anywhere). `block` is the snippet, or the picked ones; `current` its folder.
+fn move_menu(
+    ui: &mut egui::Ui,
+    block: &[u64],
+    folders: &[Folder],
+    current: u64,
+    can_reorder: bool,
+) -> Option<MoveCmd> {
+    use crate::reorder::MoveTo;
+    let mut cmd = None;
+    w::menu_separator(ui);
+    ui.add_enabled_ui(can_reorder, |ui| {
+        for (label, to) in [
+            ("Move up", MoveTo::Up),
+            ("Move down", MoveTo::Down),
+            ("Move to top", MoveTo::Top),
+            ("Move to bottom", MoveTo::Bottom),
+        ] {
+            if w::menu_item(ui, None, label, None, w::MenuFlags::default()).clicked() {
+                cmd = Some(MoveCmd::Within(block.to_vec(), to));
+                ui.close();
+            }
+        }
+    });
+    if !can_reorder {
+        w::menu_header(ui, "Open a folder and clear the search to reorder");
+    }
+    let sub = w::menu_item(
+        ui,
+        Some(Icon::Folder),
+        "Move to folder",
+        None,
+        w::MenuFlags {
+            submenu: true,
+            ..Default::default()
+        },
+    );
+    egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.set_min_width(200.0);
+        w::menu_header(ui, "Choose a folder");
+        for f in folders.iter().filter(|f| f.id != current) {
+            if w::menu_item(
+                ui,
+                Some(Icon::Folder),
+                &f.name,
+                None,
+                w::MenuFlags::default(),
+            )
+            .clicked()
+            {
+                cmd = Some(MoveCmd::ToFolder(block.to_vec(), f.id));
+                ui.close();
+            }
+        }
+    });
+    cmd
 }
 
 /// Is `id` one of several picked snippets?
@@ -2200,6 +2762,7 @@ struct MultiOut {
     use_how: Option<How>,
     clear: bool,
     delete: bool,
+    move_to: Option<u64>,
 }
 
 /// What the editor asked for this frame.
@@ -2861,6 +3424,449 @@ mod tests {
         app.snippets.search = "charlie".into();
         frame_mods(&ctx, &mut app, 9.0, M::NONE, vec![]);
         assert!(!app.snippets.picks.contains(ids[0]));
+    }
+
+    // ---------------------------------------------------------------- moving snippets (#249)
+
+    /// The titles of the first folder's snippets, in their stored order.
+    fn order(app: &ShelfApp) -> Vec<String> {
+        let s = app.store.lock_or_recover();
+        s.folders[0]
+            .snippets
+            .iter()
+            .map(|x| x.title.clone())
+            .collect()
+    }
+
+    fn button(at: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Press on the row `from`, hold a moment, move to height `y` (and on to `then`, if given),
+    /// and let go there when `release`. Returns the frames' time after it.
+    fn drag_row(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        t: &mut f64,
+        from: &str,
+        moves: &[f32],
+        release: bool,
+    ) {
+        let nodes = frame_mods(ctx, app, *t, egui::Modifiers::NONE, vec![]);
+        let a = row_center(&nodes, from);
+        let p = egui::PointerButton::Primary;
+        let mut go = |app: &mut ShelfApp, events: Vec<egui::Event>| {
+            *t += 0.1;
+            frame_mods(ctx, app, *t, egui::Modifiers::NONE, events);
+        };
+        go(app, vec![egui::Event::PointerMoved(a), button(a, p, true)]);
+        go(app, vec![]);
+        let mut at = a;
+        for y in moves {
+            at = egui::pos2(a.x, *y);
+            go(app, vec![egui::Event::PointerMoved(at)]);
+            go(app, vec![]);
+        }
+        if release {
+            go(app, vec![button(at, p, false)]);
+            go(app, vec![]);
+        }
+    }
+
+    /// The height of the lower edge of the row `label`.
+    fn row_bottom(nodes: &Nodes, label: &str) -> f32 {
+        let at = row_center(nodes, label);
+        at.y + 15.0
+    }
+
+    /// Dragging a row below another puts it there, in the folder's order, saved; one Undo puts
+    /// it back; a screen reader hears the place.
+    #[test]
+    fn dragging_a_row_down_moves_it_and_one_undo_puts_it_back() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        let mut t = 1.0;
+        let nodes = frame_mods(&ctx, &mut app, t, egui::Modifiers::NONE, vec![]);
+        let y = row_bottom(&nodes, "C") + 2.0;
+        app.store.lock_or_recover().dirty = false;
+        drag_row(&ctx, &mut app, &mut t, "A", &[y], true);
+        assert_eq!(order(&app), ["B", "C", "A", "D"]);
+        assert!(app.store.lock_or_recover().dirty, "the order is saved");
+        assert_eq!(
+            app.toasts.undo.as_ref().unwrap().deleted.label(),
+            "Moved “A”"
+        );
+        let nodes = frame_mods(&ctx, &mut app, t + 0.1, egui::Modifiers::NONE, vec![]);
+        assert!(
+            has(&nodes, "Moved to position 3 of 4"),
+            "{}",
+            spoken(&nodes)
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        assert!(app.toasts.undo.is_none());
+    }
+
+    #[test]
+    fn dragging_a_row_up_to_the_top() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        let mut t = 1.0;
+        let nodes = frame_mods(&ctx, &mut app, t, egui::Modifiers::NONE, vec![]);
+        let y = row_center(&nodes, "A").y - 10.0;
+        drag_row(
+            &ctx,
+            &mut app,
+            &mut t,
+            "D",
+            &[row_center(&nodes, "B").y, y],
+            true,
+        );
+        assert_eq!(order(&app), ["D", "A", "B", "C"]);
+    }
+
+    /// Esc while dragging cancels: the row stays where it was, even after the pointer is let go
+    /// somewhere else.
+    #[test]
+    fn esc_cancels_a_drag() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        let mut t = 1.0;
+        let nodes = frame_mods(&ctx, &mut app, t, egui::Modifiers::NONE, vec![]);
+        let y = row_bottom(&nodes, "D") + 2.0;
+        drag_row(&ctx, &mut app, &mut t, "A", &[y], false);
+        assert!(app.snippets.drag.is_some(), "the row is lifted");
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            egui::Modifiers::NONE,
+            vec![key_with(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        t += 0.1;
+        let at = egui::pos2(100.0, y);
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            egui::Modifiers::NONE,
+            vec![button(at, egui::PointerButton::Primary, false)],
+        );
+        t += 0.1;
+        frame_mods(&ctx, &mut app, t, egui::Modifiers::NONE, vec![]);
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        assert!(app.snippets.drag.is_none() && app.toasts.undo.is_none());
+    }
+
+    /// With several picked, dragging one of them moves the whole block, in list order.
+    #[test]
+    fn dragging_one_of_several_picked_moves_the_block() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "A", M::NONE);
+        click_row(&ctx, &mut app, &mut t, "B", M::SHIFT);
+        assert_eq!(app.snippets.picks.ids(), [ids[0], ids[1]]);
+        let nodes = frame_mods(&ctx, &mut app, t, M::NONE, vec![]);
+        let y = row_bottom(&nodes, "D") + 2.0;
+        drag_row(&ctx, &mut app, &mut t, "A", &[y], true);
+        assert_eq!(order(&app), ["C", "D", "A", "B"]);
+        assert_eq!(
+            app.toasts.undo.as_ref().unwrap().deleted.label(),
+            "Moved 2 snippets"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+    }
+
+    /// Click, double-click and right-click do what they did before the rows could be dragged.
+    #[test]
+    fn click_double_click_and_right_click_are_unchanged() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        // A click selects.
+        click_row(&ctx, &mut app, &mut t, "C", M::NONE);
+        assert_eq!(app.snippets.sel_snippet, Some(ids[2]));
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        // A press with a wobble of a few points is still a click.
+        let nodes = frame_mods(&ctx, &mut app, t, M::NONE, vec![]);
+        let a = row_center(&nodes, "B");
+        let p = egui::PointerButton::Primary;
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![egui::Event::PointerMoved(a), button(a, p, true)],
+        );
+        t += 0.1;
+        let b = a + egui::vec2(0.0, 3.0);
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![egui::Event::PointerMoved(b), button(b, p, false)],
+        );
+        t += 0.1;
+        frame_mods(&ctx, &mut app, t, M::NONE, vec![]);
+        assert_eq!(
+            app.snippets.sel_snippet,
+            Some(ids[1]),
+            "selected by the click"
+        );
+        assert!(app.snippets.drag.is_none() && app.toasts.undo.is_none());
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        // A double click pastes (copies, here) that snippet.
+        // (A pause first: clicks within a third of a second of two others count as a triple.)
+        t += 1.0;
+        let nodes = frame_mods(&ctx, &mut app, t, M::NONE, vec![]);
+        let d = row_center(&nodes, "D");
+        let writes = app.clipboard.writes;
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![
+                egui::Event::PointerMoved(d),
+                button(d, p, true),
+                button(d, p, false),
+            ],
+        );
+        t += 0.02;
+        frame_mods(&ctx, &mut app, t, M::NONE, vec![button(d, p, true)]);
+        t += 0.02;
+        frame_mods(&ctx, &mut app, t, M::NONE, vec![button(d, p, false)]);
+        t += 0.1;
+        frame_mods(&ctx, &mut app, t, M::NONE, vec![]);
+        assert_eq!(app.clipboard.writes, writes + 1, "one paste");
+        assert_eq!(app.clipboard.last_text.as_deref(), Some("delta"));
+        // A right click opens the menu: Paste, Copy only, then the moves.
+        let nodes = frame_mods(&ctx, &mut app, t + 0.5, M::NONE, vec![]);
+        let a = row_center(&nodes, "A");
+        let s = egui::PointerButton::Secondary;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t + 0.6,
+            M::NONE,
+            vec![
+                egui::Event::PointerMoved(a),
+                button(a, s, true),
+                button(a, s, false),
+            ],
+        );
+        let nodes = frame_mods(&ctx, &mut app, t + 0.7, M::NONE, vec![]);
+        for item in [
+            "Paste",
+            "Copy only",
+            "Move up",
+            "Move down",
+            "Move to top",
+            "Move to bottom",
+            "Move to folder",
+        ] {
+            assert!(
+                has(&nodes, crate::i18n::t(item)),
+                "the menu lacks {item}: {}",
+                spoken(&nodes)
+            );
+        }
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+    }
+
+    /// ⌥↑ ⌥↓ move the selected snippet from the list, never from a text field.
+    #[test]
+    fn option_arrows_move_the_snippet_from_the_list_not_a_text_field() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.snippets.sel_snippet = Some(ids[1]);
+        frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.1,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowDown, M::ALT)],
+        );
+        assert_eq!(order(&app), ["A", "C", "B", "D"]);
+        assert_eq!(
+            app.snippets.sel_snippet,
+            Some(ids[1]),
+            "the snippet stays selected"
+        );
+        let nodes = frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![]);
+        assert!(has(&nodes, "Moved to position 3 of 4"));
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.3,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowUp, M::ALT)],
+        );
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        // At the top ⌥↑ does nothing more.
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.4,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowUp, M::ALT)],
+        );
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.5,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowUp, M::ALT)],
+        );
+        assert_eq!(
+            order(&app),
+            ["B", "A", "C", "D"],
+            "one more place up, then it stops"
+        );
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.6,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowUp, M::ALT)],
+        );
+        assert_eq!(order(&app), ["B", "A", "C", "D"]);
+        // From a text field (the search box, here) the keys edit text: nothing moves.
+        ctx.memory_mut(|m| m.request_focus(super::snippet_search_id()));
+        frame_mods(&ctx, &mut app, 1.7, M::NONE, vec![]);
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.8,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowDown, M::ALT)],
+        );
+        assert_eq!(order(&app), ["B", "A", "C", "D"]);
+    }
+
+    /// In All and while searching the order shown is not the stored one: no reordering, and the
+    /// key says why.
+    #[test]
+    fn reordering_is_off_in_all_and_while_searching() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.snippets.sel_snippet = Some(ids[1]);
+        app.snippets.search = "a".into(); // matches alpha, bravo, charlie, delta
+        frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.1,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowDown, M::ALT)],
+        );
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        let msg = app
+            .toasts
+            .current
+            .as_ref()
+            .map(|t| t.msg.clone())
+            .unwrap_or_default();
+        assert_eq!(msg, "Open a folder and clear the search to reorder");
+        app.snippets.search.clear();
+        app.snippets.all = true;
+        frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![]);
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.3,
+            M::NONE,
+            vec![key_with(egui::Key::ArrowDown, M::ALT)],
+        );
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        // The right-click menu's moves are disabled and say why; Move to folder stays.
+        let nodes = frame_mods(&ctx, &mut app, 1.4, M::NONE, vec![]);
+        let a = row_center(&nodes, "Mine › A");
+        let s = egui::PointerButton::Secondary;
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.5,
+            M::NONE,
+            vec![
+                egui::Event::PointerMoved(a),
+                button(a, s, true),
+                button(a, s, false),
+            ],
+        );
+        let nodes = frame_mods(&ctx, &mut app, 1.6, M::NONE, vec![]);
+        let up = named(&nodes, "Move up");
+        let disabled = |id| {
+            nodes
+                .iter()
+                .find(|(i, _)| *i == id)
+                .is_some_and(|(_, n)| n.is_disabled())
+        };
+        assert!(disabled(up), "Move up is disabled in All");
+        assert!(
+            !disabled(named(&nodes, "Move to folder")),
+            "Move to folder still works"
+        );
+    }
+
+    /// The menu's "Move to top" and a move to another folder, each with one Undo.
+    #[test]
+    fn moving_through_the_commands_can_be_undone() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let fid = app.snippets.sel_folder.unwrap();
+        assert!(app.reorder_snippets(&ctx, fid, &[ids[3]], crate::reorder::MoveTo::Top));
+        assert_eq!(order(&app), ["D", "A", "B", "C"]);
+        app.undo_delete(&ctx);
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        let other = {
+            let mut s = app.store.lock_or_recover();
+            let o = s.new_id();
+            s.folders.push(crate::store::Folder {
+                id: o,
+                name: "Other".into(),
+                enabled: true,
+                ..Default::default()
+            });
+            o
+        };
+        assert!(app.move_snippets_to_folder(&ctx, &[ids[0], ids[2]], other));
+        assert_eq!(order(&app), ["B", "D"]);
+        assert_eq!(
+            app.store
+                .lock_or_recover()
+                .folders
+                .last()
+                .unwrap()
+                .snippets
+                .len(),
+            2
+        );
+        assert_eq!(
+            app.toasts.undo.as_ref().unwrap().deleted.label(),
+            "Moved 2 snippets"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(order(&app), ["A", "B", "C", "D"]);
+        // Nothing moves when it can't: the same folder, no such folder.
+        assert!(!app.move_snippets_to_folder(&ctx, &[ids[0]], fid));
+        assert!(!app.reorder_snippets(&ctx, fid, &[ids[0]], crate::reorder::MoveTo::Top));
     }
 
     /// The selected folder (the sample data starts on "Replies", which has a shortcut).

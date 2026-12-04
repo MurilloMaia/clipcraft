@@ -69,6 +69,8 @@ also be listed on this page.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
   that order: the number badges, the "3 snippets selected" panel. With `CLIPCRAFT_OPEN_POPUP=snippets`
   it picks rows of the pop-up's Snippets tab instead.
+- `CLIPCRAFT_DRAG=2,4` opens Snippets with the 2nd row held in a drag, the drop line before the
+  4th row (leave the second number out for the end of the list): the lifted row and the line.
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
   as code.
 - `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.

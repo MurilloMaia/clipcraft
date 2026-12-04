@@ -30,6 +30,17 @@ build-provenance attestation for every file.
   one question, and one Undo brings them back. Esc clears the picks first. Screen readers hear
   "2 of 3 selected" on a row and "3 selected" when the picks change.
 
+- **Put your snippets in the order you want.** On the Snippets screen, press on a row and drag
+  it (move a few points, or hold a moment first) to a new place: a line shows where it will
+  land, and Esc cancels. Dropping it on a folder in the sidebar moves it to the end of that
+  folder. ⌥↑ and ⌥↓ (Alt+↑/↓) move the selected snippet one place when the list, not a text
+  field, has the focus, and the right-click menu has Move up, Move down, Move to top, Move to
+  bottom and Move to folder. With several snippets picked, dragging one moves them all as a
+  block. Reordering works inside one folder while the search box is empty; in All and while
+  searching it is off, with the reason on hover. One Undo (⌘Z, or the toast) reverts a move. The
+  new order is the one used by ⌘1–9, the pop-up and each folder's own pop-up, and it is kept
+  between runs. Click, double-click and right-click on a row work as before.
+
 ### Changed
 - **Coral is now the default accent** for new installs, matching the icon; saved accent choices
   remain unchanged.

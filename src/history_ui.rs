@@ -1597,6 +1597,74 @@ mod tests {
         assert!(!ctx.memory(|m| m.has_focus(history_search_id())));
     }
 
+    /// #249: dropping a dragged snippet on a folder of the sidebar moves it there, at the end,
+    /// with one Undo. A press that only moves a little is still a click.
+    #[test]
+    fn a_snippet_dropped_on_a_folder_of_the_sidebar_moves_there() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.tab = crate::app::Tab::Snippets;
+        settle(&ctx, &mut app);
+        let rects = crate::shell::folder_drop_rects(&ctx);
+        assert!(rects.len() >= 2, "the sidebar shows the folders: {rects:?}");
+        let (first, second) = (rects[0].0, rects[1].0);
+        assert_eq!(app.snippets.sel_folder, Some(first));
+        let count = |app: &ShelfApp, f: u64| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .find(|x| x.id == f)
+                .map_or(0, |x| x.snippets.len())
+        };
+        let (n1, n2) = (count(&app, first), count(&app, second));
+        let moving = app.store.lock_or_recover().folders[0].snippets[0].id;
+        let title = app.store.lock_or_recover().folders[0].snippets[0]
+            .title
+            .clone();
+        // The first row is where the pointer presses.
+        let row = crate::app::tests::app_frame_bounds(&ctx, &mut app, WINDOW)
+            .into_iter()
+            .find(|(role, name, _, _)| {
+                *role == egui::accesskit::Role::ListItem && name.starts_with(&title)
+            })
+            .map(|(_, _, _, r)| r.center())
+            .expect("the row is drawn");
+        let target = rects[1].1.center();
+        let p = egui::PointerButton::Primary;
+        let ev = |pos: egui::Pos2, pressed: Option<bool>| {
+            let mut v = vec![egui::Event::PointerMoved(pos)];
+            if let Some(d) = pressed {
+                v.push(egui::Event::PointerButton {
+                    pos,
+                    button: p,
+                    pressed: d,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            v
+        };
+        app_frame(&ctx, &mut app, WINDOW, ev(row, Some(true)));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        app_frame(&ctx, &mut app, WINDOW, ev(target, None));
+        app_frame(&ctx, &mut app, WINDOW, ev(target, None));
+        assert!(app.snippets.drag.is_some(), "the row is lifted");
+        app_frame(&ctx, &mut app, WINDOW, ev(target, Some(false)));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        assert_eq!((count(&app, first), count(&app, second)), (n1 - 1, n2 + 1));
+        let last = app.store.lock_or_recover().folders[1]
+            .snippets
+            .last()
+            .map(|s| s.id);
+        assert_eq!(
+            last,
+            Some(moving),
+            "at the end of the folder it was dropped on"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!((count(&app, first), count(&app, second)), (n1, n2));
+    }
+
     /// #182 reproduced: Enter in a picture's Name field used the picture (History's list took
     /// it, since the field counted as the search box). It now only ends the editing.
     #[test]

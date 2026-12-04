@@ -44,6 +44,7 @@ mod platform;
 mod popup;
 mod practice;
 mod private;
+mod reorder;
 mod save;
 mod screenshot;
 mod search;

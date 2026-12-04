@@ -2572,8 +2572,8 @@ pub const PT: &[(&str, &str)] = &[
     ("New folder made.", "Pasta nova criada."),
     ("Add a snippet", "Adicione um snippet"),
     (
-        "Give it a title and type the text you reuse.",
-        "Dê um título e digite o texto que você reutiliza.",
+        "Give it a title and type the text you reuse. Drag a row to put it where you want it.",
+        "Dê um título e digite o texto que você reutiliza. Arraste uma linha para pô-la onde quiser.",
     ),
     (
         "Try it: click New snippet, or press",
@@ -3133,4 +3133,33 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("Clear the selection", "Limpar a seleção"),
     ("Select several snippets", "Selecionar vários snippets"),
+    // Moving snippets (#249)
+    (
+        "Open a folder and clear the search to reorder",
+        "Abra uma pasta e limpe a busca para reordenar",
+    ),
+    (
+        "Can be moved: drag it, or press Option+Up or Option+Down",
+        "Pode ser movido: arraste, ou aperte Option+↑ ou Option+↓",
+    ),
+    (
+        "Can be moved: drag it, or press Alt+Up or Alt+Down",
+        "Pode ser movido: arraste, ou aperte Alt+↑ ou Alt+↓",
+    ),
+    ("Move up", "Mover para cima"),
+    ("Move down", "Mover para baixo"),
+    ("Move to top", "Mover para o início"),
+    ("Move to bottom", "Mover para o fim"),
+    ("Move to folder", "Mover para a pasta"),
+    ("Moved {} snippets", "{} snippets movidos"),
+    ("Moved “{}”", "“{}” movido"),
+    (
+        "Moved to position {} of {}",
+        "Movido para a posição {} de {}",
+    ),
+    ("Moved to folder {}", "Movido para a pasta {}"),
+    (
+        "Move the snippet up or down",
+        "Mover o snippet para cima ou para baixo",
+    ),
 ];

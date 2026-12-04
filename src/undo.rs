@@ -53,6 +53,9 @@ pub enum Deleted {
     Snippet(DeletedSnippet),
     /// Several snippets deleted together (#248), in the order they were taken.
     Snippets(Vec<DeletedSnippet>),
+    /// Snippets moved inside their folder or to another one (#249): not a deletion, but the
+    /// same one Undo, ⌘Z and toast.
+    Moved(crate::reorder::MovedSnippets),
 }
 
 impl Deleted {
@@ -60,6 +63,8 @@ impl Deleted {
     pub fn label(&self) -> String {
         match self {
             Deleted::Snippets(all) => crate::i18n::tf("{} snippets deleted", &[&all.len()]),
+            Deleted::Moved(m) if m.count > 1 => crate::i18n::tf("Moved {} snippets", &[&m.count]),
+            Deleted::Moved(m) => crate::i18n::tf("Moved “{}”", &[&m.title]),
             _ => crate::i18n::t("Deleted").to_string(),
         }
     }

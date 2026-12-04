@@ -83,6 +83,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("← →".to_string(), t("Folders")),
+            (sc("⌥", "↑ ↓"), t("Move the snippet up or down")),
             (sc("⇧", "↑ ↓"), t("Select a range")),
             (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
             (toggle_keys_label(), t("Add or remove from the selection")),
@@ -425,9 +426,13 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
     let on_list = list_has_focus(ctx);
     let (toggle_mods, toggle_key) = toggle_keys();
     let keys = ctx.input_mut(|i| {
-        // The keys that add to the plain ones come first: egui would match ↑ with ⇧ held too.
+        // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held
+        // too. ⌥↑ ⌥↓ move the snippet (#249) and, like the toggle, leave a text field alone;
         // ⇧↑ ⇧↓ grow the range, ⌘↑ ⌘↓ (Ctrl on Windows and Linux) move the focus without
         // changing what is selected, and the toggle key adds or removes the focus row (#248).
+        let reorder_up = !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowUp);
+        let reorder_down =
+            !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowDown);
         let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
         let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
         let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
@@ -436,6 +441,8 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
             && (!text_focused || toggle_in_text())
             && i.consume_key(toggle_mods, toggle_key);
         let mut k = ListKeys {
+            reorder_up,
+            reorder_down,
             range_up,
             range_down,
             step_up,
@@ -582,6 +589,9 @@ pub struct ListKeys {
     /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row to the selection or take it
     /// out (#248).
     pub toggle: bool,
+    /// ⌥↑ ⌥↓: move the selected snippet one place (#249); never from a text field.
+    pub reorder_up: bool,
+    pub reorder_down: bool,
     /// ⌘N new item, ⇧⌘N new folder, ⌘⌫ delete, ⌘I show, ⌘P pin.
     pub new: bool,
     pub new_folder: bool,

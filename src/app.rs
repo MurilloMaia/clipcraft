@@ -507,7 +507,7 @@ impl ShelfApp {
                 all.iter().any(crate::undo::DeletedSnippet::has_hotkey)
             }
             crate::undo::Deleted::Snippet(d) => d.has_hotkey(),
-            crate::undo::Deleted::Clip(_) => false,
+            crate::undo::Deleted::Clip(_) | crate::undo::Deleted::Moved(_) => false,
         };
         self.offer_undo(ctx, deleted);
         self.tours.observe(crate::tours::TourEvent::Deleted(
@@ -517,6 +517,65 @@ impl ShelfApp {
         if hotkey {
             self.apply_hotkeys();
         }
+    }
+
+    /// Move snippets inside their folder (a drag, ⌥↑ ⌥↓, or the right-click menu), one Undo for
+    /// the move (#249). Says "Moved to position 3 of 12" to a screen reader. Returns whether
+    /// anything moved.
+    pub(crate) fn reorder_snippets(
+        &mut self,
+        ctx: &egui::Context,
+        folder: u64,
+        ids: &[u64],
+        to: crate::reorder::MoveTo,
+    ) -> bool {
+        let moved = self
+            .store
+            .lock_or_recover()
+            .reorder_snippets(folder, ids, to);
+        let Some(m) = moved else {
+            return false;
+        };
+        let place = {
+            let s = self.store.lock_or_recover();
+            s.folders.iter().find(|f| f.id == folder).and_then(|f| {
+                let at = f.snippets.iter().position(|x| ids.contains(&x.id))?;
+                Some((at + 1, f.snippets.len()))
+            })
+        };
+        self.offer_undo(ctx, crate::undo::Deleted::Moved(m));
+        if let Some((at, of)) = place {
+            crate::widgets::announce(
+                ctx,
+                crate::i18n::tf("Moved to position {} of {}", &[&at, &of]),
+            );
+        }
+        true
+    }
+
+    /// Move snippets to the end of another folder, with one Undo (#249).
+    pub(crate) fn move_snippets_to_folder(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        to: u64,
+    ) -> bool {
+        let (moved, name) = {
+            let mut s = self.store.lock_or_recover();
+            let name = s
+                .folders
+                .iter()
+                .find(|f| f.id == to)
+                .map(|f| f.name.clone())
+                .unwrap_or_default();
+            (s.move_snippets_to_folder(ids, to), name)
+        };
+        let Some(m) = moved else {
+            return false;
+        };
+        self.offer_undo(ctx, crate::undo::Deleted::Moved(m));
+        crate::widgets::announce(ctx, crate::i18n::tf("Moved to folder {}", &[&name]));
+        true
     }
 
     fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
@@ -552,6 +611,18 @@ impl ShelfApp {
             return;
         }
         let back = match u.deleted {
+            crate::undo::Deleted::Moved(m) => {
+                let first = m.first_id();
+                let ok = self.store.lock_or_recover().undo_move(m);
+                if ok {
+                    if let Some(id) = first {
+                        self.snippets.sel_snippet = Some(id);
+                    }
+                    self.snippets.picks.clear();
+                    self.shell.scroll_to_sel = true;
+                }
+                ok
+            }
             crate::undo::Deleted::Snippets(all) => {
                 let first = all.first().map(|d| (d.id(), d.folder_id()));
                 let hotkey = all.iter().any(crate::undo::DeletedSnippet::has_hotkey);
@@ -1549,7 +1620,7 @@ pub(crate) mod tests {
 
     /// One frame of the window at `size` points; returns every node with bounds as (role, name,
     /// value, bounds).
-    fn app_frame_bounds(
+    pub(crate) fn app_frame_bounds(
         ctx: &egui::Context,
         app: &mut ShelfApp,
         size: egui::Vec2,
