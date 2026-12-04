@@ -65,6 +65,8 @@ pub(crate) struct PopupKeys {
     pub settings: bool,
     /// F1 (⌘? on a Mac): Help is in the full window (docs/specs/tours.md §6.1).
     pub help: bool,
+    /// ⌘F (Ctrl+F): the focus goes to the search field and selects its text (#247).
+    pub find: bool,
     pub quick: Option<usize>,
 }
 
@@ -87,6 +89,7 @@ impl PopupKeys {
             self.clear,
             self.settings,
             self.help,
+            self.find,
         ];
         flags.iter().filter(|f| **f).count() + self.quick.is_some() as usize
     }
@@ -102,6 +105,8 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
     // F1 edits no text, so it works from any field, as in the window.
     let help = crate::keys::take_help_key(ctx);
+    // ⌘F goes to the search field from anywhere, a row, a chip or another field (#247).
+    let find = crate::keys::take_find(ctx, popup_search_id(), search);
     // Any other text field keeps the list's keys (#182). Esc there only ends the editing: it is
     // taken so nothing else acts on it, and the pop-up stays open (#184).
     if crate::keys::other_text_focused(ctx, Some(popup_search_id())) {
@@ -109,6 +114,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
         return PopupKeys {
             clear,
             help,
+            find,
             ..PopupKeys::default()
         };
     }
@@ -126,6 +132,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
         let mut k = PopupKeys {
             clear,
             delete,
+            find,
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
@@ -229,6 +236,9 @@ pub struct Popup {
     /// The pop-up has had keyboard focus at least once (so losing it means "dismiss").
     pub focus_seen: bool,
     pub focus_search: bool,
+    /// ⌘F showed the search field although Settings → Pop-up has it off (#247): it stays until
+    /// the pop-up closes.
+    pub find_shown: bool,
     pub preview: bool,
     /// Show only this snippet folder (opened with the folder's own shortcut).
     pub folder: Option<u64>,
@@ -405,6 +415,7 @@ impl ShelfApp {
             sel: 0,
             focus_seen: false,
             focus_search: true,
+            find_shown: false,
             preview,
             folder,
             rest_key: None,
@@ -759,10 +770,17 @@ impl ShelfApp {
             esc,
             tab: tab_key,
             quick,
+            find,
             ..
         } = keys;
+        if find && let Some(pp) = &mut self.popup.open {
+            pp.find_shown = true;
+            pp.focus_search = true;
+        }
+        let field_on =
+            st.popup_show_search || self.popup.open.as_ref().is_some_and(|p| p.find_shown);
         // Search field hidden: still let typing filter the list (the typed text shows as a chip).
-        if !st.popup_show_search {
+        if !field_on {
             let typed: String = ctx.input(|i| {
                 i.events
                     .iter()
@@ -976,7 +994,7 @@ impl ShelfApp {
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
-                if st.popup_show_search {
+                if field_on {
                     self.popup
                         .header(ui, tab, folder_name.as_deref(), preview_on, &mut ask);
                 } else if !query.is_empty() {
@@ -1986,6 +2004,7 @@ mod tests {
             sel: 0,
             focus_seen: false,
             focus_search: false,
+            find_shown: false,
             preview: false,
             folder: None,
             rest_key: None,
@@ -2261,6 +2280,30 @@ mod tests {
                 (app.tab, app.settings.section),
                 (Tab::Settings, crate::settings_ui::Section::Help)
             );
+        }
+
+        /// #247: ⌘F puts the focus in the search field and selects its text, also with the
+        /// field switched off in Settings (then it appears, once).
+        #[test]
+        fn find_focuses_and_selects_the_popup_search() {
+            use crate::snippets_ui::screen_tests::{all_selected, find_press};
+            for field_on in [true, false] {
+                let ctx = crate::theme::a11y_check::context();
+                let mut app = app(&ctx, Tab::History);
+                app.store.lock_or_recover().settings.popup_show_search = field_on;
+                app.open_popup(&ctx, PopupTab::History);
+                app.popup.open.as_mut().unwrap().search = "tok".into();
+                frame(&ctx, &mut app, 1.0, vec![]);
+                ctx.memory_mut(|m| m.surrender_focus(popup_search_id()));
+                frame(&ctx, &mut app, 1.1, vec![]);
+                frame(&ctx, &mut app, 1.2, vec![find_press(Modifiers::NONE)]);
+                frame(&ctx, &mut app, 1.3, vec![]);
+                assert!(
+                    all_selected(&ctx, popup_search_id(), "tok"),
+                    "field_on={field_on}"
+                );
+                assert_eq!(app.popup.open.as_ref().unwrap().search, "tok");
+            }
         }
 
         /// The pop-up's keys, through the whole frame (keys, list, detail panel): ↓ moves, Tab

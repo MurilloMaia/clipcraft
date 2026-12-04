@@ -80,6 +80,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             ("esc".to_string(), t("Clear the search, or hide")),
         ],
         KeyScreen::Snippets => vec![
+            (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("← →".to_string(), t("Folders")),
             ("⏎".to_string(), enter),
@@ -92,6 +93,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "⌫"), t("Delete snippet")),
         ],
         KeyScreen::Secrets => vec![
+            (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
@@ -104,6 +106,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
         KeyScreen::Settings => vec![(sc("⌥⌘", "↑ ↓"), t("Previous / next section"))],
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
+            (sc("⌘", "F"), t("Search")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -402,6 +405,10 @@ impl egui::Plugin for TextFocus {
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
 pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> ListKeys {
+    // ⌘F first, also while another field is being edited (#247).
+    if let Some(id) = search_id {
+        take_find(ctx, id, search);
+    }
     if other_text_focused(ctx, search_id) {
         return ListKeys::default();
     }
@@ -447,6 +454,42 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
         keep_focus(ctx);
     }
     keys
+}
+
+/// Was ⌘F (Ctrl+F) pressed (#247)? It is taken, so nothing else sees it. ⇧⌘F is not ⌘F here:
+/// egui would match it too, but it formats code, so it is left alone.
+pub fn take_find_key(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(
+                e,
+                egui::Event::Key { key: Key::F, pressed: true, modifiers, .. }
+                    if modifiers.command && !modifiers.shift && !modifiers.alt
+            )
+        });
+        at.map(|n| i.events.remove(n)).is_some()
+    })
+}
+
+/// Put the focus in the search box `id` and select all its `text`, so typing replaces the old
+/// query (#247). Works from anywhere: the text of a field being edited stays as typed.
+pub fn focus_and_select(ctx: &egui::Context, id: egui::Id, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::select_all_str(text)));
+    state.store(ctx, id);
+    ctx.memory_mut(|m| m.request_focus(id));
+}
+
+/// ⌘F on a screen with a search box: one helper for History, Snippets, Secrets and the pop-up
+/// (#247). Returns whether the key was pressed.
+pub fn take_find(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
+    let found = take_find_key(ctx);
+    if found {
+        focus_and_select(ctx, search_id, search);
+    }
+    found
 }
 
 /// ↑ ↓ in a one-line text field also ask egui to move the focus to the widget above or below.

@@ -12,6 +12,13 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **⌘F (Ctrl+F) finds the search box on every screen.** On History, Snippets, Secrets and in
+  the pop-up, it puts the focus in the search box and selects its text, so you can type over
+  the old query. It works from a row, a chip or another text field (what you typed there is
+  kept), and in the pop-up it also shows the search field when Settings has it off. ⇧⌘F still
+  formats code.
+
 ### Changed
 - **Coral is now the default accent** for new installs, matching the icon; saved accent choices
   remain unchanged.

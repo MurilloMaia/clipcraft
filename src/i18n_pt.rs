@@ -2412,8 +2412,8 @@ pub const PT: &[(&str, &str)] = &[
     ("Every key, on screen", "Todas as teclas, na tela"),
     ("Search and filters", "Busca e filtros"),
     (
-        "Type a few letters. The list keeps only what matches.",
-        "Digite algumas letras. A lista fica só com o que combina.",
+        "Type a few letters. The list keeps only what matches. The same key finds the search box on Snippets, Secrets and the pop-up.",
+        "Digite algumas letras. A lista fica só com o que combina. A mesma tecla acha a busca em Snippets, Secrets e no pop-up.",
     ),
     (
         "Try it: press {} and type “order”.",

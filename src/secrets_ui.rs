@@ -1068,6 +1068,27 @@ mod tests {
         app.secret_dialog_ui(ctx);
     }
 
+    /// #247: ⌘F puts the focus in "Find by name" and selects its text.
+    #[test]
+    fn find_focuses_and_selects_the_search_box() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = app(&ctx, Tab::Secrets);
+        app.secrets.search = "bank".into();
+        let id = super::secret_search_id();
+        frame(&ctx, &mut app, 1.0, vec![], draw);
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        frame(&ctx, &mut app, 1.1, vec![], draw);
+        assert!(!ctx.memory(|m| m.has_focus(id)));
+        frame(
+            &ctx,
+            &mut app,
+            1.2,
+            vec![find_press(egui::Modifiers::NONE)],
+            draw,
+        );
+        assert!(all_selected(&ctx, id, "bank"));
+    }
+
     /// Every sample secret value, from the in-memory vault.
     fn values(app: &ShelfApp) -> Vec<String> {
         let s = app.store.lock_or_recover();

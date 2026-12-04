@@ -765,7 +765,7 @@ static SEARCH_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Search"),
-                t("Type a few letters. The list keeps only what matches."),
+                t("Type a few letters. The list keeps only what matches. The same key finds the search box on Snippets, Secrets and the pop-up."),
             )
             .try_it(
                 &tf(

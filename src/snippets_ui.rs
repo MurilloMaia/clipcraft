@@ -2028,6 +2028,26 @@ pub(crate) mod screen_tests {
         vec![egui::Event::PointerMoved(pos), button(true), button(false)]
     }
 
+    /// ⌘F (Ctrl+F) with `extra` held besides.
+    pub fn find_press(extra: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND | extra,
+        }
+    }
+
+    /// Is the text field `id` focused with all of `text` selected?
+    pub fn all_selected(ctx: &egui::Context, id: egui::Id, text: &str) -> bool {
+        let range =
+            egui::text_edit::TextEditState::load(ctx, id).and_then(|s| s.cursor.char_range());
+        ctx.memory(|m| m.has_focus(id))
+            && range
+                .is_some_and(|r| r.sorted_cursors().map(|c| c.index.0) == [0, text.chars().count()])
+    }
+
     pub fn key(key: egui::Key) -> egui::Event {
         egui::Event::Key {
             key,
@@ -2059,6 +2079,30 @@ mod tests {
 
     fn draw(app: &mut ShelfApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         app.snippets_tab(ui, ctx);
+    }
+
+    /// #247: ⌘F puts the focus in the search box and selects its text, from a row too.
+    #[test]
+    fn find_focuses_and_selects_the_search_box() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = app(&ctx, Tab::Snippets);
+        app.snippets.search = "greet".into();
+        let id = super::snippet_search_id();
+        frame(&ctx, &mut app, 1.0, vec![], draw);
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        frame(&ctx, &mut app, 1.1, vec![], draw);
+        assert!(!ctx.memory(|m| m.has_focus(id)), "the focus is off the box");
+        frame(
+            &ctx,
+            &mut app,
+            1.2,
+            vec![find_press(egui::Modifiers::NONE)],
+            draw,
+        );
+        assert!(all_selected(&ctx, id, "greet"));
+        assert_eq!(app.snippets.search, "greet", "the query stays as it was");
+        // The folder in view does not change.
+        assert!(!app.snippets.all);
     }
 
     /// The selected folder (the sample data starts on "Replies", which has a shortcut).

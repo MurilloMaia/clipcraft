@@ -391,15 +391,8 @@ impl ShelfApp {
         // editing too, never clears the search or hides the window (#184). ⌘F still goes to
         // search.
         if crate::keys::other_text_focused(ctx, Some(history_search_id())) {
-            let (find, _esc) = ctx.input_mut(|i| {
-                (
-                    i.consume_key(Modifiers::COMMAND, Key::F),
-                    i.consume_key(Modifiers::NONE, Key::Escape),
-                )
-            });
-            if find {
-                self.history.focus_search = true;
-            }
+            crate::keys::take_find(ctx, history_search_id(), &self.history.search);
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             return;
         }
         let mut use_sel = None;
@@ -435,13 +428,13 @@ impl ShelfApp {
                 enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
-        let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
+        crate::keys::take_find(ctx, history_search_id(), &self.history.search);
+        let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
-                i.consume_key(Modifiers::COMMAND, Key::F),
                 i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
@@ -549,9 +542,6 @@ impl ShelfApp {
         }
         if pin && let Some(id) = self.history.selected {
             self.toggle_pin(id);
-        }
-        if find {
-            self.history.focus_search = true;
         }
         if esc {
             if !self.history.search.is_empty() {
@@ -1572,6 +1562,39 @@ mod tests {
             "the name is saved as it is typed"
         );
         (ctx, app, pic)
+    }
+
+    /// #247: ⌘F selects the text of the search box, also from another text field (the
+    /// picture's Name), whose text stays as typed. ⇧⌘F is not a search.
+    #[test]
+    fn find_selects_the_search_text() {
+        use crate::snippets_ui::screen_tests::{all_selected, find_press};
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        app_frame(&ctx, &mut app, WINDOW, vec![egui::Event::Text("zz".into())]);
+        settle(&ctx, &mut app);
+        ctx.memory_mut(|m| m.surrender_focus(history_search_id()));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        assert!(!ctx.memory(|m| m.has_focus(history_search_id())));
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::NONE)]);
+        settle(&ctx, &mut app);
+        assert!(all_selected(&ctx, history_search_id(), "zz"));
+        // From the picture's Name field.
+        let (ctx, mut app, pic) = naming_the_picture();
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::NONE)]);
+        settle(&ctx, &mut app);
+        assert!(ctx.memory(|m| m.has_focus(history_search_id())));
+        assert_eq!(
+            clip_by_id(&app, pic).and_then(|c| c.name).as_deref(),
+            Some("Sunset"),
+            "the name stays as typed"
+        );
+        // ⇧⌘F formats and does not search.
+        let (ctx, mut app, _) = naming_the_picture();
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::SHIFT)]);
+        settle(&ctx, &mut app);
+        assert!(!ctx.memory(|m| m.has_focus(history_search_id())));
     }
 
     /// #182 reproduced: Enter in a picture's Name field used the picture (History's list took
