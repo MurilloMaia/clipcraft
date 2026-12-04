@@ -44,6 +44,11 @@ build-provenance attestation for every file.
 ### Changed
 - **Coral is now the default accent** for new installs, matching the icon; saved accent choices
   remain unchanged.
+- **Snippet rows select when you release the mouse button**, not when you press it, so a press
+  that turns into a drag does not select first. In the quick pop-up, ⌘-click (Ctrl-click) on a
+  snippet now adds or removes it from the picks instead of copying it; ⌘Enter still copies,
+  and ⌘-click on a History item still copies only. Plain ↑/↓ on the Snippets screen and in the
+  pop-up goes back to one selected row; ⌘↑/↓ moves without losing the picks.
 
 ## [0.8.2] - 2026-12-02
 
