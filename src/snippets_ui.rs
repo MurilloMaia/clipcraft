@@ -38,6 +38,11 @@ pub(crate) struct SnippetsState {
     pub(crate) confirm_delete_snippet: Option<u64>,
     /// ← → chose another snippet folder: the sidebar scrolls it into view.
     pub(crate) reveal_folder: bool,
+    /// The snippets picked together (#248), in pick order. With fewer than two picked, the
+    /// screen works on `sel_snippet` alone, as it always did.
+    pub(crate) picks: crate::selection::Selection,
+    /// "Delete these snippets?" is asked, for the picked snippets.
+    pub(crate) confirm_delete_multi: bool,
 }
 
 /// The Snippets search box.
@@ -75,6 +80,10 @@ pub(crate) fn set_popover_open(ctx: &egui::Context, open: bool) {
 /// `CLIPCRAFT_CONFIRM=delete-secret` and `CLIPCRAFT_OPEN_DIALOG=change-value|replace-value` open
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
+    // CLIPCRAFT_PICK picks rows of the Snippets screen (and of the pop-up's Snippets tab).
+    if var("CLIPCRAFT_PICK").is_some() {
+        return Some(Tab::Snippets);
+    }
     match (
         var("CLIPCRAFT_OPEN_POPOVER").as_deref(),
         var("CLIPCRAFT_CONFIRM").as_deref(),
@@ -566,6 +575,13 @@ impl ShelfApp {
         {
             self.snippets.sel_snippet = ids.first().copied();
         }
+        // The picks are what is shown: a snippet that left the list (deleted, another folder,
+        // filtered out by the search) is no longer picked.
+        let picks_before = self.snippets.picks.ids().to_vec();
+        self.snippets.picks.prune(&ids);
+        if !self.snippets.picks.is_multi() {
+            self.snippets.confirm_delete_multi = false;
+        }
         // A pending "Delete snippet?" belongs to the snippet it was asked for.
         if self.snippets.confirm_delete_snippet.is_some()
             && self.snippets.confirm_delete_snippet != self.snippets.sel_snippet
@@ -606,32 +622,87 @@ impl ShelfApp {
             self.shell.scroll_to_sel = true;
             self.snippets.reveal_folder = true;
         }
-        if keys.up || keys.down {
+        // ⇧↑ ⇧↓ grow or shrink the range, ⌘↑ ⌘↓ (Ctrl) move the focus and leave the picks,
+        // a plain ↑ ↓ moves and picks only that row, and the toggle key adds or removes the
+        // focus row (#248).
+        let cursor = self.snippets.sel_snippet;
+        if (keys.range_up || keys.range_down)
+            && let Some(to) = crate::keys::step(&ids, cursor, if keys.range_up { -1 } else { 1 })
+        {
+            self.snippets.picks.extend_to(to, &ids, cursor);
+            self.snippets.sel_snippet = Some(to);
+            if let Some(only) = self.snippets.picks.settle() {
+                self.snippets.sel_snippet = Some(only);
+            }
+            self.shell.scroll_to_sel = true;
+        } else if keys.step_up || keys.step_down {
+            if let Some(c) = self.snippets.sel_snippet {
+                self.snippets.picks.seed(c);
+            }
+            self.snippets.sel_snippet = crate::keys::step(
+                &ids,
+                self.snippets.sel_snippet,
+                if keys.step_up { -1 } else { 1 },
+            );
+            self.shell.scroll_to_sel = true;
+        } else if keys.up || keys.down {
             self.snippets.sel_snippet = crate::keys::step(
                 &ids,
                 self.snippets.sel_snippet,
                 if keys.up { -1 } else { 1 },
             );
+            if let Some(c) = self.snippets.sel_snippet {
+                self.snippets.picks.collapse(c);
+            }
             self.shell.scroll_to_sel = true;
         }
+        if keys.toggle
+            && let Some(c) = self.snippets.sel_snippet
+        {
+            self.snippets.picks.toggle(c, Some(c));
+        }
+        // Esc clears the picks first; the next Esc does what it did before (#248). A question
+        // asked in place keeps its own Esc.
+        if self.snippets.picks.is_multi()
+            && !pop_open
+            && !self.snippets.confirm_delete_multi
+            && !self.dialog_open()
+            && !crate::keys::other_text_focused(ctx, Some(snippet_search_id()))
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.snippets.picks.clear();
+        }
         let mut use_now: Option<(u64, How)> = None;
+        // Enter and ⌘Enter paste or copy every picked snippet, joined, when several are picked.
+        let mut use_multi: Option<How> = None;
         if let Some(n) = keys.quick
             && let Some(id) = ids.get(n)
         {
             self.snippets.sel_snippet = Some(*id);
+            self.snippets.picks.collapse(*id);
             use_now = Some((*id, How::Use));
         }
-        if (keys.enter || keys.copy_only)
-            && let Some(id) = self.snippets.sel_snippet
-        {
-            use_now = Some((id, if keys.enter { How::Use } else { How::CopyOnly }));
+        if keys.enter || keys.copy_only {
+            let how = if keys.enter { How::Use } else { How::CopyOnly };
+            if self.snippets.picks.is_multi() {
+                use_multi = Some(how);
+            } else if let Some(id) = self.snippets.sel_snippet {
+                use_now = Some((id, how));
+            }
         }
         let mut new_snippet = keys.new;
         let mut new_folder = keys.new_folder;
         // Deleting asks first, like folders and secrets: the first ⌘⌫ (or Delete) asks, the
         // second one deletes. "Undo" is offered afterwards too.
         let mut delete_snippet: Option<u64> = None;
-        if keys.delete {
+        let mut delete_many = false;
+        if keys.delete && self.snippets.picks.is_multi() {
+            if self.snippets.confirm_delete_multi {
+                delete_many = true;
+            } else {
+                self.snippets.confirm_delete_multi = true;
+            }
+        } else if keys.delete {
             match self.snippets.sel_snippet {
                 Some(id) if self.snippets.confirm_delete_snippet == Some(id) => {
                     delete_snippet = Some(id);
@@ -692,12 +763,49 @@ impl ShelfApp {
             crate::shell::detail_size(ctx.content_rect().width());
 
         // ---------------------------------------------------------------- editor (right)
-        let selected: Option<(Folder, Snippet)> = self.snippets.sel_snippet.and_then(|id| {
-            shown
+        let multi = self.snippets.picks.is_multi();
+        let selected: Option<(Folder, Snippet)> =
+            self.snippets.sel_snippet.filter(|_| !multi).and_then(|id| {
+                shown
+                    .iter()
+                    .find(|(_, sn)| sn.id == id)
+                    .map(|(f, sn)| ((*f).clone(), (*sn).clone()))
+            });
+        // Several snippets picked: the panel is about all of them, not the editor of one.
+        if multi {
+            let rows: Vec<(u64, String)> = self
+                .snippets
+                .picks
+                .ids()
                 .iter()
-                .find(|(_, sn)| sn.id == id)
-                .map(|(f, sn)| ((*f).clone(), (*sn).clone()))
-        });
+                .filter_map(|id| {
+                    shown
+                        .iter()
+                        .find(|(_, sn)| sn.id == *id)
+                        .map(|(_, sn)| (sn.id, sn.title.clone()))
+                })
+                .collect();
+            Panel::right("snippet-details")
+                .resizable(true)
+                .default_size(details_default)
+                .min_size(details_min)
+                .max_size(details_max)
+                .frame(
+                    egui::Frame::new()
+                        .fill(th::surface_fill(ctx))
+                        .inner_margin(Margin::same(16)),
+                )
+                .show(ui, |ui| {
+                    let out = self.multi_panel(ui, ctx, &rows, auto_paste);
+                    if let Some(how) = out.use_how {
+                        use_multi = Some(how);
+                    }
+                    if out.clear {
+                        self.snippets.picks.clear();
+                    }
+                    delete_many |= out.delete;
+                });
+        }
         // The editor is hidden while the list is empty (spec §4.15).
         if let Some((folder, sn)) = &selected {
             Panel::right("snippet-details")
@@ -739,6 +847,7 @@ impl ShelfApp {
                 // One wide widget must not widen the column under the editor (#16).
                 let col_w = ui.available_width();
                 ui.set_max_width(col_w);
+                w::live_region(ui);
                 let cur_folder = match view {
                     View::Folder(id) => folders.iter().find(|f| f.id == id),
                     View::All => None,
@@ -884,34 +993,86 @@ impl ShelfApp {
                                 ui.set_max_width(col_w - 4.0);
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 for (n, (f, sn)) in shown.iter().enumerate() {
-                                    let on = self.snippets.sel_snippet == Some(sn.id);
+                                    let cursor = self.snippets.sel_snippet == Some(sn.id);
+                                    // With picks, the picked rows are the selected ones and the
+                                    // focus row is only outlined; without, the focus row is it.
+                                    let picked = self.snippets.picks.contains(sn.id);
+                                    let on = if self.snippets.picks.ids().is_empty() {
+                                        cursor
+                                    } else {
+                                        picked
+                                    };
+                                    let rank = self
+                                        .snippets
+                                        .picks
+                                        .is_multi()
+                                        .then(|| self.snippets.picks.rank(sn.id))
+                                        .flatten();
                                     let resp = self.snippet_row(
                                         ui,
                                         ctx,
                                         sn,
                                         n + 1,
-                                        on,
+                                        (
+                                            on,
+                                            cursor && !on,
+                                            rank.map(|r| (r, self.snippets.picks.len())),
+                                        ),
                                         if self.snippets.all {
                                             Some(f.name.as_str())
                                         } else {
                                             None
                                         },
                                     );
-                                    if on && self.shell.scroll_to_sel {
+                                    if cursor && self.shell.scroll_to_sel {
                                         crate::shell::reveal_above_strip(ui, resp.rect);
                                     }
                                     crate::keys::note_row_focus(ctx, &resp);
-                                    if resp.clicked() || resp.gained_focus() {
+                                    if resp.clicked() {
+                                        // Shift-click a range, ⌘-click (Ctrl-click) one more or
+                                        // one less, a plain click only this one (#248).
+                                        let mods = ctx.input(|i| i.modifiers);
+                                        let before = self.snippets.sel_snippet;
+                                        if mods.shift {
+                                            self.snippets.picks.extend_to(sn.id, &ids, before);
+                                        } else if mods.command {
+                                            self.snippets.picks.toggle(sn.id, before);
+                                        } else {
+                                            self.snippets.picks.collapse(sn.id);
+                                        }
                                         self.snippets.sel_snippet = Some(sn.id);
+                                        if let Some(only) = self.snippets.picks.settle() {
+                                            self.snippets.sel_snippet = Some(only);
+                                        }
+                                    } else if resp.gained_focus()
+                                        && !ctx.input(|i| i.pointer.any_down())
+                                    {
+                                        // Tab reached the row: the focus moves, the picks stay.
+                                        self.snippets.sel_snippet = Some(sn.id);
+                                        if self.snippets.picks.ids().is_empty() {
+                                            self.snippets.picks.collapse(sn.id);
+                                        }
                                     }
                                     if resp.double_clicked() {
                                         use_now = Some((sn.id, How::Use));
                                     }
+                                    if resp.secondary_clicked()
+                                        && !picked_multi(&self.snippets, sn.id)
+                                    {
+                                        self.snippets.picks.collapse(sn.id);
+                                        self.snippets.sel_snippet = Some(sn.id);
+                                    }
                                     // Right-click: "Paste" and "Copy only", as in History (#27).
+                                    // On one of several picked rows they act on all of them.
+                                    let in_multi = picked_multi(&self.snippets, sn.id);
                                     resp.context_menu(|ui| {
                                         if let Some(how) = crate::app::use_menu(ui) {
-                                            self.snippets.sel_snippet = Some(sn.id);
-                                            use_now = Some((sn.id, how));
+                                            if in_multi {
+                                                use_multi = Some(how);
+                                            } else {
+                                                self.snippets.sel_snippet = Some(sn.id);
+                                                use_now = Some((sn.id, how));
+                                            }
                                         }
                                     });
                                 }
@@ -927,6 +1088,18 @@ impl ShelfApp {
         }
         if new_snippet {
             self.new_snippet();
+        }
+        if delete_many {
+            let gone = self.snippets.picks.in_list_order(&ids);
+            let next = ids
+                .iter()
+                .skip(ids.iter().rposition(|x| gone.contains(x)).unwrap_or(0))
+                .find(|x| !gone.contains(x))
+                .or_else(|| ids.iter().find(|x| !gone.contains(x)))
+                .copied();
+            self.delete_snippets(ctx, &gone);
+            self.snippets.sel_snippet = next;
+            self.snippets.picks.clear();
         }
         if let Some(id) = delete_snippet {
             let next = crate::keys::step(&ids, Some(id), 1)
@@ -990,9 +1163,123 @@ impl ShelfApp {
         if let Some((kind, msg, detail)) = toast {
             self.toasts.show(ctx, kind, msg, detail);
         }
-        if let Some((id, how)) = use_now {
+        // What the picks look like to a screen reader: "3 selected" when they change.
+        let now = self.snippets.picks.ids();
+        if now != picks_before.as_slice() {
+            crate::widgets::announce(
+                ctx,
+                if now.len() >= 2 {
+                    tf("{} selected", &[&now.len()])
+                } else if picks_before.len() >= 2 {
+                    t("Selection cleared").to_string()
+                } else {
+                    String::new()
+                },
+            );
+        }
+        if let Some(how) = use_multi {
+            let order = self.snippets.picks.ids().to_vec();
+            self.use_snippets_joined(ctx, &order, how);
+        } else if let Some((id, how)) = use_now {
             self.pick(ctx, Pick::Snippet(id), how);
         }
+    }
+
+    /// The panel on the right while several snippets are picked: how many, in the order they
+    /// will be pasted, Paste / Copy only, Clear selection and Delete (one question for all).
+    fn multi_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        rows: &[(u64, String)],
+        auto_paste: bool,
+    ) -> MultiOut {
+        let pal = th::pal(ctx);
+        let mut out = MultiOut::default();
+        let count = tf("{} snippets selected", &[&rows.len()]);
+        let head = ui.label(
+            RichText::new(&count)
+                .font(th::font_at(ctx, Step::Heading, Weight::SemiBold))
+                .color(pal.text_primary),
+        );
+        head.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &count));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
+                out.use_how = Some(how);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let asking = self.snippets.confirm_delete_multi;
+                if delete_button(ui, "Delete snippets", asking)
+                    .hint("⌘", "⌫")
+                    .clicked()
+                {
+                    self.snippets.confirm_delete_multi = !asking;
+                }
+            });
+        });
+        if self.snippets.confirm_delete_multi {
+            ui.add_space(8.0);
+            let question = tf(
+                "Delete these {} snippets? You can undo it for a few seconds.",
+                &[&rows.len()],
+            );
+            match confirm_in_place(
+                ui,
+                egui::Id::unique("delete-snippets"),
+                &question,
+                t("Delete snippets"),
+            ) {
+                Answer::Confirm => out.delete = true,
+                Answer::Cancel => self.snippets.confirm_delete_multi = false,
+                Answer::Waiting => {}
+            }
+        }
+        ui.add_space(8.0);
+        if w::button(ui, Kind::Secondary, "Clear selection")
+            .hint("", "esc")
+            .clicked()
+        {
+            out.clear = true;
+        }
+        ui.add_space(8.0);
+        let sep = self.store.lock_or_recover().settings.join_separator;
+        help_line(
+            ui,
+            &tf(
+                "Pasted in this order, one after another. Between them: {}. Change it in Settings.",
+                &[&t(sep.label())],
+            ),
+        );
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical()
+            .id_salt("snippet-picks")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                for (n, (_, title)) in rows.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                        paint_pick_badge(ui.painter(), r.center(), n + 1, &pal);
+                        let title = if title.trim().is_empty() {
+                            t("Untitled")
+                        } else {
+                            title.as_str()
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(title)
+                                    .font(th::font_at(ctx, Step::Body, Weight::Regular))
+                                    .color(pal.text_primary),
+                            )
+                            .truncate(),
+                        );
+                    });
+                }
+            });
+        out
     }
 
     /// Check pictures only: open the Folder pop-over (`CLIPCRAFT_OPEN_POPOVER=folder`, or
@@ -1022,6 +1309,23 @@ impl ShelfApp {
                 self.recorder.alive = true;
             }
             _ => {}
+        }
+        // CLIPCRAFT_PICK=3,1,2: those rows of the list (counted from 1) are picked, in that order.
+        if let Some(list) = var("CLIPCRAFT_PICK") {
+            let rows: Vec<u64> = folders
+                .iter()
+                .filter(|f| self.snippets.all || Some(f.id) == self.snippets.sel_folder)
+                .flat_map(|f| f.snippets.iter().map(|sn| sn.id))
+                .collect();
+            for n in list
+                .split(',')
+                .filter_map(|n| n.trim().parse::<usize>().ok())
+            {
+                if let Some(id) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+                    self.snippets.picks.toggle(*id, None);
+                    self.snippets.sel_snippet = Some(*id);
+                }
+            }
         }
         match var("CLIPCRAFT_CONFIRM").as_deref() {
             Some("delete-folder") if folder.is_some() => {
@@ -1721,9 +2025,11 @@ impl ShelfApp {
         ctx: &egui::Context,
         sn: &Snippet,
         num: usize,
-        selected: bool,
+        // (selected, only the focus row, number badge as (place, of how many)).
+        state: (bool, bool, Option<(usize, usize)>),
         folder: Option<&str>,
     ) -> egui::Response {
+        let (selected, outlined, rank) = state;
         let pal = th::pal(ctx);
         let title = if sn.title.trim().is_empty() {
             t("Untitled")
@@ -1751,6 +2057,10 @@ impl ShelfApp {
         } else {
             title.clone()
         };
+        let spoken = match rank {
+            Some((n, of)) => tf("{}, {} of {} selected", &[&spoken, &n, &of]),
+            None => spoken,
+        };
         let resp = w::list_row_named(
             ui,
             &RowSpec {
@@ -1777,6 +2087,15 @@ impl ShelfApp {
             vec2(tok::TILE, tok::TILE),
         );
         let p = ui.painter_at(rect);
+        if outlined {
+            // The focus row while others are picked: outlined, not filled.
+            p.rect_stroke(
+                rect,
+                CornerRadius::same(th::control_radius()),
+                Stroke::new(1.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+        }
         // A picture snippet shows the picture in its tile.
         if sn.image.is_some()
             && let Some(tex) = self.media.texture(ctx, &self.store, sn.id)
@@ -1837,6 +2156,10 @@ impl ShelfApp {
                 );
             }
         }
+        if let Some((n, _)) = rank {
+            // The pick order over the tile: 1, 2, 3…
+            paint_pick_badge(&p, tile.center(), n, &pal);
+        }
         if num <= 9 {
             th::paint_hint_in(
                 ui,
@@ -1852,6 +2175,31 @@ impl ShelfApp {
             resp.on_hover_text(sn.description.trim())
         }
     }
+}
+
+/// Is `id` one of several picked snippets?
+fn picked_multi(st: &SnippetsState, id: u64) -> bool {
+    st.picks.is_multi() && st.picks.contains(id)
+}
+
+/// The number badge of a picked snippet: its place in the order it will be pasted.
+pub(crate) fn paint_pick_badge(p: &egui::Painter, center: egui::Pos2, n: usize, pal: &th::Pal) {
+    p.circle_filled(center, 10.0, pal.accent_fill);
+    p.text(
+        center,
+        Align2::CENTER_CENTER,
+        n.to_string(),
+        egui::FontId::proportional(12.0),
+        pal.accent_on_fill,
+    );
+}
+
+/// What the panel for several snippets asked for this frame.
+#[derive(Default)]
+struct MultiOut {
+    use_how: Option<How>,
+    clear: bool,
+    delete: bool,
 }
 
 /// What the editor asked for this frame.
@@ -2103,6 +2451,416 @@ mod tests {
         assert_eq!(app.snippets.search, "greet", "the query stays as it was");
         // The folder in view does not change.
         assert!(!app.snippets.all);
+    }
+
+    // ---------------------------------------------------------------- several snippets (#248)
+
+    /// A folder "Mine" with snippets A, B, C, D (text "alpha", …), selected on the Snippets
+    /// screen; returns their ids.
+    fn four(ctx: &egui::Context) -> (ShelfApp, Vec<u64>) {
+        let mut app = app(ctx, Tab::Snippets);
+        let ids = {
+            let mut s = app.store.lock_or_recover();
+            s.folders.clear();
+            let f = s.new_id();
+            s.folders.push(crate::store::Folder {
+                id: f,
+                name: "Mine".into(),
+                enabled: true,
+                ..Default::default()
+            });
+            let ids: Vec<u64> = [
+                ("A", "alpha"),
+                ("B", "bravo"),
+                ("C", "charlie"),
+                ("D", "delta"),
+            ]
+            .iter()
+            .map(|(t, c)| s.add_text_snippet(Some(f), t, c))
+            .collect();
+            app.snippets.sel_folder = Some(f);
+            app.snippets.all = false;
+            app.snippets.sel_snippet = Some(ids[0]);
+            ids
+        };
+        (app, ids)
+    }
+
+    /// One frame with `mods` held down (the pointer reads them from the raw input).
+    fn frame_mods(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        t: f64,
+        mods: egui::Modifiers,
+        events: Vec<egui::Event>,
+    ) -> Nodes {
+        // The held keys come first, as the window system reports them.
+        let mut all = vec![egui::Event::ModifiersChanged(mods)];
+        all.extend(events);
+        let mut input = crate::theme::a11y_check::input(all);
+        input.time = Some(t);
+        let c = ctx.clone();
+        let mut out = ctx.run_ui(input, |ui| {
+            app.capture_recording(&c);
+            draw(app, ui, &c);
+        });
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .take()
+            .map(|u| u.nodes)
+            .unwrap_or_default()
+    }
+
+    /// The middle of the row read as `label`.
+    fn row_center(nodes: &Nodes, label: &str) -> egui::Pos2 {
+        // A picked row is read as "C, 2 of 3 selected".
+        let b = nodes
+            .iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::ListItem)
+            .find(|(_, n)| {
+                n.label()
+                    .is_some_and(|l| l == label || l.starts_with(&format!("{label},")))
+            })
+            .and_then(|(_, n)| n.bounds())
+            .unwrap();
+        egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    }
+
+    /// Click the row named `label` with `mods` held; the next frame shows the result.
+    fn click_row(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        t: &mut f64,
+        label: &str,
+        mods: egui::Modifiers,
+    ) -> Nodes {
+        let nodes = frame_mods(ctx, app, *t, mods, vec![]);
+        let at = row_center(&nodes, label);
+        *t += 0.1;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: mods,
+        };
+        frame_mods(
+            ctx,
+            app,
+            *t,
+            mods,
+            vec![egui::Event::PointerMoved(at), button(true), button(false)],
+        );
+        *t += 0.1;
+        frame_mods(ctx, app, *t, egui::Modifiers::NONE, vec![])
+    }
+
+    fn key_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// Shift-click picks a range, ⌘-click (Ctrl-click) adds one, and clicking it again takes it
+    /// out; picking it again puts it at the end. A plain click is only that row.
+    #[test]
+    fn shift_click_picks_a_range_and_command_click_toggles() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "B", M::NONE);
+        assert!(
+            app.snippets.picks.ids().is_empty(),
+            "a plain click picks nothing extra"
+        );
+        assert_eq!(app.snippets.sel_snippet, Some(ids[1]));
+        click_row(&ctx, &mut app, &mut t, "D", M::SHIFT);
+        assert_eq!(app.snippets.picks.ids(), [ids[1], ids[2], ids[3]]);
+        let nodes = click_row(&ctx, &mut app, &mut t, "C", M::COMMAND);
+        assert_eq!(app.snippets.picks.ids(), [ids[1], ids[3]]);
+        // The rows say their place, and the count is announced.
+        assert!(has(&nodes, "B, 1 of 2 selected"), "{}", spoken(&nodes));
+        assert!(has(&nodes, "D, 2 of 2 selected"));
+        assert!(has(&nodes, "2 selected"));
+        click_row(&ctx, &mut app, &mut t, "C", M::COMMAND);
+        assert_eq!(
+            app.snippets.picks.ids(),
+            [ids[1], ids[3], ids[2]],
+            "again: at the end"
+        );
+        click_row(&ctx, &mut app, &mut t, "A", M::NONE);
+        assert!(
+            app.snippets.picks.ids().is_empty(),
+            "a plain click clears the picks"
+        );
+        assert_eq!(app.snippets.sel_snippet, Some(ids[0]));
+    }
+
+    /// ⇧↑ ⇧↓ grow and shrink a range; ⌘↓ (Ctrl) moves without changing it and the toggle key
+    /// adds the row the focus reached; a plain arrow picks only that row.
+    #[test]
+    fn keys_pick_a_range_move_and_toggle() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        let mut press = |app: &mut ShelfApp, key, mods| {
+            t += 0.1;
+            frame_mods(&ctx, app, t, M::NONE, vec![key_with(key, mods)]);
+        };
+        frame_mods(&ctx, &mut app, 0.5, M::NONE, vec![]);
+        press(&mut app, egui::Key::ArrowDown, M::SHIFT);
+        press(&mut app, egui::Key::ArrowDown, M::SHIFT);
+        assert_eq!(app.snippets.picks.ids(), [ids[0], ids[1], ids[2]]);
+        press(&mut app, egui::Key::ArrowUp, M::SHIFT);
+        assert_eq!(app.snippets.picks.ids(), [ids[0], ids[1]]);
+        press(&mut app, egui::Key::ArrowUp, M::SHIFT);
+        assert!(
+            app.snippets.picks.ids().is_empty(),
+            "back to one row: nothing extra"
+        );
+        assert_eq!(app.snippets.sel_snippet, Some(ids[0]));
+        // A plain arrow moves and picks only that row.
+        press(&mut app, egui::Key::ArrowDown, M::NONE);
+        assert_eq!(app.snippets.sel_snippet, Some(ids[1]));
+        // ⌘↓ twice, then the toggle key: B stays picked and D joins it.
+        press(&mut app, egui::Key::ArrowDown, M::COMMAND);
+        press(&mut app, egui::Key::ArrowDown, M::COMMAND);
+        assert_eq!(app.snippets.sel_snippet, Some(ids[3]));
+        assert_eq!(
+            app.snippets.picks.ids(),
+            [ids[1]],
+            "the row it left stays picked"
+        );
+        let (mods, key) = crate::keys::toggle_keys();
+        press(&mut app, key, mods);
+        assert_eq!(app.snippets.picks.ids(), [ids[1], ids[3]]);
+        press(&mut app, key, mods);
+        assert_eq!(app.snippets.picks.ids(), [ids[1]], "toggled off again");
+    }
+
+    /// The toggle key doesn't toggle while the search box has the focus on a Mac, where ⇧Space
+    /// would type a space there; Space itself never does anything to the picks.
+    #[test]
+    fn the_toggle_key_leaves_the_search_box_alone() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
+        ctx.memory_mut(|m| m.request_focus(super::snippet_search_id()));
+        frame_mods(&ctx, &mut app, 1.1, M::NONE, vec![]);
+        let (mods, key) = crate::keys::toggle_keys();
+        frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![key_with(key, mods)]);
+        if cfg!(target_os = "macos") {
+            assert!(app.snippets.picks.ids().is_empty());
+        } else {
+            assert_eq!(app.snippets.picks.ids(), [ids[0]]);
+        }
+        frame_mods(
+            &ctx,
+            &mut app,
+            1.3,
+            M::NONE,
+            vec![key_with(egui::Key::Space, M::NONE)],
+        );
+        assert!(app.snippets.picks.len() <= 1, "Space alone never picks");
+    }
+
+    /// Enter pastes the picks joined in pick order with Settings' separator; ⌘Enter only copies;
+    /// each snippet fills its own placeholders; nothing joined becomes a History item.
+    #[test]
+    fn enter_pastes_the_picks_joined_in_pick_order() {
+        use crate::selection::JoinSeparator as J;
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "C", M::NONE);
+        click_row(&ctx, &mut app, &mut t, "A", M::COMMAND);
+        click_row(&ctx, &mut app, &mut t, "D", M::COMMAND);
+        assert_eq!(app.snippets.picks.ids(), [ids[2], ids[0], ids[3]]);
+        let clips = app.store.lock_or_recover().clips.len();
+        for (sep, want) in [
+            (J::NewLine, "charlie\nalpha\ndelta"),
+            (J::BlankLine, "charlie\n\nalpha\n\ndelta"),
+            (J::Space, "charlie alpha delta"),
+            (J::Nothing, "charliealphadelta"),
+        ] {
+            app.store.lock_or_recover().settings.join_separator = sep;
+            t += 0.1;
+            frame_mods(
+                &ctx,
+                &mut app,
+                t,
+                M::NONE,
+                vec![key_with(egui::Key::Enter, M::COMMAND)],
+            );
+            assert_eq!(app.clipboard.last_text.as_deref(), Some(want), "{sep:?}");
+            assert_eq!(app.snippets.picks.len(), 3, "the picks stay after a copy");
+        }
+        let s = app.store.lock_or_recover();
+        assert_eq!(
+            s.clips.len(),
+            clips,
+            "the joined text is not a History item"
+        );
+        drop(s);
+        // Enter pastes (here: copies, as in a check picture); each use counts for each snippet
+        // (four copies above and this one).
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![key_with(egui::Key::Enter, M::NONE)],
+        );
+        let uses = app.store.lock_or_recover().snippet(ids[0]).unwrap().1.uses;
+        assert_eq!(uses, 5);
+    }
+
+    #[test]
+    fn each_snippet_fills_its_own_placeholders_in_a_joined_paste() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        {
+            let mut s = app.store.lock_or_recover();
+            s.snippet_mut(ids[0]).unwrap().content = "Day {date}".into();
+            s.snippet_mut(ids[1]).unwrap().content = "At {time}".into();
+        }
+        app.use_snippets_joined(&ctx, &[ids[1], ids[0]], crate::app::How::CopyOnly);
+        let text = app.clipboard.last_text.clone().unwrap();
+        let (first, second) = text.split_once('\n').unwrap();
+        assert!(first.starts_with("At ") && !first.contains('{'), "{text}");
+        assert!(
+            second.starts_with("Day ") && !second.contains('{'),
+            "{text}"
+        );
+    }
+
+    /// A picture can't be joined into text: it is left out and the toast says so.
+    #[test]
+    fn pictures_are_left_out_of_a_joined_paste() {
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.store
+            .lock_or_recover()
+            .snippet_mut(ids[1])
+            .unwrap()
+            .image = Some((2, 2));
+        app.use_snippets_joined(&ctx, &[ids[0], ids[1], ids[2]], crate::app::How::CopyOnly);
+        assert_eq!(app.clipboard.last_text.as_deref(), Some("alpha\ncharlie"));
+        let msg = app
+            .toasts
+            .current
+            .as_ref()
+            .map(|t| t.msg.clone())
+            .unwrap_or_default();
+        assert!(msg.contains("picture"), "{msg}");
+        // Only pictures: nothing is written.
+        let writes = app.clipboard.writes;
+        app.use_snippets_joined(&ctx, &[ids[1]], crate::app::How::CopyOnly);
+        assert_eq!(app.clipboard.writes, writes);
+    }
+
+    /// ⌘⌫ asks once for all of them; the second one deletes them all; one Undo brings every one
+    /// back in its place.
+    #[test]
+    fn deleting_several_asks_once_and_one_undo_restores_them() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "B", M::NONE);
+        click_row(&ctx, &mut app, &mut t, "D", M::COMMAND);
+        let del = || key_with(egui::Key::Backspace, M::COMMAND);
+        t += 0.1;
+        let nodes = frame_mods(&ctx, &mut app, t, M::NONE, vec![del()]);
+        assert!(app.snippets.confirm_delete_multi, "the first press asks");
+        assert!(has(
+            &nodes,
+            "Delete these 2 snippets? You can undo it for a few seconds."
+        ));
+        assert_eq!(folder(&app).snippets.len(), 4);
+        t += 0.1;
+        frame_mods(&ctx, &mut app, t, M::NONE, vec![del()]);
+        let left: Vec<u64> = folder(&app).snippets.iter().map(|s| s.id).collect();
+        assert_eq!(left, [ids[0], ids[2]]);
+        assert!(app.snippets.picks.ids().is_empty());
+        assert!(app.toasts.undo.is_some(), "Undo is offered");
+        assert_eq!(
+            app.toasts.undo.as_ref().unwrap().deleted.label(),
+            "2 snippets deleted"
+        );
+        app.undo_delete(&ctx);
+        let back: Vec<u64> = folder(&app).snippets.iter().map(|s| s.id).collect();
+        assert_eq!(back, ids, "every one is back, in its place");
+    }
+
+    /// Cancelling the question keeps everything; Esc cancels it without clearing the picks.
+    #[test]
+    fn esc_clears_the_picks_before_anything_else() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "A", M::NONE);
+        click_row(&ctx, &mut app, &mut t, "C", M::SHIFT);
+        assert!(app.snippets.picks.is_multi());
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![key_with(egui::Key::Backspace, M::COMMAND)],
+        );
+        assert!(app.snippets.confirm_delete_multi);
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![key_with(egui::Key::Escape, M::NONE)],
+        );
+        assert!(
+            !app.snippets.confirm_delete_multi,
+            "Esc answers the question"
+        );
+        assert!(app.snippets.picks.is_multi(), "and leaves the picks");
+        t += 0.1;
+        frame_mods(
+            &ctx,
+            &mut app,
+            t,
+            M::NONE,
+            vec![key_with(egui::Key::Escape, M::NONE)],
+        );
+        assert!(
+            app.snippets.picks.ids().is_empty(),
+            "the next Esc clears them"
+        );
+    }
+
+    /// The picks follow the list: a search that hides a picked snippet drops it.
+    #[test]
+    fn a_snippet_the_search_hides_is_no_longer_picked() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        let mut t = 1.0;
+        click_row(&ctx, &mut app, &mut t, "A", M::NONE);
+        click_row(&ctx, &mut app, &mut t, "C", M::SHIFT);
+        assert_eq!(app.snippets.picks.len(), 3);
+        app.snippets.search = "charlie".into();
+        frame_mods(&ctx, &mut app, 9.0, M::NONE, vec![]);
+        assert!(!app.snippets.picks.contains(ids[0]));
     }
 
     /// The selected folder (the sample data starts on "Replies", which has a shortcut).

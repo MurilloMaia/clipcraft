@@ -83,6 +83,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("← →".to_string(), t("Folders")),
+            (sc("⇧", "↑ ↓"), t("Select a range")),
+            (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
+            (toggle_keys_label(), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -91,6 +94,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "E"), t("Code / plain text")),
             (sc("⇧⌘", "F"), t("Format code")),
             (sc("⌘", "⌫"), t("Delete snippet")),
+            ("esc".to_string(), t("Clear the selection")),
         ],
         KeyScreen::Secrets => vec![
             (sc("⌘", "F"), t("Search")),
@@ -107,6 +111,8 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
             (sc("⌘", "F"), t("Search")),
+            (sc("⇧", "↑ ↓"), t("Select several snippets")),
+            (sc("⇧", "Space"), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -416,8 +422,25 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
+    let on_list = list_has_focus(ctx);
+    let (toggle_mods, toggle_key) = toggle_keys();
     let keys = ctx.input_mut(|i| {
+        // The keys that add to the plain ones come first: egui would match ↑ with ⇧ held too.
+        // ⇧↑ ⇧↓ grow the range, ⌘↑ ⌘↓ (Ctrl on Windows and Linux) move the focus without
+        // changing what is selected, and the toggle key adds or removes the focus row (#248).
+        let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
+        let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
+        let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
+        let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
+        let toggle = on_list
+            && (!text_focused || toggle_in_text())
+            && i.consume_key(toggle_mods, toggle_key);
         let mut k = ListKeys {
+            range_up,
+            range_down,
+            step_up,
+            step_down,
+            toggle,
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
@@ -450,10 +473,50 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
         }
         k
     });
-    if search_focused && (keys.up || keys.down) {
+    if search_focused && (keys.up || keys.down || keys.range_up || keys.range_down) {
+        keep_focus(ctx);
+    }
+    if search_focused && (keys.step_up || keys.step_down) {
         keep_focus(ctx);
     }
     keys
+}
+
+/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on a Mac,
+/// where ⌘Space belongs to Spotlight, and Ctrl+Space elsewhere. Space alone types a space in
+/// a text field and presses a focused button, so it can't be the key.
+pub fn toggle_keys() -> (Modifiers, Key) {
+    if cfg!(target_os = "macos") {
+        (Modifiers::SHIFT, Key::Space)
+    } else {
+        (Modifiers::COMMAND, Key::Space)
+    }
+}
+
+/// Does the toggle key also work while a text field (the search box) has the focus? Ctrl+Space
+/// types nothing there, but ⇧Space types a space.
+fn toggle_in_text() -> bool {
+    !cfg!(target_os = "macos")
+}
+
+/// "⇧Space" or "Ctrl+Space", as shown on this computer.
+pub fn toggle_keys_label() -> String {
+    if cfg!(target_os = "macos") {
+        crate::theme::sc("⇧", "Space")
+    } else {
+        crate::theme::sc("⌘", "Space")
+    }
+}
+
+/// Is the keyboard on the list (a row has the focus, or nothing does), not on a sidebar item,
+/// a button or a text field? Keys that only make sense on the list wait for this.
+pub fn list_has_focus(ctx: &egui::Context) -> bool {
+    match ctx.memory(eframe::egui::Memory::focused) {
+        None => true,
+        Some(f) => {
+            ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(f) || is_text_field(ctx, f)
+        }
+    }
 }
 
 /// Was ⌘F (Ctrl+F) pressed (#247)? It is taken, so nothing else sees it. ⇧⌘F is not ⌘F here:
@@ -510,6 +573,15 @@ pub struct ListKeys {
     pub copy_only: bool,
     /// ⌘/Ctrl+1–9.
     pub quick: Option<usize>,
+    /// ⇧↑ ⇧↓: grow or shrink the range of selected rows (#248).
+    pub range_up: bool,
+    pub range_down: bool,
+    /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays (#248).
+    pub step_up: bool,
+    pub step_down: bool,
+    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row to the selection or take it
+    /// out (#248).
+    pub toggle: bool,
     /// ⌘N new item, ⇧⌘N new folder, ⌘⌫ delete, ⌘I show, ⌘P pin.
     pub new: bool,
     pub new_folder: bool,

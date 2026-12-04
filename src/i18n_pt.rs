@@ -2595,8 +2595,8 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("Paste it by shortcut", "Cole por atalho"),
     (
-        "Record a shortcut here to paste this snippet from any app.",
-        "Defina um atalho aqui para colar este snippet de qualquer app.",
+        "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press Enter.",
+        "Defina um atalho aqui para colar este snippet de qualquer app. Para colar vários de uma vez, clique nas linhas com Shift ou ⌘ (Ctrl) e aperte Enter.",
     ),
     ("Snippets from anywhere", "Snippets de qualquer lugar"),
     (
@@ -3090,4 +3090,47 @@ pub const PT: &[(&str, &str)] = &[
     ("Number keys as shortcuts", "Teclas numéricas como atalhos"),
     ("Clear history in the menu", "Limpar histórico no menu"),
     ("Pictures in the menu", "Imagens no menu"),
+    // Several snippets at once (#248)
+    ("{} snippets deleted", "{} snippets apagados"),
+    ("{} snippets restored", "{} snippets restaurados"),
+    (
+        "Pictures can't be pasted together with text.",
+        "Imagens não podem ser coladas junto com texto.",
+    ),
+    (
+        "{} picture left out: pictures can't be joined with text.",
+        "{} imagem ficou de fora: imagens não podem ser juntadas com texto.",
+    ),
+    ("{} selected", "{} selecionados"),
+    ("Selection cleared", "Seleção limpa"),
+    ("{}, {} of {} selected", "{}, {} de {} selecionados"),
+    ("{} snippets selected", "{} snippets selecionados"),
+    ("Delete snippets", "Apagar snippets"),
+    (
+        "Delete these {} snippets? You can undo it for a few seconds.",
+        "Apagar estes {} snippets? Dá para desfazer por alguns segundos.",
+    ),
+    ("Clear selection", "Limpar seleção"),
+    (
+        "Pasted in this order, one after another. Between them: {}. Change it in Settings.",
+        "Colados nesta ordem, um depois do outro. Entre eles: {}. Mude em Configurações.",
+    ),
+    ("New line", "Nova linha"),
+    ("Blank line", "Linha em branco"),
+    (
+        "Between snippets pasted together",
+        "Entre snippets colados juntos",
+    ),
+    (
+        "When you pick several snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
+        "Ao escolher vários snippets com Shift-clique ou ⌘-clique (Ctrl-clique), eles são colados na ordem em que você os escolheu, com isto entre eles.",
+    ),
+    ("Select a range", "Selecionar um intervalo"),
+    ("Move, keeping the selection", "Mover, mantendo a seleção"),
+    (
+        "Add or remove from the selection",
+        "Incluir ou tirar da seleção",
+    ),
+    ("Clear the selection", "Limpar a seleção"),
+    ("Select several snippets", "Selecionar vários snippets"),
 ];

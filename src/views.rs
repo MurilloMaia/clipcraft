@@ -116,6 +116,12 @@ impl ShelfApp {
         }
         let pal = th::pal(ctx);
         let left = (until - now) as f32;
+        let label = self
+            .toasts
+            .undo
+            .as_ref()
+            .map(|u| u.deleted.label())
+            .unwrap_or_default();
         let mut undo = false;
         let column = self.toast_rect(ctx);
         let area = egui::Area::new(egui::Id::unique("undo-toast"))
@@ -136,7 +142,7 @@ impl ShelfApp {
                         let (icon, color) =
                             crate::widgets::toast_icon(&pal, crate::widgets::ToastLook::Deleted);
                         crate::widgets::toast_leading_icon(ui, icon, color);
-                        crate::widgets::toast_text(ui, crate::i18n::t("Deleted"), None);
+                        crate::widgets::toast_text(ui, &label, None);
                         if crate::widgets::text_button(ui, "Undo", Some(&th::sc("⌘", "Z")))
                             .hint("⌘", "Z")
                             .clicked()

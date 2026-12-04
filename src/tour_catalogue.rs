@@ -1445,7 +1445,9 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |_| {
             StepCopy::new(
                 t("Paste it by shortcut"),
-                t("Record a shortcut here to paste this snippet from any app."),
+                t(
+                    "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press Enter.",
+                ),
             )
         },
         setup: |app, ctx| {
@@ -5423,7 +5425,7 @@ pub(crate) mod tests {
         assert!(
             app.toasts.undo.as_ref().is_some_and(|u| match &u.deleted {
                 crate::undo::Deleted::Clip(d) => d.id() != id,
-                crate::undo::Deleted::Snippet(_) => false,
+                crate::undo::Deleted::Snippet(_) | crate::undo::Deleted::Snippets(_) => false,
             }),
             "only the step's own sample can be undone"
         );

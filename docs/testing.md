@@ -66,6 +66,9 @@ also be listed on this page.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
+- `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
+  that order: the number badges, the "3 snippets selected" panel. With `CLIPCRAFT_OPEN_POPUP=snippets`
+  it picks rows of the pop-up's Snippets tab instead.
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
   as code.
 - `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.

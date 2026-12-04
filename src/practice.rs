@@ -2106,6 +2106,8 @@ mod tests {
         ("app.rs", "pick", 0),
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
+        // Several snippets pasted together: pretends in practice mode, like `pick`.
+        ("app.rs", "use_snippets_joined", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.

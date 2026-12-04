@@ -67,6 +67,13 @@ pub(crate) struct PopupKeys {
     pub help: bool,
     /// ⌘F (Ctrl+F): the focus goes to the search field and selects its text (#247).
     pub find: bool,
+    /// ⇧↑ ⇧↓ grow or shrink the range of picked snippets, ⌘↑ ⌘↓ (Ctrl) move the cursor
+    /// without changing it, ⇧Space picks or unpicks the snippet under the cursor (#248).
+    pub range_up: bool,
+    pub range_down: bool,
+    pub step_up: bool,
+    pub step_down: bool,
+    pub toggle: bool,
     pub quick: Option<usize>,
 }
 
@@ -90,6 +97,11 @@ impl PopupKeys {
             self.settings,
             self.help,
             self.find,
+            self.range_up,
+            self.range_down,
+            self.step_up,
+            self.step_down,
+            self.toggle,
         ];
         flags.iter().filter(|f| **f).count() + self.quick.is_some() as usize
     }
@@ -128,11 +140,26 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
             (Modifiers::NONE, Key::Delete),
         ],
     );
+    // ⇧Space picks the snippet under the cursor. Ctrl+Space stays the preview panel here (it
+    // always was), so the pop-up's toggle is ⇧Space on every system; in the search field it
+    // only works while the field is empty, since it types a space otherwise.
+    let search_focused = ctx.memory(|m| m.has_focus(popup_search_id()));
+    let toggle_ok = !ctx.text_edit_focused() || (search_focused && search.is_empty());
     let keys = ctx.input_mut(|i| {
+        let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
+        let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
+        let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
+        let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
+        let toggle = toggle_ok && i.consume_key(Modifiers::SHIFT, Key::Space);
         let mut k = PopupKeys {
             clear,
             delete,
             find,
+            range_up,
+            range_down,
+            step_up,
+            step_down,
+            toggle,
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
@@ -165,7 +192,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
         }
         k
     });
-    if keys.up || keys.down {
+    if keys.up || keys.down || keys.range_up || keys.range_down || keys.step_up || keys.step_down {
         crate::keys::keep_focus(ctx);
     }
     keys
@@ -239,6 +266,8 @@ pub struct Popup {
     /// ⌘F showed the search field although Settings → Pop-up has it off (#247): it stays until
     /// the pop-up closes.
     pub find_shown: bool,
+    /// The snippets picked together on the Snippets tab (#248), in pick order.
+    pub picks: crate::selection::Selection,
     pub preview: bool,
     /// Show only this snippet folder (opened with the folder's own shortcut).
     pub folder: Option<u64>,
@@ -416,6 +445,7 @@ impl ShelfApp {
             focus_seen: false,
             focus_search: true,
             find_shown: false,
+            picks: crate::selection::Selection::default(),
             preview,
             folder,
             rest_key: None,
@@ -500,6 +530,29 @@ impl ShelfApp {
             };
             if let Some(h) = h {
                 self.store.lock_or_recover().settings.popup_image_height = h;
+            }
+        }
+        // CLIPCRAFT_PICK=3,1: those rows of the Snippets tab (counted from 1) are picked, in
+        // that order.
+        if let Some(list) = crate::hooks::var("CLIPCRAFT_PICK") {
+            let rows: Vec<u64> = self
+                .popup_entries()
+                .iter()
+                .filter_map(|e| match e {
+                    Entry::Snippet { id, .. } => Some(*id),
+                    Entry::Clip(_) => None,
+                })
+                .collect();
+            if let Some(p) = self.popup.open.as_mut() {
+                for n in list
+                    .split(',')
+                    .filter_map(|n| n.trim().parse::<usize>().ok())
+                {
+                    if let Some(id) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+                        p.picks.toggle(*id, None);
+                        p.sel = n - 1;
+                    }
+                }
             }
         }
         let kind = crate::hooks::var("CLIPCRAFT_SELECT").unwrap_or_default();
@@ -806,15 +859,77 @@ impl ShelfApp {
             }
         }
         let mut scroll_sel = false;
+        // The snippets that can be picked: the ids of the Snippets tab's rows, in list order.
+        let snippet_ids: Vec<u64> = entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Snippet { id, .. } => Some(*id),
+                Entry::Clip(_) => None,
+            })
+            .collect();
+        let picks_before = self
+            .popup
+            .open
+            .as_ref()
+            .map(|p| p.picks.ids().to_vec())
+            .unwrap_or_default();
+        let mut esc = esc;
         if let Some(pp) = &mut self.popup.open {
             scroll_sel = std::mem::take(&mut pp.reveal_sel);
-            if down && n > 0 {
-                pp.sel = (pp.sel + 1).min(n - 1);
+            pp.picks.prune(&snippet_ids);
+            let snippet_at = |i: usize| match entries.get(i) {
+                Some(Entry::Snippet { id, .. }) => Some(*id),
+                _ => None,
+            };
+            let cursor = snippet_at(pp.sel);
+            if (keys.range_up || keys.range_down) && n > 0 {
+                let to = if keys.range_up {
+                    pp.sel.saturating_sub(1)
+                } else {
+                    (pp.sel + 1).min(n - 1)
+                };
+                if let Some(id) = snippet_at(to) {
+                    pp.picks.extend_to(id, &snippet_ids, cursor);
+                    pp.sel = to;
+                    if pp.picks.settle().is_some() {
+                        pp.sel = to;
+                    }
+                    scroll_sel = true;
+                }
+            } else if (keys.step_up || keys.step_down) && n > 0 {
+                if let Some(c) = cursor {
+                    pp.picks.seed(c);
+                }
+                pp.sel = if keys.step_up {
+                    pp.sel.saturating_sub(1)
+                } else {
+                    (pp.sel + 1).min(n - 1)
+                };
                 scroll_sel = true;
+            } else {
+                if down && n > 0 {
+                    pp.sel = (pp.sel + 1).min(n - 1);
+                    scroll_sel = true;
+                }
+                if up {
+                    pp.sel = pp.sel.saturating_sub(1);
+                    scroll_sel = true;
+                }
+                if (down || up)
+                    && let Some(id) = snippet_at(pp.sel)
+                {
+                    pp.picks.collapse(id);
+                }
             }
-            if up {
-                pp.sel = pp.sel.saturating_sub(1);
-                scroll_sel = true;
+            if keys.toggle
+                && let Some(c) = snippet_at(pp.sel)
+            {
+                pp.picks.toggle(c, Some(c));
+            }
+            // Esc puts the picks away first (#248); the next one closes as before.
+            if esc && pp.picks.is_multi() {
+                pp.picks.clear();
+                esc = false;
             }
             if tab_key {
                 pp.tab = if pp.tab == PopupTab::History {
@@ -928,13 +1043,22 @@ impl ShelfApp {
             return;
         }
         let mut pick: Option<(usize, How)> = None;
+        let mut pick_many: Option<How> = None;
         if let Some(k) = quick
             && k < n
         {
             pick = Some((k, How::Use));
+            if let Some(pp) = &mut self.popup.open {
+                pp.picks.clear();
+            }
         }
         if (enter || cmd_enter) && n > 0 {
-            pick = Some((sel, if enter { How::Use } else { How::CopyOnly }));
+            let how = if enter { How::Use } else { How::CopyOnly };
+            if self.popup.open.as_ref().is_some_and(|p| p.picks.is_multi()) {
+                pick_many = Some(how);
+            } else {
+                pick = Some((sel, how));
+            }
         }
 
         // ---------------------------------------------------------------- layout
@@ -994,6 +1118,7 @@ impl ShelfApp {
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
+                widgets::live_region(ui);
                 if field_on {
                     self.popup
                         .header(ui, tab, folder_name.as_deref(), preview_on, &mut ask);
@@ -1014,7 +1139,30 @@ impl ShelfApp {
                                     self.popup.empty(ui, tab, &query, folder_name.is_some());
                                 }
                                 for (i, e) in entries.iter().enumerate() {
-                                    let resp = self.popup_row(ui, ctx, e, i, i == sel, &query, &st);
+                                    let picks = self.popup.open.as_ref().map(|p| &p.picks);
+                                    let sid = match e {
+                                        Entry::Snippet { id, .. } => Some(*id),
+                                        Entry::Clip(_) => None,
+                                    };
+                                    let (on, outlined, rank) = match (picks, sid) {
+                                        (Some(pk), Some(id)) if !pk.ids().is_empty() => (
+                                            pk.contains(id),
+                                            i == sel && !pk.contains(id),
+                                            pk.is_multi()
+                                                .then(|| pk.rank(id).map(|r| (r, pk.len())))
+                                                .flatten(),
+                                        ),
+                                        _ => (i == sel, false, None),
+                                    };
+                                    let resp = self.popup_row(
+                                        ui,
+                                        ctx,
+                                        e,
+                                        i,
+                                        (on, outlined, rank),
+                                        &query,
+                                        &st,
+                                    );
                                     if i == sel {
                                         sel_rect = Some(resp.rect);
                                     }
@@ -1034,10 +1182,33 @@ impl ShelfApp {
                                         pp.sel = i;
                                     }
                                     if resp.clicked() {
-                                        // ⌘-click copies only, like Maccy.
-                                        let cmd = ctx.input(|inp| inp.modifiers.command);
-                                        pick =
-                                            Some((i, if cmd { How::CopyOnly } else { How::Use }));
+                                        let mods = ctx.input(|inp| inp.modifiers);
+                                        if let (Some(id), true) = (sid, mods.shift || mods.command)
+                                            && let Some(pp) = &mut self.popup.open
+                                        {
+                                            // Shift-click picks a range, ⌘-click (Ctrl-click)
+                                            // one more or one less, on the Snippets tab (#248).
+                                            let cursor = match entries.get(pp.sel) {
+                                                Some(Entry::Snippet { id, .. }) => Some(*id),
+                                                _ => None,
+                                            };
+                                            if mods.shift {
+                                                pp.picks.extend_to(id, &snippet_ids, cursor);
+                                            } else {
+                                                pp.picks.toggle(id, cursor);
+                                            }
+                                            pp.sel = i;
+                                            if pp.picks.settle().is_some() {
+                                                pp.sel = i;
+                                            }
+                                        } else {
+                                            // ⌘-click copies only, like Maccy.
+                                            let cmd = mods.command;
+                                            pick = Some((
+                                                i,
+                                                if cmd { How::CopyOnly } else { How::Use },
+                                            ));
+                                        }
                                     }
                                 }
                                 // Room at the end while the strip covers the bottom (spec §5.3).
@@ -1125,7 +1296,31 @@ impl ShelfApp {
             }
             None => {}
         }
-        if let Some((i, how)) = pick
+        // What the picks look like to a screen reader: "3 selected" when they change.
+        if let Some(pp) = &self.popup.open {
+            let now = pp.picks.ids();
+            if now != picks_before.as_slice() {
+                widgets::announce(
+                    ctx,
+                    if now.len() >= 2 {
+                        crate::i18n::tf("{} selected", &[&now.len()])
+                    } else if picks_before.len() >= 2 {
+                        crate::i18n::t("Selection cleared").to_string()
+                    } else {
+                        String::new()
+                    },
+                );
+            }
+        }
+        if let Some(how) = pick_many {
+            let order = self
+                .popup
+                .open
+                .as_ref()
+                .map(|p| p.picks.ids().to_vec())
+                .unwrap_or_default();
+            self.use_snippets_joined(ctx, &order, how);
+        } else if let Some((i, how)) = pick
             && let Some(e) = entries.into_iter().nth(i)
         {
             self.popup_pick(ctx, e, how);
@@ -1146,10 +1341,12 @@ impl ShelfApp {
         ctx: &egui::Context,
         e: &Entry,
         i: usize,
-        selected: bool,
+        // (selected, only the cursor row, number badge as (place, of how many)).
+        state: (bool, bool, Option<(usize, usize)>),
         query: &str,
         st: &store::Settings,
     ) -> egui::Response {
+        let (selected, outlined, rank) = state;
         let pal = th::pal(ctx);
         let num = i + 1;
         let one_folder = self.popup.open.as_ref().is_some_and(|p| p.folder.is_some());
@@ -1249,6 +1446,10 @@ impl ShelfApp {
         } else {
             spoken
         };
+        let spoken = match rank {
+            Some((n, of)) => crate::i18n::tf("{}, {} of {} selected", &[&spoken, &n, &of]),
+            None => spoken,
+        };
         let (icon, kind) = match &tile {
             TileFill::Icon(i, k) => (*i, *k),
             _ => (Icon::Text, TileKind::Neutral),
@@ -1292,6 +1493,18 @@ impl ShelfApp {
             TileFill::Picture(tex) => crate::detail::paint_tile(&p, tile_rect, &Tile::Picture(tex)),
             TileFill::Swatch(col) => crate::detail::paint_tile(&p, tile_rect, &Tile::Swatch(*col)),
             TileFill::Icon(..) => {}
+        }
+        if outlined {
+            // The cursor row while others are picked: outlined, not filled.
+            p.rect_stroke(
+                rect,
+                CornerRadius::same(th::control_radius()),
+                Stroke::new(1.0, pal.accent_fill),
+                StrokeKind::Inside,
+            );
+        }
+        if let Some((n, _)) = rank {
+            crate::snippets_ui::paint_pick_badge(&p, tile_rect.center(), n, &pal);
         }
         // The source app's icon over the tile's corner, with a 1-point edge in the window colour.
         if let Entry::Clip(c) = e
@@ -2005,6 +2218,7 @@ mod tests {
             focus_seen: false,
             focus_search: false,
             find_shown: false,
+            picks: crate::selection::Selection::default(),
             preview: false,
             folder: None,
             rest_key: None,
@@ -2304,6 +2518,77 @@ mod tests {
                 );
                 assert_eq!(app.popup.open.as_ref().unwrap().search, "tok");
             }
+        }
+
+        /// #248: ⇧↓ picks a range, ⇧Space adds the row under the cursor, Esc puts the picks away
+        /// before it closes the pop-up, and Enter pastes them joined in pick order.
+        #[test]
+        fn snippets_are_picked_and_pasted_together_in_the_popup() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            let ids: Vec<u64> = {
+                let mut s = app.store.lock_or_recover();
+                s.folders.clear();
+                let f = s.new_id();
+                s.folders.push(crate::store::Folder {
+                    id: f,
+                    name: "Mine".into(),
+                    enabled: true,
+                    ..Default::default()
+                });
+                [
+                    ("A", "alpha"),
+                    ("B", "bravo"),
+                    ("C", "charlie"),
+                    ("D", "delta"),
+                ]
+                .iter()
+                .map(|(t, c)| s.add_text_snippet(Some(f), t, c))
+                .collect()
+            };
+            app.open_popup(&ctx, PopupTab::Snippets);
+            let mut t = 1.0;
+            let mut go = |app: &mut ShelfApp, key: Key, m: Modifiers| {
+                t += 0.1;
+                frame(&ctx, app, t, vec![press(key, m)]);
+            };
+            go(&mut app, Key::Num0, Modifiers::NONE); // a frame to settle
+            let picks = |app: &ShelfApp| app.popup.open.as_ref().unwrap().picks.ids().to_vec();
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[0], ids[1], ids[2]]);
+            go(&mut app, Key::ArrowUp, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[0], ids[1]]);
+            // Esc: the picks first; the pop-up stays.
+            go(&mut app, Key::Escape, Modifiers::NONE);
+            assert!(picks(&app).is_empty());
+            assert!(
+                app.popup.open.is_some(),
+                "the first Esc only cleared the picks"
+            );
+            // Pick again: the row the cursor is on (B), ⌘↓ ⌘↓ (the cursor moves, the pick
+            // stays), ⇧Space adds D.
+            go(&mut app, Key::Space, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[1]]);
+            go(&mut app, Key::ArrowDown, Modifiers::COMMAND);
+            go(&mut app, Key::ArrowDown, Modifiers::COMMAND);
+            assert_eq!(picks(&app), [ids[1]]);
+            go(&mut app, Key::Space, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[1], ids[3]]);
+            go(&mut app, Key::Enter, Modifiers::NONE);
+            assert_eq!(app.clipboard.last_text.as_deref(), Some("bravo\ndelta"));
+            assert!(
+                app.popup.open.is_none(),
+                "the pop-up is gone after the paste"
+            );
+            assert!(
+                app.store
+                    .lock_or_recover()
+                    .clips
+                    .iter()
+                    .all(|c| c.text() != Some("bravo\ndelta")),
+                "the joined text is no History item"
+            );
         }
 
         /// The pop-up's keys, through the whole frame (keys, list, detail panel): ↓ moves, Tab

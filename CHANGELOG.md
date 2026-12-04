@@ -19,6 +19,17 @@ build-provenance attestation for every file.
   kept), and in the pop-up it also shows the search field when Settings has it off. ⇧⌘F still
   formats code.
 
+- **Pick several snippets and paste them together.** On the Snippets screen and in the quick
+  pop-up, Shift-click picks a range, ⌘-click (Ctrl-click) adds or removes one, and Shift+↑/↓
+  grows or shrinks a range. ⌘↑/↓ (Ctrl+↑/↓) moves without changing the picks, and ⇧Space on a
+  Mac (Ctrl+Space elsewhere; ⇧Space in the pop-up) adds or removes the row under the cursor.
+  Rows show their place in the order you picked them. Enter pastes them joined in that order;
+  ⌘Enter only copies. Each snippet fills its own placeholders, and the joined text is never
+  saved as a History item. Settings → General has "Between snippets pasted together" (New line,
+  Blank line, Space or Nothing). On the Snippets screen, ⌘⌫ deletes all the picked snippets after
+  one question, and one Undo brings them back. Esc clears the picks first. Screen readers hear
+  "2 of 3 selected" on a row and "3 selected" when the picks change.
+
 ### Changed
 - **Coral is now the default accent** for new installs, matching the icon; saved accent choices
   remain unchanged.
