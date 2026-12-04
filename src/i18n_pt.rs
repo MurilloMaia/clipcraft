@@ -2072,12 +2072,25 @@ pub const PT: &[(&str, &str)] = &[
         "Copia, e cola se “Colar automaticamente” estiver ligado. O botão Colar sempre cola.",
     ),
     (
-        "⌘⏎ · ⌘-click · the Copy only button",
-        "⌘⏎ · ⌘-clique · o botão Apenas copiar",
+        "⌘⏎ · ⌘-click on a history item · the Copy only button",
+        "⌘⏎ · ⌘-clique num item do histórico · o botão Apenas copiar",
     ),
     (
-        "Ctrl+Enter · Ctrl-click · the Copy only button",
-        "Ctrl+Enter · Ctrl-clique · o botão Apenas copiar",
+        "Ctrl+Enter · Ctrl-click on a history item · the Copy only button",
+        "Ctrl+Enter · Ctrl-clique num item do histórico · o botão Apenas copiar",
+    ),
+    ("Pick several snippets", "Escolher vários snippets"),
+    (
+        "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
+        "⇧-clique · ⌘-clique · ⇧↑ ⇧↓ · ⇧Espaço",
+    ),
+    (
+        "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
+        "Shift-clique · Ctrl-clique · Shift+↑ ↓ · Ctrl+Espaço (Shift+Espaço no pop-up)",
+    ),
+    (
+        "Picks snippets to paste together, in the order you pick them. Esc clears the picks.",
+        "Escolhe snippets para colar juntos, na ordem em que você escolheu. Esc limpa a escolha.",
     ),
     ("Copies without pasting.", "Copia sem colar."),
     ("Open a folder", "Abrir uma pasta"),

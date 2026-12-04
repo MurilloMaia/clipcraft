@@ -2362,10 +2362,20 @@ impl ShelfApp {
             keys_and_what(
                 ui,
                 t(th::per_os(
-                    "⌘⏎ · ⌘-click · the Copy only button",
-                    "Ctrl+Enter · Ctrl-click · the Copy only button",
+                    "⌘⏎ · ⌘-click on a history item · the Copy only button",
+                    "Ctrl+Enter · Ctrl-click on a history item · the Copy only button",
                 )),
                 "Copies without pasting.",
+            );
+        });
+        row(ui, "Pick several snippets", |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os(
+                    "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
+                    "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
+                )),
+                "Picks snippets to paste together, in the order you pick them. Esc clears the picks.",
             );
         });
         row(ui, "Open a folder", |ui| {
