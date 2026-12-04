@@ -80,8 +80,13 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             ("esc".to_string(), t("Clear the search, or hide")),
         ],
         KeyScreen::Snippets => vec![
+            (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("← →".to_string(), t("Folders")),
+            (sc("⌥", "↑ ↓"), t("Move the snippet up or down")),
+            (sc("⇧", "↑ ↓"), t("Select a range")),
+            (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
+            (toggle_keys_label(), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -90,8 +95,10 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "E"), t("Code / plain text")),
             (sc("⇧⌘", "F"), t("Format code")),
             (sc("⌘", "⌫"), t("Delete snippet")),
+            ("esc".to_string(), t("Clear the selection")),
         ],
         KeyScreen::Secrets => vec![
+            (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
@@ -104,6 +111,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
         KeyScreen::Settings => vec![(sc("⌥⌘", "↑ ↓"), t("Previous / next section"))],
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
+            (sc("⌘", "F"), t("Search")),
+            (sc("⇧", "↑ ↓"), t("Select several snippets")),
+            (sc("⇧", "Space"), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -402,6 +412,10 @@ impl egui::Plugin for TextFocus {
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
 pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> ListKeys {
+    // ⌘F first, also while another field is being edited (#247).
+    if let Some(id) = search_id {
+        take_find(ctx, id, search);
+    }
     if other_text_focused(ctx, search_id) {
         return ListKeys::default();
     }
@@ -409,8 +423,31 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
+    let on_list = list_has_focus(ctx);
+    let (toggle_mods, toggle_key) = toggle_keys();
     let keys = ctx.input_mut(|i| {
+        // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held
+        // too. ⌥↑ ⌥↓ move the snippet (#249) and, like the toggle, leave a text field alone;
+        // ⇧↑ ⇧↓ grow the range, ⌘↑ ⌘↓ (Ctrl on Windows and Linux) move the focus without
+        // changing what is selected, and the toggle key adds or removes the focus row (#248).
+        let reorder_up = !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowUp);
+        let reorder_down =
+            !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowDown);
+        let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
+        let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
+        let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
+        let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
+        let toggle = on_list
+            && (!text_focused || toggle_in_text())
+            && i.consume_key(toggle_mods, toggle_key);
         let mut k = ListKeys {
+            reorder_up,
+            reorder_down,
+            range_up,
+            range_down,
+            step_up,
+            step_down,
+            toggle,
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
@@ -443,10 +480,86 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
         }
         k
     });
-    if search_focused && (keys.up || keys.down) {
+    if search_focused && (keys.up || keys.down || keys.range_up || keys.range_down) {
+        keep_focus(ctx);
+    }
+    if search_focused && (keys.step_up || keys.step_down) {
         keep_focus(ctx);
     }
     keys
+}
+
+/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on a Mac,
+/// where ⌘Space belongs to Spotlight, and Ctrl+Space elsewhere. Space alone types a space in
+/// a text field and presses a focused button, so it can't be the key.
+pub fn toggle_keys() -> (Modifiers, Key) {
+    if cfg!(target_os = "macos") {
+        (Modifiers::SHIFT, Key::Space)
+    } else {
+        (Modifiers::COMMAND, Key::Space)
+    }
+}
+
+/// Does the toggle key also work while a text field (the search box) has the focus? Ctrl+Space
+/// types nothing there, but ⇧Space types a space.
+fn toggle_in_text() -> bool {
+    !cfg!(target_os = "macos")
+}
+
+/// "⇧Space" or "Ctrl+Space", as shown on this computer.
+pub fn toggle_keys_label() -> String {
+    if cfg!(target_os = "macos") {
+        crate::theme::sc("⇧", "Space")
+    } else {
+        crate::theme::sc("⌘", "Space")
+    }
+}
+
+/// Is the keyboard on the list (a row has the focus, or nothing does), not on a sidebar item,
+/// a button or a text field? Keys that only make sense on the list wait for this.
+pub fn list_has_focus(ctx: &egui::Context) -> bool {
+    match ctx.memory(eframe::egui::Memory::focused) {
+        None => true,
+        Some(f) => {
+            ctx.data(|d| d.get_temp::<egui::Id>(row_focus_id())) == Some(f) || is_text_field(ctx, f)
+        }
+    }
+}
+
+/// Was ⌘F (Ctrl+F) pressed (#247)? It is taken, so nothing else sees it. ⇧⌘F is not ⌘F here:
+/// egui would match it too, but it formats code, so it is left alone.
+pub fn take_find_key(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(
+                e,
+                egui::Event::Key { key: Key::F, pressed: true, modifiers, .. }
+                    if modifiers.command && !modifiers.shift && !modifiers.alt
+            )
+        });
+        at.map(|n| i.events.remove(n)).is_some()
+    })
+}
+
+/// Put the focus in the search box `id` and select all its `text`, so typing replaces the old
+/// query (#247). Works from anywhere: the text of a field being edited stays as typed.
+pub fn focus_and_select(ctx: &egui::Context, id: egui::Id, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::select_all_str(text)));
+    state.store(ctx, id);
+    ctx.memory_mut(|m| m.request_focus(id));
+}
+
+/// ⌘F on a screen with a search box: one helper for History, Snippets, Secrets and the pop-up
+/// (#247). Returns whether the key was pressed.
+pub fn take_find(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
+    let found = take_find_key(ctx);
+    if found {
+        focus_and_select(ctx, search_id, search);
+    }
+    found
 }
 
 /// ↑ ↓ in a one-line text field also ask egui to move the focus to the widget above or below.
@@ -467,6 +580,18 @@ pub struct ListKeys {
     pub copy_only: bool,
     /// ⌘/Ctrl+1–9.
     pub quick: Option<usize>,
+    /// ⇧↑ ⇧↓: grow or shrink the range of selected rows (#248).
+    pub range_up: bool,
+    pub range_down: bool,
+    /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays (#248).
+    pub step_up: bool,
+    pub step_down: bool,
+    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row to the selection or take it
+    /// out (#248).
+    pub toggle: bool,
+    /// ⌥↑ ⌥↓: move the selected snippet one place (#249); never from a text field.
+    pub reorder_up: bool,
+    pub reorder_down: bool,
     /// ⌘N new item, ⇧⌘N new folder, ⌘⌫ delete, ⌘I show, ⌘P pin.
     pub new: bool,
     pub new_folder: bool,

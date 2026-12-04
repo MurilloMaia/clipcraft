@@ -2412,8 +2412,8 @@ pub const PT: &[(&str, &str)] = &[
     ("Every key, on screen", "Todas as teclas, na tela"),
     ("Search and filters", "Busca e filtros"),
     (
-        "Type a few letters. The list keeps only what matches.",
-        "Digite algumas letras. A lista fica só com o que combina.",
+        "Type a few letters. The list keeps only what matches. The same key finds the search box on Snippets, Secrets and the pop-up.",
+        "Digite algumas letras. A lista fica só com o que combina. A mesma tecla acha a busca em Snippets, Secrets e no pop-up.",
     ),
     (
         "Try it: press {} and type “order”.",
@@ -2572,8 +2572,8 @@ pub const PT: &[(&str, &str)] = &[
     ("New folder made.", "Pasta nova criada."),
     ("Add a snippet", "Adicione um snippet"),
     (
-        "Give it a title and type the text you reuse.",
-        "Dê um título e digite o texto que você reutiliza.",
+        "Give it a title and type the text you reuse. Drag a row to put it where you want it.",
+        "Dê um título e digite o texto que você reutiliza. Arraste uma linha para pô-la onde quiser.",
     ),
     (
         "Try it: click New snippet, or press",
@@ -2595,8 +2595,8 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("Paste it by shortcut", "Cole por atalho"),
     (
-        "Record a shortcut here to paste this snippet from any app.",
-        "Defina um atalho aqui para colar este snippet de qualquer app.",
+        "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press Enter.",
+        "Defina um atalho aqui para colar este snippet de qualquer app. Para colar vários de uma vez, clique nas linhas com Shift ou ⌘ (Ctrl) e aperte Enter.",
     ),
     ("Snippets from anywhere", "Snippets de qualquer lugar"),
     (
@@ -3090,4 +3090,76 @@ pub const PT: &[(&str, &str)] = &[
     ("Number keys as shortcuts", "Teclas numéricas como atalhos"),
     ("Clear history in the menu", "Limpar histórico no menu"),
     ("Pictures in the menu", "Imagens no menu"),
+    // Several snippets at once (#248)
+    ("{} snippets deleted", "{} snippets apagados"),
+    ("{} snippets restored", "{} snippets restaurados"),
+    (
+        "Pictures can't be pasted together with text.",
+        "Imagens não podem ser coladas junto com texto.",
+    ),
+    (
+        "{} picture left out: pictures can't be joined with text.",
+        "{} imagem ficou de fora: imagens não podem ser juntadas com texto.",
+    ),
+    ("{} selected", "{} selecionados"),
+    ("Selection cleared", "Seleção limpa"),
+    ("{}, {} of {} selected", "{}, {} de {} selecionados"),
+    ("{} snippets selected", "{} snippets selecionados"),
+    ("Delete snippets", "Apagar snippets"),
+    (
+        "Delete these {} snippets? You can undo it for a few seconds.",
+        "Apagar estes {} snippets? Dá para desfazer por alguns segundos.",
+    ),
+    ("Clear selection", "Limpar seleção"),
+    (
+        "Pasted in this order, one after another. Between them: {}. Change it in Settings.",
+        "Colados nesta ordem, um depois do outro. Entre eles: {}. Mude em Configurações.",
+    ),
+    ("New line", "Nova linha"),
+    ("Blank line", "Linha em branco"),
+    (
+        "Between snippets pasted together",
+        "Entre snippets colados juntos",
+    ),
+    (
+        "When you pick several snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
+        "Ao escolher vários snippets com Shift-clique ou ⌘-clique (Ctrl-clique), eles são colados na ordem em que você os escolheu, com isto entre eles.",
+    ),
+    ("Select a range", "Selecionar um intervalo"),
+    ("Move, keeping the selection", "Mover, mantendo a seleção"),
+    (
+        "Add or remove from the selection",
+        "Incluir ou tirar da seleção",
+    ),
+    ("Clear the selection", "Limpar a seleção"),
+    ("Select several snippets", "Selecionar vários snippets"),
+    // Moving snippets (#249)
+    (
+        "Open a folder and clear the search to reorder",
+        "Abra uma pasta e limpe a busca para reordenar",
+    ),
+    (
+        "Can be moved: drag it, or press Option+Up or Option+Down",
+        "Pode ser movido: arraste, ou aperte Option+↑ ou Option+↓",
+    ),
+    (
+        "Can be moved: drag it, or press Alt+Up or Alt+Down",
+        "Pode ser movido: arraste, ou aperte Alt+↑ ou Alt+↓",
+    ),
+    ("Move up", "Mover para cima"),
+    ("Move down", "Mover para baixo"),
+    ("Move to top", "Mover para o início"),
+    ("Move to bottom", "Mover para o fim"),
+    ("Move to folder", "Mover para a pasta"),
+    ("Moved {} snippets", "{} snippets movidos"),
+    ("Moved “{}”", "“{}” movido"),
+    (
+        "Moved to position {} of {}",
+        "Movido para a posição {} de {}",
+    ),
+    ("Moved to folder {}", "Movido para a pasta {}"),
+    (
+        "Move the snippet up or down",
+        "Mover o snippet para cima ou para baixo",
+    ),
 ];

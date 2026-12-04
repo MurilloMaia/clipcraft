@@ -12,9 +12,43 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **⌘F (Ctrl+F) finds the search box on every screen.** On History, Snippets, Secrets and in
+  the pop-up, it puts the focus in the search box and selects its text, so you can type over
+  the old query. It works from a row, a chip or another text field (what you typed there is
+  kept), and in the pop-up it also shows the search field when Settings has it off. ⇧⌘F still
+  formats code.
+
+- **Pick several snippets and paste them together.** On the Snippets screen and in the quick
+  pop-up, Shift-click picks a range, ⌘-click (Ctrl-click) adds or removes one, and Shift+↑/↓
+  grows or shrinks a range. ⌘↑/↓ (Ctrl+↑/↓) moves without changing the picks, and ⇧Space on a
+  Mac (Ctrl+Space elsewhere; ⇧Space in the pop-up) adds or removes the row under the cursor.
+  Rows show their place in the order you picked them. Enter pastes them joined in that order;
+  ⌘Enter only copies. Each snippet fills its own placeholders, and the joined text is never
+  saved as a History item. Settings → General has "Between snippets pasted together" (New line,
+  Blank line, Space or Nothing). On the Snippets screen, ⌘⌫ deletes all the picked snippets after
+  one question, and one Undo brings them back. Esc clears the picks first. Screen readers hear
+  "2 of 3 selected" on a row and "3 selected" when the picks change.
+
+- **Put your snippets in the order you want.** On the Snippets screen, press on a row and drag
+  it (move a few points, or hold a moment first) to a new place: a line shows where it will
+  land, and Esc cancels. Dropping it on a folder in the sidebar moves it to the end of that
+  folder. ⌥↑ and ⌥↓ (Alt+↑/↓) move the selected snippet one place when the list, not a text
+  field, has the focus, and the right-click menu has Move up, Move down, Move to top, Move to
+  bottom and Move to folder. With several snippets picked, dragging one moves them all as a
+  block. Reordering works inside one folder while the search box is empty; in All and while
+  searching it is off, with the reason on hover. One Undo (⌘Z, or the toast) reverts a move. The
+  new order is the one used by ⌘1–9, the pop-up and each folder's own pop-up, and it is kept
+  between runs. Click, double-click and right-click on a row work as before.
+
 ### Changed
 - **Coral is now the default accent** for new installs, matching the icon; saved accent choices
   remain unchanged.
+- **Snippet rows select when you release the mouse button**, not when you press it, so a press
+  that turns into a drag does not select first. In the quick pop-up, ⌘-click (Ctrl-click) on a
+  snippet now adds or removes it from the picks instead of copying it; ⌘Enter still copies,
+  and ⌘-click on a History item still copies only. Plain ↑/↓ on the Snippets screen and in the
+  pop-up goes back to one selected row; ⌘↑/↓ moves without losing the picks.
 
 ## [0.8.2] - 2026-12-02
 

@@ -1933,6 +1933,18 @@ impl ShelfApp {
             "Hide the window after choosing",
             None,
         );
+        row(ui, "Between snippets pasted together", |ui| {
+            let opts: Vec<(crate::selection::JoinSeparator, &str)> =
+                crate::selection::JoinSeparator::ALL
+                    .iter()
+                    .map(|s| (*s, s.label()))
+                    .collect();
+            pick(ui, &mut st.join_separator, &opts, 180.0);
+            note(
+                ui,
+                "When you pick several snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
+            );
+        });
 
         group(ui, "History");
         row(ui, "History limit", |ui| {

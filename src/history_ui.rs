@@ -391,15 +391,8 @@ impl ShelfApp {
         // editing too, never clears the search or hides the window (#184). ⌘F still goes to
         // search.
         if crate::keys::other_text_focused(ctx, Some(history_search_id())) {
-            let (find, _esc) = ctx.input_mut(|i| {
-                (
-                    i.consume_key(Modifiers::COMMAND, Key::F),
-                    i.consume_key(Modifiers::NONE, Key::Escape),
-                )
-            });
-            if find {
-                self.history.focus_search = true;
-            }
+            crate::keys::take_find(ctx, history_search_id(), &self.history.search);
+            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             return;
         }
         let mut use_sel = None;
@@ -435,13 +428,13 @@ impl ShelfApp {
                 enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
-        let (up, down, enter, pin, find, esc) = ctx.input_mut(|i| {
+        crate::keys::take_find(ctx, history_search_id(), &self.history.search);
+        let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
-                i.consume_key(Modifiers::COMMAND, Key::F),
                 i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
@@ -549,9 +542,6 @@ impl ShelfApp {
         }
         if pin && let Some(id) = self.history.selected {
             self.toggle_pin(id);
-        }
-        if find {
-            self.history.focus_search = true;
         }
         if esc {
             if !self.history.search.is_empty() {
@@ -1572,6 +1562,107 @@ mod tests {
             "the name is saved as it is typed"
         );
         (ctx, app, pic)
+    }
+
+    /// #247: ⌘F selects the text of the search box, also from another text field (the
+    /// picture's Name), whose text stays as typed. ⇧⌘F is not a search.
+    #[test]
+    fn find_selects_the_search_text() {
+        use crate::snippets_ui::screen_tests::{all_selected, find_press};
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        app_frame(&ctx, &mut app, WINDOW, vec![egui::Event::Text("zz".into())]);
+        settle(&ctx, &mut app);
+        ctx.memory_mut(|m| m.surrender_focus(history_search_id()));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        assert!(!ctx.memory(|m| m.has_focus(history_search_id())));
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::NONE)]);
+        settle(&ctx, &mut app);
+        assert!(all_selected(&ctx, history_search_id(), "zz"));
+        // From the picture's Name field.
+        let (ctx, mut app, pic) = naming_the_picture();
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::NONE)]);
+        settle(&ctx, &mut app);
+        assert!(ctx.memory(|m| m.has_focus(history_search_id())));
+        assert_eq!(
+            clip_by_id(&app, pic).and_then(|c| c.name).as_deref(),
+            Some("Sunset"),
+            "the name stays as typed"
+        );
+        // ⇧⌘F formats and does not search.
+        let (ctx, mut app, _) = naming_the_picture();
+        app_frame(&ctx, &mut app, WINDOW, vec![find_press(Modifiers::SHIFT)]);
+        settle(&ctx, &mut app);
+        assert!(!ctx.memory(|m| m.has_focus(history_search_id())));
+    }
+
+    /// #249: dropping a dragged snippet on a folder of the sidebar moves it there, at the end,
+    /// with one Undo. A press that only moves a little is still a click.
+    #[test]
+    fn a_snippet_dropped_on_a_folder_of_the_sidebar_moves_there() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.tab = crate::app::Tab::Snippets;
+        settle(&ctx, &mut app);
+        let rects = crate::shell::folder_drop_rects(&ctx);
+        assert!(rects.len() >= 2, "the sidebar shows the folders: {rects:?}");
+        let (first, second) = (rects[0].0, rects[1].0);
+        assert_eq!(app.snippets.sel_folder, Some(first));
+        let count = |app: &ShelfApp, f: u64| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .find(|x| x.id == f)
+                .map_or(0, |x| x.snippets.len())
+        };
+        let (n1, n2) = (count(&app, first), count(&app, second));
+        let moving = app.store.lock_or_recover().folders[0].snippets[0].id;
+        let title = app.store.lock_or_recover().folders[0].snippets[0]
+            .title
+            .clone();
+        // The first row is where the pointer presses.
+        let row = crate::app::tests::app_frame_bounds(&ctx, &mut app, WINDOW)
+            .into_iter()
+            .find(|(role, name, _, _)| {
+                *role == egui::accesskit::Role::ListItem && name.starts_with(&title)
+            })
+            .map(|(_, _, _, r)| r.center())
+            .expect("the row is drawn");
+        let target = rects[1].1.center();
+        let p = egui::PointerButton::Primary;
+        let ev = |pos: egui::Pos2, pressed: Option<bool>| {
+            let mut v = vec![egui::Event::PointerMoved(pos)];
+            if let Some(d) = pressed {
+                v.push(egui::Event::PointerButton {
+                    pos,
+                    button: p,
+                    pressed: d,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            v
+        };
+        app_frame(&ctx, &mut app, WINDOW, ev(row, Some(true)));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        app_frame(&ctx, &mut app, WINDOW, ev(target, None));
+        app_frame(&ctx, &mut app, WINDOW, ev(target, None));
+        assert!(app.snippets.drag.is_some(), "the row is lifted");
+        app_frame(&ctx, &mut app, WINDOW, ev(target, Some(false)));
+        app_frame(&ctx, &mut app, WINDOW, vec![]);
+        assert_eq!((count(&app, first), count(&app, second)), (n1 - 1, n2 + 1));
+        let last = app.store.lock_or_recover().folders[1]
+            .snippets
+            .last()
+            .map(|s| s.id);
+        assert_eq!(
+            last,
+            Some(moving),
+            "at the end of the folder it was dropped on"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!((count(&app, first), count(&app, second)), (n1, n2));
     }
 
     /// #182 reproduced: Enter in a picture's Name field used the picture (History's list took

@@ -598,6 +598,9 @@ pub struct Settings {
     /// Quick pop-up: seconds the selection rests on a snippet before its description opens
     /// in a side panel (0: never on its own).
     pub popup_desc_secs: u32,
+    /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
+    /// get a new line.
+    pub join_separator: crate::selection::JoinSeparator,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -738,6 +741,7 @@ impl Default for Settings {
             code_indent: 4,
             code_format_on_convert: false,
             popup_desc_secs: 2,
+            join_separator: crate::selection::JoinSeparator::NewLine,
             check_updates: true,
             update_last_check: 0,
             update_known: None,

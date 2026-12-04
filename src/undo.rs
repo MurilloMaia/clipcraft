@@ -51,6 +51,23 @@ impl DeletedSnippet {
 pub enum Deleted {
     Clip(DeletedClip),
     Snippet(DeletedSnippet),
+    /// Several snippets deleted together (#248), in the order they were taken.
+    Snippets(Vec<DeletedSnippet>),
+    /// Snippets moved inside their folder or to another one (#249): not a deletion, but the
+    /// same one Undo, ⌘Z and toast.
+    Moved(crate::reorder::MovedSnippets),
+}
+
+impl Deleted {
+    /// What the "Undo" toast says.
+    pub fn label(&self) -> String {
+        match self {
+            Deleted::Snippets(all) => crate::i18n::tf("{} snippets deleted", &[&all.len()]),
+            Deleted::Moved(m) if m.count > 1 => crate::i18n::tf("Moved {} snippets", &[&m.count]),
+            Deleted::Moved(m) => crate::i18n::tf("Moved “{}”", &[&m.title]),
+            _ => crate::i18n::t("Deleted").to_string(),
+        }
+    }
 }
 
 /// The last deletion, while it can still be undone.
@@ -172,6 +189,22 @@ impl Store {
             index,
             picture,
         })
+    }
+
+    /// Delete several snippets and hand them back, so one Undo restores them all. Ids that are
+    /// not snippets are skipped.
+    pub fn take_snippets(&mut self, ids: &[u64]) -> Vec<DeletedSnippet> {
+        ids.iter().filter_map(|id| self.take_snippet(*id)).collect()
+    }
+
+    /// Put snippets deleted together back, each in its folder at its place: the last one taken
+    /// first, so every place is the one it had. Returns how many came back.
+    pub fn restore_snippets(&mut self, all: Vec<DeletedSnippet>) -> usize {
+        all.into_iter()
+            .rev()
+            .map(|d| self.restore_snippet(d))
+            .filter(|ok| *ok)
+            .count()
     }
 
     /// Put a deleted snippet back in its folder, at its place, with its shortcut. If the folder
@@ -446,6 +479,39 @@ mod tests {
             index: 0,
             picture: None
         }));
+    }
+
+    /// #248: several snippets deleted together come back with one Undo, each in its folder at
+    /// the place it had, whatever order they were picked in.
+    #[test]
+    fn snippets_deleted_together_come_back_in_their_places() {
+        let (mut s, _, b) = with_snippets();
+        let (x, y, z) = (
+            s.folders[1].snippets[0].id,
+            s.folders[1].snippets[1].id,
+            s.folders[1].snippets[2].id,
+        );
+        s.snippet_mut(z).unwrap().hotkey = "CmdOrCtrl+Alt+Z".into();
+        let all = s.take_snippets(&[z, x, 12345]);
+        assert_eq!(all.len(), 2, "an id that is no snippet is skipped");
+        assert_eq!(titles(&s, b), ["y"]);
+        assert_eq!(s.restore_snippets(all), 2);
+        assert_eq!(titles(&s, b), ["x", "y", "z"]);
+        assert_eq!(s.snippet(z).unwrap().1.hotkey, "CmdOrCtrl+Alt+Z");
+        let _ = y;
+        // All of them, across folders.
+        let a = s.folders[0].id;
+        s.add_text_snippet(Some(a), "p", "p");
+        let ids: Vec<u64> = s
+            .folders
+            .iter()
+            .flat_map(|f| f.snippets.iter().map(|x| x.id))
+            .collect();
+        let all = s.take_snippets(&ids);
+        assert!(s.folders.iter().all(|f| f.snippets.is_empty()));
+        assert_eq!(s.restore_snippets(all), 4);
+        assert_eq!(titles(&s, a), ["p"]);
+        assert_eq!(titles(&s, b), ["x", "y", "z"]);
     }
 
     #[test]

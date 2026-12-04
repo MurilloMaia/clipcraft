@@ -38,6 +38,9 @@ pub(crate) struct ClipboardState {
     /// picture or clear, counted past the practice-mode guards): practice mode keeps it at 0,
     /// which its tests check (docs/specs/tours.md §9.3).
     pub(crate) writes: u32,
+    /// The last text written to the clipboard (tests only: there is no clipboard to read).
+    #[cfg(test)]
+    pub(crate) last_text: Option<String>,
 }
 
 /// The screens of the full window, in the sidebar's order.
@@ -483,6 +486,98 @@ impl ShelfApp {
         }
     }
 
+    /// Delete several snippets at once (after one confirmation) and offer one "Undo" for all
+    /// of them (#248).
+    pub(crate) fn delete_snippets(&mut self, ctx: &egui::Context, ids: &[u64]) {
+        let mut taken = self.store.lock_or_recover().take_snippets(ids);
+        self.snippets.confirm_delete_snippet = None;
+        self.snippets.confirm_delete_multi = false;
+        self.snippets.picks.clear();
+        let n = taken.len();
+        let deleted = match taken.pop() {
+            None => return,
+            Some(one) if n == 1 => crate::undo::Deleted::Snippet(one),
+            Some(last) => {
+                taken.push(last);
+                crate::undo::Deleted::Snippets(taken)
+            }
+        };
+        let hotkey = match &deleted {
+            crate::undo::Deleted::Snippets(all) => {
+                all.iter().any(crate::undo::DeletedSnippet::has_hotkey)
+            }
+            crate::undo::Deleted::Snippet(d) => d.has_hotkey(),
+            crate::undo::Deleted::Clip(_) | crate::undo::Deleted::Moved(_) => false,
+        };
+        self.offer_undo(ctx, deleted);
+        self.tours.observe(crate::tours::TourEvent::Deleted(
+            crate::tours::ItemKind::Snippet,
+        ));
+        crate::widgets::announce(ctx, crate::i18n::tf("{} snippets deleted", &[&n]));
+        if hotkey {
+            self.apply_hotkeys();
+        }
+    }
+
+    /// Move snippets inside their folder (a drag, ⌥↑ ⌥↓, or the right-click menu), one Undo for
+    /// the move (#249). Says "Moved to position 3 of 12" to a screen reader. Returns whether
+    /// anything moved.
+    pub(crate) fn reorder_snippets(
+        &mut self,
+        ctx: &egui::Context,
+        folder: u64,
+        ids: &[u64],
+        to: crate::reorder::MoveTo,
+    ) -> bool {
+        let moved = self
+            .store
+            .lock_or_recover()
+            .reorder_snippets(folder, ids, to);
+        let Some(m) = moved else {
+            return false;
+        };
+        let place = {
+            let s = self.store.lock_or_recover();
+            s.folders.iter().find(|f| f.id == folder).and_then(|f| {
+                let at = f.snippets.iter().position(|x| ids.contains(&x.id))?;
+                Some((at + 1, f.snippets.len()))
+            })
+        };
+        self.offer_undo(ctx, crate::undo::Deleted::Moved(m));
+        if let Some((at, of)) = place {
+            crate::widgets::announce(
+                ctx,
+                crate::i18n::tf("Moved to position {} of {}", &[&at, &of]),
+            );
+        }
+        true
+    }
+
+    /// Move snippets to the end of another folder, with one Undo (#249).
+    pub(crate) fn move_snippets_to_folder(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        to: u64,
+    ) -> bool {
+        let (moved, name) = {
+            let mut s = self.store.lock_or_recover();
+            let name = s
+                .folders
+                .iter()
+                .find(|f| f.id == to)
+                .map(|f| f.name.clone())
+                .unwrap_or_default();
+            (s.move_snippets_to_folder(ids, to), name)
+        };
+        let Some(m) = moved else {
+            return false;
+        };
+        self.offer_undo(ctx, crate::undo::Deleted::Moved(m));
+        crate::widgets::announce(ctx, crate::i18n::tf("Moved to folder {}", &[&name]));
+        true
+    }
+
     fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
         let undo = crate::undo::Undo::new(
@@ -516,6 +611,38 @@ impl ShelfApp {
             return;
         }
         let back = match u.deleted {
+            crate::undo::Deleted::Moved(m) => {
+                let first = m.first_id();
+                let ok = self.store.lock_or_recover().undo_move(m);
+                if ok {
+                    if let Some(id) = first {
+                        self.snippets.sel_snippet = Some(id);
+                    }
+                    self.snippets.picks.clear();
+                    self.shell.scroll_to_sel = true;
+                }
+                ok
+            }
+            crate::undo::Deleted::Snippets(all) => {
+                let first = all.first().map(|d| (d.id(), d.folder_id()));
+                let hotkey = all.iter().any(crate::undo::DeletedSnippet::has_hotkey);
+                let n = self.store.lock_or_recover().restore_snippets(all);
+                if let Some((id, folder)) = first
+                    && n > 0
+                {
+                    self.snippets.sel_snippet = Some(id);
+                    self.snippets.picks.clear();
+                    if !self.snippets.all {
+                        self.snippets.sel_folder = Some(folder);
+                    }
+                    self.shell.scroll_to_sel = true;
+                    if hotkey {
+                        self.apply_hotkeys();
+                    }
+                    crate::widgets::announce(ctx, crate::i18n::tf("{} snippets restored", &[&n]));
+                }
+                n > 0
+            }
             crate::undo::Deleted::Clip(d) => {
                 let id = d.id();
                 let ok = self.store.lock_or_recover().restore_clip(d);
@@ -640,6 +767,10 @@ impl ShelfApp {
             return false;
         }
         self.clipboard.writes += 1;
+        #[cfg(test)]
+        {
+            self.clipboard.last_text = Some(text.to_string());
+        }
         let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
         };
@@ -817,6 +948,79 @@ impl ShelfApp {
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
                 None,
             ),
+        }
+    }
+
+    /// Use several snippets at once, joined in the order given with Settings' separator (#248).
+    /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
+    /// Pictures are left out and the toast says so. The joined text goes to the clipboard
+    /// marked as seen, so it is never saved as a History item, as for one snippet.
+    pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
+        if self.practising() {
+            if let Some(first) = ids.first() {
+                self.practice_pick(ctx, Pick::Snippet(*first), how);
+            }
+            return;
+        }
+        let paste = match how {
+            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::CopyOnly => false,
+            How::Paste => true,
+        };
+        let current = self
+            .clipboard
+            .system
+            .as_mut()
+            .and_then(|c| c.get_text().ok());
+        let (parts, skipped, sep) = {
+            let mut s = self.store.lock_or_recover();
+            let sep = s.settings.join_separator;
+            let (mut parts, mut skipped) = (Vec::new(), 0usize);
+            for id in ids {
+                let Some((_, sn)) = s.snippet(*id) else {
+                    continue;
+                };
+                if sn.image.is_some() {
+                    skipped += 1;
+                    continue;
+                }
+                parts.push(store::expand_placeholders(&sn.content, current.as_deref()));
+                for f in &mut s.folders {
+                    if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == *id) {
+                        sn.uses += 1;
+                    }
+                }
+            }
+            s.dirty = true;
+            (parts, skipped, sep)
+        };
+        if parts.is_empty() {
+            self.toasts.info(
+                ctx,
+                crate::i18n::t("Pictures can't be pasted together with text."),
+            );
+            return;
+        }
+        let text = crate::selection::join(&parts, sep);
+        if self.set_clipboard_text(&text, false) {
+            self.after_use(ctx, paste);
+            if skipped > 0 {
+                self.toasts.info(
+                    ctx,
+                    crate::i18n::tf(
+                        "{} picture left out: pictures can't be joined with text.",
+                        &[&skipped],
+                    ),
+                );
+            }
+        } else {
+            self.toasts.clipboard_error(ctx);
+        }
+        if self.popup.open.is_some() {
+            if !paste {
+                self.hide_window(ctx);
+            }
+            self.restore_full_layout(ctx);
         }
     }
 
@@ -1416,7 +1620,7 @@ pub(crate) mod tests {
 
     /// One frame of the window at `size` points; returns every node with bounds as (role, name,
     /// value, bounds).
-    fn app_frame_bounds(
+    pub(crate) fn app_frame_bounds(
         ctx: &egui::Context,
         app: &mut ShelfApp,
         size: egui::Vec2,

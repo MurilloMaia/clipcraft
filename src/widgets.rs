@@ -1970,6 +1970,31 @@ pub fn row_title_span(rect: Rect, badge_w: Option<f32>) -> (f32, f32) {
     (left, right)
 }
 
+/// What a screen reader should say when something changes that it can't see (a selection of
+/// "3 snippets", "Moved to position 3 of 12"): the text of the live region `live_region`
+/// draws.
+pub fn announce(ctx: &egui::Context, text: String) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("clipcraft-announcement"), text));
+}
+
+/// The live region the announcements go through: a node with no size and no look, read out
+/// politely whenever its text changes. Draw it once per screen.
+pub fn live_region(ui: &mut Ui) {
+    let text: String = ui
+        .ctx()
+        .data(|d| d.get_temp(egui::Id::unique("clipcraft-announcement")))
+        .unwrap_or_default();
+    if text.is_empty() {
+        return;
+    }
+    let id = egui::Id::unique("clipcraft-live-region");
+    ui.ctx().accesskit_node_builder(id, |n| {
+        n.set_role(egui::accesskit::Role::Status);
+        n.set_label(text);
+        n.set_live(egui::accesskit::Live::Polite);
+    });
+}
+
 /// `list_row`, read by `name` instead of its title: "Hidden item" for a masked item, whose title
 /// (even masked) is never read out (spec §7.1).
 pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
@@ -1977,12 +2002,32 @@ pub fn list_row_named(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
     list_row_sized(ui, row, name, h, true)
 }
 
+/// `list_row_named` for a row that can also be dragged (#249): the Snippets screen's.
+pub fn list_row_named_dragging(ui: &mut Ui, row: &RowSpec, name: &str) -> Response {
+    let h = (tok::ROW_H * th::density(ui.ctx())).max(tok::CONTROL_H);
+    list_row_sensing(ui, row, name, h, true, Sense::click_and_drag())
+}
+
 /// `list_row_named` `height` points high (a taller picture row in the pop-up), everything
 /// vertically centred; `tile` false leaves the tile's place empty for a thumbnail drawn there.
 pub fn list_row_sized(ui: &mut Ui, row: &RowSpec, name: &str, height: f32, tile: bool) -> Response {
+    list_row_sensing(ui, row, name, height, tile, Sense::click())
+}
+
+/// `list_row_sized` with the row's `Sense` chosen: the Snippets screen's rows can also be
+/// dragged (#249). A press that doesn't move is still a click, a double click and a
+/// right-click, exactly as with `Sense::click()`.
+pub fn list_row_sensing(
+    ui: &mut Ui,
+    row: &RowSpec,
+    name: &str,
+    height: f32,
+    tile: bool,
+    sense: Sense,
+) -> Response {
     let pal = th::pal(ui.ctx());
     let h = height.max(tok::CONTROL_H);
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), sense);
     let t = touch(ui, &resp);
     let p = painter(ui, t);
     let r = radius();
