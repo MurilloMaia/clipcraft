@@ -1,6 +1,6 @@
 [package]
 name = "clipcraft"
-version = "0.8.2"
+version = "0.9.0"
 edition = "2024"
 # Lowest Rust that builds ClipCraft: eframe/egui 0.37 need 1.95. Clippy's incompatible_msrv lint
 # checks our own code against it.
