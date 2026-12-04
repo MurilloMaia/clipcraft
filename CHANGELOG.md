@@ -12,6 +12,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
 - **⌘F (Ctrl+F) finds the search box on every screen.** On History, Snippets, Secrets and in
   the pop-up, it puts the focus in the search box and selects its text, so you can type over
