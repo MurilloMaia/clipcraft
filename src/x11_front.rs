@@ -109,6 +109,21 @@ pub fn frontmost() -> Option<AppRef> {
     .flatten()
 }
 
+/// The modifier keys held down right now (X11 reports them with the pointer): (shift, ctrl,
+/// alt, super). None when there is no X server (Wayland without XWayland, a failed call).
+pub fn modifiers_held() -> Option<(bool, bool, bool, bool)> {
+    with_x(|x| {
+        let mask = u16::from(x.conn.query_pointer(x.root)?.reply()?.mask);
+        // Shift 0x1, Control 0x4, Mod1 (Alt) 0x8, Mod4 (Super) 0x40.
+        Ok((
+            mask & 0x1 != 0,
+            mask & 0x4 != 0,
+            mask & 0x8 != 0,
+            mask & 0x40 != 0,
+        ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     /// Needs a running X server with a window manager, so it only checks when asked:
@@ -127,19 +142,4 @@ mod tests {
         assert_eq!(app.name, expected);
         assert!(app.id.starts_with('/'), "program path, got {:?}", app.id);
     }
-}
-
-/// The modifier keys held down right now (X11 reports them with the pointer): (shift, ctrl,
-/// alt, super). None when there is no X server (Wayland without XWayland, a failed call).
-pub fn modifiers_held() -> Option<(bool, bool, bool, bool)> {
-    with_x(|x| {
-        let mask = u16::from(x.conn.query_pointer(x.root)?.reply()?.mask);
-        // Shift 0x1, Control 0x4, Mod1 (Alt) 0x8, Mod4 (Super) 0x40.
-        Ok((
-            mask & 0x1 != 0,
-            mask & 0x4 != 0,
-            mask & 0x8 != 0,
-            mask & 0x40 != 0,
-        ))
-    })
 }
