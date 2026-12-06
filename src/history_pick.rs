@@ -96,12 +96,8 @@ impl Store {
         let mut changed = Vec::new();
         for id in ids {
             if let Some(c) = self.clips.iter_mut().find(|c| c.id == *id)
-                && c.pinned != pinned
+                && c.set_pinned(pinned)
             {
-                c.pinned = pinned;
-                if pinned {
-                    c.expires_at = None;
-                }
                 changed.push(*id);
             }
         }
@@ -124,7 +120,7 @@ impl Store {
         }
         if on {
             x.sensitive = Some(crate::store::Sensitive::Manual);
-            x.pinned = false;
+            x.set_pinned(false);
             x.expires_at = Some(crate::store::now_secs() + ttl);
             // Its row is deleted by the next save: its text mustn't stay in the log either.
             self.request_scrub(crate::db::Scrub::Checkpoint);
@@ -717,7 +713,7 @@ mod tests {
 /// Headless checks of picking several items on the History screen: the real `ShelfApp` driven
 /// with pointer and key events, as the Snippets screen's are (#248).
 #[cfg(test)]
-mod screen_tests {
+pub(crate) mod screen_tests {
     use crate::app::{ShelfApp, Tab};
     use crate::snippets_ui::screen_tests::{self as st, Nodes, app, has};
     use crate::sync::LockExt;
@@ -725,7 +721,7 @@ mod screen_tests {
 
     /// History with five texts in the order alpha, bravo, charlie, delta, echo (the first one
     /// selected); returns the app and the ids in that order.
-    fn five(ctx: &egui::Context) -> (ShelfApp, Vec<u64>) {
+    pub(crate) fn five(ctx: &egui::Context) -> (ShelfApp, Vec<u64>) {
         let mut app = app(ctx, Tab::History);
         let ids = {
             let mut s = app.store.lock_or_recover();
@@ -743,11 +739,13 @@ mod screen_tests {
         (app, ids)
     }
 
-    fn draw(app: &mut ShelfApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(crate) fn draw(app: &mut ShelfApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         app.history_tab(ui, ctx);
+        // The dialogs are drawn after the screen, as `update` does.
+        app.edit_text_dialog(ctx);
     }
 
-    fn frame_mods(
+    pub(crate) fn frame_mods(
         ctx: &egui::Context,
         app: &mut ShelfApp,
         t: f64,
@@ -759,7 +757,7 @@ mod screen_tests {
         st::frame(ctx, app, t, all, draw)
     }
 
-    fn key_with(key: egui::Key, modifiers: M) -> egui::Event {
+    pub(crate) fn key_with(key: egui::Key, modifiers: M) -> egui::Event {
         egui::Event::Key {
             key,
             physical_key: None,
@@ -769,7 +767,7 @@ mod screen_tests {
         }
     }
 
-    fn row_center(nodes: &Nodes, label: &str) -> egui::Pos2 {
+    pub(crate) fn row_center(nodes: &Nodes, label: &str) -> egui::Pos2 {
         let b = nodes
             .iter()
             .filter(|(_, n)| n.role() == egui::accesskit::Role::ListItem)
@@ -783,7 +781,7 @@ mod screen_tests {
     }
 
     /// Click the row named `label` with `mods` held; returns the frame after.
-    fn click_row(
+    pub(crate) fn click_row(
         ctx: &egui::Context,
         app: &mut ShelfApp,
         t: &mut f64,
@@ -810,7 +808,13 @@ mod screen_tests {
         frame_mods(ctx, app, *t, M::NONE, vec![])
     }
 
-    fn press(ctx: &egui::Context, app: &mut ShelfApp, t: &mut f64, key: egui::Key, mods: M) {
+    pub(crate) fn press(
+        ctx: &egui::Context,
+        app: &mut ShelfApp,
+        t: &mut f64,
+        key: egui::Key,
+        mods: M,
+    ) {
         *t += 0.1;
         frame_mods(ctx, app, *t, M::NONE, vec![key_with(key, mods)]);
     }

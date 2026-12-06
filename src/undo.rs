@@ -58,6 +58,10 @@ pub enum Deleted {
     /// Snippets moved inside their folder or to another one (#249): not a deletion, but the
     /// same one Undo, ⌘Z and toast.
     Moved(crate::reorder::MovedSnippets),
+    /// Pinned items put in another order (#228).
+    MovedPins(crate::pins::MovedPins),
+    /// A text item's text changed by "Edit text…" (#228): Undo brings the old text back.
+    Edited(crate::pins::EditedClip),
 }
 
 impl Deleted {
@@ -68,6 +72,13 @@ impl Deleted {
             Deleted::Clips(all) => crate::i18n::tf("{} items deleted", &[&all.len()]),
             Deleted::Moved(m) if m.count > 1 => crate::i18n::tf("Moved {} snippets", &[&m.count]),
             Deleted::Moved(m) => crate::i18n::tf("Moved “{}”", &[&m.title]),
+            Deleted::MovedPins(m) if m.count > 1 => crate::i18n::tf("Moved {} pins", &[&m.count]),
+            Deleted::MovedPins(m) => crate::i18n::tf("Moved “{}”", &[&m.title]),
+            Deleted::Edited(e) if e.made_temporary => {
+                crate::i18n::t("Text changed. It looks private, so it is now temporary.")
+                    .to_string()
+            }
+            Deleted::Edited(_) => crate::i18n::t("Text changed").to_string(),
             _ => crate::i18n::t("Deleted").to_string(),
         }
     }

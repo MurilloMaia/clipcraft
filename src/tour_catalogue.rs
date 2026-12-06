@@ -956,8 +956,12 @@ static PINS_STEPS: [Step; 3] = [
         place: Side::Right,
         copy: |c| {
             let body = tf(
-                "The Pinned list shows only pinned items. Press {} again to unpin.",
-                &[&crate::theme::sc("⌘", "P")],
+                "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, F2 gives it a title, {} moves it, and {} edits its text.",
+                &[
+                    &crate::theme::sc("⌘", "P"),
+                    &crate::theme::sc("⌥", "↑ ↓"),
+                    &crate::theme::sc("⇧⌘", "E"),
+                ],
             );
             StepCopy::new(t("All your pins"), &last_body(c, &body))
                 .success(t("These are your pinned items."))
@@ -5450,6 +5454,8 @@ pub(crate) mod tests {
                 crate::undo::Deleted::Snippet(_)
                 | crate::undo::Deleted::Snippets(_)
                 | crate::undo::Deleted::Clips(_)
+                | crate::undo::Deleted::MovedPins(_)
+                | crate::undo::Deleted::Edited(_)
                 | crate::undo::Deleted::Moved(_) => false,
             }),
             "only the step's own sample can be undone"

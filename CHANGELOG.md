@@ -13,6 +13,19 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
+  it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
+  search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓
+  (Alt+↑/↓), or use Move up, Move down, Move to top and Move to bottom in the right-click menu;
+  one Undo reverts a move, and the order is kept between runs and used by the pop-up and the
+  tray. "Edit text…" (⇧⌘E, the More menu or the right-click menu) changes the text of any
+  text item in a sheet with Save and Cancel; the new text goes through the same checks as a
+  copy (a password or key makes the item temporary, the value of a saved secret is refused), and
+  one Undo brings the old text back. Settings → General → "Pinned items" can fold the pins
+  into one line, "Pinned (7) ▸", that opens them (a search shows them anyway). Titles and
+  order are in Export history and in backups. history.db moves to schema 3: it only records that
+  the file can hold titles and places, no row is rewritten, and older ClipCraft versions will
+  refuse the file instead of dropping them.
 - **Pick several History items and paste them together.** In History and in the quick pop-up,
   Shift-click picks a range, ⌘-click (Ctrl-click) adds or removes one, and Shift+↑/↓ grows or
   shrinks a range, as for snippets. ⌘↑/↓ (Ctrl+↑/↓) moves without changing the picks, and

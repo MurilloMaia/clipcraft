@@ -71,6 +71,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
             (sc("⌘", "P"), t("Pin / unpin")),
+            (sc("⌥", "↑ ↓"), t("Move the pin up or down")),
+            ("F2".to_string(), t("Title of a pin")),
+            (sc("⇧⌘", "E"), t("Edit text…")),
             (sc("⌘", "I"), t("Show / hide hidden text")),
             (sc("⌘", "S"), t("Save to Secrets…")),
             (sc("⇧⌘", "S"), t("Add to snippets")),
@@ -511,7 +514,7 @@ pub struct PickKeys {
 /// as the search box with text in it keeps its own keys.
 ///
 /// `search`: a search box and its text. While it is empty it counts as part of the list, so the
-/// toggle works there too (a space typed into an empty search finds nothing anyway). Snippets
+/// toggle and ⌥↑ ⌥↓ work there too (a space typed into an empty search finds nothing anyway). Snippets
 /// pass none: the toggle there waits for a row to have the focus.
 pub fn take_pick_keys(ctx: &egui::Context, search: Option<(egui::Id, &str)>) -> PickKeys {
     let text_focused = ctx.text_edit_focused();
@@ -520,8 +523,12 @@ pub fn take_pick_keys(ctx: &egui::Context, search: Option<(egui::Id, &str)>) -> 
         search.is_some_and(|(id, text)| text.is_empty() && ctx.memory(|m| m.has_focus(id)));
     let (toggle_mods, toggle_key) = toggle_keys();
     ctx.input_mut(|i| PickKeys {
-        reorder_up: !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowUp),
-        reorder_down: !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowDown),
+        reorder_up: (!text_focused || in_empty_search)
+            && on_list
+            && i.consume_key(Modifiers::ALT, Key::ArrowUp),
+        reorder_down: (!text_focused || in_empty_search)
+            && on_list
+            && i.consume_key(Modifiers::ALT, Key::ArrowDown),
         range_up: i.consume_key(Modifiers::SHIFT, Key::ArrowUp),
         range_down: i.consume_key(Modifiers::SHIFT, Key::ArrowDown),
         step_up: i.consume_key(Modifiers::COMMAND, Key::ArrowUp),
@@ -1129,7 +1136,7 @@ mod tests {
         // History at 900 × 600: its lines in four columns, all shown.
         let n = strip_lines(crate::app::Tab::History, false, true).len();
         assert_eq!(
-            strip_body_height(n, 872.0, 200.0),
+            strip_body_height(n, 872.0, 240.0),
             (n.div_ceil(4)) as f32 * STRIP_ROW_H
         );
         // A short window: whole rows up to the cap, the rest scrolls.

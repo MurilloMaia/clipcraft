@@ -2018,6 +2018,18 @@ impl ShelfApp {
                 );
             });
         });
+        row(ui, "Pinned items", |ui| {
+            pick(
+                ui,
+                &mut st.collapse_pins,
+                &[(false, "At the top"), (true, "Folded into one line")],
+                220.0,
+            );
+            note(
+                ui,
+                "Folded: History shows one line, “Pinned (7) ▸”, that opens them. A search always shows them.",
+            );
+        });
         anchored(ui, crate::tours::SettingKey::Duplicates, |ui| {
             row(ui, "Copying the same thing", |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;

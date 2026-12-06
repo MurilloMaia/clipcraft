@@ -605,7 +605,8 @@ pub fn spoken_title(
     revealed: bool,
     names: &std::collections::HashMap<u64, String>,
 ) -> String {
-    if c.sensitive.is_some() && st.mask_sensitive && !revealed {
+    // A pin the person named is read by its title, even while its text is hidden.
+    if c.sensitive.is_some() && st.mask_sensitive && !revealed && c.pin_title().is_none() {
         return crate::i18n::t("Hidden item").to_string();
     }
     list_title(c, st, revealed, names)
@@ -651,6 +652,14 @@ pub fn row_text(
     let Some(text) = c.text().filter(|_| c.sensitive.is_none()) else {
         return out;
     };
+    // A pin with a title shows the title, and the start of its text quietly after it (#228).
+    if c.pin_title().is_some() {
+        let line = first_line(text, 120);
+        if !line.is_empty() {
+            out.tail = format!(" · {line}");
+        }
+        return out;
+    }
     if let Some((host, path)) = crate::link::row_parts(text) {
         out.title = host;
         if !path.is_empty() {
@@ -663,6 +672,18 @@ pub fn row_text(
     out
 }
 
+/// The first non-empty line of `text`, at most `n` characters.
+fn first_line(text: &str, n: usize) -> String {
+    text.trim()
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(n)
+        .collect()
+}
+
 fn title_up_to(
     c: &Clip,
     st: &store::Settings,
@@ -670,6 +691,9 @@ fn title_up_to(
     names: &std::collections::HashMap<u64, String>,
     n: usize,
 ) -> String {
+    if let Some(title) = c.pin_title() {
+        return title.chars().take(n).collect();
+    }
     match &c.data {
         ClipData::Image { .. } => c.display_name().unwrap_or_default(),
         ClipData::Secret { secret_id } => names
@@ -997,6 +1021,44 @@ pub fn add_demo_items(s: &mut Store, n: usize) {
         s.clips.push(c);
     }
     s.settings.max_history = s.settings.max_history.max(s.clips.len());
+}
+
+#[cfg(test)]
+mod pin_title_tests {
+    use super::*;
+
+    /// #228: a pin with a title is read, listed and spoken by its title, also while its text is
+    /// hidden; without a title, or unpinned, nothing changes.
+    #[test]
+    fn a_pinned_titles_is_what_the_row_and_a_screen_reader_say() {
+        let mut s = Store::empty(None);
+        s.add_text("first line\nsecond line".into());
+        let st = s.settings.clone();
+        let names = std::collections::HashMap::new();
+        let id = s.clips[0].id;
+        let plain = row_text(&s.clips[0], &st, false, &names);
+        assert_eq!(plain.title, "first line…");
+        s.clips[0].set_pinned(true);
+        s.rename_clip(id, "Greeting");
+        let c = s.clips[0].clone();
+        let r = row_text(&c, &st, false, &names);
+        assert_eq!(
+            (r.title.as_str(), r.tail.as_str()),
+            ("Greeting", " · first line")
+        );
+        assert_eq!(list_title(&c, &st, false, &names), "Greeting");
+        assert_eq!(spoken_title(&c, &st, false, &names), "Greeting");
+        // Hidden text: the title is still what it is called, and the text stays hidden.
+        let mut hidden = c.clone();
+        hidden.sensitive = Some(crate::store::Sensitive::Manual);
+        let r = row_text(&hidden, &st, false, &names);
+        assert_eq!((r.title.as_str(), r.tail.as_str()), ("Greeting", ""));
+        assert_eq!(spoken_title(&hidden, &st, false, &names), "Greeting");
+        // Unpinned: the text again.
+        let mut loose = c;
+        loose.set_pinned(false);
+        assert_eq!(spoken_title(&loose, &st, false, &names), "first line…");
+    }
 }
 
 #[cfg(test)]

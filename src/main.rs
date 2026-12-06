@@ -45,6 +45,7 @@ mod linux_clip;
 mod marks;
 mod monitor;
 mod onboarding;
+mod pins;
 mod platform;
 mod popup;
 mod practice;

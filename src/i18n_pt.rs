@@ -2559,8 +2559,8 @@ pub const PT: &[(&str, &str)] = &[
         "Fixado. Ele foi para o topo.",
     ),
     (
-        "The Pinned list shows only pinned items. Press {} again to unpin.",
-        "A lista Fixados mostra só os itens fixados. Pressione {} de novo para desafixar.",
+        "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, F2 gives it a title, {} moves it, and {} edits its text.",
+        "A lista Fixados mostra só os itens fixados. Pressione {} de novo para desafixar. Com um fixado selecionado, F2 dá um título, {} o move e {} edita o texto.",
     ),
     ("All your pins", "Todos os seus fixados"),
     (
@@ -3277,6 +3277,77 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("Keep them (not temporary)", "Mantê-los (não temporários)"),
     ("Nothing changed", "Nada mudou"),
+    // Pins you can name, edit and order (#228)
+    ("Title of a pin", "Título de um fixado"),
+    (
+        "Move the pin up or down",
+        "Mover o fixado para cima ou para baixo",
+    ),
+    ("Edit text…", "Editar texto…"),
+    ("Edit text", "Editar texto"),
+    ("Pinned items", "Itens fixados"),
+    ("At the top", "No topo"),
+    ("Folded into one line", "Recolhidos em uma linha"),
+    (
+        "Folded: History shows one line, “Pinned (7) ▸”, that opens them. A search always shows them.",
+        "Recolhidos: o Histórico mostra uma linha, “Fixados (7) ▸”, que os abre. Uma busca sempre os mostra.",
+    ),
+    ("Pinned ({})", "Fixados ({})"),
+    ("Moved {} pins", "{} fixados movidos"),
+    ("Text changed", "Texto alterado"),
+    (
+        "Text changed. It looks private, so it is now temporary.",
+        "Texto alterado. Parece privado, então agora é temporário.",
+    ),
+    (
+        "Clear the search and show All or Pinned to reorder pins",
+        "Limpe a busca e mostre Tudo ou Fixados para reordenar os fixados",
+    ),
+    (
+        "Only pinned items can be moved. Pin it first.",
+        "Só itens fixados podem ser movidos. Fixe-o primeiro.",
+    ),
+    (
+        "Show the text first to edit it.",
+        "Mostre o texto primeiro para editá-lo.",
+    ),
+    (
+        "Pin it first to give it a title.",
+        "Fixe-o primeiro para dar um título.",
+    ),
+    (
+        "Change the text of this item. It is checked like text you copy: if it looks like a password or a key, the item becomes temporary.",
+        "Mude o texto deste item. Ele é verificado como o texto que você copia: se parecer uma senha ou uma chave, o item fica temporário.",
+    ),
+    (
+        "Save with ⌘⏎. Undo brings the old text back for a few seconds.",
+        "Salve com ⌘⏎. Desfazer traz o texto antigo de volta por alguns segundos.",
+    ),
+    (
+        "Save with Ctrl+Enter. Undo brings the old text back for a few seconds.",
+        "Salve com Ctrl+Enter. Desfazer traz o texto antigo de volta por alguns segundos.",
+    ),
+    (
+        "The text can't be empty. Delete the item instead.",
+        "O texto não pode ficar vazio. Apague o item.",
+    ),
+    (
+        "That is the value of a saved secret. It can't be kept as plain text in History.",
+        "Esse é o valor de um secret salvo. Ele não pode ficar como texto simples no Histórico.",
+    ),
+    (
+        "That looks like a password or a key, and Settings → Privacy & secrets says not to keep those.",
+        "Isso parece uma senha ou uma chave, e Configurações → Privacidade e secrets manda não guardar esses.",
+    ),
+    ("A name for this pin", "Um nome para este fixado"),
+    (
+        "A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets.",
+        "Um fixado é simples: um título, um lugar na lista e o texto. Para atalho ou marcadores, use Snippets.",
+    ),
+    (
+        "Change the text. Undo brings the old text back.",
+        "Muda o texto. Desfazer traz o texto antigo de volta.",
+    ),
     // Moving snippets (#249)
     (
         "Open a folder and clear the search to reorder",

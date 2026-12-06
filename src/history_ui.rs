@@ -29,6 +29,14 @@ pub(crate) struct HistoryState {
     pub(crate) announced: Vec<u64>,
     /// Hidden items shown for now, and when each was shown (masked again after `REVEAL_SECS`).
     pub(crate) reveal: std::collections::HashMap<u64, f64>,
+    /// The pinned items are open although Settings collapses them to one line (#228).
+    pub(crate) pins_open: bool,
+    /// A press on a pinned row that may become a drag, and the drag (#228).
+    pub(crate) dnd: crate::reorder::DragState,
+    /// The pinned rows drawn this frame, top to bottom (what the drag measures).
+    pub(crate) row_rects: Vec<(u64, egui::Rect)>,
+    /// "Edit text…" is open for an item (#228).
+    pub(crate) edit: Option<crate::pins::EditSheet>,
     /// Give the search box the keyboard focus on the next frame.
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
@@ -45,6 +53,10 @@ impl Default for HistoryState {
             picks: crate::selection::Selection::default(),
             announced: Vec::new(),
             reveal: std::collections::HashMap::new(),
+            pins_open: false,
+            dnd: crate::reorder::DragState::default(),
+            row_rects: Vec::new(),
+            edit: None,
             focus_search: true,
             flash: None,
         }
@@ -128,19 +140,45 @@ impl Filter {
 pub enum ListRow {
     /// "PINNED" header with its count.
     Pinned(usize),
+    /// The one line that opens or closes the pinned items when Settings folds them: how many
+    /// there are, and whether they are open (#228).
+    PinsToggle(usize, bool),
     /// "RECENT" header (only under pinned items) with its count.
     Recent(usize),
     /// An item and the number shown beside it (⌘1–9 use the first nine).
     Item { id: u64, num: usize },
 }
 
+/// How the pinned items are listed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PinsView {
+    /// At the top, under a "Pinned" header.
+    Top,
+    /// Under one line, "Pinned (7) ▸" (Settings → General → Pinned items): `total` pins, shown
+    /// (`open`) or not. When not open, `order` has no pinned items.
+    Line { open: bool, total: usize },
+}
+
 /// The History list drawn from `order` (pinned items first, as in `visible`): one continuous
 /// list, so every item the arrow keys reach is on screen and numbers match positions.
+#[cfg(test)]
 pub fn history_rows(order: &[u64], pinned: usize) -> Vec<ListRow> {
+    history_rows_with(order, pinned, PinsView::Top)
+}
+
+/// [`history_rows`] with the pinned items as `view` says (#228).
+pub fn history_rows_with(order: &[u64], pinned: usize, view: PinsView) -> Vec<ListRow> {
     let pinned = pinned.min(order.len());
     let mut rows = Vec::with_capacity(order.len() + 2);
-    if pinned > 0 {
-        rows.push(ListRow::Pinned(pinned));
+    match view {
+        PinsView::Line { open, total } if total > 0 => {
+            rows.push(ListRow::PinsToggle(total, open));
+            if !open && !order.is_empty() {
+                rows.push(ListRow::Recent(order.len()));
+            }
+        }
+        _ if pinned > 0 => rows.push(ListRow::Pinned(pinned)),
+        _ => {}
     }
     for (i, id) in order.iter().enumerate() {
         if i == pinned && pinned > 0 {
@@ -173,6 +211,7 @@ pub const RECENT_SPACE: f32 = 8.0;
 pub fn list_row_height(row: ListRow, image: bool, density: f32) -> f32 {
     match row {
         ListRow::Pinned(_) => crate::theme::tok::SECTION_HEADER_H + ROW_GAP,
+        ListRow::PinsToggle(..) => crate::theme::tok::CONTROL_H + ROW_GAP,
         ListRow::Recent(_) => RECENT_SPACE + crate::theme::tok::SECTION_HEADER_H + ROW_GAP,
         ListRow::Item { .. } => item_height(image, density) + ROW_GAP,
     }
@@ -195,12 +234,29 @@ pub const LIST_INSET: f32 = crate::theme::FOCUS_RING_W;
 /// about one screen of rows per frame. `heights` are the rows' heights (with spacing),
 /// `reveal` a row to scroll into view; `draw` draws row `i` into a box of its height.
 /// Returns the rows drawn.
+#[cfg(test)]
 pub fn virtual_list(
     ui: &mut egui::Ui,
     id_salt: &str,
     heights: &[f32],
     reveal: Option<usize>,
     mut draw: impl FnMut(&mut egui::Ui, usize),
+) -> std::ops::Range<usize> {
+    virtual_list_then(ui, id_salt, heights, reveal, |ui, i| {
+        if let Some(i) = i {
+            draw(ui, i);
+        }
+    })
+}
+
+/// [`virtual_list`] whose `draw` is also called with `None` once, after the last row, inside the
+/// scroll area (a drag that scrolls the list and draws over it, #228).
+pub fn virtual_list_then(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    heights: &[f32],
+    reveal: Option<usize>,
+    mut draw: impl FnMut(&mut egui::Ui, Option<usize>),
 ) -> std::ops::Range<usize> {
     let mut tops = Vec::with_capacity(heights.len() + 1);
     let mut y = 0.0;
@@ -234,10 +290,11 @@ pub fn virtual_list(
                     |ui| {
                         // Rows are placed by `heights` alone, with no item spacing inside (#37).
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        draw(ui, i);
+                        draw(ui, Some(i));
                     },
                 );
             }
+            draw(ui, None);
             if let Some(i) = reveal.filter(|&i| i < heights.len()) {
                 crate::shell::reveal_above_strip(ui, rect_of(i));
             }
@@ -341,6 +398,10 @@ impl ShelfApp {
         let q = self.queries.get(query);
         let m = |hay: &str| q.matches(hay);
         let ql = query.to_lowercase();
+        // A pin is also found by the title the person gave it (#228).
+        if c.pin_title().is_some_and(m) {
+            return true;
+        }
         match (&c.data, c.sensitive) {
             // Private items can only be found by their kind, never by their content.
             (ClipData::Text(_), Some(k)) => m(k.label()),
@@ -393,11 +454,14 @@ impl ShelfApp {
             return;
         }
         let mut use_sel = None;
-        // Code: ⇧⌘F formats (taken before ⌘F, which would also match), ⌘E code on / off.
-        let (k_format, k_code) = ctx.input_mut(|i| {
+        // Code: ⇧⌘F formats (taken before ⌘F, which would also match), ⌘E code on / off; ⇧⌘E
+        // (taken before ⌘E) edits the text (#228), F2 goes to the title of a pin.
+        let (k_edit, k_format, k_code, k_title) = ctx.input_mut(|i| {
             (
+                i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::E),
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::F),
                 i.consume_key(Modifiers::COMMAND, Key::E),
+                i.consume_key(Modifiers::NONE, Key::F2),
             )
         });
         if let Some(id) = self.history.selected {
@@ -406,6 +470,12 @@ impl ShelfApp {
             }
             if k_code {
                 self.toggle_code(ctx, id);
+            }
+            if k_edit && !self.history.picks.is_multi() {
+                self.open_edit_text(ctx, id);
+            }
+            if k_title && !self.history.picks.is_multi() {
+                self.focus_title(ctx, id);
             }
         }
         // Delete and ⌘⌫ are left to the search box while there is text in it (or to any other
@@ -432,13 +502,15 @@ impl ShelfApp {
             ctx,
             Some((history_search_id(), self.history.search.as_str())),
         );
+        // A pinned row being dragged keeps Esc: it cancels the drag (#228).
+        let dragging = self.history.dnd.dragging();
         let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
                 enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
-                i.consume_key(Modifiers::NONE, Key::Escape),
+                !dragging && i.consume_key(Modifiers::NONE, Key::Escape),
             )
         });
         // More actions on the selected item: ⇧⌘S snippet, ⌘S secrets, ⌘T temporary, ⌘I show,
@@ -461,6 +533,15 @@ impl ShelfApp {
             &self.history.visible,
             self.history.selected,
         );
+        // ⌥↑ ⌥↓ move the selected pin, or the picked ones, one place (#228).
+        if pk.reorder_up || pk.reorder_down {
+            let to = if pk.reorder_up {
+                crate::reorder::MoveTo::Up
+            } else {
+                crate::reorder::MoveTo::Down
+            };
+            self.move_pins_by_key(ctx, &acting, to);
+        }
         if multi {
             // Several items picked: the keys that make sense for all of them act on all of them;
             // the ones about a single item's content (Secrets, show, open, code, links) wait.
@@ -696,7 +777,18 @@ impl ShelfApp {
         let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
         let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
         let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();
-        let mut order: Vec<u64> = pinned.iter().map(|c| c.id).collect();
+        // Settings can fold the pinned items into one line, "Pinned (7) ▸" (#228). Not while
+        // searching or on a filter: then what matches is what is shown.
+        let fold_pins = settings.collapse_pins
+            && query.is_empty()
+            && self.history.filter == Filter::All
+            && !pinned.is_empty();
+        let pins_hidden = fold_pins && !self.history.pins_open;
+        let mut order: Vec<u64> = if pins_hidden {
+            Vec::new()
+        } else {
+            pinned.iter().map(|c| c.id).collect()
+        };
         order.extend(rest.iter().map(|c| c.id));
         self.history.visible = order;
         // The picks are what is shown: an item that left the list (deleted, filtered out by the
@@ -705,7 +797,10 @@ impl ShelfApp {
         self.history.picks.prune(&visible);
         self.history.visible = visible;
         if self.history.selected.is_none() {
-            self.history.selected = rest.first().or(pinned.first()).map(|c| c.id);
+            self.history.selected = rest
+                .first()
+                .or(pinned.first().filter(|_| !pins_hidden))
+                .map(|c| c.id);
         }
 
         // The detail panel's place first (panels go before the list), its content after the
@@ -727,6 +822,8 @@ impl ShelfApp {
             .show(ui, |ui| {
                 // Toasts sit at the bottom centre of this column (spec §4.13).
                 self.shell.toast_column = Some(ui.max_rect());
+                // What a screen reader is told: "3 selected", "Moved to position 3 of 12".
+                crate::widgets::live_region(ui);
                 // Search (and in the narrow layout the filter button beside it: the sidebar's
                 // filters are in the rail's way). The row is split by hand, the field first, so
                 // Tab reaches it before the button, and the field can never widen the column.
@@ -786,10 +883,28 @@ impl ShelfApp {
                 }
 
                 let mut clicked: Option<(u64, Option<How>)> = None;
-                let rows = history_rows(&self.history.visible, pinned.len());
+                let shown_pins = if pins_hidden { 0 } else { pinned.len() };
+                let view = if fold_pins {
+                    PinsView::Line {
+                        open: !pins_hidden,
+                        total: pinned.len(),
+                    }
+                } else {
+                    PinsView::Top
+                };
+                let rows = history_rows_with(&self.history.visible, shown_pins, view);
                 // Same order as `visible` (pinned, then the rest), so row number n is
                 // `ordered[n - 1]`: no search per row, even with a 10,000-item history.
-                let ordered: Vec<&Clip> = pinned.iter().chain(rest.iter()).copied().collect();
+                let ordered: Vec<&Clip> = pinned
+                    .iter()
+                    .take(shown_pins)
+                    .chain(rest.iter())
+                    .copied()
+                    .collect();
+                let pin_ids: Vec<u64> = pinned.iter().take(shown_pins).map(|c| c.id).collect();
+                let mut pin_move: Option<(Vec<u64>, crate::reorder::MoveTo)> = None;
+                let mut toggle_pins = false;
+                self.history.row_rects.clear();
                 // One continuous list: every item the arrow keys can reach is in it, but only
                 // the rows in view are laid out (#65). (Folders of "Items per folder" are for the
                 // menu-bar/tray menu only.)
@@ -811,11 +926,25 @@ impl ShelfApp {
                     crate::tour_ui::Anchor::HistoryList,
                     ui.available_rect_before_wrap(),
                 );
-                virtual_list(ui, "history-list", &heights, reveal, |ui, i| {
+                virtual_list_then(ui, "history-list", &heights, reveal, |ui, i| {
+                    let Some(i) = i else {
+                        // After the last row: a pinned row being dragged (#228).
+                        if let Some(cmd) = self.pin_drag_step(ui, &pin_ids) {
+                            pin_move = Some(cmd);
+                        }
+                        return;
+                    };
                     match rows[i] {
                         // One section: no header (spec §4.4).
                         ListRow::Pinned(_) => {
                             crate::widgets::section_header(ui, "Pinned");
+                        }
+                        ListRow::PinsToggle(n, open) => {
+                            let label = crate::i18n::tf("Pinned ({})", &[&n]);
+                            let openness = if open { 1.0 } else { 0.0 };
+                            if crate::widgets::disclosure_header(ui, &label, openness).clicked() {
+                                toggle_pins = true;
+                            }
                         }
                         ListRow::Recent(_) => {
                             ui.add_space(RECENT_SPACE);
@@ -832,6 +961,14 @@ impl ShelfApp {
                         }
                     }
                 });
+                if toggle_pins {
+                    self.history.pins_open = !self.history.pins_open;
+                }
+                if let Some((ids, to)) = pin_move
+                    && self.reorder_pins(ctx, &ids, to)
+                {
+                    self.shell.scroll_to_sel = true;
+                }
                 if let Some((id, how)) = clicked {
                     let m = ctx.input(|i| i.modifiers);
                     let before = self.history.selected;
@@ -1134,13 +1271,41 @@ impl ShelfApp {
             Some((n, of)) => crate::i18n::tf("{}, {} of {} selected", &[&spoken, &n, &of]),
             None => spoken,
         };
+        // A pinned row can also be dragged to another place among the pins (#228).
+        let row_resp = if c.pinned {
+            crate::widgets::list_row_named_dragging(ui, &spec, &spoken)
+        } else {
+            crate::widgets::list_row_named(ui, &spec, &spoken)
+        };
         let resp = crate::tour_ui::TourAnchor::tour_anchor(
-            crate::widgets::list_row_named(ui, &spec, &spoken),
+            row_resp,
             crate::tour_ui::Anchor::HistoryRow(c.id),
         );
         ui.add_space(ROW_GAP);
         let rect = resp.rect;
+        let can_move = c.pinned && self.can_reorder_pins();
+        if c.pinned {
+            self.history.row_rects.push((c.id, rect));
+            // A press that may turn into a drag (not with Shift or ⌘ held: those pick rows).
+            self.history.dnd.note_press(ctx, &resp, c.id);
+        }
+        let dragging = self.history.dnd.dragging();
         let painter = ui.painter_at(rect);
+        if dragging
+            && self
+                .history
+                .dnd
+                .drag
+                .as_ref()
+                .is_some_and(|d| d.ids.contains(&c.id))
+        {
+            // The row that is being dragged stays behind, faded.
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(th::control_radius()),
+                alpha(pal.window, 150),
+            );
+        }
         let tile_rect = crate::widgets::row_tile_rect(rect);
         if c.is_image() {
             if let Some(tex) = self.media.texture(ctx, &self.store, c.id) {
@@ -1243,11 +1408,41 @@ impl ShelfApp {
             self.select_clip(c.id);
         }
 
+        // A pinned row shows its drag handle (⋮⋮) while the pointer is on it; dimmer, with its
+        // reason on hover, where reordering is off. It doesn't change the row's layout.
+        if c.pinned && (resp.hovered() || resp.has_focus()) && !dragging {
+            let color = if can_move {
+                pal.text_secondary
+            } else {
+                alpha(pal.text_tertiary, 110)
+            };
+            let cy = rect.center().y;
+            for dy in [-4.0, 0.0, 4.0] {
+                for dx in [-1.8, 1.8] {
+                    painter.circle_filled(pos2(rect.left() + 12.0 + dx, cy + dy), 1.1, color);
+                }
+            }
+            let hand = egui::Rect::from_min_size(rect.left_top(), vec2(18.0, rect.height()));
+            if ui.rect_contains_pointer(hand) {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        if can_move {
+            // A screen reader hears that the row can be moved, and how.
+            ctx.accesskit_node_builder(resp.id, |n| {
+                n.set_description(crate::i18n::t(if cfg!(target_os = "macos") {
+                    "Can be moved: drag it, or press Option+Up or Option+Down"
+                } else {
+                    "Can be moved: drag it, or press Alt+Up or Alt+Down"
+                }));
+            });
+        }
         let mut out = None;
-        if resp.clicked() {
+        // The click that ends a drag is not a click.
+        if resp.clicked() && !dragging {
             out = Some((c.id, None));
         }
-        if resp.double_clicked() {
+        if resp.double_clicked() && !dragging {
             out = Some((c.id, Some(How::Use)));
         }
         // Right-clicking a row that is not among the picks leaves them (the menu is about this
@@ -1275,6 +1470,8 @@ impl ShelfApp {
             "Pin"
         };
         let mut delete_many = false;
+        let mut row_move = None;
+        let mut edit_text = false;
         resp.context_menu(|ui| {
             if let Some(how) = use_menu(ui) {
                 out = Some((c.id, Some(how)));
@@ -1315,7 +1512,34 @@ impl ShelfApp {
                 }
                 ui.close();
             }
+            // Edit the text of a text item; for pins also move them (#228).
+            if !in_multi && c.text().is_some() && self.popup.open.is_none() {
+                crate::widgets::menu_separator(ui);
+                if crate::widgets::menu_item(
+                    ui,
+                    Some(Icon::Pencil),
+                    "Edit text…",
+                    Some(&th::sc("⇧⌘", "E")),
+                    crate::widgets::MenuFlags::default(),
+                )
+                .clicked()
+                {
+                    edit_text = true;
+                    ui.close();
+                }
+            }
+            if c.pinned {
+                row_move = crate::reorder::order_menu(ui, can_move, crate::pins::REORDER_REASON);
+            }
         });
+        if edit_text {
+            self.select_clip(c.id);
+            self.open_edit_text(ctx, c.id);
+        }
+        if let Some(to) = row_move {
+            let ids = if in_multi { acting.clone() } else { vec![c.id] };
+            self.move_pins_by_key(ctx, &ids, to);
+        }
         if delete_many {
             self.delete_clips(ctx, &acting);
             self.history.selected = None;
@@ -1358,7 +1582,7 @@ impl ShelfApp {
                 event = Some(crate::tours::TourEvent::Kept(id));
             } else {
                 x.sensitive = Some(Sensitive::Manual);
-                x.pinned = false;
+                x.set_pinned(false);
                 x.expires_at = Some(now_secs() + ttl);
                 event = Some(crate::tours::TourEvent::MadeTemporary(id));
             }
@@ -1525,10 +1749,9 @@ impl ShelfApp {
         let mut s = self.store.lock_or_recover();
         let mut pinned = None;
         if let Some(c) = s.clips.iter_mut().find(|c| c.id == id) {
-            c.pinned = !c.pinned;
-            if c.pinned {
-                c.expires_at = None; // pinned items stay (private ones still never go to disk)
-            }
+            // Pinned items stay (private ones still never go to disk); a new pin has no place
+            // yet, and an unpinned item forgets its place (#228).
+            c.set_pinned(!c.pinned);
             pinned = Some(c.pinned);
         }
         s.touch();
@@ -1865,7 +2088,7 @@ mod tests {
         app_frame(&ctx, &mut app, WINDOW, vec![]);
         app_frame(&ctx, &mut app, WINDOW, ev(target, None));
         app_frame(&ctx, &mut app, WINDOW, ev(target, None));
-        assert!(app.snippets.drag.is_some(), "the row is lifted");
+        assert!(app.snippets.dnd.drag.is_some(), "the row is lifted");
         app_frame(&ctx, &mut app, WINDOW, ev(target, Some(false)));
         app_frame(&ctx, &mut app, WINDOW, vec![]);
         assert_eq!((count(&app, first), count(&app, second)), (n1 - 1, n2 + 1));

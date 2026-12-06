@@ -551,6 +551,8 @@ impl ShelfApp {
             crate::undo::Deleted::Snippet(d) => d.has_hotkey(),
             crate::undo::Deleted::Clip(_)
             | crate::undo::Deleted::Clips(_)
+            | crate::undo::Deleted::MovedPins(_)
+            | crate::undo::Deleted::Edited(_)
             | crate::undo::Deleted::Moved(_) => false,
         };
         self.offer_undo(ctx, deleted);
@@ -622,7 +624,7 @@ impl ShelfApp {
         true
     }
 
-    fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
+    pub(crate) fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
         let undo = crate::undo::Undo::new(
             deleted,
@@ -686,6 +688,24 @@ impl ShelfApp {
                     crate::widgets::announce(ctx, crate::i18n::tf("{} snippets restored", &[&n]));
                 }
                 n > 0
+            }
+            crate::undo::Deleted::MovedPins(m) => {
+                let first = m.first_id();
+                let ok = self.store.lock_or_recover().undo_move_pins(m);
+                if ok {
+                    self.history.selected = Some(first);
+                    self.history.picks.clear();
+                    self.shell.scroll_to_sel = true;
+                }
+                ok
+            }
+            crate::undo::Deleted::Edited(e) => {
+                let id = e.id();
+                let ok = self.store.lock_or_recover().undo_edit(e);
+                if ok {
+                    self.history.selected = Some(id);
+                }
+                ok
             }
             crate::undo::Deleted::Clips(all) => {
                 let first = all.first().map(crate::undo::DeletedClip::id);
@@ -1521,6 +1541,7 @@ impl eframe::App for ShelfApp {
         self.clear_dialog(&ctx);
         self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
+        self.edit_text_dialog(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
@@ -1639,6 +1660,7 @@ impl ShelfApp {
             || self.dialogs.welcome.is_some()
             || self.dialogs.reset.is_some()
             || self.dialogs.close_hint
+            || self.history.edit.is_some()
     }
 }
 
