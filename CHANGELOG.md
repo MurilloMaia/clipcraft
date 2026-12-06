@@ -12,6 +12,26 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Links: open, copy clean, see the host.** An item that is one web address shows its host
+  and the start of its path in the list (`github.com · /user/repo/…`). Its details have three
+  actions: Open in browser (⌘L), Copy without tracking (⇧⌘L: removes `utm_*`, `fbclid`,
+  `gclid` and the other click ids, and keeps every other parameter and the `#` part) and Copy
+  as Markdown link (⇧⌘M). They work in the window and in the pop-up. Opening a link is the one
+  thing that reaches the network, and only happens when you ask; Enter still copies or pastes
+  the address as it is. Nothing is fetched to draw a link (no icon, no page title). A hidden
+  item, or an address with a user name or password in it, gets none of these actions.
+- **See what is really in a text.** Settings → Appearance → "Show spaces and line breaks at
+  the ends" draws ␣ (space), ⇥ (tab), ↵ (line break) and ⍽ (non-breaking space) in a quiet
+  colour at the start and end of a copied text, in the list and in the details, and the
+  details say when a text "Ends with a line break". Display only: the text is unchanged, and a
+  text with marks can't be selected in the details while they show. Off by default.
+- **A quiet sign when a copy is saved.** Settings → Menu bar → "Blink the icon when a copy is
+  saved" and, separately, "Play a sound when a copy is saved" (both off). A copy that is left
+  out (an ignored app or pattern, saving paused, "Ignore next copy") dims the icon once
+  instead and plays no sound. With Reduce motion the blink is one short, steady change.
+  Nothing appears on screen.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

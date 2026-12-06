@@ -166,12 +166,27 @@ pub(crate) fn note_text_copy(
     let (skip, confidential) = decide(s, marks, front, before);
     let fresh = !first || s.clips.first().is_none_or(|c| c.hash != h);
     if paused || skip || !fresh {
+        // What was on the clipboard when the app started is not a copy to react to.
+        if !first {
+            s.copy_feedback.note(crate::feedback::Kind::Skipped);
+        }
         return false;
     }
-    if !std::mem::take(&mut s.ignore_next) {
+    if std::mem::take(&mut s.ignore_next) {
+        s.copy_feedback.note(crate::feedback::Kind::Skipped);
+    } else {
         s.copy_source = front.cloned();
-        s.add_text_marked(text, confidential);
+        let saved = s.add_text_marked(text, confidential);
         s.copy_source = None;
+        if !first {
+            // A copy already in the history is left as it is and gets no mark; a copy the
+            // rules turned away (a pattern, an empty text, "Don't save text") gets the calm one.
+            if saved {
+                s.copy_feedback.note(crate::feedback::Kind::Saved);
+            } else if !s.clips.iter().any(|c| c.hash == h) {
+                s.copy_feedback.note(crate::feedback::Kind::Skipped);
+            }
+        }
     }
     true
 }
@@ -198,17 +213,18 @@ pub(crate) fn note_image_copy(
             s.last_copy.saved = false;
         }
     }
-    if paused
-        || skip
-        || s.clips.first().is_some_and(|c| c.hash == h)
-        || std::mem::take(&mut s.ignore_next)
-    {
+    if s.clips.first().is_some_and(|c| c.hash == h) {
+        return false;
+    }
+    if paused || skip || std::mem::take(&mut s.ignore_next) {
+        s.copy_feedback.note(crate::feedback::Kind::Skipped);
         return false;
     }
     s.copy_source = front.cloned();
     // The picture is written by the next save, off the store lock.
     s.add_image(img.width, img.height, img.bytes.into_owned(), h);
     s.copy_source = None;
+    s.copy_feedback.note(crate::feedback::Kind::Saved);
     true
 }
 

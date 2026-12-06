@@ -26,6 +26,8 @@ pub(crate) struct WindowState {
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
     /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
+    /// The icon blink and the sound for a saved copy (#232).
+    pub(crate) feedback: crate::feedback::Reactor,
 }
 
 impl Default for WindowState {
@@ -38,6 +40,7 @@ impl Default for WindowState {
             min_size_sent: None,
             applied_theme: None,
             applied_look: None,
+            feedback: crate::feedback::Reactor::default(),
         }
     }
 }
@@ -120,6 +123,34 @@ impl ShelfApp {
         }
     }
 
+    /// The quiet sign of a copy (#232): the icon blinks (or, with Reduce motion, changes once and
+    /// holds) and a short sound plays, each only when its setting is on. A left-out copy gets the
+    /// calmer dim and no sound.
+    fn copy_feedback(&mut self, ctx: &egui::Context) {
+        let (last, blink, sound, reduce) = {
+            let s = self.real_store().lock_or_recover();
+            (
+                s.copy_feedback,
+                s.settings.blink_on_copy,
+                s.settings.sound_on_copy,
+                s.settings.reduce_motion,
+            )
+        };
+        let step = self
+            .window
+            .feedback
+            .step(last, blink, sound, reduce, std::time::Instant::now());
+        if step.sound {
+            platform::play_copy_sound();
+        }
+        if let Some(t) = &mut self.window.tray {
+            t.set_look(step.look);
+        }
+        if let Some(after) = step.again_in {
+            ctx.request_repaint_after(after);
+        }
+    }
+
     /// Create or remove the tray icon to match settings, refresh its menu and act on its clicks.
     /// The menu always lists the real store, also in practice mode, and a click on it leaves
     /// practice mode first (docs/specs/tours.md §4.2, §4.6).
@@ -139,6 +170,7 @@ impl ShelfApp {
         if let Some(t) = &mut self.window.tray {
             t.refresh(&mut real.lock_or_recover(), newer.as_deref());
         }
+        self.copy_feedback(ctx);
 
         let ids: Vec<String> = std::mem::take(&mut *self.window.pending_tray.lock_or_recover());
         if self.practising() && ids.iter().any(|id| crate::tray::parse(id).is_some()) {

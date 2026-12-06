@@ -217,6 +217,18 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {
         s.settings.popup_preview = false;
     }
+    // Marks for the blanks at the ends of a text (#232): the setting on, and items that have
+    // them, newest first, with a link that carries tracking parameters (#222).
+    if crate::hooks::is_set("CLIPCRAFT_MARKS") {
+        s.settings.show_marks = true;
+        for t in [
+            "https://github.com/MurilloMaia/clipcraft/issues?utm_source=newsletter&fbclid=abc",
+            "\tcolumn one\tcolumn two\n\n",
+            "  echo hello  \n",
+        ] {
+            s.add_text(t.to_string());
+        }
+    }
     // A long history, to check that History stays quick (#65).
     if let Some(n) = crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
     {
@@ -346,6 +358,9 @@ impl ShelfApp {
                         .is_some_and(|t| crate::detail::color_code(t).is_some())
             }
             "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
+            "marks" => {
+                c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())
+            }
             _ => false,
         });
         if let Some(c) = found {

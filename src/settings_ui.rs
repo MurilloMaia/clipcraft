@@ -778,6 +778,7 @@ fn appearance_preview(ui: &mut egui::Ui) {
                     tile: w::TileKind::Neutral,
                     title: t("Meeting notes: launch review on Thursday"),
                     masked: false,
+                    quiet: crate::widgets::Quiet::default(),
                     badge: None,
                     pinned: false,
                     time: Some("32 s"),
@@ -790,6 +791,7 @@ fn appearance_preview(ui: &mut egui::Ui) {
                     tile: w::TileKind::Secret,
                     title: t("Bank card"),
                     masked: true,
+                    quiet: crate::widgets::Quiet::default(),
                     badge: None,
                     pinned: false,
                     time: Some(t("now")),
@@ -802,6 +804,7 @@ fn appearance_preview(ui: &mut egui::Ui) {
                     tile: w::TileKind::Temporary,
                     title: t("Card number"),
                     masked: true,
+                    quiet: crate::widgets::Quiet::default(),
                     badge: None,
                     pinned: false,
                     time: Some("40 s"),
@@ -982,6 +985,12 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         &mut st.mono_previews,
         "Show copied text in a monospace font in previews",
+        None,
+    );
+    checkbox(
+        ui,
+        &mut st.show_marks,
+        "Show spaces and line breaks at the ends",
         None,
     );
     checkbox(
@@ -1180,6 +1189,26 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
     if let Some(e) = tray_error {
         w::status(ui, StatusKind::Danger, e);
     }
+
+    group(ui, "When a copy is saved");
+    ui.add_enabled_ui(st.show_tray, |ui| {
+        checkbox(
+            ui,
+            &mut st.blink_on_copy,
+            "Blink the icon when a copy is saved",
+            None,
+        );
+    });
+    checkbox(
+        ui,
+        &mut st.sound_on_copy,
+        "Play a sound when a copy is saved",
+        None,
+    );
+    note(
+        ui,
+        "Both are off by default. A copy that is left out (an excluded app, a pattern, saving paused) dims the icon instead and plays no sound. Nothing appears on screen. With Reduce motion the blink is one short, steady change.",
+    );
 
     anchored(ui, crate::tours::SettingKey::TrayItems, |ui| {
         group(ui, "Items");
