@@ -517,6 +517,9 @@ pub struct Settings {
     pub close_to_tray: bool,
     pub start_in_tray: bool,
     pub hide_dock_in_tray: bool,
+    /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
+    /// Windows only; a missing field reads as off.
+    pub hide_from_capture: bool,
     /// "ClipCraft is still running" was shown the first time the window was closed.
     pub close_hint_shown: bool,
     pub tray_inline: usize,
@@ -685,6 +688,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_in_tray: false,
             hide_dock_in_tray: true,
+            hide_from_capture: false,
             close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,
@@ -2595,7 +2599,7 @@ pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
     if is_card_number(t) {
         return Some(Sensitive::Card);
     }
-    if is_secret_key(t) || has_embedded_secret(t) {
+    if is_secret_key(t) || has_embedded_secret(t) || has_hex_secret_context(t) {
         return Some(Sensitive::SecretKey);
     }
     if is_password_like(t) {
@@ -2718,16 +2722,60 @@ fn is_prefixed_token(t: &str) -> bool {
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
-/// 32 or more hex digits (an API key, a wallet's private key; `0x` in front or not). Exactly
-/// 40 is left alone on purpose: that is a git commit (or an Ethereum address), copied all the
-/// time and not secret.
+/// 32 or more hex digits (an API key, a wallet's private key). Bare ones of length 32 (MD5), 40
+/// (a git commit, an Ethereum address) and 64 (SHA-256) are left alone on purpose: those are
+/// checksums and hashes, copied all the time and not secret. With a `0x` prefix, or with a
+/// context word in front (see `has_hex_secret_context`), every length counts.
 fn is_long_hex(t: &str) -> bool {
-    let h = t.strip_prefix("0x").unwrap_or(t);
-    h.len() >= 32
-        && h.len() != 40
-        && h.chars().all(|c| c.is_ascii_hexdigit())
+    let (h, prefixed) = match t.strip_prefix("0x") {
+        Some(h) => (h, true),
+        None => (t, false),
+    };
+    h.len() >= 32 && (prefixed || !matches!(h.len(), 32 | 40 | 64)) && is_mixed_hex(h)
+}
+
+/// Hex digits only, with at least one digit and one letter (so not a plain number or word).
+fn is_mixed_hex(h: &str) -> bool {
+    h.chars().all(|c| c.is_ascii_hexdigit())
         && h.chars().any(|c| c.is_ascii_digit())
         && h.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// A hex string of 32 or more digits that something names as a secret: `key=<hex>`,
+/// `secret: <hex>`, `token <hex>` (the naming word is right before it, or joined to it by
+/// `=` or `:`). This is how a raw key is told from a copied MD5 or SHA-256 checksum.
+fn has_hex_secret_context(t: &str) -> bool {
+    const WORDS: [&str; 8] = [
+        "key",
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "credential",
+        "auth",
+        "private",
+    ];
+    let names_secret = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        WORDS.iter().any(|w| name.contains(w))
+    };
+    let is_hex = |v: &str| {
+        let v = v.trim_matches(['"', '\'', ',', ';']);
+        let v = v.strip_prefix("0x").unwrap_or(v);
+        v.len() >= 32 && is_mixed_hex(v)
+    };
+    t.lines().any(|line| {
+        let mut prev: Option<&str> = None;
+        line.split_whitespace().any(|word| {
+            let joined = word
+                .split_once(['=', ':'])
+                .is_some_and(|(name, value)| names_secret(name) && is_hex(value));
+            let after =
+                prev.is_some_and(|p| names_secret(p.trim_end_matches([':', '=']))) && is_hex(word);
+            prev = Some(word);
+            joined || after
+        })
+    })
 }
 
 /// A secret inside longer text: a password in a link (`postgres://user:pass@host`), an
@@ -2769,7 +2817,31 @@ fn is_auth_header(line: &str) -> bool {
         };
         return match words.as_slice() {
             [credential] => real(credential, 16),
-            [_, credential, ..] => real(credential, 8),
+            [scheme, credential, ..] => {
+                // Prose such as `Authorization: Missing credentials` is not a header: an
+                // unknown scheme needs a credential that looks generated.
+                const SCHEMES: [&str; 13] = [
+                    "basic",
+                    "bearer",
+                    "digest",
+                    "token",
+                    "negotiate",
+                    "ntlm",
+                    "hawk",
+                    "apikey",
+                    "api-key",
+                    "bot",
+                    "mac",
+                    "dpop",
+                    "ssws",
+                ];
+                let scheme = scheme.to_ascii_lowercase();
+                if SCHEMES.contains(&scheme.as_str()) || scheme.starts_with("aws4-") {
+                    real(credential, 8)
+                } else {
+                    real(credential, 16) && credential.chars().any(|c| c.is_ascii_digit())
+                }
+            }
             [] => false,
         };
     }
@@ -2819,6 +2891,14 @@ fn is_env_secret(line: &str) -> bool {
         "CREDENTIAL",
     ];
     if !SECRET_NAMES.iter().any(|n| name.contains(n)) {
+        return false;
+    }
+    // `SECRET_NAME=my-app-secret`: the name says what is stored, the value is a reference.
+    const REFERENCE_SUFFIXES: [&str; 12] = [
+        "_NAME", "_ID", "_FILE", "_PATH", "_DIR", "_URL", "_URI", "_TTL", "_TYPE", "_REF",
+        "_LABEL", "_FIELD",
+    ];
+    if REFERENCE_SUFFIXES.iter().any(|s| name.ends_with(s)) {
         return false;
     }
     // Not a placeholder (`${X}`, `<your key>`), a path, a link or a number (`TOKEN_TTL=3600`).
@@ -4565,10 +4645,26 @@ pub(crate) mod tests {
     fn detects_more_secret_shapes() {
         let key = |t: &str| detect_sensitive(t) == Some(Sensitive::SecretKey);
         // Long hex: API keys, a wallet's private key.
-        assert!(key(&fake("", "a1b2c3d4", 4)), "32 hex");
-        assert!(key(&fake("", "9f86d081", 8)), "64 hex");
-        assert!(key(&fake("0x", "9f86d081", 8)), "0x and 64 hex");
         assert!(key(&fake("", "9F86D081", 6)), "48 capital hex");
+        assert!(key(&fake("0x", "a1b2c3d4", 4)), "0x and 32 hex");
+        assert!(key(&fake("0x", "9f86d081", 8)), "0x and 64 hex");
+        // The same lengths (and 40) with a word that names a secret in front.
+        for h in [
+            fake("", "a1b2c3d4", 4),
+            fake("", "a1b2c3d4", 5),
+            fake("", "9f86d081", 8),
+        ] {
+            for t in [
+                format!("key={h}"),
+                format!("api_key={h}"),
+                format!("SECRET: {h}"),
+                format!("token {h}"),
+                format!("client_secret=\"{h}\""),
+                format!("name: x\npassword: {h}\n"),
+            ] {
+                assert!(key(&t), "{t}");
+            }
+        }
         // More token prefixes, also longer than 64 characters.
         for t in [
             fake("ghu_", "aB3d", 9),
@@ -4598,6 +4694,8 @@ pub(crate) mod tests {
         assert!(key(&bearer));
         assert!(key(&format!("curl -H 'Authorization: {bearer}' https://x")));
         assert!(key("Authorization: Basic dXNlcjpwYXNzd29yZA=="));
+        assert!(key("Authorization: Custom a1b2c3d4e5f6g7h8i9"));
+        assert!(key("authorization: Token abcd1234"));
         assert!(key(&format!(
             "DEBUG=true\nPORT=8080\nSTRIPE_SECRET={}\n",
             fake("", "aB3d", 6)
@@ -4628,6 +4726,22 @@ pub(crate) mod tests {
         assert!(none(
             "Reverts e251072b5d1c0e7a8f3b9c2d4e6f8a0b1c3d5e7f, which broke the build"
         ));
+        // MD5 and SHA-256 checksums, bare or as `shasum` prints them, in either case.
+        let md5 = fake("", "d41d8cd9", 4);
+        let sha = fake("", "9f86d081", 8);
+        assert!(none(&md5));
+        assert!(none(&sha));
+        assert!(none(&sha.to_uppercase()));
+        assert!(none(&format!("{sha}  clipcraft-0.9.0.dmg")));
+        assert!(none(&format!("SHA-256: {sha}")));
+        assert!(none(&format!("MD5 (file.zip) = {md5}")));
+        assert!(none(&format!("{sha}  public-key.asc")));
+        // False positives from the header and .env rules.
+        assert!(none("Authorization: Missing credentials"));
+        assert!(none("Authorization: Invalid credentials provided"));
+        assert!(none("SECRET_NAME=my-app-secret"));
+        assert!(none("export DB_PASSWORD_FILE=secrets/db-password-v2"));
+        assert!(none("AWS_SECRET_ID=prod-db-credentials"));
         // UUIDs, numbers, words that only look like prefixes.
         assert!(none("123e4567-e89b-12d3-a456-426614174000"));
         assert!(none("12345678901234567890123456789012"));
@@ -4668,6 +4782,16 @@ pub(crate) mod tests {
         assert!(none(
             &"Notes about PRIVATE KEY handling.\nAnd about -----BEGIN markers.\n".repeat(100)
         ));
+    }
+
+    /// Hiding from screen sharing is off by default and settings files from before it load.
+    #[test]
+    fn hide_from_capture_is_off_unless_chosen() {
+        assert!(!Settings::default().hide_from_capture);
+        let old: Settings = serde_json::from_str(r#"{"max_history":300}"#).expect("loads");
+        assert!(!old.hide_from_capture);
+        let on: Settings = serde_json::from_str(r#"{"hide_from_capture":true}"#).expect("loads");
+        assert!(on.hide_from_capture);
     }
 
     #[test]

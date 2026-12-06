@@ -1247,6 +1247,7 @@ impl eframe::App for ShelfApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
+        self.apply_capture_hiding();
         // Practice mode: the real store's flags and copies, and the samples' own expiry.
         self.practice_logic();
 

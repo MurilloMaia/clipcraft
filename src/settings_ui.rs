@@ -2540,6 +2540,28 @@ impl ShelfApp {
             self.tab = crate::app::Tab::Secrets;
         }
 
+        group(ui, "Screen sharing");
+        let can_hide = platform::capture_hiding_available();
+        anchored(ui, crate::tours::SettingKey::HideFromCapture, |ui| {
+            ui.add_enabled_ui(can_hide, |ui| {
+                checkbox(
+                    ui,
+                    &mut st.hide_from_capture,
+                    "Hide ClipCraft from screen sharing and recordings",
+                    None,
+                )
+            })
+            .inner
+        });
+        note(
+            ui,
+            if can_hide {
+                "The window and the pop-up don't show in screen sharing, recordings or your own screenshots."
+            } else {
+                "Not available on Linux: X11 and Wayland let any program that shares or records the screen see every window, and a window can't opt out."
+            },
+        );
+
         group(ui, "Network");
         anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
             checkbox(

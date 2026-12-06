@@ -28,6 +28,9 @@ pub(crate) struct WindowState {
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     /// The icon blink and the sound for a saved copy (#232).
     pub(crate) feedback: crate::feedback::Reactor,
+    /// Whether the windows were last kept out of screen sharing (`Some(true)`) or shown to it
+    /// (`Some(false)`), once the system took it; None until then (#230).
+    pub(crate) capture_hidden: Option<bool>,
 }
 
 impl Default for WindowState {
@@ -41,6 +44,7 @@ impl Default for WindowState {
             applied_theme: None,
             applied_look: None,
             feedback: crate::feedback::Reactor::default(),
+            capture_hidden: None,
         }
     }
 }
@@ -102,6 +106,32 @@ impl ShelfApp {
             self.window.tray.is_some(),
             self.window.tray.is_some() && hide_dock,
         );
+    }
+
+    /// Keep the window and the pop-up out of screen sharing and recordings while the setting is
+    /// on (#230), and put them back when it goes off. Never in `--screenshot` runs: those render
+    /// offscreen and must not depend on it. When the system has no window yet, it asks again on
+    /// a later frame.
+    pub(crate) fn apply_capture_hiding(&mut self) {
+        if self.screenshot.is_some() || !platform::capture_hiding_available() {
+            return;
+        }
+        let want = self
+            .real_store()
+            .lock_or_recover()
+            .settings
+            .hide_from_capture;
+        if self.window.capture_hidden == Some(want) {
+            return;
+        }
+        // Nothing was ever changed: off needs no call.
+        if !want && self.window.capture_hidden.is_none() {
+            self.window.capture_hidden = Some(false);
+            return;
+        }
+        if platform::set_hidden_from_capture(want) {
+            self.window.capture_hidden = Some(want);
+        }
     }
 
     pub(crate) fn ensure_tray(&mut self) {
