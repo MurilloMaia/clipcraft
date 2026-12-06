@@ -2107,7 +2107,7 @@ mod tests {
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
-        ("app.rs", "use_snippets_joined", 1),
+        ("app.rs", "use_snippets_joined_with", 1),
         // Link actions (#222): opening the browser and the clipboard copy.
         ("app.rs", "use_link", 2),
         // Copy or paste a colour as HEX, RGB or HSL (#219): its clipboard write.
@@ -2511,7 +2511,9 @@ mod tests {
         // The ones "reached only through `pick`" are called from nowhere else.
         let only_pick = ["use_clip", "use_secret", "use_snippet_id", "use_snippet"];
         for (file, name, body) in &fns {
-            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()));
+            // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
+            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()))
+                || file == "ask_ui.rs" && name == "ask_finish";
             for f in only_pick {
                 if body.contains(&format!(".{f}(")) && !inside {
                     bad.push(format!("{file}: {name} calls {f} outside `pick`"));

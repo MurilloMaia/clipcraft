@@ -52,8 +52,9 @@ account and no server.
   (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux), type a few letters,
   press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
-  its own global shortcut and a description, and snippets can fill in `{date}`, `{time}` and
-  `{clipboard}`. Import and export them, or bring them over from
+  its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
+  (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
+  where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
 - **Secrets.** Save any item under a name. The value goes to the macOS Keychain, Windows
   Credential Manager or Linux Secret Service; History shows only 🔒 and the name.

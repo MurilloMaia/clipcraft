@@ -17,6 +17,7 @@
 
 mod about_ui;
 mod app;
+mod ask_ui;
 mod app_icon;
 mod app_picker;
 mod code;
@@ -44,6 +45,7 @@ mod linux_clip;
 mod marks;
 mod monitor;
 mod onboarding;
+mod placeholders;
 mod platform;
 mod popup;
 mod practice;

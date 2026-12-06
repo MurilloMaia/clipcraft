@@ -856,7 +856,12 @@ impl ShelfApp {
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
-        let keys = take_popup_keys(ctx, &search_text);
+        // The sheet that asks for a snippet's fields has the keys while it is open (#225).
+        let keys = if self.ask_open() {
+            PopupKeys::default()
+        } else {
+            take_popup_keys(ctx, &search_text)
+        };
         let PopupKeys {
             up,
             down,

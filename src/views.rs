@@ -93,6 +93,8 @@ pub(crate) struct Dialogs {
     pub(crate) reset: Option<crate::onboarding::ResetDialog>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
+    /// The sheet that asks for a snippet's `{ask:...}` fields before it is pasted (#225).
+    pub(crate) ask: Option<crate::ask_ui::AskSheet>,
 }
 
 impl ShelfApp {

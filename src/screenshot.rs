@@ -407,6 +407,8 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // A snippet's `{ask:...}` fields (#225).
+                Some("ask") => self.open_ask_demo(),
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),
                 Some("reset-everything") => {

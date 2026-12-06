@@ -604,6 +604,9 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// After pasting a snippet that has `{cursor}`, press the left arrow to put the caret back
+    /// there (#225). Added after 0.9: older settings files get true.
+    pub snippet_cursor: bool,
     /// Draw ␣ ⇥ ↵ for the spaces, tabs and line breaks at the ends of a text, in rows and in the
     /// detail panel (#232). Display only. Added after 0.9: older settings files get false.
     pub show_marks: bool,
@@ -767,6 +770,7 @@ impl Default for Settings {
             code_format_on_convert: false,
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
+            snippet_cursor: true,
             show_marks: false,
             blink_on_copy: false,
             sound_on_copy: false,
@@ -2448,21 +2452,17 @@ pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
     ]
 }
 
-/// Fill snippet placeholders: {date}, {time}, {clipboard}.
-pub fn expand_placeholders(content: &str, clipboard: Option<&str>) -> String {
-    expand_placeholders_at(content, clipboard, now_secs())
-}
-
-/// `expand_placeholders` at `now` (Unix seconds), in local time.
+/// The text of a snippet at `now` (Unix seconds), in local time, with no typed answers. Kept
+/// for the tests that pin that snippets written before #225 expand as they always did; the
+/// work is `placeholders::expand`.
+#[cfg(test)]
 fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> String {
-    let (date, time) = match local_datetime(now) {
-        Some(t) => (ymd(t.date()), hm(t)),
-        None => ("{date}".into(), "{time}".into()),
+    let env = crate::placeholders::Env {
+        clipboard,
+        now: local_datetime(now),
+        answers: &[],
     };
-    content
-        .replace("{date}", &date)
-        .replace("{time}", &time)
-        .replace("{clipboard}", clipboard.unwrap_or(""))
+    crate::placeholders::expand(content, &env).text
 }
 
 /// The local time zone: the one TZ names when it is set and valid, else the computer's own,
@@ -2519,7 +2519,7 @@ fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
 
 /// Unix seconds as a local date and time, in `local_zone`. `None` past the years jiff covers
 /// (-9999 to 9999); chrono covered more, but no saved time is anywhere near.
-fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
+pub(crate) fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
     // Cast as chrono's callers did, so a (corrupt) value above i64::MAX means the same.
     let t = jiff::Timestamp::from_second(secs as i64).ok()?;
     Some(local_zone().to_datetime(t))
@@ -2527,12 +2527,12 @@ fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
 
 /// "2026-11-24", as chrono's `%Y-%m-%d` wrote it (written by hand: jiff's `strftime` reports
 /// errors by panicking in `to_string`).
-fn ymd(d: jiff::civil::Date) -> String {
+pub(crate) fn ymd(d: jiff::civil::Date) -> String {
     format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
 }
 
 /// "20:37", as chrono's `%H:%M` wrote it.
-fn hm(t: jiff::civil::DateTime) -> String {
+pub(crate) fn hm(t: jiff::civil::DateTime) -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
@@ -2584,11 +2584,38 @@ pub fn shown_day(secs: u64) -> String {
         .unwrap_or_default()
 }
 
-fn day_month_year(t: jiff::civil::Date) -> String {
+pub(crate) fn day_month_year(t: jiff::civil::Date) -> String {
     // (Looked up from the list, so the source check can't see it: the date test checks all
     // twelve "month|…" entries.)
     let in_context = crate::i18n::tc;
     let month = in_context("month", MONTHS[t.month() as usize - 1]);
+    day_month_year_with(t, month)
+}
+
+/// "24 November 2026" / "24 de novembro de 2026": the month in full, for `{date:long}` (#225).
+pub(crate) fn day_month_year_long(t: jiff::civil::Date) -> String {
+    let in_context = crate::i18n::tc;
+    let month = in_context("month long", LONG_MONTHS[t.month() as usize - 1]);
+    day_month_year_with(t, month)
+}
+
+/// Full month names, looked up as "month long|November" for the current language.
+pub(crate) const LONG_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+fn day_month_year_with(t: jiff::civil::Date, month: &str) -> String {
     let mut out = String::new();
     let mut rest = crate::i18n::tc("date", "{} {} {}");
     for part in [t.day().to_string(), month.to_string(), t.year().to_string()] {

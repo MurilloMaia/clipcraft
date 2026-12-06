@@ -2354,6 +2354,9 @@ impl ShelfApp {
                                 ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
                                 ("{time}", t("The time when the snippet is pasted, like 14:05")),
                                 ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
+                                ("{date:long}", t("The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.")),
+                                ("{ask:Name}", t("Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.")),
+                                ("{cursor}", t("After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.")),
                             ] {
                                 if w::chip(ui, ph, false).on_hover_text(tip).clicked() {
                                     let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
@@ -2361,8 +2364,14 @@ impl ShelfApp {
                                     let end = insert_placeholder(&mut content, at, ph);
                                     self.edit_snippet(sn.id, |x| x.content = content.clone());
                                     self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
-                                    let c = egui::text::CCursor::new(end);
-                                    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(c)));
+                                    // `{ask:Name}`: "Name" is selected, ready to be typed over.
+                                    let range = if ph.starts_with("{ask:") {
+                                        let (from, to) = (end - (ph.chars().count() - "{ask:".chars().count()), end - 1);
+                                        egui::text::CCursorRange::two(egui::text::CCursor::new(from), egui::text::CCursor::new(to))
+                                    } else {
+                                        egui::text::CCursorRange::one(egui::text::CCursor::new(end))
+                                    };
+                                    state.cursor.set_char_range(Some(range));
                                     state.store(ui.ctx(), edit_id);
                                     ui.ctx().memory_mut(|m| m.request_focus(edit_id));
                                 }

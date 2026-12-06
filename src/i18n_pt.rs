@@ -3287,4 +3287,41 @@ pub const PT: &[(&str, &str)] = &[
         "Off by default: a single word like “tan” is mostly just a word.",
         "Desligado por padrão: uma palavra solta como “tan” quase sempre é só uma palavra.",
     ),
+    // #225: more snippet placeholders
+    (
+        "The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.",
+        "A data por extenso, como 25 de novembro de 2026. Também {date:short} e {date:iso}. Mova-a com um deslocamento: {date+7d} é daqui a uma semana, {time+2h} é daqui a duas horas.",
+    ),
+    (
+        "Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.",
+        "Pede um valor antes de colar. Troque Name pelo rótulo que quiser; um rótulo usado duas vezes é perguntado uma vez só.",
+    ),
+    (
+        "After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.",
+        "Depois de colar, o cursor volta para este ponto. Precisa da permissão para colar por você; alguns apps ignoram.",
+    ),
+    (
+        "Move the cursor to {cursor} after pasting a snippet",
+        "Levar o cursor até {cursor} depois de colar um snippet",
+    ),
+    (
+        "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
+        "Depois de colar, o ClipCraft aperta a seta para a esquerda para levar o cursor até o {cursor} do snippet. Precisa da mesma permissão de colar por você, e alguns apps ignoram. Desligado: o cursor fica no fim.",
+    ),
+    ("Fill in before pasting", "Preencha antes de colar"),
+    ("Fill in before copying", "Preencha antes de copiar"),
+    ("Client", "Cliente"),
+    ("Project", "Projeto"),
+    ("month long|January", "janeiro"),
+    ("month long|February", "fevereiro"),
+    ("month long|March", "março"),
+    ("month long|April", "abril"),
+    ("month long|May", "maio"),
+    ("month long|June", "junho"),
+    ("month long|July", "julho"),
+    ("month long|August", "agosto"),
+    ("month long|September", "setembro"),
+    ("month long|October", "outubro"),
+    ("month long|November", "novembro"),
+    ("month long|December", "dezembro"),
 ];
