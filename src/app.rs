@@ -91,6 +91,18 @@ pub enum How {
     Paste,
 }
 
+/// What can be done with an item that is one web address (#222). None of them is the default
+/// action: Enter and a double-click still copy or paste the address as it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LinkAction {
+    /// Open it in the browser: the one action that reaches the network, only on this request.
+    Open,
+    /// Copy it without its tracking parameters.
+    CopyClean,
+    /// Copy it as a Markdown link, `[host](address)`.
+    CopyMarkdown,
+}
+
 /// What Enter (and the main button) is called (#27): "Paste" when pasting is automatic,
 /// "Copy" when it isn't. The app never says "Use".
 pub fn enter_label(auto_paste: bool) -> &'static str {
@@ -951,6 +963,68 @@ impl ShelfApp {
         }
     }
 
+    /// The link actions on a History item (#222). Nothing for an item that is not a link, is
+    /// hidden, or has a user name or password in its address. Never in practice mode, which
+    /// opens nothing and copies nothing. From the pop-up it steps aside afterwards, as a pick does.
+    pub(crate) fn use_link(&mut self, ctx: &egui::Context, id: u64, act: LinkAction) {
+        if self.practising() {
+            self.toasts.info(
+                ctx,
+                crate::i18n::t("Practice: nothing was opened or copied"),
+            );
+            return;
+        }
+        let (text, hide) = {
+            let s = self.store.lock_or_recover();
+            let Some(c) = s.clips.iter().find(|c| c.id == id) else {
+                return;
+            };
+            let Some(t) = c.text() else {
+                return;
+            };
+            if !crate::link::offers_actions(t, c.sensitive.is_some()) {
+                return;
+            }
+            (t.trim().to_string(), s.settings.hide_after_use)
+        };
+        let t = crate::i18n::t;
+        match act {
+            LinkAction::Open => {
+                if !platform::open_link(&text) {
+                    self.toasts.error(ctx, t("Couldn't open the link"), None);
+                    return;
+                }
+            }
+            LinkAction::CopyClean | LinkAction::CopyMarkdown => {
+                let (copy, said) = if act == LinkAction::CopyClean {
+                    let clean = crate::link::clean(&text);
+                    let said = if clean == text {
+                        t("Nothing to remove: copied as it is")
+                    } else {
+                        t("Copied without tracking")
+                    };
+                    (clean, said)
+                } else {
+                    let md = crate::link::markdown(&text).unwrap_or_else(|| text.clone());
+                    (md, t("Copied as a Markdown link"))
+                };
+                if !self.set_clipboard_text(&copy, false) {
+                    self.toasts.clipboard_error(ctx);
+                    return;
+                }
+                self.toasts.success(ctx, said);
+            }
+        }
+        // Out of the way, as after a pick: the pop-up always, the window when it hides on use
+        // (opening the link brings the browser forward by itself).
+        if self.popup.open.is_some() {
+            self.hide_window(ctx);
+            self.restore_full_layout(ctx);
+        } else if hide && act != LinkAction::Open && self.screenshot.is_none() {
+            self.hide_window(ctx);
+        }
+    }
+
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
@@ -1507,6 +1581,56 @@ pub(crate) mod tests {
         let app = test_app(&ctx);
         assert!(app.screenshot.is_some(), "test_app is a --screenshot app");
         assert!(!app.shot.watchdog_armed);
+    }
+
+    /// #222: Copy without tracking and Copy as Markdown link put the cleaned text on the
+    /// clipboard; a hidden item, a non-link and an address with a password get nothing.
+    #[test]
+    fn link_actions_copy_clean_text_and_skip_what_is_not_a_plain_link() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hide_after_use = false;
+        let add = |app: &mut ShelfApp, t: &str| {
+            let mut s = app.store.lock_or_recover();
+            s.add_text(t.to_string());
+            s.clips[0].id
+        };
+        let link = add(
+            &mut app,
+            "https://example.com/a?utm_source=x&id=7&fbclid=y#top",
+        );
+        app.use_link(&ctx, link, LinkAction::CopyClean);
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some("https://example.com/a?id=7#top")
+        );
+        app.use_link(&ctx, link, LinkAction::CopyMarkdown);
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some("[example.com](https://example.com/a?utm_source=x&id=7&fbclid=y#top)")
+        );
+        // Not a link, a link with a password, and a hidden item: nothing is copied.
+        app.clipboard.last_text = None;
+        let words = add(&mut app, "see https://example.com/?utm_source=x");
+        let secret = add(&mut app, "https://me:hunter2@example.com/?utm_source=x");
+        let hidden = add(&mut app, "https://example.org/?utm_source=x");
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter_mut()
+            .find(|c| c.id == hidden)
+            .unwrap()
+            .sensitive = Some(store::Sensitive::Manual);
+        for id in [words, secret, hidden] {
+            for act in [
+                LinkAction::CopyClean,
+                LinkAction::CopyMarkdown,
+                LinkAction::Open,
+            ] {
+                app.use_link(&ctx, id, act);
+            }
+        }
+        assert_eq!(app.clipboard.last_text, None);
     }
 
     /// #128: a failed save is said once, in an error toast with the system's words, and again

@@ -22,6 +22,7 @@ mod app_picker;
 mod code;
 mod db;
 mod detail;
+mod feedback;
 mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
@@ -36,8 +37,10 @@ mod icon_render;
 mod icons;
 mod importer;
 mod keys;
+mod link;
 #[cfg(target_os = "linux")]
 mod linux_clip;
+mod marks;
 mod monitor;
 mod onboarding;
 mod platform;

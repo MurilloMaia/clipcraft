@@ -400,6 +400,55 @@ pub const PT: &[(&str, &str)] = &[
         "Show copied text in a monospace font in previews",
         "Mostrar o texto copiado em fonte monoespaçada nas prévias",
     ),
+    // Links (#222)
+    ("Open in browser", "Abrir no navegador"),
+    ("Copy without tracking", "Copiar sem rastreamento"),
+    ("Copy as Markdown link", "Copiar como link Markdown"),
+    (
+        "Open this link in your browser",
+        "Abre este link no seu navegador",
+    ),
+    (
+        "Copy the link without utm_ and click-id parameters",
+        "Copia o link sem os parâmetros utm_ e de identificação de clique",
+    ),
+    ("Open link in browser", "Abrir o link no navegador"),
+    (
+        "Copy link without tracking",
+        "Copiar o link sem rastreamento",
+    ),
+    ("Copy link as Markdown", "Copiar o link como Markdown"),
+    (
+        "Practice: nothing was opened or copied",
+        "Prática: nada foi aberto nem copiado",
+    ),
+    ("Couldn't open the link", "Não foi possível abrir o link"),
+    (
+        "Nothing to remove: copied as it is",
+        "Nada a remover: copiado como está",
+    ),
+    ("Copied without tracking", "Copiado sem rastreamento"),
+    ("Copied as a Markdown link", "Copiado como link Markdown"),
+    // Marks for the blanks at the ends of a text, and the sign of a copy (#232)
+    (
+        "Show spaces and line breaks at the ends",
+        "Mostrar espaços e quebras de linha nas pontas",
+    ),
+    ("Ends with", "Termina com"),
+    ("A line break", "Uma quebra de linha"),
+    ("When a copy is saved", "Quando uma cópia é salva"),
+    (
+        "Blink the icon when a copy is saved",
+        "Piscar o ícone quando uma cópia é salva",
+    ),
+    (
+        "Play a sound when a copy is saved",
+        "Tocar um som quando uma cópia é salva",
+    ),
+    (
+        "Both are off by default. A copy that is left out (an excluded app, a pattern, saving paused) dims the icon instead and plays no sound. Nothing appears on screen. With Reduce motion the blink is one short, steady change.",
+        "Os dois vêm desligados. Uma cópia que fica de fora (um app ignorado, um padrão, o salvamento pausado) escurece o ícone em vez disso e não toca som. Nada aparece na tela. Com Reduzir movimento, o piscar vira uma única mudança breve e estável.",
+    ),
     (
         "Reduce motion (no moving background, pulses or slides)",
         "Reduzir movimento (sem fundo animado, pulsos ou deslizes)",

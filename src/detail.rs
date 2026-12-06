@@ -515,6 +515,60 @@ pub fn text_tile(c: &Clip) -> Tile<'static> {
 
 // ------------------------------------------------------------------ History's detail panel
 
+/// What a text item's content box shows (so the drawing helper takes one thing, not seven).
+struct TextShown<'a> {
+    text: &'a str,
+    masked: bool,
+    revealed: bool,
+    mono: bool,
+    /// Draw ␣ ⇥ ↵ for the blanks at the ends (Settings → Appearance).
+    marks: bool,
+}
+
+/// The three actions of a link (#222), in one wrapping row under the action row: Open in
+/// browser (⌘L), Copy without tracking (⇧⌘L), Copy as Markdown link (⇧⌘M). Nothing here is
+/// the default action, and nothing is fetched to draw them.
+fn link_actions(ui: &mut Ui) -> Option<crate::app::LinkAction> {
+    use crate::app::LinkAction;
+    let mut act = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        if widgets::button_icon(ui, Kind::Secondary, Some(Icon::External), "Open in browser")
+            .hint("⌘", "L")
+            .on_hover_text(crate::i18n::t("Open this link in your browser"))
+            .clicked()
+        {
+            act = Some(LinkAction::Open);
+        }
+        if widgets::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(Icon::Copy),
+            "Copy without tracking",
+        )
+        .hint("⇧⌘", "L")
+        .on_hover_text(crate::i18n::t(
+            "Copy the link without utm_ and click-id parameters",
+        ))
+        .clicked()
+        {
+            act = Some(LinkAction::CopyClean);
+        }
+        if widgets::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(Icon::Link),
+            "Copy as Markdown link",
+        )
+        .hint("⇧⌘", "M")
+        .clicked()
+        {
+            act = Some(LinkAction::CopyMarkdown);
+        }
+    });
+    act
+}
+
 impl ShelfApp {
     /// The detail panel of a History item: header, countdown (temporary items), the action row,
     /// the language row (code), the content, Keep / Save to Secrets (temporary items) and the
@@ -591,6 +645,15 @@ impl ShelfApp {
             return;
         }
 
+        // A link: three actions of its own, none of them the default (#222). Not for hidden
+        // items, nor for an address with a user name or password in it.
+        let is_link = c
+            .text()
+            .is_some_and(|t| crate::link::offers_actions(t, c.sensitive.is_some()));
+        if is_link && let Some(act) = link_actions(ui) {
+            self.use_link(ctx, c.id, act);
+        }
+
         // Code: its language and Format, only for an item already shown as code.
         if let (Some(lang), None) = (c.lang, c.sensitive) {
             // Format sits at the right end of the row, or on the next line when the narrow panel
@@ -659,15 +722,39 @@ impl ShelfApp {
         }
 
         // The content; it scrolls, and leaves room for the details.
+        let line_break_badge = st.show_marks
+            && !masked
+            && c.sensitive.is_none()
+            && c.text().is_some_and(crate::marks::ends_with_line_break);
         let detail_rows = 3
             + usize::from(!masked)
             + usize::from(c.source.is_some())
+            + usize::from(line_break_badge)
             + 2 * usize::from(c.is_image());
-        let reserve = detail_rows as f32 * (Step::Body.line_height() + 12.0) + 48.0;
+        let reserve = detail_rows as f32 * (Step::Body.line_height() + 12.0)
+            + 48.0
+            + if is_link {
+                2.0 * (tok::CONTROL_H + GAP)
+            } else {
+                0.0
+            };
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
             ClipData::Text(text) => {
-                self.text_content(ui, ctx, c, text, masked, revealed, st.mono_previews, max_h);
+                let marks = st.show_marks && c.sensitive.is_none();
+                self.text_content(
+                    ui,
+                    ctx,
+                    c,
+                    TextShown {
+                        text,
+                        masked,
+                        revealed,
+                        mono: st.mono_previews,
+                        marks,
+                    },
+                    max_h,
+                );
             }
             ClipData::Image { .. } => {
                 if let Some(tex) = &texture {
@@ -731,6 +818,11 @@ impl ShelfApp {
                     }
                 });
             }
+            if line_break_badge {
+                meta_row(ui, t("Ends with"), |ui| {
+                    widgets::badge(ui, t("A line break"), BadgeKind::Neutral)
+                });
+            }
             meta_text(ui, t("Copied"), &store::shown_date(c.created));
             let last = if c.last_used == 0 {
                 t("never").to_string()
@@ -769,21 +861,21 @@ impl ShelfApp {
 
     /// A text item's content box: coloured code, a colour's swatch, hidden text with Show / Hide
     /// (masked again after 10 s), or the text.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "a drawing helper: each part comes from a different place in the caller"
-    )]
     fn text_content(
         &mut self,
         ui: &mut Ui,
         ctx: &egui::Context,
         c: &Clip,
-        text: &str,
-        masked: bool,
-        revealed: bool,
-        mono: bool,
+        shown: TextShown<'_>,
         max_h: f32,
     ) {
+        let TextShown {
+            text,
+            masked,
+            revealed,
+            mono,
+            marks,
+        } = shown;
         let t = crate::i18n::t;
         let pal = th::pal(ctx);
         let body = th::font_at(ctx, Step::Body, Weight::Regular);
@@ -869,15 +961,50 @@ impl ShelfApp {
                 .max_height(max_h)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    // The marks for the spaces, tabs and line breaks at the ends (#232): the text
+                    // between them is laid out as always. The marks are not text, so a text
+                    // that has them can't be selected (a copy would carry them along).
+                    let ends = crate::marks::split(text);
+                    let marked = marks && ends.any() && color_code(text).is_none();
                     if let Some(lang) = c.lang {
-                        let job = crate::code::highlight(
-                            text,
+                        let body = if marked { ends.body } else { text };
+                        let mut job = crate::code::highlight(
+                            body,
                             lang,
                             &pal,
                             Step::Mono.size(),
                             ui.available_width(),
                         );
-                        ui.add(egui::Label::new(job).wrap().selectable(true));
+                        if marked {
+                            job = crate::marks::wrap_job(
+                                job,
+                                &crate::marks::glyphs(ends.lead, true),
+                                &crate::marks::glyphs(ends.trail, true),
+                                &code_font,
+                                pal.text_tertiary,
+                            );
+                        }
+                        ui.add(egui::Label::new(job).wrap().selectable(!marked));
+                    } else if marked && color_code(text).is_none() {
+                        let font = if mono {
+                            code_font.clone()
+                        } else {
+                            body.clone()
+                        };
+                        let mut job = egui::text::LayoutJob::simple(
+                            ends.body.to_string(),
+                            font.clone(),
+                            pal.text_primary,
+                            ui.available_width(),
+                        );
+                        job = crate::marks::wrap_job(
+                            job,
+                            &crate::marks::glyphs(ends.lead, true),
+                            &crate::marks::glyphs(ends.trail, true),
+                            &font,
+                            pal.text_tertiary,
+                        );
+                        ui.add(egui::Label::new(job).wrap().selectable(false));
                     } else if let Some(col) = color_code(text) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 12.0;

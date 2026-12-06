@@ -87,6 +87,25 @@ pub fn open_url(url: &str) -> bool {
     if !is_web_link(url) {
         return false;
     }
+    launch(url)
+}
+
+/// A link someone copied, http or https, as one address: no spaces or control characters, and no
+/// user name or password in front of the host.
+fn is_copied_web_link(url: &str) -> bool {
+    url == url.trim() && crate::link::parse(url).is_some()
+}
+
+/// Open a link the person copied, in the default browser (#222): http or https only, and only on
+/// an explicit action (a key or a button, never Enter). It is a separate path from `open_url`,
+/// which stays limited to the project's own release pages. Returns false when it was refused
+/// or couldn't be opened.
+pub fn open_link(url: &str) -> bool {
+    is_copied_web_link(url) && launch(url)
+}
+
+/// Hand an address to the system's browser.
+fn launch(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     return mac_open_url(url);
     // Not `cmd /C start`, which would read the & in a link as a second command.
@@ -100,6 +119,64 @@ pub fn open_url(url: &str) -> bool {
         .arg(url)
         .spawn()
         .is_ok();
+}
+
+/// Run a program with no window and no output, and wait for it on its own thread so it never
+/// lingers as a zombie. False when it couldn't be started.
+#[cfg_attr(
+    target_os = "windows",
+    allow(dead_code, reason = "Windows has its own call, no program is run")
+)]
+fn run_quietly(program: &str, args: &[&str]) -> bool {
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    true
+}
+
+/// A short, soft sound for a saved copy (#232, off unless asked for): the system's own "Pop" on
+/// a Mac, the standard beep on Windows, the desktop's "message" sound on Linux when a sound
+/// player is installed. Best effort: with no sound or no player, nothing happens.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "a Win32 call (FFI)")
+)]
+pub fn play_copy_sound() {
+    #[cfg(target_os = "macos")]
+    {
+        run_quietly(
+            "/usr/bin/afplay",
+            &["-v", "0.4", "/System/Library/Sounds/Pop.aiff"],
+        );
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+        // SAFETY: MessageBeep takes a sound id and no pointers.
+        unsafe {
+            MessageBeep(MB_OK);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        if !run_quietly("canberra-gtk-play", &["-i", "message", "-V", "-6"]) {
+            run_quietly(
+                "paplay",
+                &["/usr/share/sounds/freedesktop/stereo/message.oga"],
+            );
+        }
+    }
 }
 
 /// Step the window aside. With a tray icon it goes fully into the tray

@@ -2108,6 +2108,8 @@ mod tests {
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined", 1),
+        // Link actions (#222): opening the browser and the clipboard copy.
+        ("app.rs", "use_link", 2),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.
@@ -2164,9 +2166,9 @@ mod tests {
         ),
         (
             "platform.rs",
-            "open_url",
+            "launch",
             1,
-            "the browser call itself; every caller is scanned",
+            "the browser call itself, behind open_url and open_link; every caller is scanned",
         ),
         (
             "platform.rs",
@@ -2359,6 +2361,7 @@ mod tests {
         "fs::remove_file(",
         "fs::remove_dir",
         "open_url(",
+        "open_link(",
         "OpenUrl",
         "keyring::",
         ".set_password(",
