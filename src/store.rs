@@ -502,6 +502,52 @@ pub struct LastCopy {
     pub at: u64,
 }
 
+/// What an import may still add to the history (see [`Store::import_room`]).
+pub struct ImportRoom {
+    seen: std::collections::HashSet<u64>,
+    room: usize,
+    /// The highest place a pin has now: imported pins that come with a place go after it.
+    pin_base: u32,
+}
+
+/// A text to bring into the history (see [`Store::import_text`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImportText {
+    pub text: String,
+    /// When it was copied (Unix seconds); None: now, in the order of the file.
+    pub copied: Option<u64>,
+    pub first_copied: Option<u64>,
+    pub copies: u32,
+    pub pinned: bool,
+    /// A pinned item's title.
+    pub title: Option<String>,
+    /// A pinned item's place among the pins in the file (1 is the first; 0: none).
+    pub pin_order: u32,
+}
+
+/// What an import does with one text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportVerdict {
+    /// Added; `hidden`: it looks like a password or key, so it is kept temporary and hidden.
+    Add { hidden: bool },
+    /// The same text is already in the history (or came twice in the file).
+    Already,
+    /// Looks like a password or key, and Settings says never to keep those.
+    LooksSecret,
+    /// "Don't save text like this" matches it.
+    Ignored,
+    /// It is the value of a saved secret.
+    SavedSecret,
+    /// The history is full (nothing is removed to make room).
+    Full,
+    /// Saving text is off in Settings.
+    SavingOff,
+    /// Blank.
+    Empty,
+    /// Older than "Keep for N days": it would be removed again at once.
+    TooOld,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -627,12 +673,21 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
+    /// settings files get none.
+    pub last_transform: Option<crate::transform::Transform>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
     /// Draw ␣ ⇥ ↵ for the spaces, tabs and line breaks at the ends of a text, in rows and in the
     /// detail panel (#232). Display only. Added after 0.9: older settings files get false.
     pub show_marks: bool,
+    /// Where "Back up now" saves (#217): empty means the `backups` folder in the data folder.
+    /// Added after 0.9: older settings files get empty. Not carried over by a restore.
+    pub backup_folder: String,
+    /// When the last backup was made (`now_secs`; 0: never). Added after 0.9. Not carried over
+    /// by a restore.
+    pub last_backup: u64,
     /// Blink the menu-bar or tray icon when a copy is saved (#232); a skipped copy dims it.
     pub blink_on_copy: bool,
     /// Play a short sound when a copy is saved (#232).
@@ -794,7 +849,10 @@ impl Default for Settings {
             code_format_on_convert: false,
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
+            last_transform: None,
             show_marks: false,
+            backup_folder: String::new(),
+            last_backup: 0,
             blink_on_copy: false,
             sound_on_copy: false,
             color_bare_hex: false,
@@ -2112,6 +2170,121 @@ impl Store {
         true
     }
 
+    /// How much of the history an import may use: the places left under "Keep up to N items"
+    /// (pinned items don't count), and the items it has already brought in or seen. Made by
+    /// [`Self::import_room`], handed to every [`Self::import_text`] of one import.
+    pub fn import_room(&self) -> ImportRoom {
+        let unpinned = self.clips.iter().filter(|c| !c.pinned).count();
+        ImportRoom {
+            seen: self.clips.iter().map(|c| c.hash).collect(),
+            room: self.settings.max_history.max(1).saturating_sub(unpinned),
+            pin_base: self.clips.iter().map(|c| c.pin_order).max().unwrap_or(0),
+        }
+    }
+
+    /// Give every pin the place it is shown in (what a drag does), without changing what is
+    /// shown. An import whose pins come with places calls it first, so they go after the pins
+    /// you have instead of in among them.
+    pub fn place_pins(&mut self) {
+        let order = self.pin_ids();
+        for (i, id) in order.into_iter().enumerate() {
+            if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
+                c.pin_order = i as u32 + 1;
+            }
+        }
+        self.touch();
+    }
+
+    /// One text from another app or a backup (#217), through the rules copied text goes through:
+    /// "Don't save text like this", a saved secret's value, text that looks like a password or
+    /// key (kept temporary and hidden, or left out, as Settings says), and "Copying the same
+    /// thing". An item already in the history is never added a second time or moved (so reading
+    /// the same file twice adds nothing), and nothing is ever dropped to make room: when the
+    /// history is full the item is left out (`Full`). `add` false only judges (the preview).
+    pub fn import_text(
+        &mut self,
+        item: &ImportText,
+        room: &mut ImportRoom,
+        add: bool,
+    ) -> ImportVerdict {
+        let text = item.text.as_str();
+        if text.trim().is_empty() {
+            return ImportVerdict::Empty;
+        }
+        if !self.settings.save_text {
+            return ImportVerdict::SavingOff;
+        }
+        if self.ignored_by_pattern(text) {
+            return ImportVerdict::Ignored;
+        }
+        // Not saved as plain text: it would show a secret's value in the history.
+        if self.find_secret(text).is_some() {
+            return ImportVerdict::SavedSecret;
+        }
+        let sensitive = if self.settings.detect_sensitive {
+            detect_sensitive(text)
+        } else {
+            None
+        };
+        if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
+            return ImportVerdict::LooksSecret;
+        }
+        let hash = hash_text(text);
+        if room.seen.contains(&hash) {
+            return ImportVerdict::Already;
+        }
+        let pinned = item.pinned && sensitive.is_none();
+        let days = self.settings.max_age_days as u64;
+        let when = item.copied.unwrap_or_else(now_secs);
+        if !pinned && days > 0 && now_secs().saturating_sub(when) > days * 86_400 {
+            return ImportVerdict::TooOld;
+        }
+        if !pinned && room.room == 0 {
+            return ImportVerdict::Full;
+        }
+        room.seen.insert(hash);
+        if !pinned {
+            room.room -= 1;
+        }
+        let hidden = sensitive.is_some();
+        if add {
+            let now = now_secs();
+            let created = item.copied.unwrap_or(now).min(now);
+            // `add_text_marked` applies the temporary rules. Its trim is switched off: the room
+            // was checked above, and a pin (added unpinned, pinned just below) would otherwise
+            // push an older item out.
+            let limit = std::mem::replace(&mut self.settings.max_history, usize::MAX);
+            let added = self.add_text_marked(item.text.clone(), false);
+            self.settings.max_history = limit;
+            if added && !self.clips.is_empty() {
+                let mut c = self.clips.remove(0);
+                c.created = created;
+                c.first_copied = item.first_copied.unwrap_or(created).min(created);
+                c.copies = item.copies.max(1);
+                c.source = None;
+                if pinned {
+                    c.set_pinned(true);
+                    if item.pin_order > 0 {
+                        c.pin_order = room.pin_base.saturating_add(item.pin_order.min(1_000_000));
+                    }
+                    c.name = item
+                        .title
+                        .as_deref()
+                        .map(|t| t.trim().chars().take(200).collect::<String>())
+                        .filter(|t| !t.is_empty());
+                }
+                let at = self
+                    .clips
+                    .iter()
+                    .position(|x| x.created < created)
+                    .unwrap_or(self.clips.len());
+                self.clips.insert(at, c);
+                self.touch();
+            }
+        }
+        ImportVerdict::Add { hidden }
+    }
+
     pub fn add_image(&mut self, width: usize, height: usize, rgba: Vec<u8>, hash: u64) -> bool {
         if !self.settings.save_images {
             return false;
@@ -2639,6 +2812,47 @@ pub fn local_time(secs: u64) -> String {
         .unwrap_or_default()
 }
 
+/// The reverse of [`local_time`], for dates in files that come from outside (#217): local
+/// "2026-11-24 20:37" (seconds and a `T` are allowed), or a full RFC 3339 time with its zone.
+/// None when it isn't a date, or is before 1970.
+pub fn parse_local_time(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.len() > 64 {
+        return None;
+    }
+    let secs = if let Ok(ts) = text.parse::<jiff::Timestamp>() {
+        ts.as_second()
+    } else {
+        let normal = text.replacen('T', " ", 1);
+        let (date, time) = normal.split_once(' ')?;
+        let mut d = date.split('-');
+        let (y, m, day) = (d.next()?, d.next()?, d.next()?);
+        if d.next().is_some() {
+            return None;
+        }
+        let mut t = time.split(':');
+        let (h, mi) = (t.next()?, t.next()?);
+        let sec = t.next().unwrap_or("0");
+        let sec = sec.split('.').next().unwrap_or("0");
+        let civil = jiff::civil::DateTime::new(
+            y.parse().ok()?,
+            m.parse().ok()?,
+            day.parse().ok()?,
+            h.parse().ok()?,
+            mi.parse().ok()?,
+            sec.parse().ok()?,
+            0,
+        )
+        .ok()?;
+        local_zone()
+            .to_ambiguous_timestamp(civil)
+            .compatible()
+            .ok()?
+            .as_second()
+    };
+    u64::try_from(secs).ok()
+}
+
 /// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
 /// then "24 Nov 2026" / "24 de nov. de 2026".
 pub fn shown_date(secs: u64) -> String {
@@ -3112,6 +3326,39 @@ pub(crate) mod tests {
             "•••••••• (14 caracteres)"
         );
         assert_eq!(mask("x", Sensitive::Manual), "•••••••• (1 caractere)");
+        set_language(Language::English);
+    }
+
+    /// #235: the new languages write the same date in their own order and month names, and
+    /// every month has one.
+    #[test]
+    fn dates_in_spanish_german_and_french() {
+        use crate::i18n::{Language, set_language};
+        let at = |d: &str| jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", d).unwrap();
+        let now = at("2026-11-25 09:15");
+        for (lang, today, day, sep) in [
+            (Language::Spanish, "Hoy 20:37", "22 nov 2026", "4 sep 2025"),
+            (
+                Language::German,
+                "Heute 20:37",
+                "22. Nov. 2026",
+                "4. Sept. 2025",
+            ),
+            (
+                Language::French,
+                "Aujourd’hui 20:37",
+                "22 nov. 2026",
+                "4 sept. 2025",
+            ),
+        ] {
+            set_language(lang);
+            assert_eq!(shown_date_at(at("2026-11-25 20:37"), now), today);
+            assert_eq!(shown_date_at(at("2026-11-22 08:00"), now), day);
+            assert_eq!(shown_date_at(at("2025-09-04 10:00"), now), sep);
+            for m in MONTHS {
+                assert_ne!(crate::i18n::tc("month", m), m, "{lang:?} {m}");
+            }
+        }
         set_language(Language::English);
     }
 

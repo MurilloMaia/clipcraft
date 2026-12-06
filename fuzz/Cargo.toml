@@ -56,6 +56,8 @@ plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# The translation files in locales/ (#235): read when the program is built and compiled in.
+rust-i18n = "4.2.4"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -134,6 +136,13 @@ bench = false
 [[bin]]
 name = "color"
 path = "fuzz_targets/color.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_sources"
+path = "fuzz_targets/import_sources.rs"
 test = false
 doc = false
 bench = false

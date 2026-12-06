@@ -93,6 +93,10 @@ pub(crate) struct Dialogs {
     pub(crate) reset: Option<crate::onboarding::ResetDialog>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
+    /// "Restore from a backup" or "Import from …", showing what it will do (#217).
+    pub(crate) data: Option<crate::data_ui::DataDialog>,
+    /// The "Paste as" chooser (#224) is open for these items.
+    pub(crate) transform: Option<crate::transform_ui::Target>,
 }
 
 impl ShelfApp {
@@ -1450,7 +1454,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         crate::theme::apply_style(&ctx);
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             set_language(lang);
             let mut got = (0.0, 0.0);
             let mut out = ctx.run_ui(Default::default(), |ui| {

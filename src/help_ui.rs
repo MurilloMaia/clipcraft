@@ -870,14 +870,14 @@ mod tests {
         );
         let am = egui::Modifiers::ALT | egui::Modifiers::COMMAND;
         let mut seen = vec![app.settings.section];
-        for _ in 0..11 {
+        for _ in 0..12 {
             frame(&ctx, &mut app, SIZE, vec![key(egui::Key::ArrowDown, am)]);
             seen.push(app.settings.section);
         }
         assert_eq!(seen[1], Section::About, "Help is just before About");
-        assert_eq!(seen[11], Section::Help, "round in 11");
+        assert_eq!(seen[12], Section::Help, "round in 12");
         let distinct: std::collections::HashSet<_> = seen.iter().collect();
-        assert_eq!(distinct.len(), 11);
+        assert_eq!(distinct.len(), 12);
         if cfg!(target_os = "macos") {
             app.tab = Tab::History;
             frame(

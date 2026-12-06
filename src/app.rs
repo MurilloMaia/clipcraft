@@ -339,8 +339,10 @@ impl ShelfApp {
         app.start_offers();
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
-        if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
-            crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        if let Some(lang) = crate::hooks::var("CLIPCRAFT_LANG")
+            .and_then(|code| crate::i18n::Language::from_code(&code))
+        {
+            crate::i18n::set_language(lang);
         }
         if (screenshot.is_none() && store.lock_or_recover().first_run)
             || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
@@ -1145,6 +1147,18 @@ impl ShelfApp {
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
     /// marked as seen, so it is never saved as a History item, as for one snippet.
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
+        self.use_snippets_joined_as(ctx, ids, how, None);
+    }
+
+    /// `use_snippets_joined`, with the joined text changed by a "Paste as" transform (#224).
+    /// The snippets stay as they are; the placeholders are filled first.
+    pub(crate) fn use_snippets_joined_as(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<crate::transform::Transform>,
+    ) {
         if self.practising() {
             if let Some(first) = ids.first() {
                 self.practice_pick(ctx, Pick::Snippet(*first), how);
@@ -1190,7 +1204,13 @@ impl ShelfApp {
             );
             return;
         }
-        let text = crate::selection::join(&parts, sep);
+        let mut text = crate::selection::join(&parts, sep);
+        if let Some(t) = transform {
+            text = t.apply(&text);
+            let mut s = self.store.lock_or_recover();
+            s.settings.last_transform = Some(t);
+            s.touch();
+        }
         if self.set_clipboard_text(&text, false) {
             self.after_use(ctx, paste);
             if skipped > 0 {
@@ -1493,6 +1513,7 @@ impl eframe::App for ShelfApp {
         self.tours.held = held;
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
+        self.transform_keys(&ctx);
         self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
@@ -1502,6 +1523,7 @@ impl eframe::App for ShelfApp {
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
+            self.transform_chooser(&ctx);
             self.tour_overlay(&ctx);
             return;
         }
@@ -1537,9 +1559,11 @@ impl eframe::App for ShelfApp {
         self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
         self.edit_text_dialog(&ctx);
+        self.transform_chooser(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
+        self.data_dialog(&ctx);
         self.close_hint_ui(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
@@ -1654,8 +1678,10 @@ impl ShelfApp {
             || self.settings.app_picker.is_some()
             || self.dialogs.welcome.is_some()
             || self.dialogs.reset.is_some()
+            || self.dialogs.data.is_some()
             || self.dialogs.close_hint
             || self.history.edit.is_some()
+            || self.dialogs.transform.is_some()
     }
 }
 
@@ -2001,10 +2027,7 @@ pub(crate) mod tests {
         screens.extend(Section::ALL.iter().map(|s| (Tab::Settings, Some(*s))));
         let mut bad = Vec::new();
         let mut checked = 0;
-        for lang in [
-            crate::i18n::Language::English,
-            crate::i18n::Language::Portuguese,
-        ] {
+        for lang in crate::i18n::Language::CONCRETE.iter().copied() {
             for zoom in [1.0f32, 1.15, 1.3] {
                 for (w, h) in [
                     (760.0, 480.0),

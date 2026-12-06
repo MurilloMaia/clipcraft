@@ -415,13 +415,13 @@ thread_local! {
 /// Tests never open a real file dialog: they count the ask and get no file, so a broken guard
 /// fails a test instead of hanging it on a dialog.
 #[cfg(test)]
-fn no_file_dialog_in_tests() -> bool {
+pub(crate) fn no_file_dialog_in_tests() -> bool {
     FILE_DIALOGS.with(|n| n.set(n.get() + 1));
     true
 }
 
 #[cfg(not(test))]
-fn no_file_dialog_in_tests() -> bool {
+pub(crate) fn no_file_dialog_in_tests() -> bool {
     false
 }
 
@@ -699,6 +699,7 @@ impl ShelfApp {
             self.snippets.picks.clear();
         }
         let mut use_now: Option<(u64, How)> = None;
+        let (mut paste_as_many, mut paste_as_one) = (false, false);
         // Enter and ⌘Enter paste or copy every picked snippet, joined, when several are picked.
         let mut use_multi: Option<How> = None;
         if let Some(n) = keys.quick
@@ -854,6 +855,7 @@ impl ShelfApp {
                     if let Some(how) = out.use_how {
                         use_multi = Some(how);
                     }
+                    paste_as_many |= out.paste_as;
                     if let Some(to) = out.move_to {
                         move_cmd = Some(MoveCmd::ToFolder(
                             self.snippets.picks.in_list_order(&ids),
@@ -891,6 +893,7 @@ impl ShelfApp {
                         &mut format_now,
                     );
                     use_now = use_now.or(out.use_now);
+                    paste_as_one |= out.paste_as;
                     delete_snippet = delete_snippet.or(out.delete);
                     hotkeys_changed |= out.hotkeys_changed;
                 });
@@ -1295,6 +1298,12 @@ impl ShelfApp {
                 },
             );
         }
+        if paste_as_many {
+            let order = self.snippets.picks.ids().to_vec();
+            self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(order));
+        } else if paste_as_one && let Some((_, sn)) = &selected {
+            self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(vec![sn.id]));
+        }
         if let Some(how) = use_multi {
             let order = self.snippets.picks.ids().to_vec();
             self.use_snippets_joined(ctx, &order, how);
@@ -1389,6 +1398,18 @@ impl ShelfApp {
                     self.snippets.confirm_delete_multi = !asking;
                 }
             });
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste as…")
+                .hint("⇧⌘", "A")
+                .on_hover_text(t(
+                    "Paste them together, changed: trimmed, one line, case, quoted…",
+                ))
+                .clicked()
+            {
+                out.paste_as = true;
+            }
         });
         if self.snippets.confirm_delete_multi {
             ui.add_space(8.0);
@@ -2061,6 +2082,14 @@ impl ShelfApp {
                 {
                     self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
                 }
+                // Next to Delete: the text changed on its way out (#224).
+                if sn.image.is_none()
+                    && w::icon_button(ui, Icon::Paste, "Paste as…")
+                        .on_hover_text(t("Paste it changed: trimmed, one line, case, quoted…"))
+                        .clicked()
+                {
+                    out.paste_as = true;
+                }
             });
         });
         if self.snippets.confirm_delete_snippet == Some(sn.id) {
@@ -2286,11 +2315,8 @@ impl ShelfApp {
     fn add_folder(&mut self, parent: Option<u64>) {
         let mut s = self.store.lock_or_recover();
         let id = s.new_id();
-        let name = if parent.is_some() {
-            t("New sub-folder")
-        } else {
-            t("New folder")
-        };
+        // A sub-folder starts with the same name: its place in the list says where it is.
+        let name = t("New folder");
         crate::folder_tree::add_folder(
             &mut s.folders,
             Folder {
@@ -2668,12 +2694,16 @@ struct MultiOut {
     clear: bool,
     delete: bool,
     move_to: Option<u64>,
+    /// "Paste as…": open the chooser for the picked snippets (#224).
+    paste_as: bool,
 }
 
 /// What the editor asked for this frame.
 #[derive(Default)]
 struct EditorOut {
     use_now: Option<(u64, How)>,
+    /// "Paste as…" for this snippet (#224).
+    paste_as: bool,
     delete: Option<u64>,
     hotkeys_changed: bool,
 }

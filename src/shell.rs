@@ -1867,7 +1867,7 @@ mod tests {
             s.iter()
                 .filter(|e| matches!(e.target, NavTarget::Section(_)))
                 .count(),
-            11
+            12
         );
         assert!(
             !s.iter()
@@ -2314,13 +2314,34 @@ mod tests {
     /// every tab (spec §7.4).
     #[test]
     fn sidebar_labels_fit_in_both_languages() {
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             crate::i18n::set_language(lang);
             let ctx = context();
             let mut entries = Vec::new();
             for tab in Tab::ALL {
                 let mut m = model(tab);
                 m.folders[0].name = crate::i18n::t("New folder").to_string();
+                // "No folder" and a sub-folder (named as a new folder is), one step further in
+                // (#229).
+                m.folders.insert(
+                    0,
+                    FolderInfo {
+                        id: 90,
+                        name: crate::i18n::t("No folder").to_string(),
+                        loose: true,
+                        enabled: true,
+                        count: 1,
+                        ..Default::default()
+                    },
+                );
+                m.folders.push(FolderInfo {
+                    id: 91,
+                    name: crate::i18n::t("New folder").to_string(),
+                    depth: 1,
+                    count: 1,
+                    enabled: true,
+                    ..Default::default()
+                });
                 entries.extend(nav_entries(&m));
             }
             let mut checked = 0;
@@ -2361,6 +2382,7 @@ mod tests {
                         - 12.0
                         - 8.0
                         - if e.child { 16.0 } else { 0.0 }
+                        - 16.0 * f32::from(e.depth)
                         - 24.0
                         - count_w
                         - if e.dot { 12.0 } else { 0.0 };
@@ -2399,7 +2421,7 @@ mod tests {
     /// before its right side starts.
     #[test]
     fn shell_parts_never_overlap() {
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             crate::i18n::set_language(lang);
             for (w, h) in [(760.0, 480.0), (900.0, 600.0)] {
                 for tab in [Tab::History, Tab::Snippets, Tab::Settings] {

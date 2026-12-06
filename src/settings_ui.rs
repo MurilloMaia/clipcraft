@@ -66,6 +66,8 @@ pub enum Section {
     Exclude,
     Shortcuts,
     Privacy,
+    /// Backup, restore and import from other apps (#217).
+    Data,
     Advanced,
     /// Tours and other help (docs/specs/tours.md §3.7), just before About.
     Help,
@@ -73,7 +75,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 11] = [
+    pub const ALL: [Section; 12] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
@@ -82,6 +84,7 @@ impl Section {
         Section::Exclude,
         Section::Shortcuts,
         Section::Privacy,
+        Section::Data,
         Section::Advanced,
         Section::Help,
         Section::About,
@@ -118,6 +121,7 @@ impl Section {
             Section::Exclude => crate::i18n::t("Exclude apps"),
             Section::Shortcuts => crate::i18n::t("Shortcuts"),
             Section::Privacy => crate::i18n::t("Privacy & secrets"),
+            Section::Data => crate::i18n::t("Backup & import"),
             Section::Advanced => crate::i18n::t("Advanced"),
             Section::Help => crate::i18n::t("Help"),
             Section::About => crate::i18n::t("About"),
@@ -135,6 +139,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Shortcuts => Icon::Keyboard,
             Section::Privacy => Icon::Shield,
+            Section::Data => Icon::Export,
             Section::Advanced => Icon::Wrench,
             Section::Help => Icon::Help,
             Section::About => Icon::Info,
@@ -330,12 +335,12 @@ const COL_W: f32 = 600.0;
 /// Below this much room beside the label column, labels go above their controls (#17).
 const STACK_BELOW: f32 = 240.0;
 
-fn body_font(ui: &egui::Ui) -> egui::FontId {
+pub(crate) fn body_font(ui: &egui::Ui) -> egui::FontId {
     th::font_at(ui.ctx(), Step::Body, Weight::Regular)
 }
 
 /// A group's title: `Heading` Semi Bold, 24 below the group before it. Translated.
-fn group(ui: &mut egui::Ui, title: &str) {
+pub(crate) fn group(ui: &mut egui::Ui, title: &str) {
     let pal = th::pal(ui.ctx());
     ui.add_space(16.0);
     ui.label(
@@ -433,7 +438,7 @@ fn named<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R)
 }
 
 /// Helper text: `Label` in `text_secondary`, wrapped. Translated.
-fn note(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn note(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
@@ -470,6 +475,17 @@ fn pick<T: PartialEq + Copy>(
     options: &[(T, &str)],
     width: f32,
 ) -> bool {
+    pick_named(ui, None, value, options, width)
+}
+
+/// `pick` for a drop-down that is not on a form line: `name` is what a screen reader calls it.
+pub(crate) fn pick_named<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    name: Option<&str>,
+    value: &mut T,
+    options: &[(T, &str)],
+    width: f32,
+) -> bool {
     // The menu is known by its choices (no two drop-downs of a page offer the same ones).
     let id = options
         .iter()
@@ -482,7 +498,7 @@ fn pick<T: PartialEq + Copy>(
         .map(|(_, s)| t(s))
         .unwrap_or("");
     let mut changed = false;
-    w::select(ui, &id, current, width, |ui| {
+    let menu = |ui: &mut egui::Ui| {
         ui.set_min_width(width);
         for (v, s) in options {
             let flags = w::MenuFlags {
@@ -494,7 +510,11 @@ fn pick<T: PartialEq + Copy>(
                 changed = true;
             }
         }
-    });
+    };
+    match name {
+        Some(name) => w::select_named(ui, &id, Some(name), current, width, menu),
+        None => w::select(ui, &id, current, width, menu),
+    };
     changed
 }
 
@@ -839,8 +859,10 @@ fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
         .iter()
         .map(|l| (*l, l.label()))
         .collect();
+    // A drop-down: six languages (each in its own words) do not fit in one segmented row at the
+    // narrow window width.
     let _ = ui
-        .scope(|ui| segmented(ui, &mut lang, &langs))
+        .scope(|ui| pick_named(ui, Some(t("Language")), &mut lang, &langs, 240.0))
         .response
         .tour_anchor(crate::tour_ui::Anchor::LanguageSegment);
     if lang != st.language {
@@ -1876,6 +1898,7 @@ impl ShelfApp {
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
                                     Section::Privacy => self.privacy(ui, &mut st),
+                                    Section::Data => self.data_section(ui, &mut st),
                                     Section::Advanced => self.advanced(ui, &mut st),
                                     Section::Help => {}
                                     Section::About => self.about(ui, ctx),
@@ -2658,6 +2681,7 @@ impl ShelfApp {
         {
             self.dialogs.open_welcome();
         }
+        note(ui, "Snippets and backups are in Backup & import.");
         group(ui, "Start over");
         if w::button_icon(
             ui,
@@ -3559,10 +3583,7 @@ mod tests {
 
     /// The node named `en` (or its Portuguese, should another test have switched the language).
     fn find<'a>(nodes: &'a [Probe], en: &str) -> &'a Probe {
-        let pt = crate::i18n_pt::PT
-            .iter()
-            .find(|(e, _)| *e == en)
-            .map(|(_, p)| *p);
+        let pt = crate::i18n::translation_in(crate::i18n::Language::Portuguese, en);
         nodes
             .iter()
             .find(|n| {

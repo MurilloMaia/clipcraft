@@ -28,6 +28,39 @@ build-provenance attestation for every file.
   in folders is written exactly as before. ClipCraft 0.9.0 opening a file that does: it reads
   every folder and snippet (the sub-folders show as ordinary folders, the loose snippets in a
   folder called "No folder") and loses none of them, but the file it saves after that is flat.
+- **Backup, restore and import from other apps, in Settings → Backup & import (#217).**
+  *Back up now* saves everything a backup holds (settings, snippets with their pictures, the
+  text of your history, and the names, never the values, of your secrets) to a folder you
+  can see and change (by default `backups` in the data folder; one that iCloud Drive, Dropbox
+  or Syncthing syncs works too), shows when the last backup was made, and never reuses a name
+  or deletes an old backup. Each backup is read back and compared before it is kept.
+  *Restore from a backup…* shows what will happen first (snippets and history to add, settings
+  that differ, shortcuts that came along, secrets this computer lacks) and asks. A restore only
+  adds: nothing you have is replaced or removed, the history limit is never lowered below what
+  you have, and a backup of how things were is saved first (if that can't be written, nothing
+  changes). Your settings are used only if the box is ticked, and never your backup folder,
+  start-at-login choice, window position or tour progress. Backups from every earlier version
+  restore; pins keep their title and order from this version on.
+  *Import from another app* lists its sources and what each brings: **Clipy** (the snippets
+  XML from Edit Snippets → Export), **Maccy** (`Storage.sqlite`: the text history with dates
+  and pins, read from a copy so Maccy's file is never touched), a **text file** (one history
+  item per line), a **CSV file** (a title and content column, optionally a folder: snippets;
+  one column: history) and a **JSON file** (a list of texts, of objects, or ClipCraft's own
+  history export). Imported history goes through the rules copied text goes through: "Don't
+  save text like this", a saved secret's value, text that looks like a password or key (kept
+  hidden and temporary, or left out, as Settings says), and "Copying the same thing" (an item
+  already in the history is never added again, so the same file twice adds nothing).
+  Nothing is removed to make room when the history is full. Snippet shortcuts from a file
+  stay off until you turn them on. Every source is a plain parser with tests and a fuzz seed
+  (new fuzz target `import_sources`).
+- **Paste as: change a text on its way out.** For a text item or a snippet, "Paste as" in
+  More actions (History) offers Trimmed, One line, lower case, UPPER CASE, Title Case, Without
+  empty lines and Quoted ("> " before each line). ⇧⌘A (Ctrl+Shift+A) opens a small list in
+  History, Snippets and the quick pop-up where one letter chooses (T, O, L, U, C, E, Q) and
+  ⏎ takes the first; the one you used last is first. With several items picked, "Paste as…"
+  changes the joined text. The item or snippet in your list is never changed, and pictures,
+  saved secrets and hidden items don't offer it. Case changes follow Unicode (ß becomes SS in
+  capitals).
 - **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
   it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
   search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓
@@ -88,8 +121,20 @@ build-provenance attestation for every file.
   screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
   says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
   option is shown as unavailable there.
+- **Spanish, German and French.** Settings → Appearance → Language lists each language in its
+  own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
+  languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native
+  speaker's review of each language is welcome (#235).
+- **Adding a language is a file, not Rust code.** Every language is now one file in `locales/`
+  and one line in `src/i18n.rs`; CONTRIBUTING.md has "Add a language" in five steps. The tests
+  check every language for untranslated, repeated and mismatched lines and for layouts that
+  overflow (#235).
 
 ### Changed
+- The language choice is a drop-down (six choices no longer fit one row), in Settings and in the
+  welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
+- The two sentences that listed the languages ("English, Português, or match your system." and
+  "…in English and Portuguese") no longer name them, so the text and its Portuguese changed too.
 - **⌘-click (Ctrl-click) on a History item now adds it to the picks** instead of copying it, in
   the window and in the pop-up, as on snippets. To copy without pasting, use ⌘Enter (Ctrl+Enter),
   the Copy only button or Copy only in the right-click menu. The Settings → Shortcuts text says so.
