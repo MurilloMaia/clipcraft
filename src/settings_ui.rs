@@ -1421,6 +1421,25 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
             "JSON is re-indented, SQL gets upper-case keywords and one clause per line, languages with { } are re-indented, and the others are only tidied (Python keeps its indentation).",
         ),
     );
+
+    // Colors: a text that is one color gets a swatch and can be copied as HEX, RGB or HSL.
+    group(ui, "Colors");
+    note(
+        ui,
+        "A text that is only a color code, like #4078FF, rgb(64, 120, 255) or hsl(222, 100%, 63%), gets a swatch and can be copied as HEX, RGB or HSL.",
+    );
+    checkbox(
+        ui,
+        &mut st.color_bare_hex,
+        "Also read hex codes without the # (like 4078ff)",
+        Some("Off by default: some words, like “facade”, are also valid hex codes."),
+    );
+    checkbox(
+        ui,
+        &mut st.color_names,
+        "Also read color names (like red or tan)",
+        Some("Off by default: a single word like “tan” is mostly just a word."),
+    );
 }
 
 /// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).

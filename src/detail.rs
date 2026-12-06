@@ -9,6 +9,7 @@
 //! that the mouse finds but Tab skips.
 
 use crate::app::{How, LangChoice, Pick, ShelfApp, enter_label, second_use};
+use crate::color::{self, Rgba};
 use crate::icons::Icon;
 use crate::store::{self, Clip, ClipData, Folder, now_secs};
 use crate::sync::LockExt;
@@ -284,7 +285,7 @@ pub(crate) fn action_row(
 pub enum Tile<'a> {
     Icon(Icon, TileKind),
     Picture(&'a egui::TextureHandle),
-    Swatch(Color32),
+    Swatch(Rgba),
 }
 
 /// Paint a 24-point tile: a kind tile, a picture clipped to the tile, or a colour swatch (the last
@@ -313,13 +314,44 @@ pub fn paint_tile(p: &egui::Painter, rect: Rect, tile: &Tile) {
             );
         }
         Tile::Swatch(c) => {
-            p.rect_filled(rect, r, *c);
+            if !c.is_opaque() {
+                checkerboard(p, rect, r);
+            }
+            p.rect_filled(rect, r, c.to_color32());
             p.rect_stroke(
                 rect,
                 r,
                 Stroke::new(1.0, pal.border_subtle),
                 StrokeKind::Inside,
             );
+        }
+    }
+}
+
+/// The light and grey squares behind a see-through colour (#219), cut to the rounded corners of
+/// the swatch they are in.
+fn checkerboard(p: &egui::Painter, rect: Rect, radius: CornerRadius) {
+    let cell = crate::color::checker_cell(rect.width().min(rect.height()));
+    let (cols, rows) = (
+        (rect.width() / cell).ceil() as u32,
+        (rect.height() / cell).ceil() as u32,
+    );
+    for row in 0..rows {
+        for col in 0..cols {
+            let min = rect.min + vec2(col as f32 * cell, row as f32 * cell);
+            let cell_rect = Rect::from_min_max(min, (min + Vec2::splat(cell)).min(rect.max));
+            let grey = crate::color::CHECKER[((col + row) % 2) as usize];
+            // Only the squares in a corner of the swatch share its rounding.
+            let (left, top) = (col == 0, row == 0);
+            let (right, bottom) = (col + 1 == cols, row + 1 == rows);
+            let part = |on: bool, r: u8| if on { r } else { 0 };
+            let r = CornerRadius {
+                nw: part(left && top, radius.nw),
+                ne: part(right && top, radius.ne),
+                sw: part(left && bottom, radius.sw),
+                se: part(right && bottom, radius.se),
+            };
+            p.rect_filled(cell_rect, r, Color32::from_gray(grey));
         }
     }
 }
@@ -477,17 +509,6 @@ pub fn countdown_color(pal: &th::Pal, left: u64) -> Color32 {
     }
 }
 
-/// A "#4078FF" style colour code, if the text is one (the swatch tile and the colour view).
-pub fn color_code(text: &str) -> Option<Color32> {
-    let t = text.trim();
-    let hex = t.strip_prefix('#')?;
-    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let v = u32::from_str_radix(hex, 16).ok()?;
-    Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
-}
-
 /// Is the text one web address and nothing else? (The chain-link tile, FEATURES §14; it is still
 /// stored as plain text.)
 pub fn is_link(text: &str) -> bool {
@@ -498,13 +519,13 @@ pub fn is_link(text: &str) -> bool {
 }
 
 /// The tile of a text item's row and header: secrets, temporary and hidden items, code, links,
-/// colour codes, plain text.
-pub fn text_tile(c: &Clip) -> Tile<'static> {
+/// colour codes, plain text. What counts as a colour code is up to Settings → Types (#219).
+pub fn text_tile(c: &Clip, st: &store::Settings) -> Tile<'static> {
     match (c.sensitive, c.text()) {
         (Some(_), _) if c.expires_at.is_some() => Tile::Icon(Icon::Timer, TileKind::Temporary),
         (Some(_), _) => Tile::Icon(Icon::EyeOff, TileKind::Temporary),
         (None, _) if c.lang.is_some() => Tile::Icon(Icon::Code, TileKind::Neutral),
-        (None, Some(t)) => match color_code(t) {
+        (None, Some(t)) => match crate::color::parse(t, st.color_options()) {
             Some(col) => Tile::Swatch(col),
             None if is_link(t) => Tile::Icon(Icon::Link, TileKind::Neutral),
             None => Tile::Icon(Icon::Text, TileKind::Neutral),
@@ -523,6 +544,72 @@ struct TextShown<'a> {
     mono: bool,
     /// Draw ␣ ⇥ ↵ for the blanks at the ends (Settings → Appearance).
     marks: bool,
+    /// The text is one colour (#219): shown as a swatch beside its value.
+    colour: Option<Rgba>,
+}
+
+/// The height of a colour's large swatch in the detail panel.
+const SWATCH_H: f32 = 64.0;
+
+/// A colour's value in each spelling, one row each: the name, the value, Copy (#219). Copy as
+/// HEX is ⇧⌘H, as RGB ⇧⌘R, as HSL ⇧⌘G; none of them is the default action. Returns the
+/// spelling whose Copy was pressed.
+fn color_actions(ui: &mut Ui, col: Rgba) -> Option<color::Format> {
+    let pal = th::pal(ui.ctx());
+    let mut act = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = GAP;
+        for fmt in color::Format::ALL {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                let (label, _) = ui.allocate_exact_size(vec2(40.0, tok::CONTROL_H), Sense::hover());
+                ui.painter().text(
+                    pos2(label.left(), label.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    fmt.label(),
+                    th::font_at(ui.ctx(), Step::Body, Weight::Medium),
+                    pal.text_secondary,
+                );
+                let (letter, key) = color_key(fmt);
+                let room = (ui.available_width() - tok::CONTROL_H - GAP).max(40.0);
+                ui.allocate_ui_with_layout(
+                    vec2(room, tok::CONTROL_H),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(fmt.write(col))
+                                    .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
+                                    .color(pal.text_primary),
+                            )
+                            .truncate()
+                            .selectable(true),
+                        );
+                    },
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let name = crate::i18n::tf("Copy as {}", &[&fmt.label()]);
+                    if widgets::icon_button(ui, Icon::Copy, &name)
+                        .hint(letter, key)
+                        .on_hover_text(&name)
+                        .clicked()
+                    {
+                        act = Some(fmt);
+                    }
+                });
+            });
+        }
+    });
+    act
+}
+
+/// The keys of Copy as HEX, RGB and HSL: the modifiers' symbols and the letter.
+pub fn color_key(fmt: color::Format) -> (&'static str, &'static str) {
+    match fmt {
+        color::Format::Hex => ("⇧⌘", "H"),
+        color::Format::Rgb => ("⇧⌘", "R"),
+        color::Format::Hsl => ("⇧⌘", "G"),
+    }
 }
 
 /// The three actions of a link (#222), in one wrapping row under the action row: Open in
@@ -597,7 +684,7 @@ impl ShelfApp {
         let tile = match &texture {
             Some(tex) => Tile::Picture(tex),
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
-            None => text_tile(c),
+            None => text_tile(c, st),
         };
         let title = match (&c.data, c.sensitive, &tile) {
             (ClipData::Image { .. }, _, _) => t("Picture"),
@@ -652,6 +739,17 @@ impl ShelfApp {
             .is_some_and(|t| crate::link::offers_actions(t, c.sensitive.is_some()));
         if is_link && let Some(act) = link_actions(ui) {
             self.use_link(ctx, c.id, act);
+        }
+
+        // A colour: its value in each spelling, each with Copy (#219). Not for hidden items.
+        let colour = match (&c.data, c.sensitive) {
+            (ClipData::Text(t), None) => color::parse(t, st.color_options()),
+            _ => None,
+        };
+        if let Some(col) = colour
+            && let Some(fmt) = color_actions(ui, col)
+        {
+            self.use_color(ctx, c.id, fmt, false);
         }
 
         // Code: its language and Format, only for an item already shown as code.
@@ -737,6 +835,11 @@ impl ShelfApp {
                 2.0 * (tok::CONTROL_H + GAP)
             } else {
                 0.0
+            }
+            + if colour.is_some() {
+                3.0 * (tok::CONTROL_H + GAP)
+            } else {
+                0.0
             };
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
@@ -752,6 +855,7 @@ impl ShelfApp {
                         revealed,
                         mono: st.mono_previews,
                         marks,
+                        colour,
                     },
                     max_h,
                 );
@@ -875,6 +979,7 @@ impl ShelfApp {
             revealed,
             mono,
             marks,
+            colour,
         } = shown;
         let t = crate::i18n::t;
         let pal = th::pal(ctx);
@@ -965,7 +1070,7 @@ impl ShelfApp {
                     // between them is laid out as always. The marks are not text, so a text
                     // that has them can't be selected (a copy would carry them along).
                     let ends = crate::marks::split(text);
-                    let marked = marks && ends.any() && color_code(text).is_none();
+                    let marked = marks && ends.any() && colour.is_none();
                     if let Some(lang) = c.lang {
                         let body = if marked { ends.body } else { text };
                         let mut job = crate::code::highlight(
@@ -985,7 +1090,7 @@ impl ShelfApp {
                             );
                         }
                         ui.add(egui::Label::new(job).wrap().selectable(!marked));
-                    } else if marked && color_code(text).is_none() {
+                    } else if marked && colour.is_none() {
                         let font = if mono {
                             code_font.clone()
                         } else {
@@ -1005,20 +1110,23 @@ impl ShelfApp {
                             pal.text_tertiary,
                         );
                         ui.add(egui::Label::new(job).wrap().selectable(false));
-                    } else if let Some(col) = color_code(text) {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-                            paint_tile(ui.painter(), r, &Tile::Swatch(col));
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(text.trim())
-                                        .font(code_font.clone())
-                                        .color(pal.text_primary),
-                                )
-                                .selectable(true),
-                            );
-                        });
+                    } else if let Some(col) = colour {
+                        // A large swatch, then the text as it was copied (#219).
+                        ui.spacing_mut().item_spacing.y = 12.0;
+                        let (r, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), SWATCH_H),
+                            Sense::hover(),
+                        );
+                        paint_tile(ui.painter(), r, &Tile::Swatch(col));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text.trim())
+                                    .font(code_font.clone())
+                                    .color(pal.text_primary),
+                            )
+                            .wrap()
+                            .selectable(true),
+                        );
                     } else {
                         let font = if mono {
                             code_font.clone()
@@ -1049,19 +1157,47 @@ impl ShelfApp {
         use th::sc;
         let t = crate::i18n::t;
         let text = c.text().is_some();
-        let folders: Vec<(u64, String)> = self
-            .store
-            .lock_or_recover()
-            .folders
-            .iter()
-            .map(|f| (f.id, f.name.clone()))
-            .collect();
+        let (folders, colour): (Vec<(u64, String)>, Option<Rgba>) = {
+            let s = self.store.lock_or_recover();
+            let folders = s.folders.iter().map(|f| (f.id, f.name.clone())).collect();
+            let colour = match (c.text(), c.sensitive) {
+                (Some(t), None) => color::parse(t, s.settings.color_options()),
+                _ => None,
+            };
+            (folders, colour)
+        };
+        let mut paste_as = None;
         let mut secrets = false;
         let mut temporary = false;
         let mut lang = None;
         let mut target: Option<Option<u64>> = None;
         let store = self.store.clone();
         let press = action_row(ui, auto_paste, c.pinned, "Delete", |ui| {
+            // A colour can be pasted in another spelling: the item itself stays as it is (#219).
+            if colour.is_some() {
+                let sub = widgets::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste as",
+                    None,
+                    MenuFlags {
+                        submenu: true,
+                        ..Default::default()
+                    },
+                );
+                egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.set_min_width(160.0);
+                    for fmt in color::Format::ALL {
+                        if widgets::menu_item(ui, None, fmt.label(), None, MenuFlags::default())
+                            .clicked()
+                        {
+                            paste_as = Some(fmt);
+                            ui.close();
+                        }
+                    }
+                });
+            }
             if text {
                 if widgets::menu_item(
                     ui,
@@ -1161,6 +1297,9 @@ impl ShelfApp {
                 }
             }
         });
+        if let Some(fmt) = paste_as {
+            self.use_color(ctx, c.id, fmt, true);
+        }
         if secrets {
             self.save_clip_to_secrets(c.id);
         }
@@ -1288,7 +1427,7 @@ mod tests {
         }
         let tile = |text: &str| {
             let c = s.clips.iter().find(|c| c.text() == Some(text)).unwrap();
-            match text_tile(c) {
+            match text_tile(c, &s.settings) {
                 Tile::Icon(i, _) => format!("{i:?}"),
                 Tile::Swatch(_) => "swatch".into(),
                 Tile::Picture(_) => "picture".into(),
@@ -1299,11 +1438,66 @@ mod tests {
         assert_eq!(tile("#4078FF"), "swatch");
         assert_eq!(tile("plain words"), "Text");
         assert!(is_link("http://a.b/c") && !is_link("https://") && !is_link("ftp://x"));
-        assert_eq!(
-            color_code("#4078ff"),
-            Some(Color32::from_rgb(0x40, 0x78, 0xff))
-        );
-        assert_eq!(color_code("4078FF"), None);
+    }
+
+    /// #219: each spelling of a colour gets the swatch tile; a text that only has one in it, and
+    /// the two spellings that are off by default, do not (until Settings turns them on).
+    #[test]
+    fn every_colour_spelling_gets_a_swatch_and_other_text_does_not() {
+        let mut s = crate::store::Store::empty(None);
+        let colours = [
+            "#fff",
+            "#4078FF",
+            "#4078FF80",
+            "rgb(64, 120, 255)",
+            "rgba(64 120 255 / 50%)",
+            "hsl(222, 100%, 63%)",
+            "hsla(222, 100%, 63%, 0.5)",
+        ];
+        let words = [
+            "background: #4078FF;",
+            "4078FF",
+            "tan",
+            "see rgb(1, 2, 3)",
+            "plain words",
+        ];
+        for t in colours.iter().chain(&words) {
+            s.add_text((*t).into());
+        }
+        let tile = |s: &crate::store::Store, text: &str| {
+            let c = s.clips.iter().find(|c| c.text() == Some(text)).unwrap();
+            matches!(text_tile(c, &s.settings), Tile::Swatch(_))
+        };
+        for t in colours {
+            assert!(tile(&s, t), "{t}");
+        }
+        for t in words {
+            assert!(!tile(&s, t), "{t}");
+        }
+        // See-through colours keep their opacity in the swatch.
+        let c = s
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("#4078FF80"))
+            .unwrap();
+        match text_tile(c, &s.settings) {
+            Tile::Swatch(col) => {
+                assert_eq!((col.r, col.g, col.b, col.a), (0x40, 0x78, 0xff, 0x80));
+            }
+            _ => panic!("a swatch"),
+        }
+        s.settings.color_bare_hex = true;
+        s.settings.color_names = true;
+        assert!(tile(&s, "4078FF") && tile(&s, "tan"));
+        assert!(!tile(&s, "background: #4078FF;") && !tile(&s, "plain words"));
+        // A hidden item never gets one, even when it is a colour.
+        let i = s
+            .clips
+            .iter()
+            .position(|c| c.text() == Some("#fff"))
+            .unwrap();
+        s.clips[i].sensitive = Some(store::Sensitive::Manual);
+        assert!(!tile(&s, "#fff"));
     }
 
     #[test]

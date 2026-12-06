@@ -1434,3 +1434,15 @@
 "Sharing your screen?": "¿Vas a compartir pantalla?"
 "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets.": "Oculta ClipCraft al compartir pantalla y en grabaciones en Preferencias → Privacidad y secrets."
 "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets. Not available on Linux.": "Oculta ClipCraft al compartir pantalla y en grabaciones en Preferencias → Privacidad y secrets. No disponible en Linux."
+
+# Colors (#219)
+"Copy as {}": "Copiar como {}"
+"Copied as {}": "Copiado como {}"
+"Paste as": "Pegar como"
+"Copy color as HEX, RGB, HSL": "Copiar el color como HEX, RGB, HSL"
+"Colors": "Colores"
+"A text that is only a color code, like #4078FF, rgb(64, 120, 255) or hsl(222, 100%, 63%), gets a swatch and can be copied as HEX, RGB or HSL.": "Un texto que es solo un código de color, como #4078FF, rgb(64, 120, 255) o hsl(222, 100%, 63%), recibe una muestra de color y se puede copiar como HEX, RGB o HSL."
+"Also read hex codes without the # (like 4078ff)": "Reconocer también códigos hex sin el # (como 4078ff)"
+"Off by default: some words, like “facade”, are also valid hex codes.": "Desactivado por defecto: algunas palabras, como “facade”, también son códigos hex válidos."
+"Also read color names (like red or tan)": "Reconocer también nombres de colores (como red o tan)"
+"Off by default: a single word like “tan” is mostly just a word.": "Desactivado por defecto: una palabra suelta como “tan” casi siempre es solo una palabra."

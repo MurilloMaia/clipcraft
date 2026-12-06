@@ -1027,6 +1027,61 @@ impl ShelfApp {
         }
     }
 
+    /// Copy or paste a colour item written as HEX, RGB or HSL (#219). Nothing for an item that
+    /// is not one colour (as Settings → Types reads it) or is hidden. `paste` writes it to the
+    /// app in front, like Paste does; otherwise it only goes to the clipboard. The item itself
+    /// is never changed. Never in practice mode.
+    pub(crate) fn use_color(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        fmt: crate::color::Format,
+        paste: bool,
+    ) {
+        if self.practising() {
+            self.toasts.info(
+                ctx,
+                crate::i18n::t("Practice: nothing was opened or copied"),
+            );
+            return;
+        }
+        let (out, hide) = {
+            let s = self.store.lock_or_recover();
+            let Some(c) = s.clips.iter().find(|c| c.id == id) else {
+                return;
+            };
+            if c.sensitive.is_some() {
+                return;
+            }
+            let Some(col) = c
+                .text()
+                .and_then(|t| crate::color::parse(t, s.settings.color_options()))
+            else {
+                return;
+            };
+            (fmt.write(col), s.settings.hide_after_use)
+        };
+        if !self.set_clipboard_text(&out, false) {
+            self.toasts.clipboard_error(ctx);
+            return;
+        }
+        if paste {
+            self.after_use(ctx, true);
+        } else {
+            self.toasts
+                .success(ctx, crate::i18n::tf("Copied as {}", &[&fmt.label()]));
+        }
+        // Out of the way, as after a pick: the pop-up always, the window when it hides on use.
+        if self.popup.open.is_some() {
+            if !paste {
+                self.hide_window(ctx);
+            }
+            self.restore_full_layout(ctx);
+        } else if hide && !paste && self.screenshot.is_none() {
+            self.hide_window(ctx);
+        }
+    }
+
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
@@ -1634,6 +1689,76 @@ pub(crate) mod tests {
             }
         }
         assert_eq!(app.clipboard.last_text, None);
+    }
+
+    /// #219: Copy as HEX / RGB / HSL puts the colour, written that way, on the clipboard and keeps
+    /// the item as it is; text that is not one colour, a hidden item, and a name or a hex without
+    /// `#` while Settings has them off get nothing.
+    #[test]
+    fn colour_actions_copy_the_colour_in_the_asked_spelling() {
+        use crate::color::Format;
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hide_after_use = false;
+        let add = |app: &mut ShelfApp, t: &str| {
+            let mut s = app.store.lock_or_recover();
+            s.add_text(t.to_string());
+            s.clips[0].id
+        };
+        let col = add(&mut app, "rgba(57 153 216 / 80%)");
+        let copied = |app: &mut ShelfApp, id, fmt| {
+            app.clipboard.last_text = None;
+            app.use_color(&ctx, id, fmt, false);
+            app.clipboard.last_text.clone()
+        };
+        assert_eq!(
+            copied(&mut app, col, Format::Hex).as_deref(),
+            Some("#3999D8CC")
+        );
+        assert_eq!(
+            copied(&mut app, col, Format::Rgb).as_deref(),
+            Some("rgba(57, 153, 216, 0.8)")
+        );
+        assert_eq!(
+            copied(&mut app, col, Format::Hsl).as_deref(),
+            Some("hsla(204, 67%, 54%, 0.8)")
+        );
+        // The item is untouched.
+        let kept = app
+            .store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .any(|c| c.id == col && c.text() == Some("rgba(57 153 216 / 80%)"));
+        assert!(kept);
+        // Not a colour, hidden, or a spelling that is off.
+        let words = add(&mut app, "see #3999D8");
+        let name = add(&mut app, "tan");
+        let bare = add(&mut app, "3999d8");
+        let hidden = add(&mut app, "#3999d8cc");
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter_mut()
+            .find(|c| c.id == hidden)
+            .unwrap()
+            .sensitive = Some(store::Sensitive::Manual);
+        for id in [words, name, bare, hidden] {
+            assert_eq!(copied(&mut app, id, Format::Rgb), None);
+        }
+        {
+            let mut s = app.store.lock_or_recover();
+            s.settings.color_names = true;
+            s.settings.color_bare_hex = true;
+        }
+        assert_eq!(
+            copied(&mut app, name, Format::Hex).as_deref(),
+            Some("#D2B48C")
+        );
+        assert_eq!(
+            copied(&mut app, bare, Format::Rgb).as_deref(),
+            Some("rgb(57, 153, 216)")
+        );
     }
 
     /// #128: a failed save is said once, in an error toast with the system's words, and again

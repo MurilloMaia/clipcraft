@@ -229,6 +229,22 @@ pub(crate) fn check_store() -> Store {
             s.add_text(t.to_string());
         }
     }
+    // Colours (#219): one of each spelling, with and without opacity, newest first, and the two
+    // spellings that are off by default switched on. `CLIPCRAFT_SELECT=color` selects the first.
+    if crate::hooks::is_set("CLIPCRAFT_COLORS") {
+        s.settings.color_bare_hex = true;
+        s.settings.color_names = true;
+        for t in [
+            "#fa0",
+            "rebeccapurple",
+            "3999d8",
+            "hsl(204, 67%, 54%)",
+            "rgba(57 153 216 / 80%)",
+            "#3999D8CC",
+        ] {
+            s.add_text(t.to_string());
+        }
+    }
     // A long history, to check that History stays quick (#65).
     if let Some(n) = crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
     {
@@ -354,8 +370,9 @@ impl ShelfApp {
             "secret" => c.secret_id().is_some(),
             "color" => {
                 c.sensitive.is_none()
-                    && c.text()
-                        .is_some_and(|t| crate::detail::color_code(t).is_some())
+                    && c.text().is_some_and(|t| {
+                        crate::color::parse(t, s.settings.color_options()).is_some()
+                    })
             }
             "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
             "marks" => {

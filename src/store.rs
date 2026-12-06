@@ -611,6 +611,11 @@ pub struct Settings {
     pub blink_on_copy: bool,
     /// Play a short sound when a copy is saved (#232).
     pub sound_on_copy: bool,
+    /// Also read `3999d8` (six or eight hex digits, no `#`) as a colour (#219). Off by default:
+    /// a word like "facade" is one. Added after 0.9: older settings files get false.
+    pub color_bare_hex: bool,
+    /// Also read the CSS colour names (`red`, `tan`) as colours (#219). Off by default.
+    pub color_names: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -627,6 +632,15 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// What counts as a colour (#219): the codes with `#` and the functions always, the two
+    /// spellings that take ordinary words only when Settings → Types says so.
+    pub fn color_options(&self) -> crate::color::Options {
+        crate::color::Options {
+            bare_hex: self.color_bare_hex,
+            names: self.color_names,
+        }
+    }
+
     /// A settings.json as `Store::load` reads it: None when it can't be read at all (then the
     /// defaults stay). Fields the file lacks get their defaults, unknown fields are ignored and an
     /// unknown `color_theme` reads as Default (spec §3.3).
@@ -756,6 +770,8 @@ impl Default for Settings {
             show_marks: false,
             blink_on_copy: false,
             sound_on_copy: false,
+            color_bare_hex: false,
+            color_names: false,
             check_updates: true,
             update_last_check: 0,
             update_known: None,
@@ -2917,6 +2933,11 @@ fn is_password_like(t: &str) -> bool {
     if t.contains("://") || t.starts_with('/') || t.starts_with('~') || t.starts_with('.') {
         return false;
     }
+    // A colour code (`#3999d8cc`, `rgb(57,153,216)`) mixes letters, digits and symbols like a
+    // password does, and would be hidden and expire as one (#219).
+    if crate::color::parse(t, crate::color::Options::default()).is_some() {
+        return false;
+    }
     // A UUID (8-4-4-4-12 hex) is an identifier, not a password.
     let groups: Vec<usize> = t.split('-').map(str::len).collect();
     if groups == [8, 4, 4, 4, 12] && t.chars().all(|c| c == '-' || c.is_ascii_hexdigit()) {
@@ -4667,6 +4688,26 @@ pub(crate) mod tests {
         );
         assert_eq!(detect_sensitive("someone@example.com"), None);
         assert_eq!(detect_sensitive("Vec::<u8>::new()"), None);
+    }
+
+    /// #219: a colour code mixes letters, digits and symbols like a password, and must not be
+    /// hidden as one; a password that merely starts like one still is.
+    #[test]
+    fn colour_codes_are_not_passwords() {
+        for t in [
+            "#3999d8cc",
+            "#3999D8CC",
+            "#4078FF80",
+            "rgb(57,153,216)",
+            "rgba(57,153,216,0.8)",
+            "hsl(204,67%,54%)",
+            "hsla(204,67%,54%,0.8)",
+            "RGB(57 153 216 / 80%)",
+        ] {
+            assert_eq!(detect_sensitive(t), None, "{t}");
+        }
+        assert_eq!(detect_sensitive("#3999d8cc!"), Some(Sensitive::Password));
+        assert_eq!(detect_sensitive("Tr0ub4dor&3x"), Some(Sensitive::Password));
     }
 
     /// Made-up values, built at run time so no secret scanner mistakes them for real ones.

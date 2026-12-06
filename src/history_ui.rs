@@ -441,6 +441,7 @@ impl ShelfApp {
         // More actions on the selected item: ⇧⌘S snippet, ⌘S secrets, ⌘T temporary, ⌘I show,
         // ⌘O open a secret, ⌘⏎ copy only.
         let k_link = crate::keys::take_link_key(ctx);
+        let k_color = crate::keys::take_color_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
@@ -483,6 +484,9 @@ impl ShelfApp {
             }
             if let Some(act) = k_link {
                 self.use_link(ctx, id, act);
+            }
+            if let Some(fmt) = k_color {
+                self.use_color(ctx, id, fmt, false);
             }
         }
         if let Some(id) = self.history.selected
@@ -932,7 +936,7 @@ impl ShelfApp {
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
             ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),
-            ClipData::Text(_) => crate::detail::text_tile(c),
+            ClipData::Text(_) => crate::detail::text_tile(c, st),
         };
         let (icon, tile_kind) = match tile {
             Tile::Icon(i, k) => (i, k),

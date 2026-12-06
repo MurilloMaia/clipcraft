@@ -132,3 +132,10 @@ path = "fuzz_targets/minisig.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "color"
+path = "fuzz_targets/color.rs"
+test = false
+doc = false
+bench = false

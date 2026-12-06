@@ -2110,6 +2110,8 @@ mod tests {
         ("app.rs", "use_snippets_joined", 1),
         // Link actions (#222): opening the browser and the clipboard copy.
         ("app.rs", "use_link", 2),
+        // Copy or paste a colour as HEX, RGB or HSL (#219): its clipboard write.
+        ("app.rs", "use_color", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.

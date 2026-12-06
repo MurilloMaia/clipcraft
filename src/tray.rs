@@ -221,18 +221,9 @@ fn label(store: &Store, c: &store::Clip, n: Option<usize>) -> String {
     }
 }
 
-/// A "#4078FF" style color code, if the text is one.
-fn color_code(text: &str) -> Option<[u8; 3]> {
-    let t = text.trim();
-    let hex = t.strip_prefix('#').unwrap_or(t);
-    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) || !t.starts_with('#') {
-        return None;
-    }
-    let v = u32::from_str_radix(hex, 16).ok()?;
-    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
-}
-
-fn swatch(rgb: [u8; 3]) -> Option<Icon> {
+/// The swatch picture of a menu item: the colour in a grey frame, over a checkerboard when it is
+/// see-through (#219).
+fn swatch(c: crate::color::Rgba) -> Option<Icon> {
     let n = 32usize;
     let mut px = Vec::with_capacity(n * n * 4);
     for y in 0..n {
@@ -241,7 +232,8 @@ fn swatch(rgb: [u8; 3]) -> Option<Icon> {
             if edge {
                 px.extend_from_slice(&[128, 128, 128, 255]);
             } else {
-                px.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+                let [r, g, b] = crate::color::over_checker(c, x as u32, y as u32, 8);
+                px.extend_from_slice(&[r, g, b, 255]);
             }
         }
     }
@@ -269,7 +261,7 @@ fn thumbnail(store: &mut Store, id: u64) -> Option<Icon> {
 pub(crate) enum ItemIcon {
     None,
     Thumbnail(u64),
-    Swatch([u8; 3]),
+    Swatch(crate::color::Rgba),
 }
 
 /// One line of the menu, before it is made into `muda` items: the menu's order and words are
@@ -314,7 +306,8 @@ fn clip_line(store: &Store, c: &store::Clip, n: Option<usize>, shortcut: Option<
     let icon = match &c.data {
         ClipData::Image { .. } if store.settings.tray_show_images => ItemIcon::Thumbnail(c.id),
         ClipData::Text(t) if store.settings.tray_color_preview && c.sensitive.is_none() => {
-            color_code(t).map_or(ItemIcon::None, ItemIcon::Swatch)
+            crate::color::parse(t, store.settings.color_options())
+                .map_or(ItemIcon::None, ItemIcon::Swatch)
         }
         _ => ItemIcon::None,
     };
@@ -518,7 +511,7 @@ fn append_lines(store: &mut Store, lines: &[Line], add: &mut dyn FnMut(&dyn IsMe
                 let icon = match icon {
                     ItemIcon::None => None,
                     ItemIcon::Thumbnail(clip) => thumbnail(store, *clip),
-                    ItemIcon::Swatch(rgb) => swatch(*rgb),
+                    ItemIcon::Swatch(col) => swatch(*col),
                 };
                 match icon {
                     Some(i) => add(&IconMenuItem::with_id(

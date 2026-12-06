@@ -20,6 +20,7 @@ mod app;
 mod app_icon;
 mod app_picker;
 mod code;
+mod color;
 mod db;
 mod detail;
 mod feedback;

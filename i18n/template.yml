@@ -1429,3 +1429,15 @@
 "Sharing your screen?": ""
 "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets.": ""
 "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets. Not available on Linux.": ""
+
+# Colors (#219)
+"Copy as {}": ""
+"Copied as {}": ""
+"Paste as": ""
+"Copy color as HEX, RGB, HSL": ""
+"Colors": ""
+"A text that is only a color code, like #4078FF, rgb(64, 120, 255) or hsl(222, 100%, 63%), gets a swatch and can be copied as HEX, RGB or HSL.": ""
+"Also read hex codes without the # (like 4078ff)": ""
+"Off by default: some words, like “facade”, are also valid hex codes.": ""
+"Also read color names (like red or tan)": ""
+"Off by default: a single word like “tan” is mostly just a word.": ""
