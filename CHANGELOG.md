@@ -21,6 +21,17 @@ build-provenance attestation for every file.
   thing that reaches the network, and only happens when you ask; Enter still copies or pastes
   the address as it is. Nothing is fetched to draw a link (no icon, no page title). A hidden
   item, or an address with a user name or password in it, gets none of these actions.
+- **More colour formats, and copy a colour as HEX, RGB or HSL.** An item that is only one colour
+  gets a swatch in the list, the pop-up, the menu bar menu and the details: `#fff`, `#ffff`,
+  `#3999D8`, `#3999D8CC`, `rgb()` / `rgba()` and `hsl()` / `hsla()`, in the comma and the space
+  syntax, in any case. A colour with some transparency is drawn over a checkerboard. The
+  details show a large swatch and the colour as HEX, RGB and HSL, each with a Copy button
+  (⇧⌘H, ⇧⌘R, ⇧⌘G, also in the pop-up), and More actions has "Paste as" HEX, RGB or HSL; the item
+  itself never changes, and Enter still pastes it as copied. Text that only contains a colour
+  gets nothing. Settings → Types has two more spellings, both off: hex without the `#`
+  (`3999d8`) and the CSS colour names (`tan`). As on the web, `#123` is a colour, so a short
+  issue number gets a swatch too. A colour code is no longer taken for a password: `#3999d8cc` and
+  `rgb(57,153,216)` stay in the history instead of being hidden and expiring.
 - **See what is really in a text.** Settings → Appearance → "Show spaces and line breaks at
   the ends" draws ␣ (space), ⇥ (tab), ↵ (line break) and ⍽ (non-breaking space) in a quiet
   colour at the start and end of a copied text, in the list and in the details, and the

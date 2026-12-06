@@ -78,6 +78,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "L"), t("Open link in browser")),
             (sc("⇧⌘", "L"), t("Copy link without tracking")),
             (sc("⇧⌘", "M"), t("Copy link as Markdown")),
+            (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌘", "Z"), t("Undo delete")),
             ("esc".to_string(), t("Clear the search, or hide")),
@@ -127,6 +128,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "L"), t("Open link in browser")),
             (sc("⇧⌘", "L"), t("Copy link without tracking")),
             (sc("⇧⌘", "M"), t("Copy link as Markdown")),
+            (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌃", "Space"), t("Preview panel")),
             (clear_keys_label(), t("Clear history…")),
@@ -681,6 +683,25 @@ pub fn link_key_in(i: &mut egui::InputState) -> Option<crate::app::LinkAction> {
     } else {
         None
     }
+}
+
+/// Which colour key was pressed (consumed if so), #219: ⇧⌘H copies a colour as HEX, ⇧⌘R as RGB,
+/// ⇧⌘G as HSL. Whether the selected item is a colour is for the caller (`ShelfApp::use_color`).
+pub fn take_color_key(ctx: &egui::Context) -> Option<crate::color::Format> {
+    ctx.input_mut(color_key_in)
+}
+
+/// `take_color_key` for code that already holds the input.
+pub fn color_key_in(i: &mut egui::InputState) -> Option<crate::color::Format> {
+    use crate::color::Format;
+    let both = Modifiers::SHIFT | Modifiers::COMMAND;
+    [
+        (Key::H, Format::Hex),
+        (Key::R, Format::Rgb),
+        (Key::G, Format::Hsl),
+    ]
+    .into_iter()
+    .find_map(|(key, fmt)| i.consume_key(both, key).then_some(fmt))
 }
 
 /// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a

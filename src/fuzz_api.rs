@@ -21,6 +21,7 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("release_json", release_json),
     ("sha256sums", sha256sums),
     ("minisig", minisig),
+    ("color", color),
 ];
 
 /// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
@@ -168,6 +169,29 @@ pub fn minisig(data: &[u8]) {
         data,
     ] {
         assert!(update_install::verify_sums(sums, &text, keys, "SHA256SUMS.txt", "0.8.0").is_err());
+    }
+}
+
+/// Any copied text, as Settings → Types and the swatches read it as a colour (#219). Whatever
+/// reads is one short line with no control characters; it is written as HEX and as RGB and reads
+/// back as exactly the same colour, and as HSL reads back too, with the same opacity.
+pub fn color(data: &[u8]) {
+    use crate::color::{self, Format, Options};
+    let text = String::from_utf8_lossy(data);
+    for bare_hex in [false, true] {
+        for names in [false, true] {
+            let opts = Options { bare_hex, names };
+            let Some(c) = color::parse(&text, opts) else {
+                continue;
+            };
+            let t = text.trim();
+            assert!(t.len() <= 80 && !t.chars().any(char::is_control), "{t:?}");
+            for f in [Format::Hex, Format::Rgb] {
+                assert_eq!(color::parse(&f.write(c), opts), Some(c), "{f:?} {c:?}");
+            }
+            let back = color::parse(&Format::Hsl.write(c), opts).expect("HSL reads back");
+            assert_eq!(back.a, c.a);
+        }
     }
 }
 
