@@ -76,7 +76,9 @@ account and no server.
 - **Built-in tours.** A short, skippable tour for each feature, in Settings → Help
   (<kbd>F1</kbd>). Tours about your items practise on sample items, so your own data is never
   touched. See [Help and tours](#help-and-tours).
-- **English and Portuguese (Brazil).** It follows your system language, or you can pick one.
+- **English, Portuguese (Brazil), Spanish, German and French.** It follows your system language,
+  or you can pick one. More languages are welcome: see "Add a language" in
+  [CONTRIBUTING.md](CONTRIBUTING.md#add-a-language).
 
 <table>
   <tr>

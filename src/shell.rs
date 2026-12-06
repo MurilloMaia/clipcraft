@@ -2161,7 +2161,7 @@ mod tests {
     /// every tab (spec §7.4).
     #[test]
     fn sidebar_labels_fit_in_both_languages() {
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             crate::i18n::set_language(lang);
             let ctx = context();
             let mut entries = Vec::new();
@@ -2246,7 +2246,7 @@ mod tests {
     /// before its right side starts.
     #[test]
     fn shell_parts_never_overlap() {
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             crate::i18n::set_language(lang);
             for (w, h) in [(760.0, 480.0), (900.0, 600.0)] {
                 for tab in [Tab::History, Tab::Snippets, Tab::Settings] {

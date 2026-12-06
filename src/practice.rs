@@ -2179,6 +2179,12 @@ mod tests {
             2,
             "the fuzz target's own temporary file",
         ),
+        (
+            "i18n_check.rs",
+            "write_i18n_template",
+            1,
+            "a test run by hand: writes i18n/template.yml in the source folder",
+        ),
         ("app.rs", "use_clip", 2, "reached only through `pick`"),
         ("app.rs", "use_secret", 1, "reached only through `pick`"),
         ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),

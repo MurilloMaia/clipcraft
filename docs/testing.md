@@ -57,7 +57,8 @@ also be listed on this page.
 - `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
-- `CLIPCRAFT_LANG=pt` shows the interface in Portuguese.
+- `CLIPCRAFT_LANG=pt|es|de|fr|en` shows the interface in that language (the codes of
+  `translated_languages!` in `src/i18n.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.
 
