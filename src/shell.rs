@@ -121,6 +121,14 @@ pub struct FolderInfo {
     pub hotkey: String,
     /// Shown in the menu and the pop-up ("In the menu and pop-up"); dimmed in the sidebar if not.
     pub enabled: bool,
+    /// 1 for a sub-folder, else 0 (#229).
+    pub depth: u8,
+    /// Some for a folder that has sub-folders: whether they are folded away.
+    pub fold: Option<bool>,
+    /// The folder of the snippets that are in no folder ("No folder").
+    pub loose: bool,
+    /// "Folder › Sub-folder" for a sub-folder, else the name.
+    pub path: String,
 }
 
 /// Everything the sidebar needs to know, copied from the app.
@@ -159,6 +167,12 @@ pub struct NavEntry {
     pub hint: Option<String>,
     /// Dimmed (a folder left out of the menu and the pop-up).
     pub muted: bool,
+    /// 1 for a sub-folder (indented one more step).
+    pub depth: u8,
+    /// Some for a folder with sub-folders: whether they are folded away.
+    pub fold: Option<bool>,
+    /// Where there is no indent (the narrow pop-up button): "Folder › Sub-folder".
+    pub path: String,
 }
 
 impl NavEntry {
@@ -176,6 +190,9 @@ impl NavEntry {
             dot: false,
             hint: None,
             muted: false,
+            depth: 0,
+            fold: None,
+            path: label.to_string(),
         }
     }
 
@@ -315,15 +332,26 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                 }
                 out.push(all.say(&snippets(snip_total)).say(&shortcut(&m.all_hotkey)));
                 for f in &m.folders {
-                    let mut c = NavEntry::new(NavTarget::Folder(f.id), Icon::Folder, &f.name);
+                    let icon = if f.loose { Icon::Snippet } else { Icon::Folder };
+                    let mut c = NavEntry::new(NavTarget::Folder(f.id), icon, &f.name);
                     c.child = true;
+                    c.depth = f.depth;
+                    c.fold = f.fold;
+                    if !f.path.is_empty() {
+                        c.path = f.path.clone();
+                    }
                     c.count = Some(f.count);
                     c.current = !m.snip_all && m.sel_folder == Some(f.id);
                     c.muted = !f.enabled;
                     if !f.hotkey.is_empty() {
                         c.second = Some(crate::platform::pretty_hotkey(&f.hotkey));
                     }
-                    out.push(c.say(&snippets(f.count)).say(&shortcut(&f.hotkey)));
+                    let c = c.say(&snippets(f.count)).say(&shortcut(&f.hotkey));
+                    out.push(match f.fold {
+                        Some(true) => c.say(t("sub-folders hidden")),
+                        Some(false) => c.say(t("sub-folders shown")),
+                        None => c,
+                    });
                 }
                 let mut new = NavEntry::new(NavTarget::NewFolder, Icon::Plus, t("New folder"));
                 new.child = true;
@@ -438,6 +466,8 @@ pub fn tab_after_keys(
 #[derive(Debug)]
 pub struct SidebarOut {
     pub activated: Option<NavTarget>,
+    /// A folder's arrow was pressed (or ← → on the folder): fold or unfold its sub-folders.
+    pub toggled: Option<u64>,
     pub toggle_saving: bool,
     /// Each item drawn, in order, and the part of the sidebar its list can show.
     pub items: Vec<(NavTarget, Rect)>,
@@ -449,6 +479,7 @@ impl Default for SidebarOut {
     fn default() -> Self {
         SidebarOut {
             activated: None,
+            toggled: None,
             toggle_saving: false,
             items: Vec::new(),
             list_clip: Rect::NOTHING,
@@ -475,6 +506,28 @@ fn sidebar_ids_key() -> egui::Id {
 /// ↑ ↓ while a sidebar item has the focus: the focus moves to the item above or below (egui
 /// would otherwise look for the nearest widget in that direction, which can be in the content,
 /// and the list would also take the arrow). Must run before the screens read their keys.
+fn sidebar_folds_key() -> egui::Id {
+    egui::Id::unique("sidebar-fold-items")
+}
+
+/// → on a folded folder unfolds it, ← on an unfolded one folds it (the folder whose sub-folders
+/// they are, if it has the focus). Returns that folder.
+fn sidebar_fold_arrows(ui: &Ui) -> Option<u64> {
+    let ctx = ui.ctx();
+    let folds: Vec<(egui::Id, u64, bool)> = ctx
+        .data(|d| d.get_temp(sidebar_folds_key()))
+        .unwrap_or_default();
+    let focused = ctx.memory(eframe::egui::Memory::focused)?;
+    let &(_, fid, collapsed) = folds.iter().find(|(id, _, _)| *id == focused)?;
+    let key = if collapsed {
+        egui::Key::ArrowRight
+    } else {
+        egui::Key::ArrowLeft
+    };
+    ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
+        .then_some(fid)
+}
+
 fn sidebar_arrows(ui: &Ui) {
     let ctx = ui.ctx();
     let ids: Vec<egui::Id> = ctx
@@ -519,10 +572,12 @@ pub fn sidebar_contents(
     reveal_current: bool,
 ) -> SidebarOut {
     let pal = th::pal(ui.ctx());
+    let mut out = SidebarOut::default();
     if keys {
         sidebar_arrows(ui);
+        out.toggled = sidebar_fold_arrows(ui);
     }
-    let mut out = SidebarOut::default();
+    let mut folds: Vec<(egui::Id, u64, bool)> = Vec::new();
     let full = ui.available_rect_before_wrap();
     let foot_h = if mode == SidebarMode::Rail {
         tok::RAIL_ITEM
@@ -565,6 +620,8 @@ pub fn sidebar_contents(
                                             role: None,
                                             name: Some(&e.name),
                                             muted: e.muted,
+                                            depth: e.depth,
+                                            fold: e.fold,
                                         },
                                     ),
                                     SidebarMode::Rail => {
@@ -609,7 +666,38 @@ pub fn sidebar_contents(
                                 }
                                 _ => resp,
                             };
-                            if resp.clicked() {
+                            // The arrow in front of a folder with sub-folders folds and unfolds
+                            // them; it is its own button, reachable with Tab too.
+                            let mut folded_now = false;
+                            if let (Some(collapsed), NavTarget::Folder(fid), SidebarMode::Full) =
+                                (e.fold, e.target, mode)
+                            {
+                                let at = resp.rect.left() + 12.0 + 8.0;
+                                let hit = Rect::from_center_size(
+                                    pos2(at, resp.rect.top() + tok::SIDEBAR_ITEM_H / 2.0),
+                                    vec2(20.0, tok::SIDEBAR_ITEM_H - 4.0),
+                                );
+                                let chev =
+                                    ui.interact(hit, resp.id.with("fold"), egui::Sense::click());
+                                let label = if collapsed {
+                                    tf("Show the sub-folders of {}", &[&e.label])
+                                } else {
+                                    tf("Hide the sub-folders of {}", &[&e.label])
+                                };
+                                chev.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        true,
+                                        label.clone(),
+                                    )
+                                });
+                                if chev.clicked() {
+                                    out.toggled = Some(fid);
+                                    folded_now = true;
+                                }
+                                folds.push((resp.id, fid, collapsed));
+                            }
+                            if resp.clicked() && !folded_now {
                                 out.activated = Some(e.target);
                             }
                             ids.push(resp.id);
@@ -647,7 +735,10 @@ pub fn sidebar_contents(
         ids.push(resp.id);
         out.saving = resp.rect;
     });
-    ui.ctx().data_mut(|d| d.insert_temp(sidebar_ids_key(), ids));
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(sidebar_ids_key(), ids);
+        d.insert_temp(sidebar_folds_key(), folds);
+    });
     out
 }
 
@@ -1178,7 +1269,8 @@ fn popup_menu(button: &Response, entries: &[NavEntry]) -> Option<NavTarget> {
                     checked: (e.target != NavTarget::NewFolder).then_some(e.current),
                     ..Default::default()
                 };
-                if widgets::menu_item(ui, Some(e.icon), &e.label, right.as_deref(), flags).clicked()
+                // A sub-folder is named with its folder: the menu has no indent.
+                if widgets::menu_item(ui, Some(e.icon), &e.path, right.as_deref(), flags).clicked()
                 {
                     chosen = Some(e.target);
                     ui.close();
@@ -1263,15 +1355,27 @@ impl ShelfApp {
             .iter()
             .map(|f| (*f, s.clips.iter().filter(|c| f.matches(c)).count()))
             .collect();
-        let folders = s
-            .folders
-            .iter()
-            .map(|f| FolderInfo {
-                id: f.id,
-                name: f.name.clone(),
-                count: f.snippets.len(),
-                hotkey: f.hotkey.clone(),
-                enabled: f.enabled,
+        // The folders shown, in tree order: a folded folder hides its sub-folders (its count
+        // then takes theirs in).
+        let folders = crate::folder_tree::visible(&s.folders)
+            .into_iter()
+            .map(|f| {
+                let subs = crate::folder_tree::children(&s.folders, f.id);
+                let mut count = f.snippets.len();
+                if f.collapsed {
+                    count += subs.iter().map(|x| x.snippets.len()).sum::<usize>();
+                }
+                FolderInfo {
+                    id: f.id,
+                    name: crate::folder_tree::display_name(f),
+                    count,
+                    hotkey: f.hotkey.clone(),
+                    enabled: f.enabled,
+                    depth: u8::from(f.parent.is_some()),
+                    fold: (!subs.is_empty()).then_some(f.collapsed),
+                    loose: f.loose,
+                    path: crate::folder_tree::pick_label(&s.folders, f.id),
+                }
             })
             .collect();
         NavModel {
@@ -1349,6 +1453,9 @@ impl ShelfApp {
             .collect();
         ui.ctx()
             .data_mut(|d| d.insert_temp(folder_rects_key(), rects));
+        if let Some(id) = out.toggled {
+            self.toggle_fold(id);
+        }
         if let Some(target) = out.activated {
             self.choose(target);
         }
@@ -1531,7 +1638,7 @@ impl ShelfApp {
         let resp = popup_button(
             ui,
             icon,
-            &cur.label.clone(),
+            &cur.path.clone(),
             cur.count,
             ui.available_width(),
             &name,
@@ -1643,6 +1750,7 @@ mod tests {
                     count: 4,
                     hotkey: "CmdOrCtrl+Alt+R".into(),
                     enabled: true,
+                    ..Default::default()
                 },
                 FolderInfo {
                     id: 8,
@@ -1650,6 +1758,7 @@ mod tests {
                     count: 2,
                     hotkey: String::new(),
                     enabled: false,
+                    ..Default::default()
                 },
             ],
             all_hotkey: "CmdOrCtrl+Shift+B".into(),
@@ -1795,6 +1904,50 @@ mod tests {
                 .current
         );
         assert_eq!(secrets.iter().filter(|e| e.child).count(), 0);
+    }
+
+    /// #229: a sub-folder is one step in from its folder, a folder with sub-folders says whether
+    /// they are folded, and a screen reader hears both.
+    #[test]
+    fn sub_folders_are_indented_and_the_parent_says_it_is_folded() {
+        let mut m = model(Tab::Snippets);
+        m.folders[0].fold = Some(false);
+        m.folders.insert(
+            1,
+            FolderInfo {
+                id: 70,
+                name: "Greetings".into(),
+                count: 2,
+                enabled: true,
+                depth: 1,
+                path: "Replies › Greetings".into(),
+                ..Default::default()
+            },
+        );
+        let sn = nav_entries(&m);
+        let entry = |id: u64| {
+            sn.iter()
+                .find(|e| e.target == NavTarget::Folder(id))
+                .unwrap()
+        };
+        assert_eq!((entry(7).depth, entry(70).depth), (0, 1));
+        assert_eq!(entry(7).fold, Some(false));
+        assert!(
+            entry(7).name.contains("sub-folders shown"),
+            "{}",
+            entry(7).name
+        );
+        assert_eq!(entry(70).path, "Replies › Greetings");
+        assert_eq!(entry(8).fold, None);
+        m.folders[0].fold = Some(true);
+        assert!(
+            nav_entries(&m)
+                .iter()
+                .find(|e| e.target == NavTarget::Folder(7))
+                .unwrap()
+                .name
+                .contains("sub-folders hidden")
+        );
     }
 
     /// Choosing each kind of item lands where it should, and the shortcuts reach every tab.

@@ -727,6 +727,7 @@ mod tests {
                 enabled: true,
                 snippets: vec![snip(1), snip(2), snip(3)],
                 hotkey: String::new(),
+                ..Default::default()
             },
             Folder {
                 id: 200,
@@ -734,6 +735,7 @@ mod tests {
                 enabled: true,
                 snippets: vec![snip(4), snip(5)],
                 hotkey: String::new(),
+                ..Default::default()
             },
         ];
         s

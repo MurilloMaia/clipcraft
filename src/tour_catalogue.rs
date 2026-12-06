@@ -1388,7 +1388,7 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |_| {
             StepCopy::new(
                 t("Make a folder"),
-                t("Folders keep snippets in order. Each folder can have its own shortcut."),
+                t("Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut."),
             )
             .try_it(t("Try it: press"), &caps("⇧⌘", "N"))
             .success(t("New folder made."))
@@ -2113,7 +2113,7 @@ impl ShelfApp {
     fn snippets_folder_base(&mut self, ctx: &egui::Context) {
         self.real_base(ctx, Tab::Snippets);
         crate::snippets_ui::set_popover_open(ctx, false);
-        let first = self.store.lock_or_recover().folders.first().map(|f| f.id);
+        let first = self.store.lock_or_recover().default_folder_id();
         if first.is_some() {
             self.snippets.all = false;
             self.snippets.sel_folder = first;

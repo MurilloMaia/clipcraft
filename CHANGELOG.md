@@ -13,6 +13,21 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Folders inside folders, and snippets that are in no folder.** A snippet folder can hold
+  sub-folders (one extra level). Make one with "New sub-folder" in a folder's ··· menu, move a
+  folder in or out with "Inside folder" there, and drop a snippet on a sub-folder in the sidebar
+  (or use "Move to folder" in its right-click menu or the Folder field in the details). A folder
+  with sub-folders has an arrow that folds them away (click it, or press ← → on the folder with
+  the keyboard). A "No folder" entry at the top of the list holds snippets that are in no folder.
+  A sub-folder has its own shortcut and its own pop-up; a folder's pop-up shows its sub-folders'
+  snippets after its own, as "Folder › Sub-folder › Title", and the tray menu lists each
+  sub-folder as "Folder › Sub-folder". Deleting a folder deletes its sub-folders too and asks
+  first. Exports and backups carry the tree, and importing one puts each sub-folder back in
+  its folder; a flat file (Clipy's, or one from an older ClipCraft) imports as before.
+  Your snippets file is not touched until you change something, and a file that uses no folders
+  in folders is written exactly as before. ClipCraft 0.9.0 opening a file that does: it reads
+  every folder and snippet (the sub-folders show as ordinary folders, the loose snippets in a
+  folder called "No folder") and loses none of them, but the file it saves after that is flat.
 - **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
   it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
   search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓

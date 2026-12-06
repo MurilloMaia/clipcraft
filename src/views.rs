@@ -926,6 +926,10 @@ pub fn demo_store() -> Store {
     if let Some(pic) = s.clips.iter().find(|c| c.is_image()).map(|c| c.id) {
         s.add_snippet_from_clip(pic, folder);
     }
+    // CLIPCRAFT_NESTED: folders in folders and a snippet in no folder (#229), for check pictures.
+    if crate::hooks::is_set("CLIPCRAFT_NESTED") {
+        nested_demo(&mut s);
+    }
     for (name, value) in [
         ("Wi-Fi at home", "sample-wifi-pass"),
         ("Bank card", "4000 0000 0000 0002"),
@@ -1021,6 +1025,85 @@ pub fn add_demo_items(s: &mut Store, n: usize) {
         s.clips.push(c);
     }
     s.settings.max_history = s.settings.max_history.max(s.clips.len());
+}
+
+/// Sample folders in folders, and snippets in no folder (`CLIPCRAFT_NESTED`).
+fn nested_demo(s: &mut Store) {
+    // Sample text for check pictures: English only, as the other sample data.
+    let en = |text: &'static str| text;
+    let Some(replies) = s.folders.first().map(|f| f.id) else {
+        return;
+    };
+    for (name, items) in [
+        (
+            en("Greetings"),
+            [
+                (en("Hello"), en("Hello! Thanks for reaching out.")),
+                (en("Good morning"), en("Good morning, hope you are well.")),
+            ],
+        ),
+        (
+            en("Sign-offs"),
+            [
+                (en("Warm regards"), en("Warm regards,\nYour Name")),
+                (en("See you soon"), en("See you soon!")),
+            ],
+        ),
+    ] {
+        let id = s.new_id();
+        crate::folder_tree::add_folder(
+            &mut s.folders,
+            store::Folder {
+                id,
+                name: name.into(),
+                enabled: true,
+                ..Default::default()
+            },
+            Some(replies),
+        );
+        for (title, text) in items {
+            s.add_text_snippet(Some(id), title, text);
+        }
+    }
+    let work = s.new_id();
+    crate::folder_tree::add_folder(
+        &mut s.folders,
+        store::Folder {
+            id: work,
+            name: en("Work").into(),
+            enabled: true,
+            collapsed: true,
+            ..Default::default()
+        },
+        None,
+    );
+    let standups = s.new_id();
+    crate::folder_tree::add_folder(
+        &mut s.folders,
+        store::Folder {
+            id: standups,
+            name: en("Standups").into(),
+            enabled: true,
+            ..Default::default()
+        },
+        Some(work),
+    );
+    s.add_text_snippet(
+        Some(standups),
+        en("Yesterday / today"),
+        "Yesterday: …\nToday: …",
+    );
+    let loose = s.ensure_loose();
+    s.add_text_snippet(
+        Some(loose),
+        en("Meeting link"),
+        "https://meet.example.com/room",
+    );
+    s.add_text_snippet(
+        Some(loose),
+        en("Out of office"),
+        en("I am away until Monday."),
+    );
 }
 
 #[cfg(test)]

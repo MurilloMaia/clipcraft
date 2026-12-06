@@ -2665,8 +2665,8 @@ pub const PT: &[(&str, &str)] = &[
     ),
     ("Make a folder", "Crie uma pasta"),
     (
-        "Folders keep snippets in order. Each folder can have its own shortcut.",
-        "Pastas mantêm os snippets organizados. Cada pasta pode ter o seu próprio atalho.",
+        "Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut.",
+        "Pastas mantêm os snippets organizados e podem ter subpastas. Cada pasta pode ter o seu próprio atalho.",
     ),
     ("New folder made.", "Pasta nova criada."),
     ("Add a snippet", "Adicione um snippet"),
@@ -3405,5 +3405,43 @@ pub const PT: &[(&str, &str)] = &[
     (
         "Off by default: a single word like “tan” is mostly just a word.",
         "Desligado por padrão: uma palavra solta como “tan” quase sempre é só uma palavra.",
+    ),
+    // Folders in folders, and snippets in no folder (#229)
+    ("No folder", "Sem pasta"),
+    (
+        "Snippets that are in no folder.",
+        "Snippets que não estão em nenhuma pasta.",
+    ),
+    ("New sub-folder", "Nova subpasta"),
+    ("Inside folder", "Dentro da pasta"),
+    ("None (top level)", "Nenhuma (nível principal)"),
+    ("Moved folder to {}", "Pasta movida para {}"),
+    ("sub-folders hidden", "subpastas ocultas"),
+    ("sub-folders shown", "subpastas visíveis"),
+    ("Show the sub-folders of {}", "Mostrar as subpastas de {}"),
+    ("Hide the sub-folders of {}", "Ocultar as subpastas de {}"),
+    (
+        "Delete this folder, its sub-folders and all their snippets? You can't undo this.",
+        "Excluir esta pasta, as subpastas e todos os snippets delas? Não dá para desfazer.",
+    ),
+    (
+        "That folder isn't there any more.",
+        "Essa pasta não existe mais.",
+    ),
+    (
+        "“No folder” can't be moved or hold folders.",
+        "“Sem pasta” não pode ser movida nem conter pastas.",
+    ),
+    (
+        "A folder can't go inside itself.",
+        "Uma pasta não pode ficar dentro dela mesma.",
+    ),
+    (
+        "Folders go one level deep: pick a top-level folder.",
+        "As pastas têm um nível só: escolha uma pasta do nível principal.",
+    ),
+    (
+        "This folder has sub-folders: move or delete them first (folders go one level deep).",
+        "Esta pasta tem subpastas: mova ou exclua as subpastas antes (as pastas têm um nível só).",
     ),
 ];

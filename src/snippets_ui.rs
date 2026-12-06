@@ -90,7 +90,10 @@ pub(crate) fn set_popover_open(ctx: &egui::Context, open: bool) {
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
     // CLIPCRAFT_PICK picks rows of the Snippets screen (and of the pop-up's Snippets tab).
-    if var("CLIPCRAFT_PICK").is_some() || var("CLIPCRAFT_DRAG").is_some() {
+    if var("CLIPCRAFT_PICK").is_some()
+        || var("CLIPCRAFT_DRAG").is_some()
+        || var("CLIPCRAFT_FOLDER").is_some()
+    {
         return Some(Tab::Snippets);
     }
     match (
@@ -345,11 +348,13 @@ pub(crate) fn confirm_in_place(
 }
 
 /// The question asked before a folder is deleted.
-fn delete_folder_question(empty: bool) -> &'static str {
-    if empty {
-        t("Delete this folder? You can't undo this.")
-    } else {
-        t("Delete this folder and its snippets? You can't undo this.")
+fn delete_folder_question(empty: bool, sub_folders: bool) -> &'static str {
+    match (empty, sub_folders) {
+        (_, true) => {
+            t("Delete this folder, its sub-folders and all their snippets? You can't undo this.")
+        }
+        (true, false) => t("Delete this folder? You can't undo this."),
+        (false, false) => t("Delete this folder and its snippets? You can't undo this."),
     }
 }
 
@@ -397,6 +402,8 @@ struct PopoverOut {
     toast: Option<(ToastKind, String, Option<String>)>,
     hotkeys_changed: bool,
     deleted: bool,
+    /// Close the pop-over (a sub-folder was made: the new one is in view).
+    close: bool,
 }
 
 #[cfg(test)]
@@ -540,7 +547,11 @@ impl ShelfApp {
                 .sel_folder
                 .is_none_or(|f| !folders.iter().any(|x| x.id == f))
         {
-            self.snippets.sel_folder = folders.first().map(|f| f.id);
+            self.snippets.sel_folder = folders
+                .iter()
+                .find(|f| !f.loose)
+                .or(folders.first())
+                .map(|f| f.id);
             self.snippets.all = folders.is_empty();
         }
         self.snippet_hooks(ctx, &folders);
@@ -614,7 +625,12 @@ impl ShelfApp {
         // ⌘N new snippet, ⇧⌘N new folder, ⌘⌫ delete snippet (press twice: it asks first).
         if keys.left || keys.right {
             let mut order: Vec<Option<u64>> = vec![None];
-            order.extend(folders.iter().map(|f| Some(f.id)));
+            // Folders folded away in the sidebar are skipped, as they are not shown there.
+            order.extend(
+                crate::folder_tree::visible(&folders)
+                    .iter()
+                    .map(|f| Some(f.id)),
+            );
             let cur = if self.snippets.all {
                 None
             } else {
@@ -802,10 +818,12 @@ impl ShelfApp {
         let multi = self.snippets.picks.is_multi();
         let selected: Option<(Folder, Snippet)> =
             self.snippets.sel_snippet.filter(|_| !multi).and_then(|id| {
-                shown
-                    .iter()
-                    .find(|(_, sn)| sn.id == id)
-                    .map(|(f, sn)| ((*f).clone(), (*sn).clone()))
+                shown.iter().find(|(_, sn)| sn.id == id).map(|(f, sn)| {
+                    // The folder as the editor names it: its path.
+                    let mut f = (*f).clone();
+                    f.name = crate::folder_tree::pick_label(&folders, f.id);
+                    (f, (*sn).clone())
+                })
             });
         // Several snippets picked: the panel is about all of them, not the editor of one.
         if multi {
@@ -910,8 +928,11 @@ impl ShelfApp {
                             return self.more_button(ui);
                         }
                         let (icon, name) = match cur_folder {
-                            Some(f) => (Icon::Folder, f.name.as_str()),
-                            None => (Icon::Stack, t("All snippets")),
+                            Some(f) => (
+                                if f.loose { Icon::Snippet } else { Icon::Folder },
+                                crate::folder_tree::pick_label(&folders, f.id),
+                            ),
+                            None => (Icon::Stack, t("All snippets").to_string()),
                         };
                         crate::icons::show(ui, icon, 16.0, pal.text_secondary);
                         let hk = cur_folder.map_or(general_hotkey.as_str(), |f| f.hotkey.as_str());
@@ -928,7 +949,7 @@ impl ShelfApp {
                             ui.painter(),
                             pos2(r.left(), r.center().y),
                             Align2::LEFT_CENTER,
-                            name,
+                            &name,
                             th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold),
                             pal.text_primary,
                             name_w,
@@ -1007,7 +1028,10 @@ impl ShelfApp {
                         );
                     } else {
                         let text = match cur_folder {
-                            Some(f) => tf("Nothing matches “{}” in {}", &[&q, &f.name]),
+                            Some(f) => tf(
+                                "Nothing matches “{}” in {}",
+                                &[&q, &crate::folder_tree::pick_label(&folders, f.id)],
+                            ),
                             None => tf("Nothing matches “{}”", &[&q]),
                         };
                         w::empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
@@ -1051,6 +1075,12 @@ impl ShelfApp {
                                         .is_multi()
                                         .then(|| self.snippets.picks.rank(sn.id))
                                         .flatten();
+                                    // "Folder › Sub-folder" in All snippets; none for "No folder".
+                                    let folder_label = self
+                                        .snippets
+                                        .all
+                                        .then(|| crate::folder_tree::path_label(&folders, f.id))
+                                        .filter(|l| !l.is_empty());
                                     let resp = self.snippet_row(
                                         ui,
                                         ctx,
@@ -1068,11 +1098,7 @@ impl ShelfApp {
                                                 .as_ref()
                                                 .is_some_and(|d| d.ids.contains(&sn.id)),
                                         },
-                                        if self.snippets.all {
-                                            Some(f.name.as_str())
-                                        } else {
-                                            None
-                                        },
+                                        folder_label.as_deref(),
                                     );
                                     if cursor && self.shell.scroll_to_sel {
                                         crate::shell::reveal_above_strip(ui, resp.rect);
@@ -1398,7 +1424,10 @@ impl ShelfApp {
                 .icon(w::select_chevron)
                 .show_ui(ui, |ui| {
                     for f in folders {
-                        if ui.selectable_label(false, f.name.clone()).clicked() {
+                        if ui
+                            .selectable_label(false, crate::folder_tree::pick_label(folders, f.id))
+                            .clicked()
+                        {
                             out.move_to = Some(f.id);
                         }
                     }
@@ -1462,6 +1491,22 @@ impl ShelfApp {
                 .sel_folder
                 .filter(|id| folders.iter().any(|f| f.id == *id))
         };
+        // CLIPCRAFT_FOLDER=3 (the 3rd folder of the list, in the sidebar's order) or `all`.
+        if let Some(v) = var("CLIPCRAFT_FOLDER") {
+            if v == "all" {
+                self.snippets.all = true;
+            } else if let Some(f) = v
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| folders.get(i))
+            {
+                self.snippets.all = false;
+                self.snippets.sel_folder = Some(f.id);
+                self.snippets.sel_snippet = f.snippets.first().map(|sn| sn.id);
+            }
+        }
         match var("CLIPCRAFT_OPEN_POPOVER").as_deref() {
             Some("folder") => set_popover_open(ctx, true),
             Some("folder-recording") => {
@@ -1641,6 +1686,11 @@ impl ShelfApp {
     ) -> PopoverOut {
         let ctx = ui.ctx().clone();
         let mut out = PopoverOut::default();
+        let mut moved_parent: Option<(u64, Option<u64>)> = None;
+        let mut new_sub: Option<u64> = None;
+        let has_subs = folder.is_some_and(|f| {
+            !crate::folder_tree::children(&self.store.lock_or_recover().folders, f.id).is_empty()
+        });
         let mut open = popover_open(&ctx);
         if anchor.clicked() {
             open = !open;
@@ -1683,7 +1733,10 @@ impl ShelfApp {
                         .font(th::font_at(ui.ctx(), Step::Heading, Weight::SemiBold))
                         .color(pal.text_primary),
                 );
-                if let Some(f) = folder {
+                if folder.is_some_and(|f| f.loose) {
+                    help_line(ui, t("Snippets that are in no folder."));
+                }
+                if let Some(f) = folder.filter(|f| !f.loose) {
                     field_label(ui, t("Folder name"));
                     let typed = ui
                         .data(|d| d.get_temp::<(u64, String)>(rename_key()))
@@ -1700,6 +1753,48 @@ impl ShelfApp {
                         // Esc gives up the focus too: it cancels the rename.
                         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
                         self.commit_folder_name(ui.ctx(), esc);
+                    }
+                }
+                if let Some(f) = folder.filter(|f| !f.loose) {
+                    // Which folder this one is inside (one level of folders in folders).
+                    let (choices, parent) = {
+                        let s = self.store.lock_or_recover();
+                        let choices: Vec<(u64, String)> =
+                            crate::folder_tree::parent_choices(&s.folders, f.id)
+                                .into_iter()
+                                .map(|id| (id, s.folder_path(id)))
+                                .collect();
+                        (choices, f.parent)
+                    };
+                    if !choices.is_empty() || parent.is_some() {
+                        field_label(ui, t("Inside folder"));
+                        let mut target = parent;
+                        let shown = parent
+                            .and_then(|p| choices.iter().find(|(id, _)| *id == p))
+                            .map_or_else(|| t("None (top level)").to_string(), |(_, n)| n.clone());
+                        th::field_scope(ui, |ui| {
+                            let r = egui::ComboBox::from_id_salt("folder-parent")
+                                .selected_text(shown)
+                                .width(ui.available_width() - 4.0)
+                                .wrap_mode(egui::TextWrapMode::Truncate)
+                                .icon(w::select_chevron)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut target, None, t("None (top level)"));
+                                    for (id, name) in &choices {
+                                        ui.selectable_value(&mut target, Some(*id), name.clone());
+                                    }
+                                });
+                            w::name_control(r.response, Some(t("Inside folder")));
+                        });
+                        if target != parent {
+                            moved_parent = Some((f.id, target));
+                        }
+                    }
+                    if f.parent.is_none()
+                        && w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New sub-folder")
+                            .clicked()
+                    {
+                        new_sub = Some(f.id);
                     }
                 }
                 field_label(
@@ -1758,14 +1853,19 @@ impl ShelfApp {
                         let all = self.store.lock_or_recover().folders.clone();
                         out.toast = match folder {
                             Some(f) => {
+                                // The folder with its sub-folders; for "No folder" just it.
+                                let with = crate::folder_tree::with_children(&all, f.id);
                                 let one: Vec<Folder> =
-                                    all.into_iter().filter(|x| x.id == f.id).collect();
-                                self.export_snippets(&one, &export_file_name(&f.name))
+                                    all.into_iter().filter(|x| with.contains(&x.id)).collect();
+                                self.export_snippets(
+                                    &one,
+                                    &export_file_name(&crate::folder_tree::display_name(f)),
+                                )
                             }
                             None => self.export_snippets(&all, "snippets.json"),
                         };
                     }
-                    if let Some(f) = folder {
+                    if let Some(f) = folder.filter(|f| !f.loose) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let asking = self.snippets.confirm_delete_folder == Some(f.id);
                             if delete_button(ui, "Delete folder", asking).clicked() {
@@ -1776,12 +1876,12 @@ impl ShelfApp {
                     }
                 });
                 if let Some(f) =
-                    folder.filter(|f| self.snippets.confirm_delete_folder == Some(f.id))
+                    folder.filter(|f| !f.loose && self.snippets.confirm_delete_folder == Some(f.id))
                 {
                     match confirm_in_place(
                         ui,
                         popup_id.with("delete"),
-                        delete_folder_question(f.snippets.is_empty()),
+                        delete_folder_question(f.snippets.is_empty(), has_subs),
                         t("Delete folder"),
                     ) {
                         Answer::Confirm => {
@@ -1794,6 +1894,13 @@ impl ShelfApp {
                     }
                 }
             });
+        if let Some((id, parent)) = moved_parent {
+            out.toast = self.move_folder_to(&ctx, id, parent);
+        }
+        if let Some(parent) = new_sub {
+            self.new_subfolder(parent);
+            out.close = true;
+        }
         let recording = recording_before || self.recorder.key == Some(rec_key);
         let rect = shown.as_ref().map(|r| r.response.rect);
         let (clicked, pointer) = ctx.input(|i| (i.pointer.any_click(), i.pointer.interact_pos()));
@@ -1802,7 +1909,7 @@ impl ShelfApp {
                 .is_some_and(|p| !anchor.rect.contains(p) && !rect.is_some_and(|r| r.contains(p)));
         // Esc first cancels the in-place question (handled inside), then closes the pop-over.
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !asking_before;
-        let close = out.deleted || (!recording && !nested_before && (outside || esc));
+        let close = out.deleted || out.close || (!recording && !nested_before && (outside || esc));
         if close {
             // A click outside keeps the typed name (for the folder it was typed for); Esc drops it.
             self.commit_folder_name(&ctx, esc);
@@ -1818,21 +1925,61 @@ impl ShelfApp {
     /// Delete a folder and its snippets (after it was confirmed in place).
     pub(crate) fn delete_folder(&mut self, id: u64) {
         let mut s = self.store.lock_or_recover();
+        // The folder and its sub-folders go together, with every snippet in them ("No folder"
+        // is never deleted).
+        if s.folders.iter().any(|f| f.id == id && f.loose) {
+            return;
+        }
+        let with = crate::folder_tree::with_children(&s.folders, id);
         let ids: Vec<u64> = s
             .folders
             .iter()
-            .filter(|f| f.id == id)
+            .filter(|f| with.contains(&f.id))
             .flat_map(|f| f.snippets.iter().map(|x| x.id))
             .collect();
         for sid in ids {
             s.remove_snippet(sid);
         }
-        s.folders.retain(|x| x.id != id);
+        crate::folder_tree::remove_tree(&mut s.folders, id);
         s.touch();
         drop(s);
         self.snippets.confirm_delete_folder = None;
         if self.snippets.sel_folder == Some(id) {
             self.snippets.sel_folder = None;
+        }
+    }
+
+    /// Fold or unfold a folder's sub-folders in the sidebar.
+    pub(crate) fn toggle_fold(&mut self, id: u64) {
+        self.edit_folder(id, |f| f.collapsed = !f.collapsed);
+    }
+
+    /// Put folder `id` inside `parent` (None: at the top level). Returns what to tell the person
+    /// when it can't be done.
+    fn move_folder_to(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        parent: Option<u64>,
+    ) -> Option<(ToastKind, String, Option<String>)> {
+        let mut s = self.store.lock_or_recover();
+        match crate::folder_tree::move_folder(&mut s.folders, id, parent) {
+            Ok(changed) => {
+                if changed {
+                    // Under a folder, it shows: the folder opens to it.
+                    if let Some(p) = parent
+                        && let Some(f) = s.folders.iter_mut().find(|f| f.id == p)
+                    {
+                        f.collapsed = false;
+                    }
+                    s.touch();
+                    let name = s.folder_path(id);
+                    drop(s);
+                    crate::widgets::announce(ctx, tf("Moved folder to {}", &[&name]));
+                }
+                None
+            }
+            Err(e) => Some((ToastKind::Info, e.text().to_string(), None)),
         }
     }
 
@@ -2007,7 +2154,7 @@ impl ShelfApp {
                         th::field_scope(ui, |ui| {
                             let r = egui::ComboBox::from_id_salt("snippet-folder").selected_text(folder.name.clone()).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).icon(w::select_chevron).show_ui(ui, |ui| {
                                 for f in folders {
-                                    ui.selectable_value(&mut target, f.id, f.name.clone());
+                                    ui.selectable_value(&mut target, f.id, crate::folder_tree::pick_label(folders, f.id));
                                 }
                             });
                             w::name_control(r.response, Some(t("Folder")));
@@ -2128,14 +2275,39 @@ impl ShelfApp {
 
     /// Make a folder and show it (⇧⌘N, the sidebar's "New folder").
     pub(crate) fn new_folder(&mut self) {
+        self.add_folder(None);
+    }
+
+    /// Make a folder inside `parent` and show it.
+    fn new_subfolder(&mut self, parent: u64) {
+        self.add_folder(Some(parent));
+    }
+
+    fn add_folder(&mut self, parent: Option<u64>) {
         let mut s = self.store.lock_or_recover();
         let id = s.new_id();
-        s.folders.push(Folder {
-            id,
-            name: t("New folder").into(),
-            enabled: true,
-            ..Default::default()
-        });
+        let name = if parent.is_some() {
+            t("New sub-folder")
+        } else {
+            t("New folder")
+        };
+        crate::folder_tree::add_folder(
+            &mut s.folders,
+            Folder {
+                id,
+                name: name.into(),
+                enabled: true,
+                ..Default::default()
+            },
+            parent,
+        );
+        // The first folder brings "No folder" with it; a parent opens to show the new one.
+        s.ensure_loose();
+        if let Some(p) = parent
+            && let Some(f) = s.folders.iter_mut().find(|f| f.id == p)
+        {
+            f.collapsed = false;
+        }
         s.touch();
         drop(s);
         self.tab = crate::app::Tab::Snippets;
@@ -2458,7 +2630,7 @@ fn move_menu(
             if w::menu_item(
                 ui,
                 Some(Icon::Folder),
-                &f.name,
+                &crate::folder_tree::pick_label(folders, f.id),
                 None,
                 w::MenuFlags::default(),
             )
