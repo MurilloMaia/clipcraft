@@ -12,6 +12,13 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Hide ClipCraft from screen sharing and recordings.** A new option under Settings → Privacy &
+  secrets keeps the window and the pop-up out of screen sharing, screen recordings and your own
+  screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
+  says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
+  option is shown as unavailable there.
+
 ### Fixed
 - **Copied checksums are no longer treated as secrets.** A bare MD5 (32 characters) or SHA-256
   (64 characters) hash stays in the history, like a git commit hash. It is still secret when a

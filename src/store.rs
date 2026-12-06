@@ -517,6 +517,9 @@ pub struct Settings {
     pub close_to_tray: bool,
     pub start_in_tray: bool,
     pub hide_dock_in_tray: bool,
+    /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
+    /// Windows only; a missing field reads as off.
+    pub hide_from_capture: bool,
     /// "ClipCraft is still running" was shown the first time the window was closed.
     pub close_hint_shown: bool,
     pub tray_inline: usize,
@@ -678,6 +681,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_in_tray: false,
             hide_dock_in_tray: true,
+            hide_from_capture: false,
             close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,
@@ -4765,6 +4769,16 @@ pub(crate) mod tests {
         assert!(none(
             &"Notes about PRIVATE KEY handling.\nAnd about -----BEGIN markers.\n".repeat(100)
         ));
+    }
+
+    /// Hiding from screen sharing is off by default and settings files from before it load.
+    #[test]
+    fn hide_from_capture_is_off_unless_chosen() {
+        assert!(!Settings::default().hide_from_capture);
+        let old: Settings = serde_json::from_str(r#"{"max_history":300}"#).expect("loads");
+        assert!(!old.hide_from_capture);
+        let on: Settings = serde_json::from_str(r#"{"hide_from_capture":true}"#).expect("loads");
+        assert!(on.hide_from_capture);
     }
 
     #[test]
