@@ -680,6 +680,8 @@ pub enum SettingKey {
     KeepRunning,
     /// Privacy & secrets → Export history….
     ExportHistory,
+    /// Privacy & secrets → Screen sharing: hide ClipCraft from screen sharing and recordings.
+    HideFromCapture,
     /// Privacy & secrets → Network: the daily update check.
     CheckUpdates,
     /// Advanced → Restore factory settings….

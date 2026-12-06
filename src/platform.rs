@@ -611,6 +611,100 @@ mod motion_tests {
     }
 }
 
+/// Can ClipCraft's windows be kept out of screen sharing and recordings on this system (#230)?
+/// macOS (the window's sharing type) and Windows (its display affinity) can. On Linux, X11 and
+/// Wayland give every program that captures the screen what is on it, and a window has no way
+/// to opt out.
+pub fn capture_hiding_available() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// What `EnumThreadWindows` is given: the wish, and how many windows took it.
+#[cfg(target_os = "windows")]
+struct CaptureJob {
+    hide: bool,
+    done: usize,
+}
+
+/// One top-level window of this thread: exclude it from capture (or put it back).
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code, reason = "a Win32 enumeration callback (FFI)")]
+unsafe extern "system" fn set_window_affinity(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> i32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE,
+    };
+    // SAFETY: `lparam` is the `&mut CaptureJob` that `set_hidden_from_capture` passed to
+    // EnumThreadWindows, which calls this on the same thread while that borrow is alive.
+    let job = unsafe { &mut *(lparam as *mut CaptureJob) };
+    // SAFETY: `hwnd` is a live window handle EnumThreadWindows has just given; the call fails
+    // harmlessly for a window it can't change.
+    let ok = unsafe {
+        if job.hide {
+            // Windows 10 2004 and later leave the window out of the capture altogether; older
+            // ones only know WDA_MONITOR (the window shows as a black box).
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0
+                || SetWindowDisplayAffinity(hwnd, WDA_MONITOR) != 0
+        } else {
+            SetWindowDisplayAffinity(hwnd, WDA_NONE) != 0
+        }
+    };
+    job.done += usize::from(ok);
+    1 // keep going
+}
+
+/// Hide ClipCraft's windows from screen sharing and recordings (`hide`), or show them to
+/// capture again. True when at least one window took the change; false when there is no window
+/// yet, or this system can't do it (call again later when there was no window).
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "Win32 calls (FFI)")
+)]
+pub fn set_hidden_from_capture(hide: bool) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSWindowSharingType;
+        let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
+            return false;
+        };
+        let windows = objc2_app_kit::NSApplication::sharedApplication(mtm).windows();
+        let sharing = if hide {
+            NSWindowSharingType::None
+        } else {
+            NSWindowSharingType::ReadOnly
+        };
+        for w in &windows {
+            w.setSharingType(sharing);
+        }
+        return !windows.is_empty();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
+        let mut job = CaptureJob { hide, done: 0 };
+        // SAFETY: the callback only reads `job` through the pointer, during this call.
+        unsafe {
+            EnumThreadWindows(
+                GetCurrentThreadId(),
+                Some(set_window_affinity),
+                (&raw mut job) as isize,
+            );
+        }
+        return job.done > 0;
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
+    {
+        let _ = hide;
+        false
+    }
+}
+
 /// Whether this computer can tell which app is in front (for Exclude apps and "copied from").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(

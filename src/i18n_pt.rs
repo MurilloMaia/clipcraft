@@ -1496,6 +1496,40 @@ pub const PT: &[(&str, &str)] = &[
     ("Show keyboard shortcuts", "Ver atalhos de teclado"),
     // Update check (#74)
     ("Updates", "Atualizações"),
+    ("Screen sharing", "Compartilhamento de tela"),
+    (
+        "Hide ClipCraft from screen sharing and recordings",
+        "Ocultar o ClipCraft do compartilhamento de tela e das gravações",
+    ),
+    (
+        "The window and the pop-up don't show in screen sharing, recordings or your own screenshots.",
+        "A janela e o pop-up não aparecem no compartilhamento de tela, nas gravações nem nas suas próprias capturas de tela.",
+    ),
+    (
+        "Not available on Linux: X11 and Wayland let any program that shares or records the screen see every window, and a window can't opt out.",
+        "Indisponível no Linux: o X11 e o Wayland deixam qualquer programa que compartilha ou grava a tela ver todas as janelas, e uma janela não pode se excluir.",
+    ),
+    (
+        "Hiding ClipCraft from screen sharing isn't available on this system.",
+        "Ocultar o ClipCraft do compartilhamento de tela não está disponível neste sistema.",
+    ),
+    (
+        "ClipCraft is hidden from screen sharing and recordings.",
+        "O ClipCraft está oculto do compartilhamento de tela e das gravações.",
+    ),
+    (
+        "Couldn't hide ClipCraft from screen sharing and recordings.",
+        "Não foi possível ocultar o ClipCraft do compartilhamento de tela e das gravações.",
+    ),
+    ("Sharing your screen?", "Vai compartilhar a tela?"),
+    (
+        "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets.",
+        "Oculte o ClipCraft do compartilhamento de tela e das gravações em Configurações → Privacidade e secrets.",
+    ),
+    (
+        "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets. Not available on Linux.",
+        "Oculte o ClipCraft do compartilhamento de tela e das gravações em Configurações → Privacidade e secrets. Indisponível no Linux.",
+    ),
     ("Check for updates", "Procurar atualizações"),
     (
         "Check for updates automatically",
