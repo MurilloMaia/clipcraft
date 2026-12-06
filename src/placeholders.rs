@@ -91,10 +91,17 @@ fn parse(content: &str) -> Vec<Part> {
     while let Some(i) = rest.find('{') {
         text.push_str(&rest[..i]);
         let after = &rest[i + 1..];
-        // `{{` writes one brace; what follows is plain text.
+        // `{{` writes one brace, but only in front of a placeholder that would otherwise be
+        // filled in (`{{date}` is the text `{date}`): any other `{{` is text as written, so
+        // Mustache, Handlebars, Jinja, Vue and GitHub Actions templates paste unchanged.
         if let Some(plain) = after.strip_prefix('{') {
+            let known = plain
+                .find('}')
+                .map(|j| &plain[..j])
+                .filter(|b| !b.contains(['{', '\n', '\r']))
+                .is_some_and(|b| parse_body(b, "").is_some());
             text.push('{');
-            rest = plain;
+            rest = if known { plain } else { after };
             continue;
         }
         // A placeholder: up to the next `}`, with no other `{` or line break in it.
@@ -353,6 +360,8 @@ mod tests {
             "{date}{date}{time}",
             "Olá, {clipboard}! Hoje é {date} ☺ até às {time}.",
             "line one\n{date}\n\nline {time}\n",
+            "{{name}} ${{ secrets.TOKEN }} {{> header}} {{ date }}",
+            "{{#each items}}{{this}}{{/each}} {date}",
             "{Date} {TIME} {Clipboard}",
             "{ date} {time } {date }",
             "{name} ${HOME} {1} {} {x:y}",
@@ -500,13 +509,37 @@ mod tests {
 
     #[test]
     fn a_literal_brace() {
-        assert_eq!(run("{{"), "{");
+        // In front of a known placeholder, `{{` is one literal brace.
         assert_eq!(run("{{date}"), "{date}");
-        assert_eq!(run("a {{ b"), "a { b");
-        assert_eq!(run("{{{date}"), "{2026-12-06");
+        assert_eq!(run("{{date:long}"), "{date:long}");
+        assert_eq!(run("{{date+7d}"), "{date+7d}");
+        assert_eq!(run("{{time}"), "{time}");
         assert_eq!(run("{{clipboard}} {clipboard}"), "{clipboard}} CLIP");
-        assert_eq!(run("{{{{"), "{{");
         assert_eq!(run("{{ask:Name}"), "{ask:Name}");
+        assert_eq!(run("{{cursor}"), "{cursor}");
+        // Anywhere else it is text as written.
+        assert_eq!(run("{{"), "{{");
+        assert_eq!(run("a {{ b"), "a {{ b");
+        assert_eq!(run("{{{{"), "{{{{");
+        // Templates of other tools paste unchanged.
+        for s in [
+            "{{name}}",
+            "Hello {{ user.name }}!",
+            "${{ secrets.TOKEN }}",
+            "{{> header}}",
+            "{{#each items}}<li>{{this}}</li>{{/each}}",
+            "{% if x %}{{ x|upper }}{% endif %}",
+            "{{ date }}",
+            "{{ clipboard }}",
+            "{{Date}}",
+            "{{date:full}}",
+            "<p>{{ $t('hello') }}</p>",
+            "{{}}",
+        ] {
+            assert_eq!(run(s), s, "{s:?}");
+            assert!(asks(s).is_empty(), "{s:?}");
+            assert_eq!(expand(s, &env(None, None, &[])).back, None, "{s:?}");
+        }
         // A brace that opens nothing, or a closing one alone, is itself.
         assert_eq!(run("{"), "{");
         assert_eq!(run("}"), "}");
@@ -514,6 +547,7 @@ mod tests {
         assert_eq!(run("{date"), "{date");
         // The escaped text asks nothing and moves nothing.
         assert!(asks("{{ask:Name} {{cursor}").is_empty());
+        assert!(asks("{{name}} {{ask:Name}").is_empty());
         assert_eq!(expand("{{cursor}", &env(None, None, &[])).back, None);
     }
 
@@ -540,8 +574,7 @@ mod tests {
             "{date\n}",
             "{{}",
         ] {
-            let want = s.replace("{{", "{");
-            assert_eq!(run(s), want, "{s:?}");
+            assert_eq!(run(s), s, "{s:?}");
             assert!(asks(s).is_empty(), "{s:?}");
             assert_eq!(expand(s, &env(None, None, &[])).back, None, "{s:?}");
         }

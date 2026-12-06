@@ -82,9 +82,10 @@ build-provenance attestation for every file.
   asked once, also across snippets pasted together); and `{cursor}`, which puts the caret back
   at that point after the paste by pressing the left arrow (it needs the permission that
   pasting for you already needs, a few apps ignore it, it counts characters the way a caret
-  steps, and it can be turned off in Settings → General). `{{` writes one `{`. Anything else
-  between braces is pasted as written. Snippets you already have expand as before; the one
-  change is that `{{` is now a single brace. The Insert buttons in the snippet editor list the
+  steps, and it can be turned off in Settings → General). `{{` in front of a placeholder writes
+  it as text (`{{date}` pastes `{date}`). Anything else between braces is pasted as written, so
+  snippets you already have paste exactly as before, including other tools' templates
+  (`{{name}}`, `${{ secrets.TOKEN }}`, `{{> header}}`). The Insert buttons in the snippet editor list the
   new ones.
 
 ### Changed
