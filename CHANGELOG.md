@@ -13,6 +13,32 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
+  it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
+  search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓
+  (Alt+↑/↓), or use Move up, Move down, Move to top and Move to bottom in the right-click menu;
+  one Undo reverts a move, and the order is kept between runs and used by the pop-up and the
+  tray. "Edit text…" (⇧⌘E, the More menu or the right-click menu) changes the text of any
+  text item in a sheet with Save and Cancel; the new text goes through the same checks as a
+  copy (a password or key makes the item temporary, the value of a saved secret is refused), and
+  one Undo brings the old text back. Settings → General → "Pinned items" can fold the pins
+  into one line, "Pinned (7) ▸", that opens them (a search shows them anyway). Titles and
+  order are in Export history and in backups. history.db moves to schema 3: it only records that
+  the file can hold titles and places, no row is rewritten, and older ClipCraft versions will
+  refuse the file instead of dropping them.
+- **Pick several History items and paste them together.** In History and in the quick pop-up,
+  Shift-click picks a range, ⌘-click (Ctrl-click) adds or removes one, and Shift+↑/↓ grows or
+  shrinks a range, as for snippets. ⌘↑/↓ (Ctrl+↑/↓) moves without changing the picks, and
+  ⇧Space on a Mac (Ctrl+Space elsewhere; ⇧Space in the pop-up) adds or removes the row under
+  the cursor. Rows show their place in the order you picked them. Enter pastes the texts joined
+  in that order with the separator in Settings → General (now "Between items pasted together");
+  ⌘Enter only copies. The joined text is never saved as a new History item. Pictures and saved
+  secrets in a selection are left out of the joined text (a secret is never joined into plain
+  text), and the message says which. Delete (⌘⌫) removes all the picked items, and one Undo
+  brings them back in their places. Pin, Make temporary and Add to snippets act on the whole
+  selection, from the keys, the right-click menu or the panel that replaces the details. Esc
+  clears the picks first. Screen readers hear "2 of 3 selected" on a row and "3 selected" when
+  the picks change. The paste queue ("paste one by one") is a separate, later step (#257).
 - **Links: open, copy clean, see the host.** An item that is one web address shows its host
   and the start of its path in the list (`github.com · /user/repo/…`). Its details have three
   actions: Open in browser (⌘L), Copy without tracking (⇧⌘L: removes `utm_*`, `fbclid`,
@@ -62,6 +88,9 @@ build-provenance attestation for every file.
   new ones.
 
 ### Changed
+- **⌘-click (Ctrl-click) on a History item now adds it to the picks** instead of copying it, in
+  the window and in the pop-up, as on snippets. To copy without pasting, use ⌘Enter (Ctrl+Enter),
+  the Copy only button or Copy only in the right-click menu. The Settings → Shortcuts text says so.
 - The README and the website show the Coral default and say seven accent colours; the contrast check
   (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).
 

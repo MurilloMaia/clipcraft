@@ -350,6 +350,16 @@ enum Entry {
     },
 }
 
+impl Entry {
+    /// The id of the item or snippet the row stands for.
+    fn id(&self) -> u64 {
+        match self {
+            Entry::Clip(c) => c.id,
+            Entry::Snippet { id, .. } => *id,
+        }
+    }
+}
+
 /// Text with the matched parts highlighted, on one line of at most `max_w` points that ends in
 /// "…" when the text is longer (#33: titles used to be cut off mid-letter).
 fn highlighted(
@@ -585,6 +595,23 @@ impl ShelfApp {
                 })
                 .collect();
             if let Some(p) = self.popup.open.as_mut() {
+                for n in list
+                    .split(',')
+                    .filter_map(|n| n.trim().parse::<usize>().ok())
+                {
+                    if let Some(id) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+                        p.picks.toggle(*id, None);
+                        p.sel = n - 1;
+                    }
+                }
+            }
+        }
+        // CLIPCRAFT_PICK_HISTORY=3,1: the same for the History tab (#223).
+        if let Some(list) = crate::hooks::var("CLIPCRAFT_PICK_HISTORY") {
+            let rows: Vec<u64> = self.popup_entries().iter().map(Entry::id).collect();
+            if let Some(p) = self.popup.open.as_mut()
+                && p.tab == PopupTab::History
+            {
                 for n in list
                     .split(',')
                     .filter_map(|n| n.trim().parse::<usize>().ok())
@@ -906,14 +933,9 @@ impl ShelfApp {
             }
         }
         let mut scroll_sel = false;
-        // The snippets that can be picked: the ids of the Snippets tab's rows, in list order.
-        let snippet_ids: Vec<u64> = entries
-            .iter()
-            .filter_map(|e| match e {
-                Entry::Snippet { id, .. } => Some(*id),
-                Entry::Clip(_) => None,
-            })
-            .collect();
+        // The rows that can be picked: the ids of this tab's rows, in list order (#248 snippets,
+        // #223 History items; a tab shows one kind).
+        let snippet_ids: Vec<u64> = entries.iter().map(Entry::id).collect();
         let picks_before = self
             .popup
             .open
@@ -924,10 +946,7 @@ impl ShelfApp {
         if let Some(pp) = &mut self.popup.open {
             scroll_sel = std::mem::take(&mut pp.reveal_sel);
             pp.picks.prune(&snippet_ids);
-            let snippet_at = |i: usize| match entries.get(i) {
-                Some(Entry::Snippet { id, .. }) => Some(*id),
-                _ => None,
-            };
+            let snippet_at = |i: usize| entries.get(i).map(Entry::id);
             let cursor = snippet_at(pp.sel);
             if (keys.range_up || keys.range_down) && n > 0 {
                 let to = if keys.range_up {
@@ -1057,7 +1076,25 @@ impl ShelfApp {
             let on = !self.popup.open.as_ref().is_some_and(|p| p.preview);
             self.set_popup_preview(ctx, on);
         }
-        if let Some(Entry::Clip(c)) = &selected {
+        // Several History items picked: pin and delete act on all of them (#223).
+        let picked_clips: Vec<u64> = match (&self.popup.open, &selected) {
+            (Some(pp), Some(Entry::Clip(_))) if pp.picks.is_multi() => {
+                let order: Vec<u64> = entries.iter().map(Entry::id).collect();
+                pp.picks.in_list_order(&order)
+            }
+            _ => Vec::new(),
+        };
+        if !picked_clips.is_empty() {
+            if keys.pin {
+                self.pin_clips(&picked_clips);
+            }
+            if keys.delete {
+                self.delete_clips(ctx, &picked_clips);
+                if let Some(pp) = &mut self.popup.open {
+                    pp.picks.clear();
+                }
+            }
+        } else if let Some(Entry::Clip(c)) = &selected {
             if keys.pin {
                 self.toggle_pin(c.id);
             }
@@ -1195,10 +1232,7 @@ impl ShelfApp {
                                 }
                                 for (i, e) in entries.iter().enumerate() {
                                     let picks = self.popup.open.as_ref().map(|p| &p.picks);
-                                    let sid = match e {
-                                        Entry::Snippet { id, .. } => Some(*id),
-                                        Entry::Clip(_) => None,
-                                    };
+                                    let sid = Some(e.id());
                                     let (on, outlined, rank) = match (picks, sid) {
                                         (Some(pk), Some(id)) if !pk.ids().is_empty() => (
                                             pk.contains(id),
@@ -1243,10 +1277,7 @@ impl ShelfApp {
                                         {
                                             // Shift-click picks a range, ⌘-click (Ctrl-click)
                                             // one more or one less, on the Snippets tab (#248).
-                                            let cursor = match entries.get(pp.sel) {
-                                                Some(Entry::Snippet { id, .. }) => Some(*id),
-                                                _ => None,
-                                            };
+                                            let cursor = entries.get(pp.sel).map(Entry::id);
                                             if mods.shift {
                                                 pp.picks.extend_to(id, &snippet_ids, cursor);
                                             } else {
@@ -1257,12 +1288,7 @@ impl ShelfApp {
                                                 pp.sel = i;
                                             }
                                         } else {
-                                            // ⌘-click copies only, like Maccy.
-                                            let cmd = mods.command;
-                                            pick = Some((
-                                                i,
-                                                if cmd { How::CopyOnly } else { How::Use },
-                                            ));
+                                            pick = Some((i, How::Use));
                                         }
                                     }
                                 }
@@ -1374,7 +1400,11 @@ impl ShelfApp {
                 .as_ref()
                 .map(|p| p.picks.ids().to_vec())
                 .unwrap_or_default();
-            self.use_snippets_joined(ctx, &order, how);
+            if tab == PopupTab::History {
+                self.use_clips_joined(ctx, &order, how);
+            } else {
+                self.use_snippets_joined(ctx, &order, how);
+            }
         } else if let Some((i, how)) = pick
             && let Some(e) = entries.into_iter().nth(i)
         {
@@ -2668,6 +2698,84 @@ mod tests {
                     .clips
                     .iter()
                     .all(|c| c.text() != Some("bravo\ndelta")),
+                "the joined text is no History item"
+            );
+        }
+
+        /// #223: the History tab picks several items the same way: ⇧↓ a range, ⇧Space one more,
+        /// ⌘-click toggles (it no longer copies), Enter pastes them joined and the joined text is
+        /// no History item; ⌘P pins and ⌘⌫ deletes all of them, with one Undo.
+        #[test]
+        fn history_items_are_picked_and_pasted_together_in_the_popup() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            let ids: Vec<u64> = {
+                let mut s = app.store.lock_or_recover();
+                s.clips.clear();
+                s.settings.save_duplicates = false;
+                for t in ["delta", "charlie", "bravo", "alpha"] {
+                    s.add_text(t.into());
+                }
+                s.clips.iter().map(|c| c.id).collect()
+            };
+            app.open_popup(&ctx, PopupTab::History);
+            let mut t = 1.0;
+            let mut go = |app: &mut ShelfApp, key: Key, m: Modifiers| {
+                t += 0.1;
+                frame(&ctx, app, t, vec![press(key, m)]);
+            };
+            go(&mut app, Key::Num0, Modifiers::NONE); // a frame to settle
+            let picks = |app: &ShelfApp| app.popup.open.as_ref().unwrap().picks.ids().to_vec();
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[0], ids[1], ids[2]]);
+            // Esc: the picks first; the pop-up stays.
+            go(&mut app, Key::Escape, Modifiers::NONE);
+            assert!(picks(&app).is_empty() && app.popup.open.is_some());
+            // ⌘P pins the three that are picked again; ⌘P again unpins them.
+            go(&mut app, Key::ArrowUp, Modifiers::NONE);
+            go(&mut app, Key::ArrowUp, Modifiers::NONE);
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            go(&mut app, Key::ArrowDown, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[0], ids[1], ids[2]]);
+            go(&mut app, Key::P, Modifiers::COMMAND);
+            let pinned = |app: &ShelfApp| {
+                app.store
+                    .lock_or_recover()
+                    .clips
+                    .iter()
+                    .filter(|c| c.pinned)
+                    .count()
+            };
+            assert_eq!(pinned(&app), 3);
+            go(&mut app, Key::P, Modifiers::COMMAND);
+            assert_eq!(pinned(&app), 0);
+            // One Undo for a multi-delete.
+            go(&mut app, Key::Backspace, Modifiers::COMMAND);
+            assert_eq!(app.store.lock_or_recover().clips.len(), 1);
+            assert!(app.undo_open(&ctx));
+            app.undo_delete(&ctx);
+            assert_eq!(app.store.lock_or_recover().clips.len(), 4);
+            // Pick alpha and charlie (⇧Space on the first, ⌘↓ ⌘↓, ⇧Space), Enter pastes them.
+            app.popup.open.as_mut().unwrap().picks.clear();
+            app.popup.open.as_mut().unwrap().sel = 0;
+            go(&mut app, Key::Space, Modifiers::SHIFT);
+            go(&mut app, Key::ArrowDown, Modifiers::COMMAND);
+            go(&mut app, Key::ArrowDown, Modifiers::COMMAND);
+            go(&mut app, Key::Space, Modifiers::SHIFT);
+            assert_eq!(picks(&app), [ids[0], ids[2]]);
+            go(&mut app, Key::Enter, Modifiers::NONE);
+            assert_eq!(app.clipboard.last_text.as_deref(), Some("alpha\ncharlie"));
+            assert!(
+                app.popup.open.is_none(),
+                "the pop-up is gone after the paste"
+            );
+            assert!(
+                app.store
+                    .lock_or_recover()
+                    .clips
+                    .iter()
+                    .all(|c| c.text() != Some("alpha\ncharlie")),
                 "the joined text is no History item"
             );
         }
