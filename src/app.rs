@@ -84,7 +84,7 @@ pub enum How {
     /// Enter, double-click, the main button, a click in the pop-up or menu, ⌘1–9, the item's
     /// own shortcut: copies, and also pastes when "Paste automatically" is on.
     Use,
-    /// ⌘Enter, ⌘-click, "Copy only": copies only.
+    /// ⌘Enter, "Copy only": copies only.
     CopyOnly,
     /// "Paste" in a right-click menu (and the second button when pasting isn't automatic):
     /// always pastes.
@@ -482,6 +482,36 @@ impl ShelfApp {
         }
     }
 
+    /// Delete several history items at once and offer one "Undo" for all of them (#223). One
+    /// item is deleted as before. A screen reader hears how many went.
+    pub(crate) fn delete_clips(&mut self, ctx: &egui::Context, ids: &[u64]) {
+        if let [one] = ids {
+            self.delete_clip(ctx, *one);
+            return;
+        }
+        let mut taken = self.store.lock_or_recover().take_clips(ids);
+        for id in ids {
+            self.history.reveal.remove(id);
+        }
+        self.history.picks.clear();
+        // The delete says its own words; the picks going away need not be told as well.
+        self.history.announced.clear();
+        let n = taken.len();
+        let deleted = match taken.pop() {
+            None => return,
+            Some(one) if n == 1 => crate::undo::Deleted::Clip(one),
+            Some(last) => {
+                taken.push(last);
+                crate::undo::Deleted::Clips(taken)
+            }
+        };
+        self.offer_undo(ctx, deleted);
+        self.tours.observe(crate::tours::TourEvent::Deleted(
+            crate::tours::ItemKind::Clip,
+        ));
+        crate::widgets::announce(ctx, crate::i18n::tf("{} items deleted", &[&n]));
+    }
+
     /// Delete a snippet (after it was confirmed) and offer "Undo" for a few seconds.
     pub(crate) fn delete_snippet(&mut self, ctx: &egui::Context, id: u64) {
         let taken = self.store.lock_or_recover().take_snippet(id);
@@ -519,7 +549,11 @@ impl ShelfApp {
                 all.iter().any(crate::undo::DeletedSnippet::has_hotkey)
             }
             crate::undo::Deleted::Snippet(d) => d.has_hotkey(),
-            crate::undo::Deleted::Clip(_) | crate::undo::Deleted::Moved(_) => false,
+            crate::undo::Deleted::Clip(_)
+            | crate::undo::Deleted::Clips(_)
+            | crate::undo::Deleted::MovedPins(_)
+            | crate::undo::Deleted::Edited(_)
+            | crate::undo::Deleted::Moved(_) => false,
         };
         self.offer_undo(ctx, deleted);
         self.tours.observe(crate::tours::TourEvent::Deleted(
@@ -590,7 +624,7 @@ impl ShelfApp {
         true
     }
 
-    fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
+    pub(crate) fn offer_undo(&mut self, ctx: &egui::Context, deleted: crate::undo::Deleted) {
         // Only the last deletion can be undone; an older one is final now.
         let undo = crate::undo::Undo::new(
             deleted,
@@ -652,6 +686,37 @@ impl ShelfApp {
                         self.apply_hotkeys();
                     }
                     crate::widgets::announce(ctx, crate::i18n::tf("{} snippets restored", &[&n]));
+                }
+                n > 0
+            }
+            crate::undo::Deleted::MovedPins(m) => {
+                let first = m.first_id();
+                let ok = self.store.lock_or_recover().undo_move_pins(m);
+                if ok {
+                    self.history.selected = Some(first);
+                    self.history.picks.clear();
+                    self.shell.scroll_to_sel = true;
+                }
+                ok
+            }
+            crate::undo::Deleted::Edited(e) => {
+                let id = e.id();
+                let ok = self.store.lock_or_recover().undo_edit(e);
+                if ok {
+                    self.history.selected = Some(id);
+                }
+                ok
+            }
+            crate::undo::Deleted::Clips(all) => {
+                let first = all.first().map(crate::undo::DeletedClip::id);
+                let n = self.store.lock_or_recover().restore_clips(all);
+                if let Some(id) = first
+                    && n > 0
+                {
+                    self.history.selected = Some(id);
+                    self.history.picks.clear();
+                    self.shell.scroll_to_sel = true;
+                    crate::widgets::announce(ctx, crate::i18n::tf("{} items restored", &[&n]));
                 }
                 n > 0
             }
@@ -1167,7 +1232,7 @@ impl ShelfApp {
         }
     }
 
-    fn after_use(&mut self, ctx: &egui::Context, paste: bool) {
+    pub(crate) fn after_use(&mut self, ctx: &egui::Context, paste: bool) {
         // Never a key press into another app in practice mode (`pick` doesn't get here then).
         if self.practising() {
             return;
@@ -1476,6 +1541,7 @@ impl eframe::App for ShelfApp {
         self.clear_dialog(&ctx);
         self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
+        self.edit_text_dialog(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
@@ -1594,6 +1660,7 @@ impl ShelfApp {
             || self.dialogs.welcome.is_some()
             || self.dialogs.reset.is_some()
             || self.dialogs.close_hint
+            || self.history.edit.is_some()
     }
 }
 

@@ -43,7 +43,7 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows)];
+pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -61,6 +61,16 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS clips_rank ON clips(rank);
          CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )
+}
+
+/// 3 (#228): pinned items can have a title (the item's `name`) and a place among the pins
+/// (`pin_order`). Both are fields of the item's JSON that an older row simply doesn't have: it
+/// loads with no title and no place (`serde(default)`), and a row nobody ordered is written
+/// exactly as before, so no row is touched here. The step exists to stamp the file: a build that
+/// doesn't know pins refuses a database that has them (see [`OpenError::Newer`]) instead of
+/// opening it and writing the rows back without the titles and the order.
+fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
 }
 
 /// 2 (#127): every text and secret item's saved hash in the fixed scheme
@@ -797,6 +807,7 @@ mod tests {
             ("schema-0.6.0", 0, None, true),
             ("schema-0.6-marked", 0, Some("2"), false),
             ("schema-v1", 1, None, true),
+            ("schema-v2", 2, None, false),
         ] {
             let path = older_db(name, uv, scheme);
             let before = rows(&path);
@@ -834,6 +845,85 @@ mod tests {
             }
             assert_eq!(user_version(&path), SCHEMA_VERSION);
         }
+    }
+
+    /// A database a 0.9 build wrote (schema 2: pinned items, no titles, no places) opens at
+    /// schema 3 with every row as it was; nothing is rewritten by the upgrade or by the first
+    /// save; and a title and an order given later are kept across a restart (#228).
+    #[test]
+    fn a_0_9_database_gets_pin_places_and_keeps_them() {
+        use crate::store::{Clip, ClipData};
+        let clip = |id: u64, text: &str, pinned: bool| Clip {
+            id,
+            data: ClipData::Text(text.into()),
+            hash: crate::store::hash_text(text),
+            created: 100 + id,
+            last_used: 0,
+            uses: 0,
+            pinned,
+            sensitive: None,
+            expires_at: None,
+            name: None,
+            first_copied: 100 + id,
+            copies: 1,
+            source: None,
+            lang: None,
+            pin_order: 0,
+        };
+        let path = fresh_db("schema-v2-pins");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = wal;
+                 CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('next_id', '10');
+                 INSERT INTO meta (key, value) VALUES ('hash_scheme', '2');",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            for (id, rank, text, pinned) in [
+                (3u64, 30i64, "third", false),
+                (2, 20, "second", true),
+                (1, 10, "first", true),
+            ] {
+                // The row as a 0.9 build serialised it: no `pin_order` at all.
+                let json = serde_json::to_string(&clip(id, text, pinned)).unwrap();
+                assert!(!json.contains("pin_order"));
+                conn.execute(
+                    "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)",
+                    params![id as i64, rank, json, text],
+                )
+                .unwrap();
+            }
+        }
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 3);
+        let (mut clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
+        assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 0, "nothing is rewritten");
+        assert_eq!(rows(&path), before, "every row is as it was");
+        // A title and a place, saved and read again.
+        clips[1].name = Some("Greeting".into());
+        clips[1].pin_order = 2;
+        clips[2].pin_order = 1;
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 2);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let by_id = |id: u64| back.iter().find(|c| c.id == id).unwrap();
+        assert_eq!((by_id(2).pin_order, by_id(1).pin_order), (2, 1));
+        assert_eq!(by_id(2).pin_title(), Some("Greeting"));
+        assert_eq!(
+            by_id(3).pin_order,
+            0,
+            "the item nobody ordered is untouched"
+        );
+        // A build that doesn't know pins would refuse this file, not rewrite it.
+        assert_eq!(user_version(&path), SCHEMA_VERSION);
     }
 
     /// Opening an up-to-date database again changes nothing, byte for byte.
