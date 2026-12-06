@@ -23,3 +23,7 @@ reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0372"
 reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+reason = "unsafe-libyaml via serde_yaml via rust-i18n-support (reads the locales/ files while building; its own files only); waits for a rust-i18n release on a maintained YAML parser (4.x has one) (#235)"

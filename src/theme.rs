@@ -2182,8 +2182,8 @@ mod tests {
             // The vault's name is shown inside translated sentences, so it has its Portuguese.
             let vault = os_word_for(o, Word::Vault);
             assert!(
-                crate::i18n_pt::PT.iter().any(|(en, _)| *en == vault),
-                "{vault} has its Portuguese"
+                crate::i18n::translated_in_every_language(vault),
+                "{vault} has its translations"
             );
         }
     }

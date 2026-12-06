@@ -1122,7 +1122,7 @@ mod tests {
         let ctx = egui::Context::default();
         th::install_fonts(&ctx);
         th::apply_style(&ctx);
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             set_language(lang);
             for auto_paste in [true, false] {
                 let mut got = Vec::new();

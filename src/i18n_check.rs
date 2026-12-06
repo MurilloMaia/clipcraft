@@ -1,9 +1,9 @@
-//! Every visible English text in the UI source has a Portuguese entry (#21).
+//! Every visible English text in the UI source has an entry in every language file (#21, #235).
 //!
 //! The check reads the source files and looks at the string literals passed straight to the
 //! calls that put text on screen:
 //! * `t("…")`, `tf("…")`, `tn(…)` and the app's own widgets that translate their text
-//!   (`primary_button`, `row`, `note`, …): the literal needs an entry in `PT`.
+//!   (`primary_button`, `row`, `note`, …): the literal needs an entry in each language's file (`i18n/<code>.po`).
 //! * egui's own calls (`ui.label`, `ui.button`, `ui.checkbox`, `RichText::new`, …) and the
 //!   toasts, which show the text as given: a literal with letters there never reaches the
 //!   translator, so it fails unless it is on the short allow-list below.
@@ -11,11 +11,13 @@
 //! * `theme::per_os("mac sentence", "other sentence")`: both literals need an entry, whichever
 //!   system runs the check.
 //!
-//! The other way round, `every_portuguese_entry_is_used` fails on an entry whose English text
+//! The other way round, `every_entry_is_used` fails on an entry whose English text
 //! is no string literal anywhere in the code any more (a screen changed and left it behind).
 //!
 //! Comments and `#[cfg(test)]` items are skipped. Text built elsewhere (a `const` list, a
 //! `match` that returns `&str`) is not seen, so keep visible text at the call when you can.
+
+use crate::i18n::Language;
 
 /// Shown the same in every language: brand names, the nouns the owner chose to keep in English
 /// (#23, decided 2026-11-25), and key names.
@@ -361,7 +363,7 @@ fn has_letters(s: &str) -> bool {
 }
 
 /// The source files the checks read, as (file name, code with comments and tests blanked):
-/// every file but the translation table and this check. `i18n.rs` is read too, because its
+/// every file but this check. `i18n.rs` is read too, because its
 /// language names (`t("Match system")`) are interface text.
 fn every_source() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -379,18 +381,60 @@ fn every_source() -> Vec<(String, String)> {
                 path,
             )
         })
-        .filter(|(name, _)| !matches!(name.as_str(), "i18n_pt.rs" | "i18n_check.rs"))
+        .filter(|(name, _)| name != "i18n_check.rs")
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()
 }
 
-/// (file, line, text, why) for every visible text that would stay in English.
-fn untranslated() -> Vec<(String, usize, String, &'static str)> {
-    let pt: std::collections::HashSet<&str> =
-        crate::i18n_pt::PT.iter().map(|(en, _)| *en).collect();
+/// The file of a language, as written.
+fn file_text(lang: Language) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("locales")
+        .join(format!("{}.yml", lang.tag().unwrap_or_default()));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Every entry of a language file, English text (or "context|text") to translation, read the
+/// way the build reads it (`rust-i18n`), empty ones included.
+fn entries(lang: Language) -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    let mut all = rust_i18n_support::load_locales(&dir.display().to_string(), |_| false);
+    all.remove(lang.tag().unwrap_or_default())
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
+/// The keys of the lines written as `"English": "translation"`, in file order: what a person
+/// editing the file sees. A repeated key is a mistake the build would hide (the last one wins).
+fn keys_as_written(lang: Language) -> Vec<String> {
+    file_text(lang)
+        .lines()
+        .filter(|l| l.starts_with('"'))
+        .filter_map(|l| {
+            serde_json::Deserializer::from_str(l)
+                .into_iter::<String>()
+                .next()
+                .and_then(Result::ok)
+        })
+        .collect()
+}
+
+/// The entries of a language file that are translated (not empty).
+fn translated(lang: Language) -> Vec<(String, String)> {
+    entries(lang)
+        .into_iter()
+        .filter(|(_, text)| !text.is_empty())
+        .collect()
+}
+
+/// (file, line, text, why) for every visible text that would stay in English in `lang`.
+fn untranslated(lang: Language) -> Vec<(String, usize, String, &'static str)> {
+    let have = translated(lang);
+    let keys: std::collections::HashSet<&str> = have.iter().map(|(k, _)| k.as_str()).collect();
     every_source()
         .into_iter()
-        .flat_map(|(name, code)| scan(&name, &code, &pt))
+        .flat_map(|(name, code)| scan(&name, &code, &keys))
         .collect()
 }
 
@@ -439,7 +483,7 @@ fn scan(
                     .collect::<Vec<_>>()
                     .join("|");
                 if !pt.contains(key.as_str()) {
-                    bad.push((name.clone(), line, key, "no Portuguese entry"));
+                    bad.push((name.clone(), line, key, "no translation"));
                 }
                 continue;
             }
@@ -451,7 +495,7 @@ fn scan(
                 if raw {
                     bad.push((name.clone(), line, text, "shown without t()"));
                 } else if !pt.contains(text.as_str()) {
-                    bad.push((name.clone(), line, text, "no Portuguese entry"));
+                    bad.push((name.clone(), line, text, "no translation"));
                 }
             }
         }
@@ -460,17 +504,20 @@ fn scan(
 }
 
 #[test]
-fn every_visible_text_has_a_portuguese_entry() {
-    let bad = untranslated();
-    let list: Vec<String> = bad
-        .iter()
-        .map(|(f, l, s, why)| format!("  src/{f}:{l}  {why}: {s:?}"))
-        .collect();
+fn every_visible_text_has_an_entry_in_every_language() {
+    let mut all = Vec::new();
+    for lang in Language::TRANSLATED {
+        let bad = untranslated(*lang);
+        all.extend(
+            bad.iter()
+                .map(|(f, l, s, why)| format!("  {} src/{f}:{l}  {why}: {s:?}", lang.code())),
+        );
+    }
     assert!(
-        bad.is_empty(),
-        "{} texts would show in English in the Portuguese interface:\n{}",
-        bad.len(),
-        list.join("\n")
+        all.is_empty(),
+        "{} texts would show in English in a translated interface (add them to locales/<tag>.yml):\n{}",
+        all.len(),
+        all.join("\n")
     );
 }
 
@@ -493,12 +540,12 @@ fn all_literals() -> std::collections::HashSet<String> {
     out
 }
 
-/// Portuguese entries whose English text appears nowhere in the code any more: left over from a
-/// screen that changed. A `tc` entry ("context|text") counts when both parts appear.
-fn unused_entries(literals: &std::collections::HashSet<String>) -> Vec<&'static str> {
-    crate::i18n_pt::PT
-        .iter()
-        .map(|(en, _)| *en)
+/// Entries whose English text appears nowhere in the code any more: left over from a screen
+/// that changed. A `tc` entry ("context|text") counts when both parts appear.
+fn unused_entries(lang: Language, literals: &std::collections::HashSet<String>) -> Vec<String> {
+    translated(lang)
+        .into_iter()
+        .map(|(en, _)| en)
         .filter(|en| {
             let used = |s: &str| literals.contains(s);
             !match en.split_once('|') {
@@ -510,18 +557,171 @@ fn unused_entries(literals: &std::collections::HashSet<String>) -> Vec<&'static 
 }
 
 #[test]
-fn every_portuguese_entry_is_used() {
-    let unused = unused_entries(&all_literals());
-    assert!(
-        unused.is_empty(),
-        "{} Portuguese entries are not used by any code (remove them from src/i18n_pt.rs):\n{}",
-        unused.len(),
-        unused
-            .iter()
-            .map(|s| format!("  {s:?}"))
-            .collect::<Vec<_>>()
-            .join("\n")
+fn every_entry_is_used() {
+    let literals = all_literals();
+    for lang in Language::TRANSLATED {
+        let unused = unused_entries(*lang, &literals);
+        assert!(
+            unused.is_empty(),
+            "{} entries of locales/{}.yml are not used by any code (remove them):\n{}",
+            unused.len(),
+            lang.tag().unwrap_or_default(),
+            unused
+                .iter()
+                .map(|s| format!("  {s:?}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+}
+
+/// What a translator can get wrong that no screen shows until it runs: an entry left empty, one
+/// English text written twice, and `{}` placeholders that do not match the English ones.
+#[test]
+fn language_files_are_well_formed() {
+    for lang in Language::TRANSLATED {
+        let code = lang.code();
+        let all = entries(*lang);
+        assert!(all.len() > 1000, "{code}: only {} entries", all.len());
+        let written = keys_as_written(*lang);
+        let unique: std::collections::HashSet<&String> = written.iter().collect();
+        assert_eq!(
+            written.len(),
+            unique.len(),
+            "{code}: an English text is translated twice (the last would win; #12 was \"Saved\")"
+        );
+        assert_eq!(
+            written.len(),
+            all.len(),
+            "{code}: every entry is one line, \"English text\": \"translation\", both in double quotes"
+        );
+        for (key, text) in &all {
+            let en = key.split_once('|').map_or(key.as_str(), |(_, t)| t);
+            assert!(!text.is_empty(), "{code}: not translated: {key:?}");
+            assert_eq!(
+                text.matches("{}").count(),
+                en.matches("{}").count(),
+                "{code}: placeholders differ in {key:?} -> {text:?}"
+            );
+            // Same braces: nothing like "{date}" or "{0}" dropped or invented.
+            let braces = |s: &str| s.matches('{').count() + s.matches('}').count();
+            assert_eq!(
+                braces(text),
+                braces(en),
+                "{code}: braces differ in {key:?} -> {text:?}"
+            );
+            // A context is a word in lower case ("item|Pinned").
+            if let Some((ctx, _)) = key.split_once('|') {
+                assert!(
+                    ctx.chars().all(|c| c.is_ascii_lowercase()),
+                    "{code}: odd context in {key:?}"
+                );
+            }
+        }
+    }
+    let pt = translated(Language::Portuguese);
+    let find = |en: &str| pt.iter().find(|(e, _)| e == en).map(|(_, p)| p.as_str());
+    assert_eq!(find("Saved on"), Some("Salvo em"));
+    assert_eq!(find("Saved"), Some("Salvos"));
+}
+
+/// Keys with dots, quotes, symbols and placeholders resolve through `t()` and `tc()`: the
+/// crate's nesting by "." never applies to the flat files.
+#[test]
+fn keys_with_dots_quotes_and_symbols_resolve() {
+    use crate::i18n::{set_language, t, tc, tf};
+    set_language(Language::Portuguese);
+    assert_eq!(
+        t("Works from any app. Click the box and press the keys you want."),
+        "Funciona em qualquer app. Clique na caixa e pressione as teclas que quiser."
     );
+    assert_eq!(tf("Moved “{}”", &[&"x"]), "“x” movido");
+    assert_eq!(
+        tf("Moved to position {} of {}", &[&2, &5]),
+        "Movido para a posição 2 de 5"
+    );
+    assert_eq!(tc("item", "Pinned"), "Fixado");
+    assert_eq!(t("Pinned"), "Fixados");
+    set_language(Language::English);
+    assert_eq!(t("Pinned"), "Pinned");
+    assert_eq!(t("Not in any file. Really."), "Not in any file. Really.");
+}
+
+/// The template for a new translation: a language file with every translation emptied, its
+/// comments (section names, notes for translators) kept.
+fn template_text(from: Language) -> String {
+    let mut out = String::from(
+        "# ClipCraft translation template.\n\
+         #\n\
+         # To add a language: copy this file to locales/<tag>.yml (the tag: \"es\", \"pt-BR\"), fill\n\
+         # in every translation, and follow CONTRIBUTING.md (\"Add a language\"). One line per text:\n\
+         # the English text in double quotes is the key, never change it; then the translation, also\n\
+         # in double quotes. Keep every {} where it belongs in the sentence: the app fills it in. A\n\
+         # key written \"context|text\" is the same English word shown in two places that need\n\
+         # different words (\"item|Pinned\" is the badge on one item, \"Pinned\" the filter).\n",
+    );
+    // Skip the file's own header: everything up to the first blank line.
+    let text = file_text(from);
+    let body = text.split_once("\n\n").map_or("", |(_, rest)| rest);
+    out.push('\n');
+    for line in body.lines() {
+        let key = serde_json::Deserializer::from_str(line)
+            .into_iter::<String>()
+            .next()
+            .and_then(Result::ok)
+            .filter(|_| line.starts_with('"'));
+        match key {
+            Some(key) => {
+                out.push_str(&serde_json::to_string(&key).unwrap_or_default());
+                out.push_str(": \"\"\n");
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// Every language has the same entries (none is behind, none has one the others lack), and the
+/// template lists them for a new translation to start from.
+#[test]
+fn template_lists_every_text_once() {
+    let langs: Vec<_> = Language::TRANSLATED
+        .iter()
+        .map(|l| (l.tag().unwrap_or_default(), translated(*l)))
+        .collect();
+    let keys = |t: &[(String, String)]| -> std::collections::BTreeSet<String> {
+        t.iter().map(|(k, _)| k.clone()).collect()
+    };
+    let first = keys(&langs[0].1);
+    for (code, t) in &langs[1..] {
+        let k = keys(t);
+        let missing: Vec<_> = first.difference(&k).take(10).collect();
+        let extra: Vec<_> = k.difference(&first).take(10).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "locales/{code}.yml differs from locales/{}.yml: missing {missing:?}, extra {extra:?}",
+            langs[0].0
+        );
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/template.yml");
+    let want = template_text(Language::Portuguese);
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        have == want,
+        "i18n/template.yml is out of date: run `cargo test write_i18n_template -- --ignored`"
+    );
+}
+
+/// Rewrites i18n/template.yml from the Portuguese file. Run it by hand after adding or
+/// changing an English text (`cargo test write_i18n_template -- --ignored`).
+#[test]
+#[ignore = "writes i18n/template.yml; run by hand"]
+fn write_i18n_template() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/template.yml");
+    std::fs::write(&path, template_text(Language::Portuguese)).expect("write i18n/template.yml");
 }
 
 /// Both sentences given to `per_os` need an entry, so the one for the other systems can't be

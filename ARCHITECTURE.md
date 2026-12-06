@@ -101,8 +101,8 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | Module | What it does |
 | --- | --- |
 | `i18n.rs` | `t("…")`, `tf`, `tn`: English source text, swapped for the current language. |
-| `i18n_pt.rs` | The Portuguese (Brazil) table. |
-| `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has a Portuguese entry, and every entry is still used. |
+| `locales/*.yml` | One translation file per language: the English text is the key. |
+| `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has an entry in every language file, and every entry is still used. |
 
 **Operating system**
 
@@ -650,7 +650,7 @@ also refuse it while `self.tours.acting` is on, and extend
    (`batch_b_is_new_for_0_6_5_…`, `batch_c_is_new_for_0_6_5_…`) pin today's value, so a bump
    updates them on purpose. Today `CATALOGUE_REV` is 2: the welcome tour shipped alone at 1
    in 0.6.5, and every other tour is 2, for the next release.
-6. **Portuguese.** Add every new string to `i18n_pt.rs`; `i18n_check` fails on one without
+6. **Translations.** Add every new string to every file in `locales/`; `i18n_check` fails on one without
    an entry, or an entry left unused.
 7. **Tests**, in `tour_catalogue.rs` next to the others:
    - add its keys to `tour_keys_are_stable` and its key to `every_flow_has_a_tour` (and the
@@ -683,12 +683,15 @@ installing is planned in #75.
 ## Languages (i18n)
 
 The source text is English. Any visible string goes through `t("…")` (or `tf` with arguments,
-`tn` for counts), which looks it up in `i18n_pt::PT` for Portuguese and falls back to English.
-The app's own widgets call `t` for you. "Match system" reads the OS language with
+`tn` for counts), which looks it up in the current language's file in `locales/` and falls back to
+English. The `rust-i18n` crate reads those files when the program is built (`build.rs` makes a
+change to one rebuild it); the files are flat, one `"English text": "translation"` line each, so
+the dots in the sentences never nest. English has no file. The list of languages is one macro,
+`translated_languages!` in `i18n.rs`. The app's own widgets call `t` for you. "Match system" reads the OS language with
 `sys-locale`. The current language is a global atomic; in tests it is thread-local, so parallel
 tests don't affect each other. `i18n_check.rs` fails the build's tests if a visible English
-literal has no Portuguese entry, or if an entry is no longer used. Details:
-[CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-portuguese).
+literal has no entry in a language file, or if an entry is no longer used. Details, and how to add a
+language: [CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-every-language).
 
 ## Theme and design system
 
@@ -753,11 +756,11 @@ not tests.)
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a Portuguese entry in `i18n_pt.rs`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a line in each `locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
-| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
+| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `locales/*.yml`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |

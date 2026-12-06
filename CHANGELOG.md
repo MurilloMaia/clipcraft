@@ -12,7 +12,21 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Spanish, German and French.** Settings → Appearance → Language lists each language in its
+  own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
+  languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native
+  speaker's review of each language is welcome (#235).
+- **Adding a language is a file, not Rust code.** Every language is now one file in `locales/`
+  and one line in `src/i18n.rs`; CONTRIBUTING.md has "Add a language" in five steps. The tests
+  check every language for untranslated, repeated and mismatched lines and for layouts that
+  overflow (#235).
+
 ### Changed
+- The language choice is a drop-down (six choices no longer fit one row), in Settings and in the
+  welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
+- The two sentences that listed the languages ("English, Português, or match your system." and
+  "…in English and Portuguese") no longer name them, so the text and its Portuguese changed too.
 
 - The README and the website show the Coral default and say seven accent colours; the contrast check
   (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).

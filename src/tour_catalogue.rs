@@ -2268,7 +2268,7 @@ static APPEARANCE_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Your language"),
-                t("English, Português, or match your system."),
+                t("Pick a language, or match your system."),
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Appearance),
@@ -3620,7 +3620,7 @@ pub(crate) mod tests {
         let mut bad = Vec::new();
         let mut checked = 0;
         for i in 0..tour.steps.len() {
-            for lang in [Language::English, Language::Portuguese] {
+            for lang in Language::CONCRETE.iter().copied() {
                 for scale in [1.0, 1.3] {
                     // Every phase at the interface's own size; waiting at 1.3 as well.
                     let phases: &[Option<&str>] = if scale == 1.0 {

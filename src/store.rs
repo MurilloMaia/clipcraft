@@ -2906,6 +2906,39 @@ pub(crate) mod tests {
         set_language(Language::English);
     }
 
+    /// #235: the new languages write the same date in their own order and month names, and
+    /// every month has one.
+    #[test]
+    fn dates_in_spanish_german_and_french() {
+        use crate::i18n::{Language, set_language};
+        let at = |d: &str| jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", d).unwrap();
+        let now = at("2026-11-25 09:15");
+        for (lang, today, day, sep) in [
+            (Language::Spanish, "Hoy 20:37", "22 nov 2026", "4 sep 2025"),
+            (
+                Language::German,
+                "Heute 20:37",
+                "22. Nov. 2026",
+                "4. Sept. 2025",
+            ),
+            (
+                Language::French,
+                "Aujourd’hui 20:37",
+                "22 nov. 2026",
+                "4 sept. 2025",
+            ),
+        ] {
+            set_language(lang);
+            assert_eq!(shown_date_at(at("2026-11-25 20:37"), now), today);
+            assert_eq!(shown_date_at(at("2026-11-22 08:00"), now), day);
+            assert_eq!(shown_date_at(at("2025-09-04 10:00"), now), sep);
+            for m in MONTHS {
+                assert_ne!(crate::i18n::tc("month", m), m, "{lang:?} {m}");
+            }
+        }
+        set_language(Language::English);
+    }
+
     /// #38: dates in the reader's language, with a fixed "now".
     #[test]
     fn dates_are_shown_in_the_current_language() {

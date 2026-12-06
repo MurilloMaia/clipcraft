@@ -2414,10 +2414,7 @@ pub(crate) mod tests {
     #[test]
     fn every_demo_step_is_drawn_beside_its_anchor() {
         let mut bad = Vec::new();
-        for lang in [
-            crate::i18n::Language::English,
-            crate::i18n::Language::Portuguese,
-        ] {
+        for lang in crate::i18n::Language::CONCRETE.iter().copied() {
             for window in [WIDE, vec2(760.0, 480.0)] {
                 for (i, step) in DEMO.steps.iter().enumerate() {
                     let ctx = crate::theme::a11y_check::context();
