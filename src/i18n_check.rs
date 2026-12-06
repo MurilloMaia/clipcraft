@@ -391,7 +391,9 @@ fn file_text(lang: Language) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("locales")
         .join(format!("{}.yml", lang.tag().unwrap_or_default()));
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .replace("\r\n", "\n")
 }
 
 /// Every entry of a language file, English text (or "context|text") to translation, read the
@@ -708,7 +710,10 @@ fn template_lists_every_text_once() {
     }
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/template.yml");
     let want = template_text(Language::Portuguese);
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    // (A Windows checkout may have turned the line ends into CR LF.)
+    let have = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert!(
         have == want,
         "i18n/template.yml is out of date: run `cargo test write_i18n_template -- --ignored`"
