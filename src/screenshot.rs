@@ -407,6 +407,12 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // Backup & import (#217): the preview of a backup and of a Maccy history.
+                Some(d @ ("restore" | "import")) => {
+                    self.tab = Tab::Settings;
+                    self.settings.section = crate::settings_ui::Section::Data;
+                    self.open_data_demo(d == "import");
+                }
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),
                 Some("reset-everything") => {

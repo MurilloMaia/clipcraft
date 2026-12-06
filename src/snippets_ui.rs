@@ -431,13 +431,13 @@ thread_local! {
 /// Tests never open a real file dialog: they count the ask and get no file, so a broken guard
 /// fails a test instead of hanging it on a dialog.
 #[cfg(test)]
-fn no_file_dialog_in_tests() -> bool {
+pub(crate) fn no_file_dialog_in_tests() -> bool {
     FILE_DIALOGS.with(|n| n.set(n.get() + 1));
     true
 }
 
 #[cfg(not(test))]
-fn no_file_dialog_in_tests() -> bool {
+pub(crate) fn no_file_dialog_in_tests() -> bool {
     false
 }
 

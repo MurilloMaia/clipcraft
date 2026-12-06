@@ -3287,4 +3287,285 @@ pub const PT: &[(&str, &str)] = &[
         "Off by default: a single word like “tan” is mostly just a word.",
         "Desligado por padrão: uma palavra solta como “tan” quase sempre é só uma palavra.",
     ),
+    // Backup, restore and import from other apps (#217)
+    (
+        "The backup was written but couldn't be read back, so it was removed.",
+        "O backup foi gravado, mas não pôde ser lido de volta, então foi removido.",
+    ),
+    (
+        "There is no folder to save the backup in.",
+        "Não há pasta para salvar o backup.",
+    ),
+    (
+        "History: nothing new to add.",
+        "Histórico: nada de novo para adicionar.",
+    ),
+    (
+        "History: {} to add, {} of them pinned.",
+        "Histórico: {} para adicionar, {} deles fixados.",
+    ),
+    ("History: {} to add.", "Histórico: {} para adicionar."),
+    (
+        "{} already in your history: left as they are.",
+        "{} já estão no seu histórico: ficam como estão.",
+    ),
+    (
+        "{} looks like a password or key: it will be kept hidden and temporary.",
+        "{} parece uma senha ou chave: ficará oculto e temporário.",
+    ),
+    (
+        "{} look like passwords or keys: they will be kept hidden and temporary.",
+        "{} parecem senhas ou chaves: ficarão ocultos e temporários.",
+    ),
+    (
+        "{} looks like a password or key and your settings say never to keep those: it will be left out.",
+        "{} parece uma senha ou chave e suas configurações dizem para nunca guardar isso: ficará de fora.",
+    ),
+    (
+        "{} look like passwords or keys and your settings say never to keep those: they will be left out.",
+        "{} parecem senhas ou chaves e suas configurações dizem para nunca guardar isso: ficarão de fora.",
+    ),
+    (
+        "{} will be left out by your “Don't save” rules, saved secrets or blanks.",
+        "{} ficarão de fora por causa das suas regras de “Não salvar”, de secrets salvos ou de textos em branco.",
+    ),
+    (
+        "{} will be left out because the history is full. Nothing is removed to make room.",
+        "{} ficarão de fora porque o histórico está cheio. Nada é removido para abrir espaço.",
+    ),
+    (
+        "Snippets: nothing new to add.",
+        "Snippets: nada de novo para adicionar.",
+    ),
+    (
+        "Snippets: {} to add, with {}.",
+        "Snippets: {} para adicionar, com {}.",
+    ),
+    ("{} new folder", "{} pasta nova"),
+    ("{} new folders", "{} pastas novas"),
+    (
+        "Snippets: {} to add to folders you already have.",
+        "Snippets: {} para adicionar a pastas que você já tem.",
+    ),
+    (
+        "{} already here: left as they are.",
+        "{} já estão aqui: ficam como estão.",
+    ),
+    (
+        "{} shortcuts came with the snippets. They stay off unless you turn them on below.",
+        "{} atalhos vieram com os snippets. Eles ficam desligados, a menos que você os ligue abaixo.",
+    ),
+    ("Back up", "Backup"),
+    (
+        "A backup holds your settings, snippets (with their pictures), the text in your history and the names of your secrets. The secrets' values stay in the system keychain and are not in the backup.",
+        "Um backup guarda suas configurações, os snippets (com as imagens), o texto do seu histórico e os nomes dos seus secrets. Os valores dos secrets ficam no chaveiro do sistema e não vão para o backup.",
+    ),
+    ("Backups are saved in:", "Os backups são salvos em:"),
+    ("No backup yet.", "Ainda não há backup."),
+    ("Last backup: {}", "Último backup: {}"),
+    ("Back up now", "Fazer backup agora"),
+    ("Choose folder…", "Escolher pasta…"),
+    ("Use the default folder", "Usar a pasta padrão"),
+    ("Show folder", "Mostrar pasta"),
+    (
+        "There is no backup folder yet: make a backup first.",
+        "Ainda não há pasta de backup: faça um backup primeiro.",
+    ),
+    (
+        "ClipCraft never deletes your backups. A folder that iCloud Drive, Dropbox or Syncthing already syncs works well.",
+        "O ClipCraft nunca apaga seus backups. Uma pasta que o iCloud Drive, o Dropbox ou o Syncthing já sincronizam funciona bem.",
+    ),
+    (
+        "Restoring adds what a backup holds to what you have and removes nothing. Before it changes anything, ClipCraft saves a backup of how things are now, and you see what will happen first.",
+        "Restaurar acrescenta o que há no backup ao que você tem e não remove nada. Antes de mudar qualquer coisa, o ClipCraft salva um backup de como as coisas estão agora, e você vê antes o que vai acontecer.",
+    ),
+    ("Restore from a backup…", "Restaurar de um backup…"),
+    ("Import from another app", "Importar de outro app"),
+    (
+        "Pick where your things are now. ClipCraft only reads the file, shows what it will add, and adds it without replacing or removing anything. Text that looks like a password or key follows your sensitive-text settings.",
+        "Escolha onde suas coisas estão agora. O ClipCraft só lê o arquivo, mostra o que vai adicionar e adiciona sem substituir nem remover nada. Texto que parece senha ou chave segue as suas configurações de texto sensível.",
+    ),
+    ("Choose file…", "Escolher arquivo…"),
+    ("Export", "Exportar"),
+    (
+        "Export history… is in Privacy & secrets, and each folder of snippets exports from the Snippets screen.",
+        "Exportar histórico… fica em Privacidade e secrets, e cada pasta de snippets é exportada na tela Snippets.",
+    ),
+    (
+        "Couldn't save the backup.",
+        "Não foi possível salvar o backup.",
+    ),
+    ("Backup saved: {}", "Backup salvo: {}"),
+    (
+        "That doesn't look like a ClipCraft backup. To bring in another app's file, use “Import from another app”.",
+        "Isso não parece um backup do ClipCraft. Para trazer o arquivo de outro app, use “Importar de outro app”.",
+    ),
+    ("Restored.", "Restaurado."),
+    (
+        "{} settings were replaced.",
+        "{} configurações foram substituídas.",
+    ),
+    (
+        "How things were before is saved as {}.",
+        "Como as coisas estavam antes foi salvo como {}.",
+    ),
+    (
+        "Nothing was restored: a backup of how things are now couldn't be saved first.",
+        "Nada foi restaurado: não foi possível salvar antes um backup de como as coisas estão agora.",
+    ),
+    (
+        "Nothing was imported: a backup of how things are now couldn't be saved first.",
+        "Nada foi importado: não foi possível salvar antes um backup de como as coisas estão agora.",
+    ),
+    ("Restore from a backup", "Restaurar de um backup"),
+    ("Made by ClipCraft {}.", "Feito pelo ClipCraft {}."),
+    ("This is what will happen:", "Isto é o que vai acontecer:"),
+    (
+        "There are no snippets or history in this backup.",
+        "Este backup não tem snippets nem histórico.",
+    ),
+    (
+        "Settings: the same as yours.",
+        "Configurações: iguais às suas.",
+    ),
+    (
+        "Also use the settings from the backup ({} differ from yours)",
+        "Usar também as configurações do backup ({} diferem das suas)",
+    ),
+    (
+        "Your folder for backups, the start-at-login choice, the window's last place and tour progress are never replaced.",
+        "A pasta de backups, a opção de abrir no login, a última posição da janela e o progresso dos tours nunca são substituídos.",
+    ),
+    (
+        "The history limit and the age limit from the backup would remove items you have, so yours are kept.",
+        "O limite de histórico e o limite de idade do backup removeriam itens que você tem, então os seus são mantidos.",
+    ),
+    (
+        "Turn on the snippet shortcuts that can be used",
+        "Ligar os atalhos de snippet que podem ser usados",
+    ),
+    (
+        "The backup lists secrets this computer doesn't have: {}. Their values are never in a backup, so add them again in Secrets.",
+        "O backup lista secrets que este computador não tem: {}. Os valores nunca vão para um backup, então adicione-os de novo em Secrets.",
+    ),
+    ("Import from {}", "Importar de {}"),
+    (
+        "Nothing new to add: everything in this file is already here or left out.",
+        "Nada de novo para adicionar: tudo neste arquivo já está aqui ou ficou de fora.",
+    ),
+    (
+        "{} entries in the file can't be used (pictures, files, or too long) and are skipped.",
+        "{} entradas do arquivo não podem ser usadas (imagens, arquivos ou longas demais) e são ignoradas.",
+    ),
+    (
+        "{} snippet looks like a password or key. Snippets are saved as plain text: keep it in Secrets instead.",
+        "{} snippet parece uma senha ou chave. Snippets são salvos como texto simples: guarde-o em Secrets.",
+    ),
+    (
+        "{} snippets look like passwords or keys. Snippets are saved as plain text: keep them in Secrets instead.",
+        "{} snippets parecem senhas ou chaves. Snippets são salvos como texto simples: guarde-os em Secrets.",
+    ),
+    (
+        "Nothing you have now is removed or replaced by what is added.",
+        "Nada do que você tem agora é removido ou substituído pelo que for adicionado.",
+    ),
+    (
+        "First, ClipCraft saves a backup of how things are now in {}.",
+        "Primeiro, o ClipCraft salva um backup de como as coisas estão agora em {}.",
+    ),
+    (
+        "That doesn't look like a {} file.",
+        "Isso não parece um arquivo do {}.",
+    ),
+    (
+        "Nothing to import was found in that file.",
+        "Não foi encontrado nada para importar nesse arquivo.",
+    ),
+    ("Backup & import", "Backup e importação"),
+    (
+        "No history items were added.",
+        "Nenhum item foi adicionado ao histórico.",
+    ),
+    ("Added {} to the history.", "{} adicionados ao histórico."),
+    ("{} pinned.", "{} fixados."),
+    (
+        "{} looks like a password or key and is kept hidden and temporary.",
+        "{} parece uma senha ou chave e fica oculto e temporário.",
+    ),
+    (
+        "{} look like passwords or keys and are kept hidden and temporary.",
+        "{} parecem senhas ou chaves e ficam ocultos e temporários.",
+    ),
+    ("{} already there.", "{} já estavam lá."),
+    (
+        "{} left out: it looks like a password or key.",
+        "{} ficou de fora: parece uma senha ou chave.",
+    ),
+    (
+        "{} left out: they look like passwords or keys.",
+        "{} ficaram de fora: parecem senhas ou chaves.",
+    ),
+    (
+        "{} left out by your “Don't save” rules, saved secrets or blanks.",
+        "{} ficaram de fora pelas suas regras de “Não salvar”, por secrets salvos ou por estarem em branco.",
+    ),
+    (
+        "{} left out: the history is full (nothing was removed to make room).",
+        "{} ficaram de fora: o histórico está cheio (nada foi removido para abrir espaço).",
+    ),
+    ("Text file", "Arquivo de texto"),
+    ("CSV file", "Arquivo CSV"),
+    ("JSON file", "Arquivo JSON"),
+    (
+        "Folders and snippets. Clipy keeps its history in its own database, which can't be read.",
+        "Pastas e snippets. O Clipy guarda o histórico em um banco de dados próprio, que não pode ser lido.",
+    ),
+    (
+        "In Clipy, open Edit Snippets and choose Export. Pick that XML file.",
+        "No Clipy, abra Edit Snippets e escolha Export. Escolha esse arquivo XML.",
+    ),
+    (
+        "The text history, with when each item was copied. Pinned items stay pinned. Pictures and files are left out.",
+        "O histórico de texto, com a data em que cada item foi copiado. Itens fixados continuam fixados. Imagens e arquivos ficam de fora.",
+    ),
+    (
+        "Quit Maccy, then pick Storage.sqlite from its folder: Library/Application Support/Maccy. ClipCraft only reads a copy and never changes the original.",
+        "Feche o Maccy e escolha Storage.sqlite na pasta dele: Library/Application Support/Maccy. O ClipCraft lê apenas uma cópia e nunca altera o original.",
+    ),
+    (
+        "Each line becomes one history item, the first line at the top. Blank lines are skipped.",
+        "Cada linha vira um item do histórico, a primeira linha no topo. Linhas em branco são ignoradas.",
+    ),
+    (
+        "Any plain text file with one thing to keep per line.",
+        "Qualquer arquivo de texto simples com uma coisa para guardar por linha.",
+    ),
+    (
+        "A header row with title and content columns (and optionally folder) gives snippets in folders. Without a header, two columns are a title and a text, and one column is history items.",
+        "Uma linha de cabeçalho com colunas de título e conteúdo (e, se quiser, pasta) gera snippets em pastas. Sem cabeçalho, duas colunas são um título e um texto, e uma coluna são itens do histórico.",
+    ),
+    (
+        "Save the table as CSV from a spreadsheet or another tool. Commas, semicolons and tabs all work.",
+        "Salve a tabela como CSV em uma planilha ou outra ferramenta. Vírgulas, ponto e vírgula e tabulações funcionam.",
+    ),
+    (
+        "A list of texts gives history items. A list of objects with a title and a text (and optionally a folder) gives snippets; with a date or pinned, history items. ClipCraft's history export works too.",
+        "Uma lista de textos gera itens do histórico. Uma lista de objetos com título e texto (e, se quiser, pasta) gera snippets; com data ou fixado, itens do histórico. A exportação de histórico do ClipCraft também funciona.",
+    ),
+    (
+        "Any JSON file shaped like that: text, content, title, name, folder, copied, pinned.",
+        "Qualquer arquivo JSON nesse formato: text, content, title, name, folder, copied, pinned.",
+    ),
+    (
+        "Snippets and backups are in Backup & import.",
+        "Snippets e backups ficam em Backup e importação.",
+    ),
+    (
+        "{} It looks like a {} file: choose it under {}.",
+        "{} Parece um arquivo do {}: escolha-o em {}.",
+    ),
+    (
+        "{} shortcut came with the snippets. It stays off unless you turn it on below.",
+        "{} atalho veio com os snippets. Ele fica desligado, a menos que você o ligue abaixo.",
+    ),
 ];

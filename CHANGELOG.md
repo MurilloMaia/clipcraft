@@ -13,6 +13,31 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Backup, restore and import from other apps, in Settings → Backup & import (#217).**
+  *Back up now* saves everything a backup holds (settings, snippets with their pictures, the
+  text of your history, and the names, never the values, of your secrets) to a folder you
+  can see and change (by default `backups` in the data folder; one that iCloud Drive, Dropbox
+  or Syncthing syncs works too), shows when the last backup was made, and never reuses a name
+  or deletes an old backup. Each backup is read back and compared before it is kept.
+  *Restore from a backup…* shows what will happen first (snippets and history to add, settings
+  that differ, shortcuts that came along, secrets this computer lacks) and asks. A restore only
+  adds: nothing you have is replaced or removed, the history limit is never lowered below what
+  you have, and a backup of how things were is saved first (if that can't be written, nothing
+  changes). Your settings are used only if the box is ticked, and never your backup folder,
+  start-at-login choice, window position or tour progress. Backups from every earlier version
+  restore; pins keep their title and order from this version on.
+  *Import from another app* lists its sources and what each brings: **Clipy** (the snippets
+  XML from Edit Snippets → Export), **Maccy** (`Storage.sqlite`: the text history with dates
+  and pins, read from a copy so Maccy's file is never touched), a **text file** (one history
+  item per line), a **CSV file** (a title and content column, optionally a folder: snippets;
+  one column: history) and a **JSON file** (a list of texts, of objects, or ClipCraft's own
+  history export). Imported history goes through the rules copied text goes through: "Don't
+  save text like this", a saved secret's value, text that looks like a password or key (kept
+  hidden and temporary, or left out, as Settings says), and "Copying the same thing" (an item
+  already in the history is never added again, so the same file twice adds nothing).
+  Nothing is removed to make room when the history is full. Snippet shortcuts from a file
+  stay off until you turn them on. Every source is a plain parser with tests and a fuzz seed
+  (new fuzz target `import_sources`).
 - **Links: open, copy clean, see the host.** An item that is one web address shows its host
   and the start of its path in the list (`github.com · /user/repo/…`). Its details have three
   actions: Open in browser (⌘L), Copy without tracking (⇧⌘L: removes `utm_*`, `fbclid`,

@@ -1479,6 +1479,7 @@ impl eframe::App for ShelfApp {
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
+        self.data_dialog(&ctx);
         self.close_hint_ui(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
@@ -1593,6 +1594,7 @@ impl ShelfApp {
             || self.settings.app_picker.is_some()
             || self.dialogs.welcome.is_some()
             || self.dialogs.reset.is_some()
+            || self.dialogs.data.is_some()
             || self.dialogs.close_hint
     }
 }

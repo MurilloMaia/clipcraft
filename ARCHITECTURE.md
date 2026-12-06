@@ -64,7 +64,11 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
-| `importer.rs` | Clipy import (settings and exported snippets) and backups. |
+| `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
+| `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
+| `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
+| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
+| `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
 | `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
@@ -428,6 +432,15 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
   before anything is decoded) and each at most `MAX_PICTURE_PIXELS` (50 million). No shortcut
   from the file is set by `merge_folders`: usable ones are offered, and `ShelfApp::import_from`
   asks once (a system dialog listing them) before `turn_on_shortcuts` sets them.
+- **Restore and import** (`backup.rs`, `sources.rs`, `transfer.rs`) only add. `Store::import_text`
+  judges each history text with the rules copied text has (ignore patterns, a saved secret's
+  value, `detect_sensitive` with `sensitive_action`, duplicates), never moves or removes an
+  existing item and never lets `trim` run, so a full history leaves items out instead of
+  dropping others. `transfer::preview` and `apply` share the judging, so the dialog's counts
+  are what happens. `backup::restore` and `backup::import` save a `clipcraft-before-…` backup
+  first and stop if it can't be written. A source's file is size-capped (`MAX_IMPORT_BYTES`; a
+  database `MAX_DB_BYTES`, read from a copy in a folder of its own with SQLite's defensive mode
+  on), and at most `MAX_ITEMS` entries of at most `MAX_TEXT_BYTES` each are taken.
 - **Which shortcuts may be global** is decided in one place, `hotkeys::check_shortcut`: it
   needs ⌘, ⌃ or ⌥ (a function key may be alone) and must not be one the system relies on
   (⌘/Ctrl + C, V, X, Z, A, Q, W, Tab, ⌘Space, and a few more; launcher keys such as ⌥Space
