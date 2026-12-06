@@ -32,6 +32,10 @@ screens. The README shows them at half their pixel size with `width` attributes:
 | `appearance.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_START_TAB=settings:appearance` | 1100×680 → 2200×1360 |
 | `popup.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
 
+A picture is 2x only when the window opens on a Retina display; check the PNG size, and on a
+setup with a 1x display first, render on the built-in screen. The Default theme has the Coral
+accent unless `CLIPCRAFT_ACCENT` says otherwise.
+
 Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
 
 The variables below are read only together with `--screenshot`: without it, every one of them

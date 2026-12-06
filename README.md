@@ -85,10 +85,10 @@ account and no server.
     <td align="center"><sub>Snippets in folders, each with its own shortcut.</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/appearance.png" width="1100" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and six accent colours"></td>
+    <td colspan="2"><img src="docs/images/appearance.png" width="1100" alt="Settings, Appearance: a live preview, the language choice, seven theme cards and seven accent colours"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Settings → Appearance: seven theme cards and six accent colours.</sub></td>
+    <td colspan="2" align="center"><sub>Settings → Appearance: seven theme cards and seven accent colours.</sub></td>
   </tr>
 </table>
 

@@ -19,6 +19,10 @@ build-provenance attestation for every file.
   says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
   option is shown as unavailable there.
 
+### Changed
+- The README and the website show the Coral default and say seven accent colours; the contrast check
+  (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).
+
 ### Fixed
 - **Copied checksums are no longer treated as secrets.** A bare MD5 (32 characters) or SHA-256
   (64 characters) hash stays in the history, like a git commit hash. It is still secret when a
