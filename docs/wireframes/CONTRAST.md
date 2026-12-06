@@ -61,6 +61,8 @@ Three checks were added after the design critique (M1, M15):
 | `state/success` on `bg/selected` | 4.5:1 | 5.10 | 7.21 | 9.25 | 5.26 | 7.75 | 8.86 |
 | `accent/on-fill` on `accent/fill` | 4.5:1 | 5.82 | 8.23 | 8.88 | 6.20 | 9.45 | 14.88 |
 | `state/on-danger` on `state/danger-fill` | 4.5:1 | 6.47 | 6.58 | 6.58 | 7.82 | 6.60 | 9.35 |
+| `accent/on-fill` on `accent/fill-hover` | 4.5:1 | 4.78 | 6.83 | 7.31 | 5.03 | 7.84 | 11.88 |
+| `state/on-danger` on `state/danger-fill-hover` | 4.5:1 | 5.47 | 5.53 | 5.53 | 6.39 | 5.54 | 7.58 |
 | `kind/pinned` on `kind/pinned-bg` | 4.5:1 | 6.03 | 7.70 | 8.36 | 6.34 | 7.63 | 8.55 |
 | `kind/temporary` on `kind/temporary-bg` | 4.5:1 | 5.60 | 6.66 | 6.79 | 6.05 | 6.91 | 7.42 |
 | `kind/secret` on `kind/secret-bg` | 4.5:1 | 5.60 | 6.59 | 6.54 | 6.36 | 6.90 | 9.35 |
@@ -112,7 +114,7 @@ Three checks were added after the design critique (M1, M15):
 
 | Lowest ratio | Light | Dark | Midnight | Sepia | Forest | High contrast |
 |---|---|---|---|---|---|---|
-| text pairs (need 4.5) | 5.10 | 5.17 | 5.08 | 4.86 | 5.52 | 5.72 |
+| text pairs (need 4.5) | 4.78 | 5.17 | 5.08 | 4.86 | 5.52 | 5.72 |
 | control / non-text pairs (need 3.0) | 3.40 | 3.45 | 3.44 | 3.51 | 4.15 | 8.21 |
 | `text/tertiary` on `bg/selected` (need 5.0) | 5.14 | 5.17 | 5.08 | 5.38 | 5.63 | 8.84 |
 | `border/control` on `bg/selected` (need 3.3) | 3.41 | 3.45 | 3.44 | 3.51 | 4.15 | 12.84 |
@@ -154,6 +156,7 @@ The dark selected-row tints were lowered (Coral 18 %, Cyan 16 %, Blue 18 %, Viol
 | `state/danger` on `bg/selected` | 4.5:1 | 5.29 | 5.35 | 5.26 | 5.15 | 5.23 | 5.29 | 5.26 | 5.30 | 5.30 | 5.36 | 5.31 | 5.20 | 5.19 | 5.24 |
 | `state/success` on `bg/selected` | 4.5:1 | 5.15 | 7.30 | 5.12 | 7.02 | 5.10 | 7.21 | 5.13 | 7.23 | 5.17 | 7.31 | 5.18 | 7.09 | 5.06 | 7.14 |
 | `accent/on-fill` on `accent/fill` | 4.5:1 | 5.54 | 6.66 | 5.80 | 11.52 | 5.82 | 8.23 | 5.80 | 7.99 | 5.82 | 12.37 | 5.84 | 11.03 | 5.71 | 7.57 |
+| `accent/on-fill` on `accent/fill-hover` | 4.5:1 | 4.63 | 5.62 | 4.76 | 9.52 | 4.78 | 6.83 | 4.77 | 6.66 | 4.75 | 10.16 | 4.69 | 9.12 | 4.87 | 6.30 |
 | `focus/ring` on `bg/window` | 3.0:1 | 5.17 | 8.68 | 5.42 | 11.90 | 5.43 | 9.02 | 5.41 | 8.65 | 5.43 | 12.81 | 5.45 | 11.65 | 5.33 | 8.06 |
 | `accent/fill` on `bg/window` | 3.0:1 | 5.17 | 6.79 | 5.42 | 11.51 | 5.43 | 8.06 | 5.41 | 7.75 | 5.43 | 12.49 | 5.45 | 11.05 | 5.33 | 7.27 |
 | `focus/ring` on `bg/sidebar` | 3.0:1 | 4.77 | 9.08 | 5.00 | 12.46 | 5.01 | 9.45 | 4.99 | 9.06 | 5.01 | 13.41 | 5.03 | 12.20 | 4.92 | 8.44 |
@@ -168,7 +171,7 @@ The dark selected-row tints were lowered (Coral 18 %, Cyan 16 %, Blue 18 %, Viol
 
 | Lowest ratio | Coral Light | Coral Dark | Cyan Light | Cyan Dark | Blue Light | Blue Dark | Violet Light | Violet Dark | Emerald Light | Emerald Dark | Amber Light | Amber Dark | Rose Light | Rose Dark |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| text pairs (need 4.5) | 4.92 | 5.23 | 5.12 | 5.03 | 5.10 | 5.17 | 5.13 | 5.18 | 5.17 | 5.24 | 5.18 | 5.08 | 5.06 | 5.12 |
+| text pairs (need 4.5) | 4.63 | 5.23 | 4.76 | 5.03 | 4.78 | 5.17 | 4.77 | 5.18 | 4.75 | 5.24 | 4.69 | 5.08 | 4.87 | 5.12 |
 | control / non-text pairs (need 3.0) | 3.44 | 3.50 | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
 | `text/tertiary` on `bg/selected` (need 5.0) | 5.20 | 5.23 | 5.17 | 5.03 | 5.14 | 5.17 | 5.17 | 5.18 | 5.21 | 5.24 | 5.22 | 5.08 | 5.10 | 5.12 |
 | `border/control` on `bg/selected` (need 3.3) | 3.44 | 3.50 | 3.42 | 3.36 | 3.41 | 3.45 | 3.43 | 3.46 | 3.45 | 3.50 | 3.46 | 3.39 | 3.38 | 3.42 |
