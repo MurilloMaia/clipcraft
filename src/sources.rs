@@ -1,0 +1,1063 @@
+//! Import from other clipboard managers and from plain files (#217).
+//!
+//! Every source is one [`ImportSource`]: it says what it is called and what it brings over, which
+//! files it reads, and turns the file into [`Parsed`] (folders with snippets, and history texts).
+//! A parser is a plain function of the file's text (Maccy's, of a copy of its database) that
+//! never panics on any input. What `Parsed` holds then goes through the same rules as
+//! everything else (`importer::merge_folders` for snippets, `Store::import_text` for the
+//! history), so a source never touches the store itself. To add a tool: one `impl`, one entry in
+//! [`SOURCES`], a fixture test and a seed file in `fuzz/corpus/import_sources/`.
+//!
+//! Formats, from the tools' own sources:
+//! * Clipy: Edit Snippets → Export writes `<folders><folder><title/><snippets><snippet><title/>
+//!   <content/></snippet></snippets></folder></folders>` (`CPYSnippetsEditorWindowController`).
+//!   Its history is in a Realm database, which can't be read, so only snippets come over.
+//! * Maccy: `Storage.sqlite` in `~/Library/Application Support/Maccy/` (Maccy 2, SwiftData, so
+//!   Core Data's tables): `ZHISTORYITEM` (`ZTITLE`, `ZPIN`, `ZFIRSTCOPIEDAT`, `ZLASTCOPIEDAT`,
+//!   `ZNUMBEROFCOPIES`) and `ZHISTORYITEMCONTENT` (`ZITEM`, `ZTYPE`, `ZVALUE`). The text of an
+//!   item is its content of type `public.utf8-plain-text`. Dates are seconds since 2001-01-01.
+//!   Maccy has no export of its own.
+//! * Text, CSV and JSON: see each `impl`.
+
+use crate::importer::{ImportError, MAX_IMPORT_BYTES, SnippetsFile};
+use crate::store::{Folder, ImportText, Snippet};
+use std::path::Path;
+
+/// The most history texts plus snippets one file may bring: more is cut off (and counted in
+/// [`Parsed::unusable`]).
+pub const MAX_ITEMS: usize = 100_000;
+/// The longest text or snippet taken: 1 MB. Longer ones are counted in [`Parsed::unusable`].
+pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+/// The largest database read (Maccy's keeps pictures too): 1 GB.
+pub const MAX_DB_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// What a file brought, before any of it is added.
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub folders: SnippetsFile,
+    /// Texts for the history, the newest first as the file had them.
+    pub history: Vec<ImportText>,
+    /// Rows or items that couldn't be used (not text, too long, over the limit).
+    pub unusable: usize,
+}
+
+impl Parsed {
+    pub fn is_empty(&self) -> bool {
+        self.folders.folders.iter().all(|f| f.snippets.is_empty()) && self.history.is_empty()
+    }
+    pub fn snippet_count(&self) -> usize {
+        self.folders.folders.iter().map(|f| f.snippets.len()).sum()
+    }
+    fn room(&self) -> usize {
+        MAX_ITEMS.saturating_sub(self.snippet_count() + self.history.len())
+    }
+    /// Add a history text, or count it as unusable.
+    fn push_text(&mut self, item: ImportText) {
+        if item.text.trim().is_empty() {
+            return;
+        }
+        if item.text.len() > MAX_TEXT_BYTES || self.room() == 0 {
+            self.unusable += 1;
+        } else {
+            self.history.push(item);
+        }
+    }
+    /// Add a snippet to the folder called `folder` (made when new), or count it as unusable.
+    fn push_snippet(&mut self, folder: &str, title: &str, content: String) {
+        if content.trim().is_empty() {
+            return;
+        }
+        if content.len() > MAX_TEXT_BYTES || self.room() == 0 {
+            self.unusable += 1;
+            return;
+        }
+        let title = title.trim();
+        let title = if title.is_empty() {
+            content
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(40)
+                .collect()
+        } else {
+            title.chars().take(200).collect()
+        };
+        let next = self.snippet_count() as u64 + 1;
+        let at = match self
+            .folders
+            .folders
+            .iter()
+            .position(|f| f.name.eq_ignore_ascii_case(folder))
+        {
+            Some(i) => i,
+            None => {
+                self.folders.folders.push(Folder {
+                    id: 0,
+                    name: folder.chars().take(200).collect(),
+                    enabled: true,
+                    ..Default::default()
+                });
+                self.folders.folders.len() - 1
+            }
+        };
+        self.folders.folders[at].snippets.push(Snippet {
+            id: next,
+            title,
+            content,
+            ..Default::default()
+        });
+    }
+}
+
+/// A tool whose files can be imported.
+pub trait ImportSource: Sync {
+    /// A short name for the list and for hooks: "clipy".
+    fn id(&self) -> &'static str;
+    /// The tool's name as people know it.
+    fn name(&self) -> &'static str;
+    /// What it brings over, in a sentence (English; shown through `t`).
+    fn brings(&self) -> &'static str;
+    /// How to get the file, in a sentence (English; shown through `t`).
+    fn how(&self) -> &'static str;
+    /// The file types the picker offers.
+    fn extensions(&self) -> &'static [&'static str];
+    /// Does this look like one of its files? From the file's name and its first bytes.
+    fn detect(&self, name: &str, head: &[u8]) -> bool;
+    /// The file's text, parsed. Never panics.
+    fn parse_text(&self, text: &str) -> Result<Parsed, ImportError>;
+    /// The file at `path`, read (up to `MAX_IMPORT_BYTES`) and parsed.
+    fn parse_file(&self, path: &Path) -> Result<Parsed, ImportError> {
+        self.parse_text(&crate::importer::read_capped(path, MAX_IMPORT_BYTES)?)
+    }
+}
+
+/// Every source, in the order the list shows them.
+pub const SOURCES: &[&dyn ImportSource] = &[&Clipy, &Maccy, &TextLines, &Csv, &Json];
+
+/// The source called `id`.
+#[cfg(test)]
+pub fn source(id: &str) -> Option<&'static dyn ImportSource> {
+    SOURCES.iter().copied().find(|s| s.id() == id)
+}
+
+/// The source whose files this looks like (the first that says so), for a file of unknown
+/// origin; its name and first bytes.
+pub fn detect(name: &str, head: &[u8]) -> Option<&'static dyn ImportSource> {
+    SOURCES.iter().copied().find(|s| s.detect(name, head))
+}
+
+fn ext_of(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn head_text(head: &[u8]) -> String {
+    String::from_utf8_lossy(&head[..head.len().min(512)])
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .to_string()
+}
+
+// ------------------------------------------------------------------ Clipy
+
+/// Clipy's snippets export (XML).
+pub struct Clipy;
+
+impl ImportSource for Clipy {
+    fn id(&self) -> &'static str {
+        "clipy"
+    }
+    fn name(&self) -> &'static str {
+        "Clipy"
+    }
+    fn brings(&self) -> &'static str {
+        "Folders and snippets. Clipy keeps its history in its own database, which can't be read."
+    }
+    fn how(&self) -> &'static str {
+        "In Clipy, open Edit Snippets and choose Export. Pick that XML file."
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["xml"]
+    }
+    fn detect(&self, name: &str, head: &[u8]) -> bool {
+        let h = head_text(head);
+        h.starts_with('<') && (h.contains("<folders") || ext_of(name) == "xml")
+    }
+    fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
+        if !text
+            .trim_start_matches('\u{feff}')
+            .trim_start()
+            .starts_with('<')
+        {
+            return Err(ImportError::NotFormat(self.name()));
+        }
+        let file = crate::importer::parse_snippets(text).map_err(|e| match e {
+            ImportError::Empty => ImportError::NotFormat(self.name()),
+            e => e,
+        })?;
+        Ok(Parsed {
+            folders: file,
+            ..Default::default()
+        })
+    }
+}
+
+// ------------------------------------------------------------------ Maccy
+
+/// Maccy's `Storage.sqlite`.
+pub struct Maccy;
+
+/// Seconds between 1970-01-01 and 2001-01-01, the zero of Core Data dates.
+const CORE_DATA_EPOCH: f64 = 978_307_200.0;
+
+fn core_data_date(v: Option<f64>) -> Option<u64> {
+    let secs = v? + CORE_DATA_EPOCH;
+    (secs.is_finite() && (1.0..1e12).contains(&secs)).then_some(secs as u64)
+}
+
+impl ImportSource for Maccy {
+    fn id(&self) -> &'static str {
+        "maccy"
+    }
+    fn name(&self) -> &'static str {
+        "Maccy"
+    }
+    fn brings(&self) -> &'static str {
+        "The text history, with when each item was copied. Pinned items stay pinned. Pictures and files are left out."
+    }
+    fn how(&self) -> &'static str {
+        "Quit Maccy, then pick Storage.sqlite from its folder: Library/Application Support/Maccy. ClipCraft only reads a copy and never changes the original."
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["sqlite", "db"]
+    }
+    fn detect(&self, name: &str, head: &[u8]) -> bool {
+        head.starts_with(b"SQLite format 3\0")
+            && (name.to_ascii_lowercase().contains("storage") || ext_of(name) == "sqlite")
+    }
+    fn parse_text(&self, _text: &str) -> Result<Parsed, ImportError> {
+        // A database is binary: it is read from its file (`parse_file`), never as text.
+        Err(ImportError::NotFormat(self.name()))
+    }
+    fn parse_file(&self, path: &Path) -> Result<Parsed, ImportError> {
+        parse_maccy_db(path)
+    }
+}
+
+/// A copy of a database (and its write-ahead log, which holds the newest copies) in a folder of
+/// its own, removed afterwards: the original is never opened, so it can't be changed.
+struct DbCopy {
+    dir: std::path::PathBuf,
+    db: std::path::PathBuf,
+}
+
+impl DbCopy {
+    fn new(path: &Path) -> Result<Self, ImportError> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let size = std::fs::metadata(path)?.len();
+        if size > MAX_DB_BYTES {
+            return Err(ImportError::TooLarge(size));
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "clipcraft-import-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        crate::private::dir(&dir)?;
+        let copy = Self {
+            db: dir.join("source.sqlite"),
+            dir,
+        };
+        std::fs::copy(path, &copy.db)?;
+        for suffix in ["-wal", "-shm"] {
+            let mut side = path.as_os_str().to_owned();
+            side.push(suffix);
+            let side = std::path::PathBuf::from(side);
+            if side.is_file() {
+                let mut to = copy.db.as_os_str().to_owned();
+                to.push(suffix);
+                let _ = std::fs::copy(&side, std::path::PathBuf::from(to));
+            }
+        }
+        Ok(copy)
+    }
+}
+
+impl Drop for DbCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Maccy's history from its database file (a copy of it is read). `NotFormat` when it isn't a
+/// SQLite file or hasn't Maccy's tables.
+pub fn parse_maccy_db(path: &Path) -> Result<Parsed, ImportError> {
+    let copy = DbCopy::new(path)?;
+    let not_maccy = |_: rusqlite::Error| ImportError::NotFormat("Maccy");
+    let conn = rusqlite::Connection::open_with_flags(
+        &copy.db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(not_maccy)?;
+    // A file from outside is data, not a program: no triggers or views from it run, and
+    // nothing in it is trusted.
+    use rusqlite::config::DbConfig;
+    let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
+    let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false);
+    let _ = conn.pragma_update(None, "query_only", true);
+    // A value over the text limit is not read into memory at all (pictures can be large); the
+    // item then counts as unusable.
+    let sql = format!(
+        "SELECT i.Z_PK, i.ZPIN, i.ZLASTCOPIEDAT, i.ZFIRSTCOPIEDAT, i.ZNUMBEROFCOPIES, \
+                c.ZTYPE, CASE WHEN length(CAST(c.ZVALUE AS BLOB)) > {MAX_TEXT_BYTES} \
+                              THEN NULL ELSE c.ZVALUE END \
+         FROM ZHISTORYITEM i LEFT JOIN ZHISTORYITEMCONTENT c ON c.ZITEM = i.Z_PK \
+         ORDER BY i.ZLASTCOPIEDAT DESC, i.Z_PK DESC, c.Z_PK"
+    );
+    let mut q = conn.prepare(&sql).map_err(not_maccy)?;
+    let rows = q
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<String>>(1).unwrap_or(None),
+                r.get::<_, Option<f64>>(2).unwrap_or(None),
+                r.get::<_, Option<f64>>(3).unwrap_or(None),
+                r.get::<_, Option<i64>>(4).unwrap_or(None),
+                r.get::<_, Option<String>>(5).unwrap_or(None),
+                r.get::<_, Option<Vec<u8>>>(6).unwrap_or(None),
+            ))
+        })
+        .map_err(not_maccy)?;
+    let mut out = Parsed::default();
+    // Rows come one per content of an item: the item's text is the one content of the text
+    // type; an item with none (a picture, a file) is counted once.
+    let mut current: Option<(i64, Option<ImportText>)> = None;
+    let finish = |out: &mut Parsed, cur: Option<(i64, Option<ImportText>)>| {
+        if let Some((_, item)) = cur {
+            match item {
+                Some(i) => out.push_text(i),
+                None => out.unusable += 1,
+            }
+        }
+    };
+    for row in rows {
+        let Ok((pk, pin, last, first, copies, kind, value)) = row else {
+            out.unusable += 1;
+            continue;
+        };
+        if current.as_ref().map(|c| c.0) != Some(pk) {
+            let done = current.take();
+            finish(&mut out, done);
+            current = Some((pk, None));
+        }
+        if kind.as_deref() == Some("public.utf8-plain-text")
+            && let Some(text) = value.and_then(|v| String::from_utf8(v).ok())
+            && let Some(slot) = current.as_mut()
+            && slot.1.is_none()
+        {
+            let copied = core_data_date(last);
+            slot.1 = Some(ImportText {
+                text,
+                copied,
+                first_copied: core_data_date(first),
+                copies: copies.unwrap_or(1).clamp(1, 1_000_000) as u32,
+                pinned: pin.as_deref().is_some_and(|p| !p.is_empty()),
+                // Maccy's pin key, held here until the places are worked out below.
+                title: pin.filter(|p| !p.is_empty()),
+                pin_order: 0,
+            });
+        }
+    }
+    finish(&mut out, current.take());
+    // Maccy's pins are keys (b, c, …) shown in key order: that order is kept as their places.
+    let mut keyed: Vec<(String, usize)> = out
+        .history
+        .iter()
+        .enumerate()
+        .filter_map(|(i, h)| h.title.clone().map(|k| (k, i)))
+        .collect();
+    keyed.sort();
+    for (place, (_, i)) in keyed.into_iter().enumerate() {
+        out.history[i].pin_order = place as u32 + 1;
+    }
+    for h in &mut out.history {
+        h.title = None;
+    }
+    if out.history.is_empty() && out.unusable == 0 {
+        return Err(ImportError::Nothing);
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ Text lines
+
+/// A plain text file: each line is one history item.
+pub struct TextLines;
+
+impl ImportSource for TextLines {
+    fn id(&self) -> &'static str {
+        "text"
+    }
+    fn name(&self) -> &'static str {
+        "Text file"
+    }
+    fn brings(&self) -> &'static str {
+        "Each line becomes one history item, the first line at the top. Blank lines are skipped."
+    }
+    fn how(&self) -> &'static str {
+        "Any plain text file with one thing to keep per line."
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["txt", "text"]
+    }
+    fn detect(&self, name: &str, _head: &[u8]) -> bool {
+        matches!(ext_of(name).as_str(), "txt" | "text")
+    }
+    fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
+        let mut out = Parsed::default();
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            out.push_text(ImportText {
+                text: line.to_string(),
+                copies: 1,
+                ..Default::default()
+            });
+        }
+        if out.history.is_empty() && out.unusable == 0 {
+            return Err(ImportError::Nothing);
+        }
+        Ok(out)
+    }
+}
+
+// ------------------------------------------------------------------ CSV
+
+/// A CSV file: with a title and a text column, snippets; with one column, history items.
+pub struct Csv;
+
+/// The records of a CSV text (RFC 4180 style: quotes, doubled quotes, line breaks inside quotes;
+/// a quote that never closes runs to the end). At most `max` records.
+pub fn csv_records(text: &str, delim: char, max: usize) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut was_quoted = false;
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field.push(c);
+            }
+            continue;
+        }
+        match c {
+            '"' if field.is_empty() && !was_quoted => {
+                quoted = true;
+                was_quoted = true;
+            }
+            c if c == delim => {
+                row.push(std::mem::take(&mut field));
+                was_quoted = false;
+            }
+            '\r' => {}
+            '\n' => {
+                row.push(std::mem::take(&mut field));
+                was_quoted = false;
+                if row.iter().any(|f| !f.is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
+                if rows.len() >= max {
+                    return rows;
+                }
+            }
+            c => field.push(c),
+        }
+    }
+    row.push(field);
+    if row.iter().any(|f| !f.is_empty()) && rows.len() < max {
+        rows.push(row);
+    }
+    rows
+}
+
+/// `,`, `;` or a tab: whichever the first line has most of outside quotes.
+fn csv_delimiter(text: &str) -> char {
+    let first = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .next()
+        .unwrap_or("");
+    let mut quoted = false;
+    let mut counts = [0usize; 3];
+    for c in first.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => counts[0] += 1,
+            ';' if !quoted => counts[1] += 1,
+            '\t' if !quoted => counts[2] += 1,
+            _ => {}
+        }
+    }
+    let best = (0..3)
+        .max_by_key(|i| (counts[*i], std::cmp::Reverse(*i)))
+        .unwrap_or(0);
+    if counts[best] == 0 {
+        ','
+    } else {
+        [',', ';', '\t'][best]
+    }
+}
+
+const TITLE_KEYS: &[&str] = &[
+    "title",
+    "name",
+    "label",
+    "abbreviation",
+    "trigger",
+    "shortcut",
+];
+const CONTENT_KEYS: &[&str] = &[
+    "content",
+    "text",
+    "body",
+    "snippet",
+    "expansion",
+    "replace",
+    "phrase",
+    "value",
+];
+const FOLDER_KEYS: &[&str] = &["folder", "group", "category", "collection"];
+
+fn column(header: &[String], keys: &[&str]) -> Option<usize> {
+    keys.iter()
+        .find_map(|k| header.iter().position(|h| h.trim().eq_ignore_ascii_case(k)))
+}
+
+impl ImportSource for Csv {
+    fn id(&self) -> &'static str {
+        "csv"
+    }
+    fn name(&self) -> &'static str {
+        "CSV file"
+    }
+    fn brings(&self) -> &'static str {
+        "A header row with title and content columns (and optionally folder) gives snippets in folders. Without a header, two columns are a title and a text, and one column is history items."
+    }
+    fn how(&self) -> &'static str {
+        "Save the table as CSV from a spreadsheet or another tool. Commas, semicolons and tabs all work."
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["csv", "tsv"]
+    }
+    fn detect(&self, name: &str, _head: &[u8]) -> bool {
+        matches!(ext_of(name).as_str(), "csv" | "tsv")
+    }
+    fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
+        let rows = csv_records(text, csv_delimiter(text), MAX_ITEMS + 1);
+        let mut out = Parsed::default();
+        let Some(first) = rows.first() else {
+            return Err(ImportError::Nothing);
+        };
+        let (t, c, f) = (
+            column(first, TITLE_KEYS),
+            column(first, CONTENT_KEYS),
+            column(first, FOLDER_KEYS),
+        );
+        let get =
+            |r: &[String], i: Option<usize>| i.and_then(|i| r.get(i)).cloned().unwrap_or_default();
+        if let Some(c) = c.filter(|c| Some(*c) != t) {
+            for r in &rows[1..] {
+                let folder = get(r, f);
+                let folder = if folder.trim().is_empty() {
+                    "Imported"
+                } else {
+                    folder.trim()
+                };
+                out.push_snippet(folder, &get(r, t), get(r, Some(c)));
+            }
+        } else {
+            let two = rows.iter().any(|r| r.len() >= 2);
+            for r in &rows {
+                if two {
+                    out.push_snippet(
+                        "Imported",
+                        r.first().map_or("", String::as_str),
+                        r.get(1).cloned().unwrap_or_default(),
+                    );
+                } else {
+                    out.push_text(ImportText {
+                        text: r[0].trim().to_string(),
+                        copies: 1,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        if out.is_empty() && out.unusable == 0 {
+            return Err(ImportError::Nothing);
+        }
+        Ok(out)
+    }
+}
+
+// ------------------------------------------------------------------ JSON
+
+/// A JSON file: a list of texts, a list of objects (snippets or history items), ClipCraft's own
+/// history export, or a ClipCraft backup.
+pub struct Json;
+
+use serde_json::{Map, Value};
+
+fn field<'a>(o: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().find_map(|k| {
+        o.iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(k))
+            .map(|(_, v)| v)
+    })
+}
+
+fn field_str(o: &Map<String, Value>, keys: &[&str]) -> Option<String> {
+    field(o, keys).and_then(Value::as_str).map(str::to_string)
+}
+
+/// A date in a file: Unix seconds or milliseconds, or text `parse_local_time` reads.
+fn when(v: &Value) -> Option<u64> {
+    match v {
+        Value::Number(n) => {
+            let x = n.as_f64()?;
+            let secs = if x > 1e11 { x / 1000.0 } else { x };
+            (secs.is_finite() && (1.0..1e12).contains(&secs)).then_some(secs as u64)
+        }
+        Value::String(s) => crate::store::parse_local_time(s).or_else(|| {
+            s.trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(|x| when(&serde_json::json!(x)))
+        }),
+        _ => None,
+    }
+}
+
+const HISTORY_KEYS: &[&str] = &[
+    "copied",
+    "date",
+    "time",
+    "created",
+    "createdat",
+    "lastcopiedat",
+    "timestamp",
+    "pinned",
+    "pin",
+];
+
+impl ImportSource for Json {
+    fn id(&self) -> &'static str {
+        "json"
+    }
+    fn name(&self) -> &'static str {
+        "JSON file"
+    }
+    fn brings(&self) -> &'static str {
+        "A list of texts gives history items. A list of objects with a title and a text (and optionally a folder) gives snippets; with a date or pinned, history items. ClipCraft's history export works too."
+    }
+    fn how(&self) -> &'static str {
+        "Any JSON file shaped like that: text, content, title, name, folder, copied, pinned."
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["json"]
+    }
+    fn detect(&self, name: &str, head: &[u8]) -> bool {
+        ext_of(name) == "json" || matches!(head_text(head).chars().next(), Some('[' | '{'))
+    }
+    fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
+        let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+        let mut out = Parsed::default();
+        match v {
+            Value::Object(o) if o.contains_key("snippets") || o.contains_key("history") => {
+                // A ClipCraft backup: its snippets and history (settings are for Restore).
+                return crate::backup::parse_backup(text)
+                    .map(|b| b.parsed)
+                    .map_err(|_| ImportError::NotFormat(self.name()));
+            }
+            Value::Array(list) => {
+                // A ClipCraft folder export: a list of folders with snippets.
+                if list
+                    .iter()
+                    .any(|x| x.get("snippets").is_some_and(Value::is_array))
+                {
+                    return crate::importer::parse_snippets(text).map(|file| Parsed {
+                        folders: file,
+                        ..Default::default()
+                    });
+                }
+                for item in list {
+                    json_item(&mut out, item);
+                }
+            }
+            Value::Object(o) => json_item(&mut out, Value::Object(o)),
+            _ => return Err(ImportError::NotFormat(self.name())),
+        }
+        if out.is_empty() && out.unusable == 0 {
+            return Err(ImportError::Nothing);
+        }
+        Ok(out)
+    }
+}
+
+/// One entry of a JSON list: a text, a history row `[copied, text, pinned, title?]`, or an object.
+fn json_item(out: &mut Parsed, item: Value) {
+    match item {
+        Value::String(s) => out.push_text(ImportText {
+            text: s,
+            copies: 1,
+            ..Default::default()
+        }),
+        Value::Array(a) => {
+            // ClipCraft's "Export history": [copied, text, pinned] and a title after a pin.
+            let text = a.get(1).and_then(Value::as_str).map(str::to_string);
+            if let Some(text) = text {
+                out.push_text(ImportText {
+                    text,
+                    copied: a.first().and_then(when),
+                    copies: 1,
+                    pinned: a.get(2).and_then(Value::as_bool).unwrap_or(false),
+                    title: a.get(3).and_then(Value::as_str).map(str::to_string),
+                    ..Default::default()
+                });
+            } else {
+                out.unusable += 1;
+            }
+        }
+        Value::Object(o) => {
+            let Some(content) = field_str(&o, CONTENT_KEYS) else {
+                out.unusable += 1;
+                return;
+            };
+            let title = field_str(&o, TITLE_KEYS);
+            let is_history = HISTORY_KEYS.iter().any(|k| field(&o, &[k]).is_some());
+            if let Some(title) = title.filter(|_| !is_history) {
+                let folder = field_str(&o, FOLDER_KEYS).unwrap_or_default();
+                let folder = if folder.trim().is_empty() {
+                    "Imported"
+                } else {
+                    folder.trim()
+                };
+                out.push_snippet(folder, &title, content);
+            } else {
+                let pinned = field(&o, &["pinned", "pin"]).is_some_and(|v| match v {
+                    Value::Bool(b) => *b,
+                    Value::String(s) => !s.is_empty(),
+                    _ => false,
+                });
+                out.push_text(ImportText {
+                    text: content,
+                    copied: field(
+                        &o,
+                        &[
+                            "copied",
+                            "date",
+                            "time",
+                            "created",
+                            "createdat",
+                            "lastcopiedat",
+                            "timestamp",
+                        ],
+                    )
+                    .and_then(when),
+                    copies: 1,
+                    pinned,
+                    title: field_str(&o, TITLE_KEYS),
+                    ..Default::default()
+                });
+            }
+        }
+        _ => out.unusable += 1,
+    }
+}
+
+/// What the tests run on a file's text: every text source on it.
+#[cfg(test)]
+fn parse_any(text: &str) -> usize {
+    SOURCES
+        .iter()
+        .filter_map(|s| s.parse_text(text).ok())
+        .map(|p| p.snippet_count() + p.history.len())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(p: &Parsed) -> Vec<&str> {
+        p.history.iter().map(|h| h.text.as_str()).collect()
+    }
+
+    /// Clipy's export, as `CPYSnippetsEditorWindowController` writes it (AEXML, indented).
+    const CLIPY: &str = r#"<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<folders>
+    <folder>
+        <title>Work</title>
+        <snippets>
+            <snippet>
+                <title>Greeting</title>
+                <content>Hello &amp; welcome</content>
+            </snippet>
+        </snippets>
+    </folder>
+    <folder>
+        <title>Home</title>
+        <snippets/>
+    </folder>
+</folders>"#;
+
+    #[test]
+    fn clipys_export_comes_through_the_generic_importer() {
+        let p = Clipy.parse_text(CLIPY).unwrap();
+        assert_eq!(p.folders.folders.len(), 2);
+        assert_eq!(p.folders.folders[0].name, "Work");
+        assert_eq!(p.folders.folders[0].snippets[0].title, "Greeting");
+        assert_eq!(p.folders.folders[0].snippets[0].content, "Hello & welcome");
+        assert!(p.history.is_empty());
+        assert!(Clipy.detect("snippets.xml", CLIPY.as_bytes()));
+        assert!(!Clipy.detect("a.csv", b"a,b"));
+        assert!(matches!(
+            Clipy.parse_text("not xml"),
+            Err(ImportError::NotFormat("Clipy"))
+        ));
+        assert!(matches!(
+            Clipy.parse_text("<other/>"),
+            Err(ImportError::NotFormat("Clipy"))
+        ));
+        assert_eq!(
+            detect("snippets.xml", CLIPY.as_bytes()).unwrap().id(),
+            "clipy"
+        );
+    }
+
+    #[test]
+    fn text_lines_become_history_in_file_order() {
+        let p = TextLines
+            .parse_text("\u{feff}first\n\n  second  \r\nthird")
+            .unwrap();
+        assert_eq!(texts(&p), ["first", "second", "third"]);
+        assert!(matches!(
+            TextLines.parse_text(" \n\n"),
+            Err(ImportError::Nothing)
+        ));
+        let long = "x".repeat(MAX_TEXT_BYTES + 1);
+        let p = TextLines.parse_text(&format!("ok\n{long}")).unwrap();
+        assert_eq!((p.history.len(), p.unusable), (1, 1));
+    }
+
+    #[test]
+    fn csv_with_a_header_gives_snippets_in_folders() {
+        let text =
+            "Folder;Title;Content\nWork;Sign-off;\"Best,\nMe\"\nWork;Hi;Hello\n;Loose;Text\n";
+        let p = Csv.parse_text(text).unwrap();
+        let f = &p.folders.folders;
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].name, "Work");
+        assert_eq!(f[0].snippets[0].content, "Best,\nMe");
+        assert_eq!(f[0].snippets.len(), 2);
+        assert_eq!(f[1].name, "Imported");
+        // Names of columns in any case, and a name column with a body column.
+        let p = Csv.parse_text("NAME,BODY\na,b\n").unwrap();
+        assert_eq!(p.folders.folders[0].snippets[0].title, "a");
+        assert_eq!(p.folders.folders[0].snippets[0].content, "b");
+    }
+
+    #[test]
+    fn csv_without_a_header() {
+        let p = Csv.parse_text("one\ntwo\n\"three, four\"\n").unwrap();
+        assert_eq!(texts(&p), ["one", "two", "three, four"]);
+        let p = Csv.parse_text("addr\t12 Main St\nmail\ta@b.c\n").unwrap();
+        assert_eq!(p.folders.folders[0].snippets[1].title, "mail");
+        assert_eq!(p.folders.folders[0].snippets[1].content, "a@b.c");
+        assert!(matches!(Csv.parse_text(""), Err(ImportError::Nothing)));
+        // A quote that never closes doesn't loop or panic.
+        let p = Csv.parse_text("a,\"b\nc").unwrap();
+        assert_eq!(p.folders.folders[0].snippets[0].content, "b\nc");
+    }
+
+    #[test]
+    fn json_in_its_shapes() {
+        let p = Json.parse_text(r#"["a", "b", 3, "  "]"#).unwrap();
+        assert_eq!(texts(&p), ["a", "b"]);
+        assert_eq!(p.unusable, 1, "the number");
+
+        let p = Json
+            .parse_text(r#"[{"title":"Sig","content":"Thanks","folder":"Mail"},{"text":"clip","copied":"2026-11-24 20:37","pinned":true,"title":"Mine"}]"#)
+            .unwrap();
+        assert_eq!(p.folders.folders[0].name, "Mail");
+        assert_eq!(p.folders.folders[0].snippets[0].title, "Sig");
+        assert_eq!(p.history.len(), 1);
+        assert!(p.history[0].pinned && p.history[0].copied.is_some());
+        assert_eq!(p.history[0].title.as_deref(), Some("Mine"));
+
+        // ClipCraft's "Export history": [copied, text, pinned] with a title only on a pin.
+        let p = Json
+            .parse_text(
+                r#"[["2026-11-24 20:37","old",false],["2026-11-24 20:38","pin",true,"Name"]]"#,
+            )
+            .unwrap();
+        assert_eq!(texts(&p), ["old", "pin"]);
+        assert_eq!(p.history[1].title.as_deref(), Some("Name"));
+        assert!(p.history[1].pinned);
+
+        // Milliseconds, seconds and RFC 3339.
+        assert_eq!(
+            when(&serde_json::json!(1_700_000_000_000u64)),
+            Some(1_700_000_000)
+        );
+        assert_eq!(when(&serde_json::json!(1_700_000_000)), Some(1_700_000_000));
+        assert_eq!(
+            when(&serde_json::json!("2023-11-14T22:13:20Z")),
+            Some(1_700_000_000)
+        );
+        assert_eq!(when(&serde_json::json!("nope")), None);
+
+        assert!(Json.parse_text("{").is_err());
+        assert!(matches!(Json.parse_text("[]"), Err(ImportError::Nothing)));
+        assert!(Json.parse_text("42").is_err());
+    }
+
+    fn unique_dir(name: &str) -> std::path::PathBuf {
+        let d = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A database built by hand with Maccy 2's Core Data tables, as its SwiftData store makes them.
+    fn maccy_fixture(path: &Path) {
+        let c = rusqlite::Connection::open(path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE ZHISTORYITEM (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, \
+                ZNUMBEROFCOPIES INTEGER, ZFIRSTCOPIEDAT TIMESTAMP, ZLASTCOPIEDAT TIMESTAMP, \
+                ZAPPLICATION VARCHAR, ZPIN VARCHAR, ZTITLE VARCHAR);
+             CREATE TABLE ZHISTORYITEMCONTENT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, \
+                ZITEM INTEGER, ZTYPE VARCHAR, ZVALUE BLOB);
+             INSERT INTO ZHISTORYITEM VALUES (1,1,1,3,785000000.0,786000000.0,'com.apple.Terminal','b','alpha');
+             INSERT INTO ZHISTORYITEM VALUES (2,1,1,1,787000000.0,787000000.0,NULL,NULL,'beta');
+             INSERT INTO ZHISTORYITEM VALUES (3,1,1,1,788000000.0,788000000.0,NULL,NULL,'(image)');
+             INSERT INTO ZHISTORYITEM VALUES (4,1,1,1,NULL,NULL,NULL,NULL,'none');
+             INSERT INTO ZHISTORYITEMCONTENT VALUES (1,2,1,1,'public.utf8-plain-text',CAST('alpha text' AS BLOB));
+             INSERT INTO ZHISTORYITEMCONTENT VALUES (2,2,1,1,'public.html',CAST('<b>alpha</b>' AS BLOB));
+             INSERT INTO ZHISTORYITEMCONTENT VALUES (3,2,1,2,'public.utf8-plain-text',CAST('beta text' AS BLOB));
+             INSERT INTO ZHISTORYITEMCONTENT VALUES (4,2,1,3,'public.png',x'89504e47');
+             INSERT INTO ZHISTORYITEMCONTENT VALUES (5,2,1,4,'public.utf8-plain-text',x'fffe');",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn maccys_database_is_read_from_a_copy() {
+        let dir = unique_dir("maccy");
+        let db = dir.join("Storage.sqlite");
+        maccy_fixture(&db);
+        let before = std::fs::read(&db).unwrap();
+        let head = &before[..16];
+        assert!(Maccy.detect("Storage.sqlite", head));
+        assert!(!Maccy.detect("Storage.sqlite", b"<xml"));
+        let p = Maccy.parse_file(&db).unwrap();
+        // Newest first: beta (787000000), then alpha (786000000); the picture and the item
+        // whose text isn't UTF-8 are counted, not imported.
+        assert_eq!(texts(&p), ["beta text", "alpha text"]);
+        assert_eq!(p.unusable, 2);
+        let alpha = &p.history[1];
+        assert!(alpha.pinned);
+        assert_eq!((alpha.pin_order, alpha.title.as_deref()), (1, None));
+        assert_eq!(p.history[0].pin_order, 0);
+        assert_eq!(alpha.copied, Some(786_000_000 + 978_307_200));
+        assert_eq!(alpha.first_copied, Some(785_000_000 + 978_307_200));
+        assert_eq!(alpha.copies, 3);
+        assert!(!p.history[0].pinned);
+        assert_eq!(
+            std::fs::read(&db).unwrap(),
+            before,
+            "the original is untouched"
+        );
+        assert!(
+            !std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .flatten()
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(&format!("clipcraft-import-{}-", std::process::id()))),
+            "the copy is removed"
+        );
+        // Not a database, and a database that isn't Maccy's.
+        let junk = dir.join("junk.sqlite");
+        std::fs::write(&junk, b"this is not sqlite").unwrap();
+        assert!(matches!(
+            Maccy.parse_file(&junk),
+            Err(ImportError::NotFormat("Maccy"))
+        ));
+        let other = dir.join("other.sqlite");
+        rusqlite::Connection::open(&other)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (x);")
+            .unwrap();
+        assert!(matches!(
+            Maccy.parse_file(&other),
+            Err(ImportError::NotFormat("Maccy"))
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_panics_on_odd_input() {
+        for text in [
+            "",
+            "\0",
+            "[",
+            "{\"snippets\":5}",
+            "[[1]]",
+            "[{}]",
+            "<folders><folder></folders>",
+            "\"\"\"\"",
+            ",,,\n,,,",
+            "[[null,null]]",
+            "{\"history\":[{}]}",
+            &"[".repeat(500),
+            &"<folder>".repeat(500),
+        ] {
+            let _ = parse_any(text);
+        }
+    }
+
+    #[test]
+    fn the_list_is_complete() {
+        for s in SOURCES {
+            assert!(!s.name().is_empty() && !s.brings().is_empty() && !s.how().is_empty());
+            assert!(!s.extensions().is_empty());
+            assert_eq!(source(s.id()).unwrap().id(), s.id());
+        }
+        let mut ids: Vec<_> = SOURCES.iter().map(|s| s.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), SOURCES.len());
+    }
+}

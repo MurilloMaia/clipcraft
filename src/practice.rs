@@ -2104,6 +2104,9 @@ mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("app.rs", "pick", 0),
+        // Backup & import (#217): choosing a file to read.
+        ("data_ui.rs", "pick_restore", 1),
+        ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
@@ -2146,6 +2149,36 @@ mod tests {
     /// Places that may make those calls without a check of their own, how many they make, and
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
+        (
+            "backup.rs",
+            "save_backup_text",
+            5,
+            "writes a backup file; reached from Settings → Backup & import, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
+        ),
+        (
+            "data_ui.rs",
+            "data_section",
+            1,
+            "Choose folder only sets the backup folder's name; Settings is read-only in practice mode",
+        ),
+        (
+            "sources.rs",
+            "new",
+            2,
+            "copies the file the person picked to a folder of its own, to read it there",
+        ),
+        (
+            "sources.rs",
+            "drop",
+            1,
+            "removes that folder of its own again",
+        ),
+        (
+            "fuzz_api.rs",
+            "import_sources",
+            2,
+            "the fuzz target's own temporary file",
+        ),
         (
             "i18n_check.rs",
             "write_i18n_template",

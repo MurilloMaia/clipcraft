@@ -22,6 +22,7 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("sha256sums", sha256sums),
     ("minisig", minisig),
     ("color", color),
+    ("import_sources", import_sources),
 ];
 
 /// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
@@ -68,6 +69,67 @@ pub fn import_snippets(data: &[u8]) {
 
 fn snippet_count(store: &Store) -> usize {
     store.folders.iter().map(|f| f.snippets.len()).sum()
+}
+
+/// A file someone picks in Settings → Backup & import (#217): a backup, or what any source reads
+/// (Clipy's XML, text, CSV, JSON, and Maccy's database). Whatever reads is added to a store that
+/// already has items: nothing that was there changes, and adding the same file again adds
+/// nothing.
+pub fn import_sources(data: &[u8]) {
+    use crate::sources::ImportSource;
+    let mut parsed = Vec::new();
+    if let Ok(text) = std::str::from_utf8(data) {
+        for s in crate::sources::SOURCES {
+            if let Ok(p) = s.parse_text(text) {
+                parsed.push(p);
+            }
+        }
+        if let Ok(b) = crate::backup::parse_backup(text) {
+            let _ = crate::backup::settings_changes(
+                &Settings::default(),
+                &b.settings
+                    .as_ref()
+                    .and_then(|v| {
+                        crate::backup::restored_settings(&Settings::default(), v, 0, |_| 0)
+                    })
+                    .map(|(s, _)| s)
+                    .unwrap_or_default(),
+            );
+            parsed.push(b.parsed);
+        }
+    } else if data.starts_with(b"SQLite format 3\0") {
+        let dir = std::env::temp_dir().join(format!("clipcraft-fuzz-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("Storage.sqlite");
+        if std::fs::write(&file, data).is_ok()
+            && let Ok(p) = crate::sources::Maccy.parse_file(&file)
+        {
+            parsed.push(p);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    for p in parsed {
+        let mut store = Store::empty(None);
+        store.add_text("already here".into());
+        let mine = store.clips[0].clone();
+        let again = crate::sources::Parsed {
+            folders: crate::importer::SnippetsFile {
+                folders: p.folders.folders.clone(),
+                pictures: Default::default(),
+            },
+            history: p.history.clone(),
+            unusable: 0,
+        };
+        let plan = crate::transfer::preview(&mut store, &p);
+        let done = crate::transfer::apply(&mut store, p);
+        assert_eq!(done.history, plan.history, "the preview says what is done");
+        assert_eq!(done.snippets.snippets, plan.snippets.snippets);
+        let kept = store.clips.iter().find(|c| c.id == mine.id).expect("kept");
+        assert_eq!((kept.created, kept.pinned), (mine.created, mine.pinned));
+        let second = crate::transfer::apply(&mut store, again);
+        assert_eq!(second.history.add, 0, "the same file adds no history twice");
+        assert_eq!(second.snippets.snippets, 0, "nor snippets");
+    }
 }
 
 /// A `settings.json` from any past version (or a hand-edited one). What reads is saved the way
