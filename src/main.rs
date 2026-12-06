@@ -28,6 +28,7 @@ mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 mod help_ui;
+mod history_pick;
 mod history_ui;
 mod hooks;
 mod hotkeys;

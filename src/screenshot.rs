@@ -383,6 +383,26 @@ impl ShelfApp {
         if let Some(c) = found {
             self.history.selected = Some(c.id);
         }
+        // CLIPCRAFT_PICK_HISTORY=3,1,2: those rows of the History list (counted from 1, pinned
+        // items first) are picked, in that order (#223).
+        if let Some(list) = self
+            .screenshot
+            .as_ref()
+            .and_then(|_| crate::hooks::var("CLIPCRAFT_PICK_HISTORY"))
+        {
+            let ordered = s.ordered();
+            let mut rows: Vec<u64> = ordered.iter().filter(|c| c.pinned).map(|c| c.id).collect();
+            rows.extend(ordered.iter().filter(|c| !c.pinned).map(|c| c.id));
+            for n in list
+                .split(',')
+                .filter_map(|n| n.trim().parse::<usize>().ok())
+            {
+                if let Some(id) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+                    self.history.picks.toggle(*id, None);
+                    self.history.selected = Some(*id);
+                }
+            }
+        }
     }
 
     /// The hooks that open a dialog, a welcome page, a pop-over or an update-check state.

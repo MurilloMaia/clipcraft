@@ -22,6 +22,11 @@ pub(crate) struct HistoryState {
     pub(crate) selected: Option<u64>,
     /// The items the list shows this frame, in its order (what the arrow keys walk through).
     pub(crate) visible: Vec<u64>,
+    /// The items picked together (#223), in pick order. With none or one, `selected` is all
+    /// there is, as before.
+    pub(crate) picks: crate::selection::Selection,
+    /// The picks as a screen reader was last told ("3 selected").
+    pub(crate) announced: Vec<u64>,
     /// Hidden items shown for now, and when each was shown (masked again after `REVEAL_SECS`).
     pub(crate) reveal: std::collections::HashMap<u64, f64>,
     /// Give the search box the keyboard focus on the next frame.
@@ -37,6 +42,8 @@ impl Default for HistoryState {
             filter: Filter::All,
             selected: None,
             visible: Vec::new(),
+            picks: crate::selection::Selection::default(),
+            announced: Vec::new(),
             reveal: std::collections::HashMap::new(),
             focus_search: true,
             flash: None,
@@ -274,16 +281,6 @@ pub(crate) fn take_list_keys(
     ctx.input_mut(|i| keys.iter().any(|(m, k)| i.consume_key(*m, *k)))
 }
 
-/// What a click on a History row does: `how` from the row (None: a plain click, which only
-/// selects; Use: a double-click; or a right-click menu choice). ⌘-click (Ctrl-click) and
-/// ⌘-double-click copy only, as in the pop-up; the right-click menu does just what it says.
-pub fn click_how(how: Option<How>, m: Modifiers) -> Option<How> {
-    match how {
-        None | Some(How::Use) if m.command => Some(How::CopyOnly),
-        other => other,
-    }
-}
-
 /// A row's hover button (pin or bin, #35): a 24-point square with a 16-point icon, in a 32-point
 /// high target that ends at `right`. Shown while the pointer is on the row or Tab is on it, so
 /// Tab still reaches it. Returns its response and where the next one to its left ends.
@@ -429,6 +426,12 @@ impl ShelfApp {
             )
         });
         crate::keys::take_find(ctx, history_search_id(), &self.history.search);
+        // The pick keys (⇧↑↓ range, ⌘↑↓ move, ⇧Space toggle), before the plain arrows: egui
+        // would match ↑ with ⇧ held too (#223).
+        let pk = crate::keys::take_pick_keys(
+            ctx,
+            Some((history_search_id(), self.history.search.as_str())),
+        );
         let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
@@ -452,7 +455,24 @@ impl ShelfApp {
                 i.consume_key(Modifiers::COMMAND, Key::Enter),
             )
         });
-        if let Some(id) = self.history.selected {
+        let multi = self.history.picks.is_multi();
+        let acting = crate::history_pick::acting_ids(
+            &self.history.picks,
+            &self.history.visible,
+            self.history.selected,
+        );
+        if multi {
+            // Several items picked: the keys that make sense for all of them act on all of them;
+            // the ones about a single item's content (Secrets, show, open, code, links) wait.
+            if k_snip {
+                let folder = self.snippets.sel_folder;
+                self.add_clips_to_folder(ctx, &acting, folder);
+            }
+            if k_temp {
+                let done = self.temporary_clips(&acting);
+                self.say_temporary(ctx, done);
+            }
+        } else if let Some(id) = self.history.selected {
             let secret = self
                 .store
                 .lock_or_recover()
@@ -489,34 +509,77 @@ impl ShelfApp {
                 self.use_color(ctx, id, fmt, false);
             }
         }
+        // ⌘Enter on several: copy them joined.
+        let mut use_many = if k_copy && multi {
+            Some(How::CopyOnly)
+        } else {
+            None
+        };
         if let Some(id) = self.history.selected
             && (alt_enter || shift_enter)
             && self.modified_use(ctx, id, alt_enter, shift_enter)
         {
             return;
         }
-        if up || down {
+        let moved = up || down || pk.range_up || pk.range_down || pk.step_up || pk.step_down;
+        if moved {
             self.shell.scroll_to_sel = true;
             if ctx.memory(|m| m.has_focus(history_search_id())) {
                 crate::keys::keep_focus(ctx); // typing goes on in the search box
             }
         }
-        let pos = self
-            .history
-            .selected
-            .and_then(|s| self.history.visible.iter().position(|v| *v == s));
-        if down && !self.history.visible.is_empty() {
-            let p = pos
-                .map(|p| (p + 1).min(self.history.visible.len() - 1))
-                .unwrap_or(0);
-            self.select_clip(self.history.visible[p]);
+        let cursor = self.history.selected;
+        let pos = cursor.and_then(|s| self.history.visible.iter().position(|v| *v == s));
+        if pk.range_up || pk.range_down {
+            // ⇧↑ ⇧↓ grow or shrink the range from where it started.
+            let delta = if pk.range_up { -1 } else { 1 };
+            if let Some(to) = crate::keys::step(&self.history.visible, cursor, delta) {
+                let visible = std::mem::take(&mut self.history.visible);
+                self.history.picks.extend_to(to, &visible, cursor);
+                self.history.visible = visible;
+                self.select_clip(to);
+                if let Some(only) = self.history.picks.settle() {
+                    self.select_clip(only);
+                }
+            }
+        } else if pk.step_up || pk.step_down {
+            // ⌘↑ ⌘↓ move the focus and leave the picks (the row left is picked first).
+            if let Some(c) = cursor {
+                self.history.picks.seed(c);
+            }
+            let delta = if pk.step_up { -1 } else { 1 };
+            if let Some(to) = crate::keys::step(&self.history.visible, cursor, delta) {
+                self.select_clip(to);
+            }
+        } else {
+            // A plain arrow moves and picks only that row.
+            if down && !self.history.visible.is_empty() {
+                let p = pos
+                    .map(|p| (p + 1).min(self.history.visible.len() - 1))
+                    .unwrap_or(0);
+                self.select_clip(self.history.visible[p]);
+            }
+            if up && !self.history.visible.is_empty() {
+                let p = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
+                self.select_clip(self.history.visible[p]);
+            }
+            if (up || down)
+                && let Some(c) = self.history.selected
+            {
+                self.history.picks.collapse(c);
+            }
         }
-        if up && !self.history.visible.is_empty() {
-            let p = pos.map(|p| p.saturating_sub(1)).unwrap_or(0);
-            self.select_clip(self.history.visible[p]);
+        if pk.toggle
+            && let Some(c) = self.history.selected
+        {
+            self.history.picks.toggle(c, Some(c));
         }
         if enter {
-            use_sel = self.history.selected;
+            if multi {
+                use_many = Some(How::Use);
+            } else {
+                use_sel = self.history.selected;
+            }
         }
         let digits = [
             Key::Num1,
@@ -532,12 +595,25 @@ impl ShelfApp {
         for (n, k) in digits.iter().enumerate() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, *k)) {
                 use_sel = self.history.visible.get(n).copied();
+                use_many = None;
+                if let Some(id) = use_sel {
+                    self.history.picks.collapse(id);
+                }
             }
         }
-        if let Some(id) = use_sel {
+        if let Some(how) = use_many {
+            let order = self.history.picks.ids().to_vec();
+            self.use_clips_joined(ctx, &order, how);
+        } else if let Some(id) = use_sel {
             self.pick(ctx, Pick::Clip(id), How::Use);
         }
-        if del && let Some(id) = self.history.selected {
+        if del && multi {
+            // Delete takes every picked item, with one Undo; the next row after them is selected.
+            let gone = acting.clone();
+            let next = crate::history_pick::next_after_delete(&self.history.visible, &gone);
+            self.delete_clips(ctx, &gone);
+            self.history.selected = next;
+        } else if del && let Some(id) = self.history.selected {
             let next = pos.and_then(|p| {
                 self.history
                     .visible
@@ -548,11 +624,16 @@ impl ShelfApp {
             self.delete_clip(ctx, id);
             self.history.selected = next;
         }
-        if pin && let Some(id) = self.history.selected {
+        if pin && multi {
+            self.pin_clips(&acting);
+        } else if pin && let Some(id) = self.history.selected {
             self.toggle_pin(id);
         }
         if esc {
-            if !self.history.search.is_empty() {
+            if self.history.picks.is_multi() {
+                // Esc puts the picks away first; the next one does what it did before (#223).
+                self.history.picks.clear();
+            } else if !self.history.search.is_empty() {
                 self.history.search.clear();
             } else if self.tours.active() {
                 // Esc leaves a tour instead of hiding the window (tours spec §6.1).
@@ -577,6 +658,22 @@ impl ShelfApp {
     fn history_tab_inner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // A dialog over History keeps its keys: Enter on the welcome sheet is its primary
         // ("Show me around" or "Start using ClipCraft"), never the selected item behind it.
+        // What the picks look like to a screen reader: "3 selected" when they change. Told before
+        // this frame's keys, so what an action says (a delete) comes after and is the last word.
+        if self.history.picks.ids() != self.history.announced.as_slice() {
+            let now = self.history.picks.ids().to_vec();
+            crate::widgets::announce(
+                ctx,
+                if now.len() >= 2 {
+                    crate::i18n::tf("{} selected", &[&now.len()])
+                } else if self.history.announced.len() >= 2 {
+                    crate::i18n::t("Selection cleared").to_string()
+                } else {
+                    String::new()
+                },
+            );
+            self.history.announced = now;
+        }
         if !self.dialog_open() {
             self.history_keys(ctx);
         }
@@ -602,6 +699,11 @@ impl ShelfApp {
         let mut order: Vec<u64> = pinned.iter().map(|c| c.id).collect();
         order.extend(rest.iter().map(|c| c.id));
         self.history.visible = order;
+        // The picks are what is shown: an item that left the list (deleted, filtered out by the
+        // search or a filter) is no longer picked.
+        let visible = std::mem::take(&mut self.history.visible);
+        self.history.picks.prune(&visible);
+        self.history.visible = visible;
         if self.history.selected.is_none() {
             self.history.selected = rest.first().or(pinned.first()).map(|c| c.id);
         }
@@ -731,18 +833,43 @@ impl ShelfApp {
                     }
                 });
                 if let Some((id, how)) = clicked {
-                    self.select_clip(id);
                     let m = ctx.input(|i| i.modifiers);
+                    let before = self.history.selected;
+                    let in_multi = self.history.picks.is_multi() && self.history.picks.contains(id);
+                    self.select_clip(id);
+                    let click = how.is_none();
+                    let use_it = how == Some(How::Use);
                     // Alt-click deletes and Shift-double-click pastes and deletes (when on);
                     // the right-click menu does just what it says.
-                    let use_it = how == Some(How::Use);
-                    if ((m.alt && how.is_none()) || (m.shift && use_it))
-                        && self.modified_use(ctx, id, m.alt && how.is_none(), m.shift && use_it)
+                    if ((m.alt && click) || (m.shift && use_it))
+                        && self.modified_use(ctx, id, m.alt && click, m.shift && use_it)
                     {
                         return;
                     }
-                    if let Some(how) = click_how(how, m) {
-                        self.pick(ctx, Pick::Clip(id), how);
+                    if click || (use_it && (m.shift || m.command)) {
+                        // Shift-click a range, ⌘-click (Ctrl-click) one more or one less, a plain
+                        // click only this one (#223); as on the Snippets screen. A double-click
+                        // with one of them held is the second click of that, not a use.
+                        let visible = std::mem::take(&mut self.history.visible);
+                        if m.shift {
+                            self.history.picks.extend_to(id, &visible, before);
+                        } else if m.command {
+                            self.history.picks.toggle(id, before);
+                        } else {
+                            self.history.picks.collapse(id);
+                        }
+                        self.history.visible = visible;
+                        if let Some(only) = self.history.picks.settle() {
+                            self.select_clip(only);
+                        }
+                    } else if let Some(how) = how {
+                        if in_multi {
+                            let order = self.history.picks.ids().to_vec();
+                            self.use_clips_joined(ctx, &order, how);
+                        } else {
+                            self.history.picks.collapse(id);
+                            self.pick(ctx, Pick::Clip(id), how);
+                        }
                     }
                 }
             });
@@ -752,17 +879,24 @@ impl ShelfApp {
                 .history
                 .selected
                 .and_then(|id| clips.iter().find(|c| c.id == id).cloned());
-            crate::detail::contents(ui, rect, "preview", |ui| match sel {
-                Some(c) => self.history_detail(ui, ctx, &c, &settings),
-                None => {
-                    let pal = crate::theme::pal(ctx);
-                    ui.add_space(24.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("Pick an item to see it here."))
-                                .color(pal.text_tertiary),
-                        )
-                    });
+            crate::detail::contents(ui, rect, "preview", |ui| {
+                if self.history.picks.is_multi() {
+                    // Several items picked: the panel is about all of them (#223).
+                    self.history_multi_panel(ui, ctx, &clips, &settings);
+                    return;
+                }
+                match sel {
+                    Some(c) => self.history_detail(ui, ctx, &c, &settings),
+                    None => {
+                        let pal = crate::theme::pal(ctx);
+                        ui.add_space(24.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("Pick an item to see it here."))
+                                    .color(pal.text_tertiary),
+                            )
+                        });
+                    }
                 }
             });
         }
@@ -915,7 +1049,23 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let id = egui::Id::unique(("row", c.id));
         // (`virtual_list` scrolls the selected row into view, drawn or not.)
-        let selected = self.history.selected == Some(c.id);
+        // With picks, the picked rows are the selected ones and the focus row is only outlined;
+        // without, the focus row is the selected one (#223).
+        let cursor = self.history.selected == Some(c.id);
+        let any_picked = !self.history.picks.ids().is_empty();
+        let selected = if any_picked {
+            self.history.picks.contains(c.id)
+        } else {
+            cursor
+        };
+        let outlined = cursor && !selected;
+        let rank = self
+            .history
+            .picks
+            .is_multi()
+            .then(|| self.history.picks.rank(c.id))
+            .flatten()
+            .map(|r| (r, self.history.picks.len()));
         let h = item_height(c.is_image(), th::density(ctx));
         let rect = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), h));
         // The whole row counts, also while the pointer is on its pin or bin button; from the
@@ -980,6 +1130,10 @@ impl ShelfApp {
             temporary: c.expires_at.is_some(),
             selected,
         };
+        let spoken = match rank {
+            Some((n, of)) => crate::i18n::tf("{}, {} of {} selected", &[&spoken, &n, &of]),
+            None => spoken,
+        };
         let resp = crate::tour_ui::TourAnchor::tour_anchor(
             crate::widgets::list_row_named(ui, &spec, &spoken),
             crate::tour_ui::Anchor::HistoryRow(c.id),
@@ -994,6 +1148,19 @@ impl ShelfApp {
             }
         } else if let Tile::Swatch(col) = tile {
             crate::detail::paint_tile(&painter, tile_rect, &Tile::Swatch(col));
+        }
+        if outlined {
+            // The focus row while others are picked: outlined, not filled.
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(th::control_radius()),
+                egui::Stroke::new(1.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if let Some((n, _)) = rank {
+            // The pick order over the tile: 1, 2, 3…
+            crate::snippets_ui::paint_pick_badge(&painter, tile_rect.center(), n, &pal);
         }
         if num <= 9 {
             th::paint_hint_in(
@@ -1083,6 +1250,31 @@ impl ShelfApp {
         if resp.double_clicked() {
             out = Some((c.id, Some(How::Use)));
         }
+        // Right-clicking a row that is not among the picks leaves them (the menu is about this
+        // row); on one of several picked rows, the menu is about all of them.
+        let in_multi = self.history.picks.is_multi() && self.history.picks.contains(c.id);
+        if resp.secondary_clicked() && self.history.picks.is_multi() && !in_multi {
+            self.history.picks.collapse(c.id);
+            self.select_clip(c.id);
+        }
+        let acting = if in_multi {
+            self.history.picks.in_list_order(&self.history.visible)
+        } else {
+            vec![c.id]
+        };
+        let all_pinned = in_multi && {
+            let s = self.store.lock_or_recover();
+            acting
+                .iter()
+                .filter_map(|id| s.clips.iter().find(|x| x.id == *id))
+                .all(|x| x.pinned)
+        };
+        let pin_label = if (in_multi && all_pinned) || (!in_multi && c.pinned) {
+            "Unpin"
+        } else {
+            "Pin"
+        };
+        let mut delete_many = false;
         resp.context_menu(|ui| {
             if let Some(how) = use_menu(ui) {
                 out = Some((c.id, Some(how)));
@@ -1091,13 +1283,17 @@ impl ShelfApp {
             if crate::widgets::menu_item(
                 ui,
                 Some(Icon::Pin),
-                if c.pinned { "Unpin" } else { "Pin" },
+                pin_label,
                 None,
                 crate::widgets::MenuFlags::default(),
             )
             .clicked()
             {
-                self.toggle_pin(c.id);
+                if in_multi {
+                    self.pin_clips(&acting);
+                } else {
+                    self.toggle_pin(c.id);
+                }
                 ui.close();
             }
             if crate::widgets::menu_item(
@@ -1112,11 +1308,19 @@ impl ShelfApp {
             )
             .clicked()
             {
-                delete = true;
+                if in_multi {
+                    delete_many = true;
+                } else {
+                    delete = true;
+                }
                 ui.close();
             }
         });
-        if delete {
+        if delete_many {
+            self.delete_clips(ctx, &acting);
+            self.history.selected = None;
+            out = None;
+        } else if delete {
             self.delete_from_list(ctx, c.id);
             out = None;
         }
@@ -2066,22 +2270,6 @@ mod tests {
             out.textures_delta.clear();
             assert_eq!(h, item_height(false, density), "density {density}");
         }
-    }
-
-    /// FEATURES §2: ⌘-click (Ctrl-click) on a History row copies only; a plain click selects.
-    #[test]
-    fn command_click_copies_only() {
-        assert_eq!(click_how(None, Modifiers::NONE), None);
-        assert_eq!(click_how(Some(How::Use), Modifiers::NONE), Some(How::Use));
-        assert_eq!(click_how(None, Modifiers::COMMAND), Some(How::CopyOnly));
-        assert_eq!(
-            click_how(Some(How::Use), Modifiers::COMMAND),
-            Some(How::CopyOnly)
-        );
-        assert_eq!(
-            click_how(Some(How::Paste), Modifiers::COMMAND),
-            Some(How::Paste)
-        );
     }
 
     /// #37: inside the list each row sits right under the one before, 2 points apart, whatever

@@ -50,6 +50,8 @@ impl DeletedSnippet {
 
 pub enum Deleted {
     Clip(DeletedClip),
+    /// Several history items deleted together (#223), in the order they were taken.
+    Clips(Vec<DeletedClip>),
     Snippet(DeletedSnippet),
     /// Several snippets deleted together (#248), in the order they were taken.
     Snippets(Vec<DeletedSnippet>),
@@ -63,6 +65,7 @@ impl Deleted {
     pub fn label(&self) -> String {
         match self {
             Deleted::Snippets(all) => crate::i18n::tf("{} snippets deleted", &[&all.len()]),
+            Deleted::Clips(all) => crate::i18n::tf("{} items deleted", &[&all.len()]),
             Deleted::Moved(m) if m.count > 1 => crate::i18n::tf("Moved {} snippets", &[&m.count]),
             Deleted::Moved(m) => crate::i18n::tf("Moved “{}”", &[&m.title]),
             _ => crate::i18n::t("Deleted").to_string(),
@@ -96,6 +99,22 @@ impl Undo {
 }
 
 impl Store {
+    /// Delete several history items and hand them back in the order given, so one Undo restores
+    /// them all (#223). Ids that are not items are skipped.
+    pub fn take_clips(&mut self, ids: &[u64]) -> Vec<DeletedClip> {
+        ids.iter().filter_map(|id| self.take_clip(*id)).collect()
+    }
+
+    /// Put items deleted together back, each at its place: the last one taken first, so every
+    /// place is the one it had. Returns how many came back.
+    pub fn restore_clips(&mut self, all: Vec<DeletedClip>) -> usize {
+        all.into_iter()
+            .rev()
+            .map(|d| self.restore_clip(d))
+            .filter(|ok| *ok)
+            .count()
+    }
+
     /// Delete a history item and hand it back, so it can be restored.
     pub fn take_clip(&mut self, id: u64) -> Option<DeletedClip> {
         let index = self.clips.iter().position(|c| c.id == id)?;

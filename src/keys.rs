@@ -64,6 +64,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
         KeyScreen::History => vec![
             (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
+            (sc("⇧", "↑ ↓"), t("Select a range")),
+            (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
+            (toggle_keys_label(), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
@@ -81,7 +84,10 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌘", "Z"), t("Undo delete")),
-            ("esc".to_string(), t("Clear the search, or hide")),
+            (
+                "esc".to_string(),
+                t("Clear the selection or the search, or hide"),
+            ),
         ],
         KeyScreen::Snippets => vec![
             (sc("⌘", "F"), t("Search")),
@@ -116,7 +122,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
             (sc("⌘", "F"), t("Search")),
-            (sc("⇧", "↑ ↓"), t("Select several snippets")),
+            (sc("⇧", "↑ ↓"), t("Select several items")),
             (sc("⇧", "Space"), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
@@ -431,31 +437,17 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
-    let on_list = list_has_focus(ctx);
-    let (toggle_mods, toggle_key) = toggle_keys();
+    // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held too.
+    let pick = take_pick_keys(ctx, None);
     let keys = ctx.input_mut(|i| {
-        // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held
-        // too. ⌥↑ ⌥↓ move the snippet (#249) and, like the toggle, leave a text field alone;
-        // ⇧↑ ⇧↓ grow the range, ⌘↑ ⌘↓ (Ctrl on Windows and Linux) move the focus without
-        // changing what is selected, and the toggle key adds or removes the focus row (#248).
-        let reorder_up = !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowUp);
-        let reorder_down =
-            !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowDown);
-        let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
-        let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
-        let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
-        let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
-        let toggle = on_list
-            && (!text_focused || toggle_in_text())
-            && i.consume_key(toggle_mods, toggle_key);
         let mut k = ListKeys {
-            reorder_up,
-            reorder_down,
-            range_up,
-            range_down,
-            step_up,
-            step_down,
-            toggle,
+            reorder_up: pick.reorder_up,
+            reorder_down: pick.reorder_down,
+            range_up: pick.range_up,
+            range_down: pick.range_down,
+            step_up: pick.step_up,
+            step_down: pick.step_down,
+            toggle: pick.toggle,
             up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
             down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
             left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
@@ -495,6 +487,49 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
         keep_focus(ctx);
     }
     keys
+}
+
+/// The keys that pick several rows and move them (#248, #249, #223), read the same way on every
+/// list: Snippets, History and the pop-up's rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PickKeys {
+    /// ⌥↑ ⌥↓ (Alt on Windows and Linux): move the selected row one place; never from a text field.
+    pub reorder_up: bool,
+    pub reorder_down: bool,
+    /// ⇧↑ ⇧↓: grow or shrink the range of selected rows.
+    pub range_up: bool,
+    pub range_down: bool,
+    /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays.
+    pub step_up: bool,
+    pub step_down: bool,
+    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row or take it out.
+    pub toggle: bool,
+}
+
+/// Take the pick keys (they are consumed, so egui's plain ↑ ↓ and the text field don't also see
+/// them). Call before the plain arrows are read. ⌥↑ ⌥↓ and the toggle leave a text field alone,
+/// as the search box with text in it keeps its own keys.
+///
+/// `search`: a search box and its text. While it is empty it counts as part of the list, so the
+/// toggle works there too (a space typed into an empty search finds nothing anyway). Snippets
+/// pass none: the toggle there waits for a row to have the focus.
+pub fn take_pick_keys(ctx: &egui::Context, search: Option<(egui::Id, &str)>) -> PickKeys {
+    let text_focused = ctx.text_edit_focused();
+    let on_list = list_has_focus(ctx);
+    let in_empty_search =
+        search.is_some_and(|(id, text)| text.is_empty() && ctx.memory(|m| m.has_focus(id)));
+    let (toggle_mods, toggle_key) = toggle_keys();
+    ctx.input_mut(|i| PickKeys {
+        reorder_up: !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowUp),
+        reorder_down: !text_focused && on_list && i.consume_key(Modifiers::ALT, Key::ArrowDown),
+        range_up: i.consume_key(Modifiers::SHIFT, Key::ArrowUp),
+        range_down: i.consume_key(Modifiers::SHIFT, Key::ArrowDown),
+        step_up: i.consume_key(Modifiers::COMMAND, Key::ArrowUp),
+        step_down: i.consume_key(Modifiers::COMMAND, Key::ArrowDown),
+        toggle: on_list
+            && (!text_focused || toggle_in_text() || in_empty_search)
+            && i.consume_key(toggle_mods, toggle_key),
+    })
 }
 
 /// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on a Mac,
@@ -1091,10 +1126,10 @@ mod tests {
 
     #[test]
     fn the_strip_leaves_the_list_its_room() {
-        // History at 900 × 600: 22 lines in four columns, all shown.
+        // History at 900 × 600: its lines in four columns, all shown.
         let n = strip_lines(crate::app::Tab::History, false, true).len();
         assert_eq!(
-            strip_body_height(n, 872.0, 180.0),
+            strip_body_height(n, 872.0, 200.0),
             (n.div_ceil(4)) as f32 * STRIP_ROW_H
         );
         // A short window: whole rows up to the cap, the rest scrolls.

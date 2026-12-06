@@ -13,6 +13,19 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Pick several History items and paste them together.** In History and in the quick pop-up,
+  Shift-click picks a range, ⌘-click (Ctrl-click) adds or removes one, and Shift+↑/↓ grows or
+  shrinks a range, as for snippets. ⌘↑/↓ (Ctrl+↑/↓) moves without changing the picks, and
+  ⇧Space on a Mac (Ctrl+Space elsewhere; ⇧Space in the pop-up) adds or removes the row under
+  the cursor. Rows show their place in the order you picked them. Enter pastes the texts joined
+  in that order with the separator in Settings → General (now "Between items pasted together");
+  ⌘Enter only copies. The joined text is never saved as a new History item. Pictures and saved
+  secrets in a selection are left out of the joined text (a secret is never joined into plain
+  text), and the message says which. Delete (⌘⌫) removes all the picked items, and one Undo
+  brings them back in their places. Pin, Make temporary and Add to snippets act on the whole
+  selection, from the keys, the right-click menu or the panel that replaces the details. Esc
+  clears the picks first. Screen readers hear "2 of 3 selected" on a row and "3 selected" when
+  the picks change. The paste queue ("paste one by one") is a separate, later step (#257).
 - **Links: open, copy clean, see the host.** An item that is one web address shows its host
   and the start of its path in the list (`github.com · /user/repo/…`). Its details have three
   actions: Open in browser (⌘L), Copy without tracking (⇧⌘L: removes `utm_*`, `fbclid`,
@@ -49,6 +62,9 @@ build-provenance attestation for every file.
   option is shown as unavailable there.
 
 ### Changed
+- **⌘-click (Ctrl-click) on a History item now adds it to the picks** instead of copying it, in
+  the window and in the pop-up, as on snippets. To copy without pasting, use ⌘Enter (Ctrl+Enter),
+  the Copy only button or Copy only in the right-click menu. The Settings → Shortcuts text says so.
 - The README and the website show the Coral default and say seven accent colours; the contrast check
   (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).
 

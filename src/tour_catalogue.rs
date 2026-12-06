@@ -627,7 +627,7 @@ static HISTORY_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Choose an item"),
-                t("Click an item, or move with ↑ ↓. Its details show on the right."),
+                t("Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together."),
             )
             .success(t("That's the detail panel."))
         },
@@ -1557,7 +1557,7 @@ static DELETE_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Delete one"),
-                t("Something in your history that shouldn't be there? Delete it."),
+                t("Something in your history that shouldn't be there? Delete it. To delete several, Shift-click or ⌘-click (Ctrl-click) them first: one Undo brings them all back."),
             )
             .try_it(t("Try it: click the bin, or press"), &caps("⌘", "⌫"))
             .success(t("Deleted. It's gone from the list."))
@@ -5449,6 +5449,7 @@ pub(crate) mod tests {
                 crate::undo::Deleted::Clip(d) => d.id() != id,
                 crate::undo::Deleted::Snippet(_)
                 | crate::undo::Deleted::Snippets(_)
+                | crate::undo::Deleted::Clips(_)
                 | crate::undo::Deleted::Moved(_) => false,
             }),
             "only the step's own sample can be undone"
