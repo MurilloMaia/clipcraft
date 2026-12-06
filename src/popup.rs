@@ -62,6 +62,8 @@ pub(crate) struct PopupKeys {
     pub secret: bool,
     /// ⌘L, ⇧⌘L, ⇧⌘M on a link (#222).
     pub link: Option<crate::app::LinkAction>,
+    /// ⇧⌘H, ⇧⌘R, ⇧⌘G on a colour (#219).
+    pub color: Option<crate::color::Format>,
     pub preview: bool,
     pub clear: bool,
     pub settings: bool,
@@ -95,6 +97,7 @@ impl PopupKeys {
             self.show,
             self.secret,
             self.link.is_some(),
+            self.color.is_some(),
             self.preview,
             self.clear,
             self.settings,
@@ -156,6 +159,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
         let toggle = toggle_ok && i.consume_key(Modifiers::SHIFT, Key::Space);
         let mut k = PopupKeys {
             link: None,
+            color: None,
             clear,
             delete,
             find,
@@ -179,6 +183,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
             quick: None,
         };
         k.link = crate::keys::link_key_in(i);
+        k.color = crate::keys::color_key_in(i);
         let digits = [
             Key::Num1,
             Key::Num2,
@@ -593,6 +598,7 @@ impl ShelfApp {
         }
         let kind = crate::hooks::var("CLIPCRAFT_SELECT").unwrap_or_default();
         let code = crate::hooks::is_set("CLIPCRAFT_SELECT_CODE");
+        let opts = self.store.lock_or_recover().settings.color_options();
         let at = self.popup_entries().iter().position(|e| match e {
             Entry::Clip(c) if code => c.lang.is_some(),
             Entry::Clip(c) => match kind.as_str() {
@@ -603,7 +609,7 @@ impl ShelfApp {
                 "color" => {
                     c.sensitive.is_none()
                         && c.text()
-                            .is_some_and(|t| crate::detail::color_code(t).is_some())
+                            .is_some_and(|t| crate::color::parse(t, opts).is_some())
                 }
                 "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
                 _ => false,
@@ -1057,6 +1063,10 @@ impl ShelfApp {
                 self.use_link(ctx, c.id, act);
                 return;
             }
+            if let Some(fmt) = keys.color {
+                self.use_color(ctx, c.id, fmt, false);
+                return;
+            }
             if keys.secret && c.secret_id().is_none() && c.text().is_some() {
                 // The Save dialog belongs to the full window: ⌘S opens it there, never saves.
                 self.save_clip_to_secrets(c.id);
@@ -1404,7 +1414,7 @@ impl ShelfApp {
                             }
                         }
                         ClipData::Secret { .. } => TileFill::Icon(Icon::Lock, TileKind::Secret),
-                        ClipData::Text(_) => match crate::detail::text_tile(c) {
+                        ClipData::Text(_) => match crate::detail::text_tile(c, st) {
                             Tile::Swatch(col) if st.popup_color_swatch => TileFill::Swatch(col),
                             Tile::Swatch(_) => TileFill::Icon(Icon::Text, TileKind::Neutral),
                             Tile::Icon(i, k) => TileFill::Icon(i, k),
@@ -2109,7 +2119,7 @@ impl PopupState {
 enum TileFill {
     Icon(Icon, TileKind),
     Picture(egui::TextureHandle),
-    Swatch(Color32),
+    Swatch(crate::color::Rgba),
 }
 
 #[cfg(test)]

@@ -69,6 +69,7 @@ also be listed on this page.
 - `CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
+- `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in

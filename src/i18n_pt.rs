@@ -3258,4 +3258,33 @@ pub const PT: &[(&str, &str)] = &[
         "Move the snippet up or down",
         "Mover o snippet para cima ou para baixo",
     ),
+    // Colors (#219)
+    ("Copy as {}", "Copiar como {}"),
+    ("Copied as {}", "Copiado como {}"),
+    ("Paste as", "Colar como"),
+    (
+        "Copy color as HEX, RGB, HSL",
+        "Copiar a cor como HEX, RGB, HSL",
+    ),
+    ("Colors", "Cores"),
+    (
+        "A text that is only a color code, like #4078FF, rgb(64, 120, 255) or hsl(222, 100%, 63%), gets a swatch and can be copied as HEX, RGB or HSL.",
+        "Um texto que é só um código de cor, como #4078FF, rgb(64, 120, 255) ou hsl(222, 100%, 63%), ganha uma amostra e pode ser copiado como HEX, RGB ou HSL.",
+    ),
+    (
+        "Also read hex codes without the # (like 4078ff)",
+        "Reconhecer também códigos hex sem o # (como 4078ff)",
+    ),
+    (
+        "Off by default: some words, like “facade”, are also valid hex codes.",
+        "Desligado por padrão: algumas palavras, como “facade”, também são códigos hex válidos.",
+    ),
+    (
+        "Also read color names (like red or tan)",
+        "Reconhecer também nomes de cores (como red ou tan)",
+    ),
+    (
+        "Off by default: a single word like “tan” is mostly just a word.",
+        "Desligado por padrão: uma palavra solta como “tan” quase sempre é só uma palavra.",
+    ),
 ];
