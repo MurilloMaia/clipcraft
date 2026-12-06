@@ -32,6 +32,11 @@ build-provenance attestation for every file.
   instead and plays no sound. With Reduce motion the blink is one short, steady change.
   Nothing appears on screen.
 
+### Changed
+
+- The README and the website show the Coral default and say seven accent colours; the contrast check
+  (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
