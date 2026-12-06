@@ -335,6 +335,12 @@ pub enum ImportError {
     /// Its pictures together have more than `MAX_IMPORT_PIXELS`.
     #[error("{}", too_many_pixels_text())]
     TooManyPixels,
+    /// Not a file of the kind this source reads (its name).
+    #[error("{}", crate::i18n::tf("That doesn't look like a {} file.", &[.0]))]
+    NotFormat(&'static str),
+    /// Read, but nothing in it could be imported.
+    #[error("{}", crate::i18n::t("Nothing to import was found in that file."))]
+    Nothing,
 }
 
 /// The largest file an import reads: 256 MB. A backup holds history as text only (no
@@ -375,7 +381,7 @@ pub fn export_json(store: &Store, folders: &[Folder]) -> serde_json::Result<Vec<
 
 /// Folders from ClipCraft's JSON: an export (a list of folders) or the `snippets` of a backup.
 /// Each snippet gets a file-local id, and the picture it carries goes to `pictures`.
-fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, ImportError> {
+pub(crate) fn folders_from_json(list: Vec<serde_json::Value>) -> Result<SnippetsFile, ImportError> {
     use base64::Engine;
     let mut out = SnippetsFile::default();
     let mut next = 1;
@@ -426,7 +432,7 @@ pub fn read_snippets_file(path: &Path) -> Result<SnippetsFile, ImportError> {
 }
 
 /// The text of the file at `path`, if it is no larger than `max` bytes.
-fn read_capped(path: &Path, max: u64) -> Result<String, ImportError> {
+pub(crate) fn read_capped(path: &Path, max: u64) -> Result<String, ImportError> {
     use std::io::Read;
     let file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();

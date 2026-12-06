@@ -11,6 +11,7 @@ reads input from outside ClipCraft. Each target is a thin wrapper around a funct
 | `release_json`    | GitHub's `releases/latest` answer, the asset choice and the link checks    |
 | `sha256sums`      | a release's `SHA256SUMS.txt`                                               |
 | `minisig`         | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
+| `import_sources`  | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON   |
 | `color`           | any copied text, read as a colour (HEX, RGB, HSL, names) and written back  |
 
 ## Running

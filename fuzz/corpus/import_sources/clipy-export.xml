@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<folders>
+    <folder>
+        <title>Work</title>
+        <snippets>
+            <snippet>
+                <title>Greeting</title>
+                <content>Hello &amp; welcome</content>
+            </snippet>
+        </snippets>
+    </folder>
+</folders>

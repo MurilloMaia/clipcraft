@@ -139,3 +139,10 @@ path = "fuzz_targets/color.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "import_sources"
+path = "fuzz_targets/import_sources.rs"
+test = false
+doc = false
+bench = false
