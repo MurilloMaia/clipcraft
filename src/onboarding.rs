@@ -423,7 +423,7 @@ impl ShelfApp {
             let mut l = lang;
             let langs: Vec<(Language, &str)> =
                 Language::CHOICES.iter().map(|l| (*l, l.label())).collect();
-            if w::segmented(ui, &mut l, &langs) {
+            if crate::settings_ui::pick_named(ui, Some(t("Language")), &mut l, &langs, 240.0) {
                 let mut s = self.store.lock_or_recover();
                 s.settings.language = l;
                 s.touch();
@@ -1076,7 +1076,7 @@ mod tests {
             "Couldn't import that file.",
             "Bring my Clipy settings over",
         ] {
-            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+            assert!(crate::i18n::translated_in_every_language(en), "{en}");
         }
     }
 
@@ -1096,7 +1096,7 @@ mod tests {
     fn welcome_dots_never_touch_a_button() {
         use crate::i18n::{Language, set_language};
         let ctx = crate::theme::a11y_check::context();
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             for mac in [true, false] {
                 // With and without "Show me around" on the last page (tours spec §3.2).
                 for tour in [false, true] {

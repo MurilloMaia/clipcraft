@@ -2146,6 +2146,12 @@ mod tests {
     /// Places that may make those calls without a check of their own, how many they make, and
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
+        (
+            "i18n_check.rs",
+            "write_i18n_template",
+            1,
+            "a test run by hand: writes i18n/template.yml in the source folder",
+        ),
         ("app.rs", "use_clip", 2, "reached only through `pick`"),
         ("app.rs", "use_secret", 1, "reached only through `pick`"),
         ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),

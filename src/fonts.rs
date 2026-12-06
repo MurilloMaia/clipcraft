@@ -319,6 +319,39 @@ mod tests {
                 }
             }
         }
+        // The translations too: every letter, accent and punctuation mark of every language file
+        // (Spanish ñ ¿, German ß, French œ « » and no-break spaces, ...) (#235).
+        let locales = concat!(env!("CARGO_MANIFEST_DIR"), "/locales");
+        for entry in std::fs::read_dir(locales).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "yml") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let used: std::collections::BTreeSet<char> = text
+                .lines()
+                .filter(|l| l.starts_with('"'))
+                .flat_map(str::chars)
+                .filter(|c| !c.is_ascii())
+                .collect();
+            for c in used {
+                checked += 1;
+                for font in [
+                    FontId::proportional(13.0),
+                    FontId::monospace(13.0),
+                    medium(),
+                    semibold(),
+                ] {
+                    if !fonts.has_glyph(&font, c) {
+                        missing
+                            .entry(c)
+                            .or_default()
+                            .push(format!("locales/{name} ({:?})", font.family));
+                    }
+                }
+            }
+        }
         // The symbols that once drew as boxes on Linux are among those checked.
         for c in "↑↓⌘⌥⇧⌃⏎⌫✕⚠…▾".chars() {
             assert!(fonts.has_glyph(&FontId::proportional(13.0), c), "{c}");
