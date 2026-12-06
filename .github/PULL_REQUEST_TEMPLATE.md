@@ -21,7 +21,7 @@ Closes #
 
 ## Checklist
 
-- [ ] Every new or changed visible string has a Portuguese entry in `src/i18n_pt.rs`.
+- [ ] Every new or changed visible string has a line in every file of `locales/`.
 - [ ] Logic changes have unit tests, especially anything that can delete data.
 - [ ] Tests and screenshot runs use a temporary `CLIPCRAFT_DATA_DIR`, never real data or the keychain.
 - [ ] User-visible changes have a line under "Unreleased" in `CHANGELOG.md`.

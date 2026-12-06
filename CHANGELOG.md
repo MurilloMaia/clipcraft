@@ -81,8 +81,20 @@ build-provenance attestation for every file.
   screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
   says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
   option is shown as unavailable there.
+- **Spanish, German and French.** Settings → Appearance → Language lists each language in its
+  own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
+  languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native
+  speaker's review of each language is welcome (#235).
+- **Adding a language is a file, not Rust code.** Every language is now one file in `locales/`
+  and one line in `src/i18n.rs`; CONTRIBUTING.md has "Add a language" in five steps. The tests
+  check every language for untranslated, repeated and mismatched lines and for layouts that
+  overflow (#235).
 
 ### Changed
+- The language choice is a drop-down (six choices no longer fit one row), in Settings and in the
+  welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
+- The two sentences that listed the languages ("English, Português, or match your system." and
+  "…in English and Portuguese") no longer name them, so the text and its Portuguese changed too.
 - **⌘-click (Ctrl-click) on a History item now adds it to the picks** instead of copying it, in
   the window and in the pop-up, as on snippets. To copy without pasting, use ⌘Enter (Ctrl+Enter),
   the Copy only button or Copy only in the right-click menu. The Settings → Shortcuts text says so.

@@ -339,8 +339,10 @@ impl ShelfApp {
         app.start_offers();
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
-        if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
-            crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        if let Some(lang) = crate::hooks::var("CLIPCRAFT_LANG")
+            .and_then(|code| crate::i18n::Language::from_code(&code))
+        {
+            crate::i18n::set_language(lang);
         }
         if (screenshot.is_none() && store.lock_or_recover().first_run)
             || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
@@ -2028,10 +2030,7 @@ pub(crate) mod tests {
         screens.extend(Section::ALL.iter().map(|s| (Tab::Settings, Some(*s))));
         let mut bad = Vec::new();
         let mut checked = 0;
-        for lang in [
-            crate::i18n::Language::English,
-            crate::i18n::Language::Portuguese,
-        ] {
+        for lang in crate::i18n::Language::CONCRETE.iter().copied() {
             for zoom in [1.0f32, 1.15, 1.3] {
                 for (w, h) in [
                     (760.0, 480.0),

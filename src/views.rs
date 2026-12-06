@@ -1369,7 +1369,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         crate::theme::apply_style(&ctx);
-        for lang in [Language::English, Language::Portuguese] {
+        for lang in Language::CONCRETE.iter().copied() {
             set_language(lang);
             let mut got = (0.0, 0.0);
             let mut out = ctx.run_ui(Default::default(), |ui| {
