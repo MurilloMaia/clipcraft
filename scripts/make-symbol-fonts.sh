@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SYMBOLS='←↑→↓↵⇤⇥⇧⇪⇞⇟⊘⌃⌘⌥⌦⌨⌫⏎⏱▲▴▸▾▼◐◧◳☀☰⚙⚠✎✓✔✕⤢⧉ℹ●•🌙🎨👁📁📄📋📌🔍🔑🔒🔖🔧🕘🖼🗑🛡⋯⏸◑◨▤▔❓🔗🔻📥📤📶🖥🗔🙈'
+SYMBOLS='←↑→↓↵␣⍽⇤⇥⇧⇪⇞⇟⊘⌃⌘⌥⌦⌨⌫⏎⏱▲▴▸▾▼◐◧◳☀☰⚙⚠✎✓✔✕⤢⧉ℹ●•🌙🎨👁📁📄📋📌🔍🔑🔒🔖🔧🕘🖼🗑🛡⋯⏸◑◨▤▔❓🔗🔻📥📤📶🖥🗔🙈'
 
 emoji_dir=$(dirname "$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*epaint_default_fonts-*/fonts/NotoEmoji-Regular.ttf' | sort | tail -1)")
 mkdir -p assets/fonts

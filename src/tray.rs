@@ -1,6 +1,7 @@
 //! Menu-bar (macOS) / system-tray (Windows, Linux) icon with a menu that lists the
 //! recent history, the snippet folders and the app's commands.
 
+use crate::feedback::Look;
 use crate::store::{self, ClipData, Store, TrayIconStyle};
 use crate::sync::LockExt;
 use eframe::egui;
@@ -70,6 +71,8 @@ pub struct Tray {
     /// (history version, paused, ignore next, newer version) the menu was last built for.
     built_for: Option<(u64, bool, bool, Option<String>)>,
     style: TrayIconStyle,
+    /// The mark on the icon right now (#232), for a moment after a copy.
+    look: crate::feedback::Look,
 }
 
 /// Route tray clicks to the app: menu choices are queued and the app is woken up.
@@ -104,15 +107,38 @@ impl Tray {
             .with_tooltip("ClipCraft — clipboard history")
             .with_menu(Box::new(Menu::new()));
         #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(template_icon(style)?);
+        let builder = builder.with_icon_templated(template_icon(style, Look::Normal)?);
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(color_icon(style)?);
+        let builder = builder.with_icon(color_icon(style, Look::Normal)?);
         let icon = builder.build()?;
         Ok(Self {
             icon,
             built_for: None,
             style,
+            look: Look::Normal,
         })
+    }
+
+    /// Show the mark of a copy on the icon (`Normal` takes it away again). Nothing happens when
+    /// the icon already looks that way.
+    pub fn set_look(&mut self, look: Look) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        self.draw_icon();
+    }
+
+    /// Send the icon for the current style and look to the system.
+    fn draw_icon(&self) {
+        #[cfg(target_os = "macos")]
+        if let Ok(i) = template_icon(self.style, self.look) {
+            let _ = self.icon.set_icon_templated(Some(i));
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let Ok(i) = color_icon(self.style, self.look) {
+            let _ = self.icon.set_icon(Some(i));
+        }
     }
 
     /// Where the icon sits on screen (points, top-left origin), for opening the pop-up under it.
@@ -131,14 +157,7 @@ impl Tray {
         let style = store.settings.tray_icon_style;
         if style != self.style {
             self.style = style;
-            #[cfg(target_os = "macos")]
-            if let Ok(i) = template_icon(style) {
-                let _ = self.icon.set_icon_templated(Some(i));
-            }
-            #[cfg(not(target_os = "macos"))]
-            if let Ok(i) = color_icon(style) {
-                let _ = self.icon.set_icon(Some(i));
-            }
+            self.draw_icon();
         }
         let key = (
             store.version,
@@ -591,7 +610,7 @@ fn glyph(style: TrayIconStyle, n: usize) -> Vec<bool> {
 
 /// Menu-bar icon drawn in black with transparency; macOS tints it for light/dark menu bars.
 #[cfg(target_os = "macos")]
-fn template_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn template_icon(style: TrayIconStyle, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     let n = 44usize;
     let mask = glyph(style, n);
     let mut rgba = vec![0u8; n * n * 4];
@@ -600,13 +619,18 @@ fn template_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::Bad
             rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, 255]);
         }
     }
+    // A template icon is tinted by the system from its shape alone: the dot is black too.
+    crate::feedback::paint(&mut rgba, n, look, [0, 0, 0]);
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn color_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn color_icon(style: TrayIconStyle, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+    // The dot of a saved copy: a green that shows on a light and on a dark taskbar.
+    const DOT: [u8; 3] = [46, 184, 92];
     if style == TrayIconStyle::Clipboard {
-        let icon = crate::app_icon::tray();
+        let mut icon = crate::app_icon::tray();
+        crate::feedback::paint(&mut icon.rgba, icon.size as usize, look, DOT);
         return tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size);
     }
     let n = 32usize;
@@ -617,6 +641,7 @@ fn color_icon(style: TrayIconStyle) -> Result<tray_icon::Icon, tray_icon::BadIco
             rgba[i * 4..i * 4 + 4].copy_from_slice(&[64, 120, 255, 255]);
         }
     }
+    crate::feedback::paint(&mut rgba, n, look, DOT);
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
 }
 

@@ -60,6 +60,8 @@ pub(crate) struct PopupKeys {
     pub delete: bool,
     pub show: bool,
     pub secret: bool,
+    /// ⌘L, ⇧⌘L, ⇧⌘M on a link (#222).
+    pub link: Option<crate::app::LinkAction>,
     pub preview: bool,
     pub clear: bool,
     pub settings: bool,
@@ -92,6 +94,7 @@ impl PopupKeys {
             self.delete,
             self.show,
             self.secret,
+            self.link.is_some(),
             self.preview,
             self.clear,
             self.settings,
@@ -152,6 +155,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
         let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
         let toggle = toggle_ok && i.consume_key(Modifiers::SHIFT, Key::Space);
         let mut k = PopupKeys {
+            link: None,
             clear,
             delete,
             find,
@@ -174,6 +178,7 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
             help,
             quick: None,
         };
+        k.link = crate::keys::link_key_in(i);
         let digits = [
             Key::Num1,
             Key::Num2,
@@ -390,6 +395,37 @@ fn highlighted(
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('…');
     job
+}
+
+/// Colour everything of `job` from byte `from` on in `color`, except what a search match already
+/// coloured (a link's path, shown quietly after its host). Sections that straddle `from` are cut
+/// in two.
+fn quiet_tail(job: &mut egui::text::LayoutJob, from: usize, color: Color32, base: Color32) {
+    let old = std::mem::take(job);
+    job.wrap = old.wrap.clone();
+    job.halign = old.halign;
+    job.justify = old.justify;
+    for s in &old.sections {
+        let (start, end) = (s.byte_range.start.0, s.byte_range.end.0);
+        let cut = from.clamp(start, end);
+        for (range, quiet, space) in [
+            (start..cut, false, s.leading_space),
+            (
+                cut..end,
+                true,
+                if cut == start { s.leading_space } else { 0.0 },
+            ),
+        ] {
+            if range.is_empty() {
+                continue;
+            }
+            let mut format = s.format.clone();
+            if quiet && format.color == base {
+                format.color = color;
+            }
+            job.append(&old.text[range], space, format);
+        }
+    }
 }
 
 /// The full window's place and size to put back after the pop-up, in the terms the restore
@@ -1017,6 +1053,10 @@ impl ShelfApp {
             if keys.show {
                 self.toggle_shown(ctx, c);
             }
+            if let Some(act) = keys.link {
+                self.use_link(ctx, c.id, act);
+                return;
+            }
             if keys.secret && c.secret_id().is_none() && c.text().is_some() {
                 // The Save dialog belongs to the full window: ⌘S opens it there, never saves.
                 self.save_clip_to_secrets(c.id);
@@ -1461,6 +1501,7 @@ impl ShelfApp {
             // Drawn below, with the matches highlighted.
             title: "",
             masked: false,
+            quiet: crate::widgets::Quiet::default(),
             badge,
             pinned,
             time: time.as_deref(),
@@ -1543,8 +1584,21 @@ impl ShelfApp {
             .queries
             .cache
             .get(if hidden { "" } else { query }, st.search_mode);
-        let job = highlighted(
-            &title,
+        // A link is its host and the start of its path; the marks for the blanks at the ends of
+        // a text go around the title (#222, #232). Nothing else changes the title.
+        let shown = match e {
+            Entry::Clip(c) => {
+                let revealed = self.history.reveal.contains_key(&c.id);
+                crate::views::row_text(c, st, revealed, &self.secrets.names)
+            }
+            Entry::Snippet { .. } => crate::views::RowText {
+                title: title.clone(),
+                ..Default::default()
+            },
+        };
+        let display = format!("{}{}", shown.title, shown.tail);
+        let mut job = highlighted(
+            &display,
             &q,
             st,
             body.clone(),
@@ -1552,6 +1606,18 @@ impl ShelfApp {
             pal.accent_text,
             right - left,
         );
+        if !shown.tail.is_empty() {
+            quiet_tail(
+                &mut job,
+                shown.title.len(),
+                pal.text_tertiary,
+                pal.text_primary,
+            );
+        }
+        if !shown.before.is_empty() || !shown.after.is_empty() {
+            job =
+                crate::marks::wrap_job(job, &shown.before, &shown.after, &body, pal.text_tertiary);
+        }
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let gw = galley.size().x;
         p.galley(

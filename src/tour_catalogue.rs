@@ -2119,7 +2119,7 @@ impl ShelfApp {
 
 // ------------------------------------------------------------------ privacy
 
-/// `privacy`: Privacy controls (real, 4 steps). Its only setting-like change is Pause, which
+/// `privacy`: Privacy controls (real, 5 steps). Its only setting-like change is Pause, which
 /// its first step shows and the others offer to undo; nothing to put back (§7.4).
 pub static PRIVACY: Tour = Tour {
     id: TourId::Privacy,
@@ -2130,7 +2130,7 @@ pub static PRIVACY: Tour = Tour {
     steps: &PRIVACY_STEPS,
 };
 
-static PRIVACY_STEPS: [Step; 4] = [
+static PRIVACY_STEPS: [Step; 5] = [
     Step {
         key: "pause-saving",
         kind: StepKind::Do,
@@ -2204,6 +2204,27 @@ static PRIVACY_STEPS: [Step; 4] = [
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Exclude),
+        ..Step::BLANK
+    },
+    Step {
+        key: "hide-from-sharing",
+        anchor: &[Anchor::SettingsRow(SettingKey::HideFromCapture)],
+        place: Side::Below,
+        copy: |c| {
+            StepCopy::new(
+                t("Sharing your screen?"),
+                if c.mac {
+                    t(
+                        "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets.",
+                    )
+                } else {
+                    t(
+                        "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets. Not available on Linux.",
+                    )
+                },
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
         ..Step::BLANK
     },
 ];
@@ -4386,6 +4407,7 @@ pub(crate) mod tests {
                     "skip-one",
                     "never-these-apps",
                     "text-never-saved",
+                    "hide-from-sharing",
                 ],
             ),
             (
@@ -5555,7 +5577,7 @@ pub(crate) mod tests {
     #[test]
     fn the_batch_c_tours_are_the_specs() {
         for (tour, key, steps, offer) in [
-            (&PRIVACY, "privacy", 4, None),
+            (&PRIVACY, "privacy", 5, None),
             (
                 &APPEARANCE,
                 "appearance",

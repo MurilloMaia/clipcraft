@@ -26,6 +26,11 @@ pub(crate) struct WindowState {
     pub(crate) applied_theme: Option<crate::settings_ui::TitleBarKey>,
     /// The (colour theme, accent) egui's style was last built for (`theme::apply_style`).
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
+    /// The icon blink and the sound for a saved copy (#232).
+    pub(crate) feedback: crate::feedback::Reactor,
+    /// Whether the windows were last kept out of screen sharing (`Some(true)`) or shown to it
+    /// (`Some(false)`), once the system took it; None until then (#230).
+    pub(crate) capture_hidden: Option<bool>,
 }
 
 impl Default for WindowState {
@@ -38,6 +43,8 @@ impl Default for WindowState {
             min_size_sent: None,
             applied_theme: None,
             applied_look: None,
+            feedback: crate::feedback::Reactor::default(),
+            capture_hidden: None,
         }
     }
 }
@@ -101,6 +108,32 @@ impl ShelfApp {
         );
     }
 
+    /// Keep the window and the pop-up out of screen sharing and recordings while the setting is
+    /// on (#230), and put them back when it goes off. Never in `--screenshot` runs: those render
+    /// offscreen and must not depend on it. When the system has no window yet, it asks again on
+    /// a later frame.
+    pub(crate) fn apply_capture_hiding(&mut self) {
+        if self.screenshot.is_some() || !platform::capture_hiding_available() {
+            return;
+        }
+        let want = self
+            .real_store()
+            .lock_or_recover()
+            .settings
+            .hide_from_capture;
+        if self.window.capture_hidden == Some(want) {
+            return;
+        }
+        // Nothing was ever changed: off needs no call.
+        if !want && self.window.capture_hidden.is_none() {
+            self.window.capture_hidden = Some(false);
+            return;
+        }
+        if platform::set_hidden_from_capture(want) {
+            self.window.capture_hidden = Some(want);
+        }
+    }
+
     pub(crate) fn ensure_tray(&mut self) {
         if self.window.tray.is_none() {
             let style = self.real_store().lock_or_recover().settings.tray_icon_style;
@@ -117,6 +150,34 @@ impl ShelfApp {
                     ));
                 }
             }
+        }
+    }
+
+    /// The quiet sign of a copy (#232): the icon blinks (or, with Reduce motion, changes once and
+    /// holds) and a short sound plays, each only when its setting is on. A left-out copy gets the
+    /// calmer dim and no sound.
+    fn copy_feedback(&mut self, ctx: &egui::Context) {
+        let (last, blink, sound, reduce) = {
+            let s = self.real_store().lock_or_recover();
+            (
+                s.copy_feedback,
+                s.settings.blink_on_copy,
+                s.settings.sound_on_copy,
+                s.settings.reduce_motion,
+            )
+        };
+        let step = self
+            .window
+            .feedback
+            .step(last, blink, sound, reduce, std::time::Instant::now());
+        if step.sound {
+            platform::play_copy_sound();
+        }
+        if let Some(t) = &mut self.window.tray {
+            t.set_look(step.look);
+        }
+        if let Some(after) = step.again_in {
+            ctx.request_repaint_after(after);
         }
     }
 
@@ -139,6 +200,7 @@ impl ShelfApp {
         if let Some(t) = &mut self.window.tray {
             t.refresh(&mut real.lock_or_recover(), newer.as_deref());
         }
+        self.copy_feedback(ctx);
 
         let ids: Vec<String> = std::mem::take(&mut *self.window.pending_tray.lock_or_recover());
         if self.practising() && ids.iter().any(|id| crate::tray::parse(id).is_some()) {

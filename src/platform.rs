@@ -87,6 +87,25 @@ pub fn open_url(url: &str) -> bool {
     if !is_web_link(url) {
         return false;
     }
+    launch(url)
+}
+
+/// A link someone copied, http or https, as one address: no spaces or control characters, and no
+/// user name or password in front of the host.
+fn is_copied_web_link(url: &str) -> bool {
+    url == url.trim() && crate::link::parse(url).is_some()
+}
+
+/// Open a link the person copied, in the default browser (#222): http or https only, and only on
+/// an explicit action (a key or a button, never Enter). It is a separate path from `open_url`,
+/// which stays limited to the project's own release pages. Returns false when it was refused
+/// or couldn't be opened.
+pub fn open_link(url: &str) -> bool {
+    is_copied_web_link(url) && launch(url)
+}
+
+/// Hand an address to the system's browser.
+fn launch(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     return mac_open_url(url);
     // Not `cmd /C start`, which would read the & in a link as a second command.
@@ -100,6 +119,64 @@ pub fn open_url(url: &str) -> bool {
         .arg(url)
         .spawn()
         .is_ok();
+}
+
+/// Run a program with no window and no output, and wait for it on its own thread so it never
+/// lingers as a zombie. False when it couldn't be started.
+#[cfg_attr(
+    target_os = "windows",
+    allow(dead_code, reason = "Windows has its own call, no program is run")
+)]
+fn run_quietly(program: &str, args: &[&str]) -> bool {
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    true
+}
+
+/// A short, soft sound for a saved copy (#232, off unless asked for): the system's own "Pop" on
+/// a Mac, the standard beep on Windows, the desktop's "message" sound on Linux when a sound
+/// player is installed. Best effort: with no sound or no player, nothing happens.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "a Win32 call (FFI)")
+)]
+pub fn play_copy_sound() {
+    #[cfg(target_os = "macos")]
+    {
+        run_quietly(
+            "/usr/bin/afplay",
+            &["-v", "0.4", "/System/Library/Sounds/Pop.aiff"],
+        );
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+        // SAFETY: MessageBeep takes a sound id and no pointers.
+        unsafe {
+            MessageBeep(MB_OK);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        if !run_quietly("canberra-gtk-play", &["-i", "message", "-V", "-6"]) {
+            run_quietly(
+                "paplay",
+                &["/usr/share/sounds/freedesktop/stereo/message.oga"],
+            );
+        }
+    }
 }
 
 /// Step the window aside. With a tray icon it goes fully into the tray
@@ -608,6 +685,100 @@ mod motion_tests {
     #[test]
     fn asking_the_system_is_safe() {
         let _ = super::system_reduces_motion();
+    }
+}
+
+/// Can ClipCraft's windows be kept out of screen sharing and recordings on this system (#230)?
+/// macOS (the window's sharing type) and Windows (its display affinity) can. On Linux, X11 and
+/// Wayland give every program that captures the screen what is on it, and a window has no way
+/// to opt out.
+pub fn capture_hiding_available() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// What `EnumThreadWindows` is given: the wish, and how many windows took it.
+#[cfg(target_os = "windows")]
+struct CaptureJob {
+    hide: bool,
+    done: usize,
+}
+
+/// One top-level window of this thread: exclude it from capture (or put it back).
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code, reason = "a Win32 enumeration callback (FFI)")]
+unsafe extern "system" fn set_window_affinity(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> i32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE,
+    };
+    // SAFETY: `lparam` is the `&mut CaptureJob` that `set_hidden_from_capture` passed to
+    // EnumThreadWindows, which calls this on the same thread while that borrow is alive.
+    let job = unsafe { &mut *(lparam as *mut CaptureJob) };
+    // SAFETY: `hwnd` is a live window handle EnumThreadWindows has just given; the call fails
+    // harmlessly for a window it can't change.
+    let ok = unsafe {
+        if job.hide {
+            // Windows 10 2004 and later leave the window out of the capture altogether; older
+            // ones only know WDA_MONITOR (the window shows as a black box).
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0
+                || SetWindowDisplayAffinity(hwnd, WDA_MONITOR) != 0
+        } else {
+            SetWindowDisplayAffinity(hwnd, WDA_NONE) != 0
+        }
+    };
+    job.done += usize::from(ok);
+    1 // keep going
+}
+
+/// Hide ClipCraft's windows from screen sharing and recordings (`hide`), or show them to
+/// capture again. True when at least one window took the change; false when there is no window
+/// yet, or this system can't do it (call again later when there was no window).
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "Win32 calls (FFI)")
+)]
+pub fn set_hidden_from_capture(hide: bool) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSWindowSharingType;
+        let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
+            return false;
+        };
+        let windows = objc2_app_kit::NSApplication::sharedApplication(mtm).windows();
+        let sharing = if hide {
+            NSWindowSharingType::None
+        } else {
+            NSWindowSharingType::ReadOnly
+        };
+        for w in &windows {
+            w.setSharingType(sharing);
+        }
+        return !windows.is_empty();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
+        let mut job = CaptureJob { hide, done: 0 };
+        // SAFETY: the callback only reads `job` through the pointer, during this call.
+        unsafe {
+            EnumThreadWindows(
+                GetCurrentThreadId(),
+                Some(set_window_affinity),
+                (&raw mut job) as isize,
+            );
+        }
+        return job.done > 0;
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
+    {
+        let _ = hide;
+        false
     }
 }
 

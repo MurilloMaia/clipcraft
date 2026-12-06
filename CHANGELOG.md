@@ -13,6 +13,29 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Links: open, copy clean, see the host.** An item that is one web address shows its host
+  and the start of its path in the list (`github.com · /user/repo/…`). Its details have three
+  actions: Open in browser (⌘L), Copy without tracking (⇧⌘L: removes `utm_*`, `fbclid`,
+  `gclid` and the other click ids, and keeps every other parameter and the `#` part) and Copy
+  as Markdown link (⇧⌘M). They work in the window and in the pop-up. Opening a link is the one
+  thing that reaches the network, and only happens when you ask; Enter still copies or pastes
+  the address as it is. Nothing is fetched to draw a link (no icon, no page title). A hidden
+  item, or an address with a user name or password in it, gets none of these actions.
+- **See what is really in a text.** Settings → Appearance → "Show spaces and line breaks at
+  the ends" draws ␣ (space), ⇥ (tab), ↵ (line break) and ⍽ (non-breaking space) in a quiet
+  colour at the start and end of a copied text, in the list and in the details, and the
+  details say when a text "Ends with a line break". Display only: the text is unchanged, and a
+  text with marks can't be selected in the details while they show. Off by default.
+- **A quiet sign when a copy is saved.** Settings → Menu bar → "Blink the icon when a copy is
+  saved" and, separately, "Play a sound when a copy is saved" (both off). A copy that is left
+  out (an ignored app or pattern, saving paused, "Ignore next copy") dims the icon once
+  instead and plays no sound. With Reduce motion the blink is one short, steady change.
+  Nothing appears on screen.
+- **Hide ClipCraft from screen sharing and recordings.** A new option under Settings → Privacy &
+  secrets keeps the window and the pop-up out of screen sharing, screen recordings and your own
+  screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
+  says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
+  option is shown as unavailable there.
 - **Spanish, German and French.** Settings → Appearance → Language lists each language in its
   own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
   languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native
@@ -27,9 +50,14 @@ build-provenance attestation for every file.
   welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
 - The two sentences that listed the languages ("English, Português, or match your system." and
   "…in English and Portuguese") no longer name them, so the text and its Portuguese changed too.
-
 - The README and the website show the Coral default and say seven accent colours; the contrast check
   (`tokens.py`) now covers the hover and pressed fill of every accent and the danger button (#242).
+
+### Fixed
+- **Copied checksums are no longer treated as secrets.** A bare MD5 (32 characters) or SHA-256
+  (64 characters) hash stays in the history, like a git commit hash. It is still secret when a
+  word such as `key`, `secret` or `token` comes right before it, or with a `0x` prefix.
+  `Authorization: Missing credentials` and `SECRET_NAME=my-app-secret` are not secrets either.
 
 ## [0.9.0] - 2026-12-04
 

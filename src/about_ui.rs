@@ -763,6 +763,26 @@ impl ShelfApp {
                 });
             }
         }
+        if st.hide_from_capture {
+            let (kind, text) = match (
+                crate::platform::capture_hiding_available(),
+                self.window.capture_hidden,
+            ) {
+                (false, _) => (
+                    StatusKind::Info,
+                    t("Hiding ClipCraft from screen sharing isn't available on this system."),
+                ),
+                (true, Some(true)) => (
+                    StatusKind::Success,
+                    t("ClipCraft is hidden from screen sharing and recordings."),
+                ),
+                (true, _) => (
+                    StatusKind::Warning,
+                    t("Couldn't hide ClipCraft from screen sharing and recordings."),
+                ),
+            };
+            status(ui, kind, text, None);
+        }
         match (
             &self.window.tray_error,
             st.show_tray,

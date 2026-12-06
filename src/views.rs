@@ -620,6 +620,49 @@ pub fn list_title(
     title_up_to(c, st, revealed, names, 400)
 }
 
+/// What a row of a text item shows beside its title (#222, #232): a link is its host, with the
+/// start of its path after it in a quiet colour; with Settings → "Show spaces and line breaks at
+/// the ends" the marks for them go before and after, also quiet. Display only: the title a
+/// screen reader hears and the text on the clipboard are the item's own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowText {
+    /// The title, or a link's host.
+    pub title: String,
+    /// A link's path, ` · /docs/…` (quiet, right after the title); empty for anything else.
+    pub tail: String,
+    /// Marks for the blanks at the start of the text (quiet, before the title).
+    pub before: String,
+    /// Marks for the blanks at the end of a one-line text (quiet, after everything).
+    pub after: String,
+}
+
+/// The row's text for a clip: `list_title` unless it is a link or has marks to show. Hidden
+/// items, pictures and secrets are never touched.
+pub fn row_text(
+    c: &Clip,
+    st: &store::Settings,
+    revealed: bool,
+    names: &std::collections::HashMap<u64, String>,
+) -> RowText {
+    let mut out = RowText {
+        title: list_title(c, st, revealed, names),
+        ..RowText::default()
+    };
+    let Some(text) = c.text().filter(|_| c.sensitive.is_none()) else {
+        return out;
+    };
+    if let Some((host, path)) = crate::link::row_parts(text) {
+        out.title = host;
+        if !path.is_empty() {
+            out.tail = format!(" · {path}");
+        }
+    }
+    if st.show_marks {
+        (out.before, out.after) = crate::marks::row_marks(text);
+    }
+    out
+}
+
 fn title_up_to(
     c: &Clip,
     st: &store::Settings,
@@ -1342,5 +1385,51 @@ mod tests {
         );
         let (_, closed, _, _) = run(&ctx, egui::RawInput::default());
         assert_eq!(closed, Some(1));
+    }
+
+    /// #222, #232: a link's row is its host and the start of its path; with the setting on, the
+    /// blanks at the ends of a text are marked, but never on a hidden item.
+    #[test]
+    fn rows_show_a_links_host_and_the_marks_when_asked() {
+        use super::{RowText, row_text};
+        use crate::store::{self, Store};
+        let names = std::collections::HashMap::new();
+        let mut s = Store::empty(None);
+        for t in [
+            "https://github.com/MurilloMaia/clipcraft?tab=x",
+            "  indented text\n",
+            "plain",
+        ] {
+            s.add_text(t.to_string());
+        }
+        let row = |s: &Store, i: usize| row_text(&s.clips[i], &s.settings, false, &names);
+        // Newest first: plain, indented, link.
+        let link = row(&s, 2);
+        assert_eq!(link.title, "github.com");
+        assert_eq!(link.tail, " · /MurilloMaia/clipcraft…");
+        assert_eq!((link.before.as_str(), link.after.as_str()), ("", ""));
+        assert_eq!(row(&s, 1).title, "indented text");
+        assert_eq!(row(&s, 1).before, "");
+        s.settings.show_marks = true;
+        let ind = row(&s, 1);
+        assert_eq!((ind.before.as_str(), ind.after.as_str()), ("␣␣", "↵"));
+        assert_eq!(
+            row(&s, 0),
+            RowText {
+                title: "plain".into(),
+                ..Default::default()
+            }
+        );
+        // A hidden item keeps its masked title and no marks.
+        s.clips[1].sensitive = Some(store::Sensitive::Manual);
+        let hidden = row(&s, 1);
+        assert_eq!(
+            (
+                hidden.before.as_str(),
+                hidden.after.as_str(),
+                hidden.tail.as_str()
+            ),
+            ("", "", "")
+        );
     }
 }

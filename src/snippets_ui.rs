@@ -2514,6 +2514,7 @@ impl ShelfApp {
                 tile: TileKind::Neutral,
                 title: &title,
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: tag,
                 pinned: false,
                 time: hotkey.as_deref(),

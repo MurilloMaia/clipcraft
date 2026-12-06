@@ -112,6 +112,10 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   managers mark as confidential or short-lived are handled too.
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
   apps, add your own ignore patterns, clear the history on a schedule or when you quit.
+- **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
+  the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
+  macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
+  unavailable.
 - **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as
