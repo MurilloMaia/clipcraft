@@ -16,7 +16,12 @@ pub(crate) enum AskJob {
     /// One snippet's text, pasted or copied as `paste` says.
     One { content: String },
     /// Several snippets joined (#248): one sheet for all their fields.
-    Joined { ids: Vec<u64>, how: How },
+    Joined {
+        ids: Vec<u64>,
+        how: How,
+        /// A "Paste as" transform (#224) the joined text goes through.
+        transform: Option<crate::transform::Transform>,
+    },
 }
 
 /// The sheet while it is open.
@@ -108,8 +113,12 @@ impl ShelfApp {
                     self.restore_full_layout(ctx);
                 }
             }
-            AskJob::Joined { ids, how } => {
-                self.use_snippets_joined_with(ctx, ids, *how, Some(&answers));
+            AskJob::Joined {
+                ids,
+                how,
+                transform,
+            } => {
+                self.use_snippets_joined_as(ctx, ids, *how, *transform, Some(&answers));
             }
         }
     }

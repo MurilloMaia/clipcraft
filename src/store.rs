@@ -616,6 +616,9 @@ pub struct Settings {
     /// After pasting a snippet that has `{cursor}`, press the left arrow to put the caret back
     /// there (#225). Added after 0.9: older settings files get true.
     pub snippet_cursor: bool,
+    /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
+    /// settings files get none.
+    pub last_transform: Option<crate::transform::Transform>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -784,6 +787,7 @@ impl Default for Settings {
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
             snippet_cursor: true,
+            last_transform: None,
             show_marks: false,
             blink_on_copy: false,
             sound_on_copy: false,

@@ -164,6 +164,18 @@ impl ShelfApp {
     /// toast says so. The joined text goes to the clipboard marked as seen, so it is never saved
     /// as a new item; each text item counts as used, as it does alone.
     pub(crate) fn use_clips_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
+        self.use_clips_joined_as(ctx, ids, how, None);
+    }
+
+    /// `use_clips_joined`, with the joined text changed by a "Paste as" transform (#224). The
+    /// items stay as they are. A hidden (temporary) item is left out of a transformed paste.
+    pub(crate) fn use_clips_joined_as(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<crate::transform::Transform>,
+    ) {
         if self.practising() {
             if let Some(first) = ids.first() {
                 self.practice_pick(ctx, crate::app::Pick::Clip(*first), how);
@@ -177,7 +189,13 @@ impl ShelfApp {
         };
         let (plan, sep) = {
             let s = self.store.lock_or_recover();
-            (join_plan(&s.clips, ids), s.settings.join_separator)
+            let mut plan = join_plan(&s.clips, ids);
+            if transform.is_some() {
+                plan.texts
+                    .retain(|(id, _)| s.clips.iter().any(|c| c.id == *id && c.sensitive.is_none()));
+                plan.concealed = false;
+            }
+            (plan, s.settings.join_separator)
         };
         if plan.texts.is_empty() {
             self.toasts.info(
@@ -188,7 +206,13 @@ impl ShelfApp {
             );
             return;
         }
-        let text = plan.joined(sep);
+        let mut text = plan.joined(sep);
+        if let Some(t) = transform {
+            text = t.apply(&text);
+            let mut s = self.store.lock_or_recover();
+            s.settings.last_transform = Some(t);
+            s.touch();
+        }
         {
             // Before the clipboard is written: using an item remembers it as the last one seen.
             let mut s = self.store.lock_or_recover();
@@ -393,6 +417,7 @@ impl ShelfApp {
         head.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &count));
         let mut use_how = None;
         let (mut pin, mut temporary, mut delete, mut clear) = (false, false, false, false);
+        let mut paste_as = false;
         let mut folder: Option<Option<u64>> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -436,6 +461,13 @@ impl ShelfApp {
                 "Temporary items delete themselves after the time set in Settings",
             ))
             .clicked();
+            // The joined text changed on the way out (#224).
+            paste_as = w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste as…")
+                .hint("⇧⌘", "A")
+                .on_hover_text(t(
+                    "Paste them together, changed: trimmed, one line, case, quoted…",
+                ))
+                .clicked();
         });
         let folders: Vec<(u64, String)> = self
             .store
@@ -518,6 +550,9 @@ impl ShelfApp {
         let acting = self.history.picks.in_list_order(&self.history.visible);
         if let Some(how) = use_how {
             self.use_clips_joined(ctx, &ids, how);
+        }
+        if paste_as {
+            self.open_transform_chooser(ctx, crate::transform_ui::Target::Clips(ids.clone()));
         }
         if pin {
             self.pin_clips(&acting);

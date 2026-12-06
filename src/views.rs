@@ -95,6 +95,8 @@ pub(crate) struct Dialogs {
     pub(crate) close_hint: bool,
     /// The sheet that asks for a snippet's `{ask:...}` fields before it is pasted (#225).
     pub(crate) ask: Option<crate::ask_ui::AskSheet>,
+    /// The "Paste as" chooser (#224) is open for these items.
+    pub(crate) transform: Option<crate::transform_ui::Target>,
 }
 
 impl ShelfApp {

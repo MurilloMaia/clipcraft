@@ -1155,16 +1155,19 @@ impl ShelfApp {
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
     /// marked as seen, so it is never saved as a History item, as for one snippet.
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
-        self.use_snippets_joined_with(ctx, ids, how, None);
+        self.use_snippets_joined_as(ctx, ids, how, None, None);
     }
 
-    /// `use_snippets_joined`, with what was typed for their `{ask:...}` fields. Without answers,
-    /// snippets that ask open the sheet first (once for the whole paste, a label asked once).
-    pub(crate) fn use_snippets_joined_with(
+    /// `use_snippets_joined`, with the joined text changed by a "Paste as" transform (#224)
+    /// and with what was typed for the snippets' `{ask:...}` fields (#225). The snippets stay as
+    /// they are; the placeholders are filled first. Without answers, snippets that ask open the
+    /// sheet first (once for the whole paste, a label asked once).
+    pub(crate) fn use_snippets_joined_as(
         &mut self,
         ctx: &egui::Context,
         ids: &[u64],
         how: How,
+        transform: Option<crate::transform::Transform>,
         answers: Option<&[(String, String)]>,
     ) {
         if self.practising() {
@@ -1207,6 +1210,7 @@ impl ShelfApp {
                         crate::ask_ui::AskJob::Joined {
                             ids: ids.to_vec(),
                             how,
+                            transform,
                         },
                         paste,
                     ));
@@ -1248,16 +1252,24 @@ impl ShelfApp {
             return;
         }
         let texts: Vec<String> = parts.iter().map(|p| p.text.clone()).collect();
-        let text = crate::selection::join(&texts, sep);
+        let mut text = crate::selection::join(&texts, sep);
         // The caret goes back to the first `{cursor}`, over what follows it in the joined text.
         let back = match parts.iter().position(|p| p.back.is_some()) {
-            Some(i) if paste && cursor_on => crate::placeholders::usable_back(
-                parts[i]
-                    .back
-                    .map(|b| crate::placeholders::back_in_joined(&texts, sep.text(), i, b)),
-            ),
+            Some(i) if paste && cursor_on && transform.is_none() => {
+                crate::placeholders::usable_back(
+                    parts[i]
+                        .back
+                        .map(|b| crate::placeholders::back_in_joined(&texts, sep.text(), i, b)),
+                )
+            }
             _ => 0,
         };
+        if let Some(t) = transform {
+            text = t.apply(&text);
+            let mut s = self.store.lock_or_recover();
+            s.settings.last_transform = Some(t);
+            s.touch();
+        }
         if self.set_clipboard_text(&text, false) {
             self.after_use(ctx, paste, back);
             if skipped > 0 {
@@ -1593,6 +1605,7 @@ impl eframe::App for ShelfApp {
         self.tours.held = held;
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
+        self.transform_keys(&ctx);
         self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
@@ -1604,6 +1617,7 @@ impl eframe::App for ShelfApp {
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
             self.ask_ui(&ctx);
+            self.transform_chooser(&ctx);
             self.tour_overlay(&ctx);
             return;
         }
@@ -1639,6 +1653,7 @@ impl eframe::App for ShelfApp {
         self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
         self.edit_text_dialog(&ctx);
+        self.transform_chooser(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
@@ -1760,6 +1775,7 @@ impl ShelfApp {
             || self.dialogs.reset.is_some()
             || self.dialogs.close_hint
             || self.history.edit.is_some()
+            || self.dialogs.transform.is_some()
     }
 }
 
