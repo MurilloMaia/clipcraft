@@ -3381,6 +3381,31 @@ pub const PT: &[(&str, &str)] = &[
     ("Copy as {}", "Copiar como {}"),
     ("Copied as {}", "Copiado como {}"),
     ("Paste as", "Colar como"),
+    // Text transforms on paste (#224)
+    ("Paste as…", "Colar como…"),
+    ("Trimmed", "Sem espaços nas pontas"),
+    ("One line", "Em uma linha"),
+    ("lower case", "minúsculas"),
+    ("UPPER CASE", "MAIÚSCULAS"),
+    ("Title Case", "Iniciais Maiúsculas"),
+    ("Without empty lines", "Sem linhas vazias"),
+    ("Quoted", "Citado"),
+    (
+        "Press the letter, or ⏎ for the first one. The item itself stays as it is.",
+        "Aperte a letra, ou ⏎ para a primeira. O item em si não muda.",
+    ),
+    (
+        "Only text can be pasted as another text: not pictures, secrets or hidden items.",
+        "Só texto pode ser colado de outro jeito: imagens, segredos e itens ocultos não.",
+    ),
+    (
+        "Paste them together, changed: trimmed, one line, case, quoted…",
+        "Cole todos juntos, mudados: sem espaços nas pontas, em uma linha, maiúsculas ou minúsculas, citado…",
+    ),
+    (
+        "Paste it changed: trimmed, one line, case, quoted…",
+        "Cole mudado: sem espaços nas pontas, em uma linha, maiúsculas ou minúsculas, citado…",
+    ),
     (
         "Copy color as HEX, RGB, HSL",
         "Copiar a cor como HEX, RGB, HSL",

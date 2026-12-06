@@ -64,6 +64,8 @@ pub(crate) struct PopupKeys {
     pub link: Option<crate::app::LinkAction>,
     /// ⇧⌘H, ⇧⌘R, ⇧⌘G on a colour (#219).
     pub color: Option<crate::color::Format>,
+    /// ⇧⌘A: open "Paste as" (#224).
+    pub transform: bool,
     pub preview: bool,
     pub clear: bool,
     pub settings: bool,
@@ -200,6 +202,7 @@ pub(crate) fn take_popup_keys_with(
         let mut k = PopupKeys {
             link: None,
             color: None,
+            transform: false,
             clear,
             delete,
             find,
@@ -232,6 +235,7 @@ pub(crate) fn take_popup_keys_with(
         };
         k.link = crate::keys::link_key_in(i);
         k.color = crate::keys::color_key_in(i);
+        k.transform = crate::transform_ui::transform_key_in(i);
         let digits = [
             Key::Num1,
             Key::Num2,
@@ -1557,6 +1561,32 @@ impl ShelfApp {
                         String::new()
                     },
                 );
+            }
+        }
+        if keys.transform && self.dialogs.transform.is_none() {
+            // The picked items (in the order picked), or the one under the cursor.
+            let many = self.popup.open.as_ref().is_some_and(|p| p.picks.is_multi());
+            let order = self
+                .popup
+                .open
+                .as_ref()
+                .map(|p| p.picks.ids().to_vec())
+                .unwrap_or_default();
+            let target = match (&selected, many) {
+                (Some(Entry::Clip(_)), true) => Some(crate::transform_ui::Target::Clips(order)),
+                (Some(Entry::Snippet { .. }), true) => {
+                    Some(crate::transform_ui::Target::Snippets(order))
+                }
+                (Some(Entry::Clip(c)), false) => {
+                    Some(crate::transform_ui::Target::Clips(vec![c.id]))
+                }
+                (Some(Entry::Snippet { id, .. }), false) => {
+                    Some(crate::transform_ui::Target::Snippets(vec![*id]))
+                }
+                _ => None,
+            };
+            if let Some(target) = target {
+                self.open_transform_chooser(ctx, target);
             }
         }
         if let Some(how) = pick_many {

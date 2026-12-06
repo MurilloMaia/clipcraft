@@ -93,6 +93,8 @@ pub(crate) struct Dialogs {
     pub(crate) reset: Option<crate::onboarding::ResetDialog>,
     /// "ClipCraft is still running", shown the first time the window is closed.
     pub(crate) close_hint: bool,
+    /// The "Paste as" chooser (#224) is open for these items.
+    pub(crate) transform: Option<crate::transform_ui::Target>,
 }
 
 impl ShelfApp {

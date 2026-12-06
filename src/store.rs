@@ -618,6 +618,9 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
+    /// settings files get none.
+    pub last_transform: Option<crate::transform::Transform>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -787,6 +790,7 @@ impl Default for Settings {
             code_format_on_convert: false,
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
+            last_transform: None,
             show_marks: false,
             blink_on_copy: false,
             sound_on_copy: false,
