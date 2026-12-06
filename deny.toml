@@ -43,10 +43,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5 (accesskit/atspi, ksni, keyring's Secret Service store; Linux only); waits for them to move to zbus 6 (#84)" },
-    # unsafe-libyaml: serde_yaml (deprecated) -> rust-i18n-support, which reads the translation
-    # files in locales/ (our own, checked in) when the program is built. rust-i18n 4.x moved to
-    # serde-saphyr; ClipCraft stays on 3.x for now.
-    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via serde_yaml via rust-i18n-support (reads the locales/ files while building; its own files only); waits for a rust-i18n release on a maintained YAML parser (4.x has one) (#235)" },
 ]
 
 [licenses]

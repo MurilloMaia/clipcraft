@@ -78,7 +78,7 @@ regex = "1.13.1"
 rfd = "0.18.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # The translation files in locales/ (#235): read when the program is built and compiled in.
-rust-i18n = "3.1.5"
+rust-i18n = "4.2.4"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -125,8 +125,6 @@ block2 = "0.6"
 resvg = { version = "0.50.0", default-features = false }
 # The update tests sign their own checksum files with a key made in the test (never a real one).
 minisign = { version = "0.10.0", default-features = false }
-# The i18n checks read locales/ the way the build does.
-rust-i18n-support = "3.1.5"
 
 # Installers: `cargo packager` (https://github.com/crabnebula-dev/cargo-packager).
 # scripts/package-macos.sh wraps it on macOS to add signing, notarization and the .dmg.

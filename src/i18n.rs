@@ -27,9 +27,23 @@ mod store {
     /// lives for the whole run: no copy, nothing cached per call.
     pub(super) fn lookup(tag: &str, key: &str) -> Option<&'static str> {
         use rust_i18n::Backend;
+        match _RUST_I18N_BACKEND.translate(tag, key)? {
+            std::borrow::Cow::Borrowed(s) if !s.is_empty() => Some(s),
+            // The files are compiled in as literals, so it is always the borrowed kind.
+            _ => None,
+        }
+    }
+
+    /// Every entry of a locale, as the build read it (tests).
+    #[cfg(test)]
+    pub(super) fn all(tag: &str) -> Vec<(String, String)> {
+        use rust_i18n::Backend;
         _RUST_I18N_BACKEND
-            .translate(tag, key)
-            .filter(|s| !s.is_empty())
+            .messages_for_locale(tag)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect()
     }
 }
 
@@ -226,6 +240,12 @@ pub fn tn(n: usize, one: &str, other: &str) -> String {
 #[cfg(test)]
 pub(crate) fn translation_in(lang: Language, key: &str) -> Option<&'static str> {
     store::lookup(lang.tag()?, key)
+}
+
+/// Every entry of a language file as the build read it (tests).
+#[cfg(test)]
+pub(crate) fn entries_of(lang: Language) -> Vec<(String, String)> {
+    lang.tag().map(store::all).unwrap_or_default()
 }
 
 /// Whether every translated language has an entry for `key` (tests).

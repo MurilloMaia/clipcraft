@@ -396,15 +396,10 @@ fn file_text(lang: Language) -> String {
         .replace("\r\n", "\n")
 }
 
-/// Every entry of a language file, English text (or "context|text") to translation, read the
-/// way the build reads it (`rust-i18n`), empty ones included.
+/// Every entry of a language file, English text (or "context|text") to translation, as the build
+/// (`rust-i18n`) read it, empty ones included.
 fn entries(lang: Language) -> Vec<(String, String)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
-    let mut all = rust_i18n_support::load_locales(&dir.display().to_string(), |_| false);
-    all.remove(lang.tag().unwrap_or_default())
-        .unwrap_or_default()
-        .into_iter()
-        .collect()
+    crate::i18n::entries_of(lang)
 }
 
 /// The keys of the lines written as `"English": "translation"`, in file order: what a person
