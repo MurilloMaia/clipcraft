@@ -1492,3 +1492,17 @@
 "A name for this pin": "Ein Name für diesen angehefteten Eintrag"
 "A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets.": "Ein angehefteter Eintrag ist einfach: ein Titel, ein Platz in der Liste und sein Text. Für Tastenkürzel oder Platzhalter nimm Snippets."
 "Change the text. Undo brings the old text back.": "Ändere den Text. Mit Rückgängig kommt der alte Text zurück."
+
+# Text transforms on paste (#224)
+"Paste as…": "Einfügen als…"
+"Trimmed": "Ohne Randleerzeichen"
+"One line": "In einer Zeile"
+"lower case": "kleinbuchstaben"
+"UPPER CASE": "GROSSBUCHSTABEN"
+"Title Case": "Jedes Wort groß"
+"Without empty lines": "Ohne leere Zeilen"
+"Quoted": "In Anführungszeichen"
+"Press the letter, or ⏎ for the first one. The item itself stays as it is.": "Drücke den Buchstaben, oder ⏎ für den ersten. Der Eintrag selbst bleibt, wie er ist."
+"Only text can be pasted as another text: not pictures, secrets or hidden items.": "Nur Text lässt sich verändert einfügen: keine Bilder, Secrets oder verborgenen Einträge."
+"Paste them together, changed: trimmed, one line, case, quoted…": "Alle zusammen verändert einfügen: ohne Randleerzeichen, in einer Zeile, Groß-/Kleinschreibung, in Anführungszeichen…"
+"Paste it changed: trimmed, one line, case, quoted…": "Verändert einfügen: ohne Randleerzeichen, in einer Zeile, Groß-/Kleinschreibung, in Anführungszeichen…"

@@ -1489,3 +1489,17 @@
 "A name for this pin": ""
 "A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets.": ""
 "Change the text. Undo brings the old text back.": ""
+
+# Text transforms on paste (#224)
+"Paste as…": ""
+"Trimmed": ""
+"One line": ""
+"lower case": ""
+"UPPER CASE": ""
+"Title Case": ""
+"Without empty lines": ""
+"Quoted": ""
+"Press the letter, or ⏎ for the first one. The item itself stays as it is.": ""
+"Only text can be pasted as another text: not pictures, secrets or hidden items.": ""
+"Paste them together, changed: trimmed, one line, case, quoted…": ""
+"Paste it changed: trimmed, one line, case, quoted…": ""

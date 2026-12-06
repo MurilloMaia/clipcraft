@@ -497,6 +497,16 @@ impl ShelfApp {
                         self.open_edit_text(ctx, id);
                     }
                 }
+                // "Paste as" for the selected item (#224).
+                Some("paste-as") => {
+                    self.tab = Tab::History;
+                    if let Some(id) = self.history.selected {
+                        self.open_transform_chooser(
+                            ctx,
+                            crate::transform_ui::Target::Clips(vec![id]),
+                        );
+                    }
+                }
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),
                 Some("reset-everything") => {

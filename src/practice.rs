@@ -2107,9 +2107,9 @@ mod tests {
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
-        ("app.rs", "use_snippets_joined", 1),
+        ("app.rs", "use_snippets_joined_as", 1),
         // Several History items pasted together (#223): the same.
-        ("history_pick.rs", "use_clips_joined", 1),
+        ("history_pick.rs", "use_clips_joined_as", 1),
         // Link actions (#222): opening the browser and the clipboard copy.
         ("app.rs", "use_link", 2),
         // Copy or paste a colour as HEX, RGB or HSL (#219): its clipboard write.

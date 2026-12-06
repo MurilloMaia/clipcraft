@@ -68,6 +68,8 @@ mod tour_catalogue;
 mod tour_offer;
 mod tour_ui;
 mod tours;
+mod transform;
+mod transform_ui;
 mod tray;
 mod undo;
 mod update;

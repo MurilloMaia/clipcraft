@@ -1152,6 +1152,18 @@ impl ShelfApp {
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
     /// marked as seen, so it is never saved as a History item, as for one snippet.
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
+        self.use_snippets_joined_as(ctx, ids, how, None);
+    }
+
+    /// `use_snippets_joined`, with the joined text changed by a "Paste as" transform (#224).
+    /// The snippets stay as they are; the placeholders are filled first.
+    pub(crate) fn use_snippets_joined_as(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<crate::transform::Transform>,
+    ) {
         if self.practising() {
             if let Some(first) = ids.first() {
                 self.practice_pick(ctx, Pick::Snippet(*first), how);
@@ -1197,7 +1209,13 @@ impl ShelfApp {
             );
             return;
         }
-        let text = crate::selection::join(&parts, sep);
+        let mut text = crate::selection::join(&parts, sep);
+        if let Some(t) = transform {
+            text = t.apply(&text);
+            let mut s = self.store.lock_or_recover();
+            s.settings.last_transform = Some(t);
+            s.touch();
+        }
         if self.set_clipboard_text(&text, false) {
             self.after_use(ctx, paste);
             if skipped > 0 {
@@ -1500,6 +1518,7 @@ impl eframe::App for ShelfApp {
         self.tours.held = held;
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
+        self.transform_keys(&ctx);
         self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
@@ -1509,6 +1528,7 @@ impl eframe::App for ShelfApp {
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
+            self.transform_chooser(&ctx);
             self.tour_overlay(&ctx);
             return;
         }
@@ -1544,6 +1564,7 @@ impl eframe::App for ShelfApp {
         self.set_aside_dialog(&ctx);
         self.secret_dialog_ui(&ctx);
         self.edit_text_dialog(&ctx);
+        self.transform_chooser(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
@@ -1663,6 +1684,7 @@ impl ShelfApp {
             || self.dialogs.reset.is_some()
             || self.dialogs.close_hint
             || self.history.edit.is_some()
+            || self.dialogs.transform.is_some()
     }
 }
 

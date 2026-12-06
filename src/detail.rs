@@ -1186,16 +1186,23 @@ impl ShelfApp {
         use th::sc;
         let t = crate::i18n::t;
         let text = c.text().is_some();
-        let (folders, colour): (Vec<(u64, String)>, Option<Rgba>) = {
+        let (folders, colour, last_transform): (
+            Vec<(u64, String)>,
+            Option<Rgba>,
+            Option<crate::transform::Transform>,
+        ) = {
             let s = self.store.lock_or_recover();
             let folders = s.folders.iter().map(|f| (f.id, f.name.clone())).collect();
             let colour = match (c.text(), c.sensitive) {
                 (Some(t), None) => color::parse(t, s.settings.color_options()),
                 _ => None,
             };
-            (folders, colour)
+            (folders, colour, s.settings.last_transform)
         };
+        // Text that is not hidden can be pasted changed (#224); a colour also in its spellings.
+        let transforms = text && c.sensitive.is_none();
         let mut paste_as = None;
+        let mut transform = None;
         let mut secrets = false;
         let mut temporary = false;
         let mut edit = false;
@@ -1204,30 +1211,13 @@ impl ShelfApp {
         let mut target: Option<Option<u64>> = None;
         let store = self.store.clone();
         let press = action_row(ui, auto_paste, c.pinned, "Delete", |ui| {
-            // A colour can be pasted in another spelling: the item itself stays as it is (#219).
-            if colour.is_some() {
-                let sub = widgets::menu_item(
-                    ui,
-                    Some(Icon::Paste),
-                    "Paste as",
-                    None,
-                    MenuFlags {
-                        submenu: true,
-                        ..Default::default()
-                    },
-                );
-                egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.set_min_width(160.0);
-                    for fmt in color::Format::ALL {
-                        if widgets::menu_item(ui, None, fmt.label(), None, MenuFlags::default())
-                            .clicked()
-                        {
-                            paste_as = Some(fmt);
-                            ui.close();
-                        }
-                    }
-                });
+            // A colour can be pasted in another spelling and a text changed: the item itself
+            // stays as it is (#219, #224).
+            if colour.is_some() || transforms {
+                let (fmt, tr) =
+                    crate::transform_ui::paste_as_menu(ui, colour.is_some(), last_transform);
+                paste_as = paste_as.or(fmt);
+                transform = transform.or(tr);
             }
             if text {
                 if widgets::menu_item(
@@ -1345,6 +1335,9 @@ impl ShelfApp {
         });
         if let Some(fmt) = paste_as {
             self.use_color(ctx, c.id, fmt, true);
+        }
+        if let Some(tr) = transform {
+            self.use_transformed(ctx, &crate::transform_ui::Target::Clips(vec![c.id]), tr);
         }
         if secrets {
             self.save_clip_to_secrets(c.id);
