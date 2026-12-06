@@ -422,6 +422,11 @@ pub(crate) fn picture_name_id(clip: u64) -> egui::Id {
     egui::Id::unique(("picture-name", clip))
 }
 
+/// The Title field of a pinned text item (F2 goes there, #228).
+pub(crate) fn pin_title_id(clip: u64) -> egui::Id {
+    egui::Id::unique(("pin-title", clip))
+}
+
 /// One line of the details: the label (104 wide, `text_secondary`), 12, then what `add` draws.
 pub fn meta_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let pal = th::pal(ui.ctx());
@@ -922,6 +927,30 @@ impl ShelfApp {
                     }
                 });
             }
+            if c.pinned && c.text().is_some() {
+                // A pin can have a title, shown in the list, the pop-up and the menu, and found
+                // by the search (#228). Saved as it is typed, like a picture's name.
+                meta_row(ui, t("Title"), |ui| {
+                    let mut title = c.name.clone().unwrap_or_default();
+                    let r = widgets::boxed(ui, ui.available_width(), false, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut title)
+                                .id(pin_title_id(c.id))
+                                .frame(egui::Frame::NONE)
+                                .hint_text(t("A name for this pin"))
+                                .desired_width(ui.available_width()),
+                        )
+                    });
+                    crate::snippets_ui::name_field(&r.inner, t("Title"));
+                    if r.inner.changed() {
+                        self.store.lock_or_recover().rename_clip(c.id, &title);
+                    }
+                });
+                crate::snippets_ui::help_line(
+                    ui,
+                    t("A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets."),
+                );
+            }
             if line_break_badge {
                 meta_row(ui, t("Ends with"), |ui| {
                     widgets::badge(ui, t("A line break"), BadgeKind::Neutral)
@@ -1169,6 +1198,8 @@ impl ShelfApp {
         let mut paste_as = None;
         let mut secrets = false;
         let mut temporary = false;
+        let mut edit = false;
+        let in_popup = self.popup.open.is_some();
         let mut lang = None;
         let mut target: Option<Option<u64>> = None;
         let store = self.store.clone();
@@ -1231,6 +1262,21 @@ impl ShelfApp {
                 .clicked()
                 {
                     temporary = true;
+                    ui.close();
+                }
+                // The text of an item can be changed (the pop-up has no sheet: use the window).
+                if !in_popup
+                    && widgets::menu_item(
+                        ui,
+                        Some(Icon::Pencil),
+                        "Edit text…",
+                        Some(&sc("⇧⌘", "E")),
+                        MenuFlags::default(),
+                    )
+                    .on_hover_text(t("Change the text. Undo brings the old text back."))
+                    .clicked()
+                {
+                    edit = true;
                     ui.close();
                 }
             }
@@ -1305,6 +1351,9 @@ impl ShelfApp {
         }
         if temporary {
             self.toggle_temporary(c.id);
+        }
+        if edit {
+            self.open_edit_text(ctx, c.id);
         }
         if let Some(folder) = target {
             self.add_clip_to_folder(ctx, c.id, folder);

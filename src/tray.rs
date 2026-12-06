@@ -178,6 +178,10 @@ fn label(store: &Store, c: &store::Clip, n: Option<usize>) -> String {
     let max = st.title_length.clamp(10, 200);
     let icons = st.tray_show_icons;
     let text = match &c.data {
+        // A pin the person named shows its title (#228).
+        ClipData::Text(_) if c.pin_title().is_some() => {
+            c.pin_title().unwrap_or_default().to_string()
+        }
         ClipData::Image { .. } => {
             let name = c.display_name().unwrap_or_default();
             if icons && !st.tray_show_images {
@@ -761,6 +765,46 @@ mod tests {
         let mut none = crate::views::demo_store();
         none.clips.iter_mut().for_each(|c| c.pinned = false);
         assert!(header_at(&menu_lines(&none, None, Os::Mac), crate::i18n::t("Pinned")).is_none());
+    }
+
+    /// #228: a pin the person named shows its title in the menu, in the order they gave the pins;
+    /// an unpinned item shows its text as always.
+    #[test]
+    fn pinned_rows_show_their_title_and_the_order_given() {
+        let mut s = crate::store::Store::empty(None);
+        s.settings.save_duplicates = false;
+        for t in ["one", "two", "three"] {
+            s.add_text(t.to_string());
+        }
+        let id = |s: &crate::store::Store, t: &str| {
+            s.clips.iter().find(|c| c.text() == Some(t)).unwrap().id
+        };
+        for t in ["one", "two"] {
+            let i = id(&s, t);
+            s.clips
+                .iter_mut()
+                .find(|c| c.id == i)
+                .unwrap()
+                .set_pinned(true);
+        }
+        let two = id(&s, "two");
+        s.rename_clip(two, "Greeting");
+        let one = id(&s, "one");
+        s.move_pins(&[one], crate::reorder::MoveTo::Top).unwrap();
+        let lines = menu_lines(&s, None, Os::Mac);
+        let items: Vec<String> = lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Item { text, id, .. } if id.starts_with("clip:") => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(items[0].contains("one"), "{items:?}");
+        assert!(
+            items[1].contains("Greeting") && !items[1].contains("two"),
+            "{items:?}"
+        );
+        assert!(items[2].contains("three"), "{items:?}");
     }
 
     /// While paused the pause item reads "Resume saving" and has no tick (spec §6.10), and the

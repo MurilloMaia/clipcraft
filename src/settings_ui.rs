@@ -1998,7 +1998,7 @@ impl ShelfApp {
             "Hide the window after choosing",
             None,
         );
-        row(ui, "Between snippets pasted together", |ui| {
+        row(ui, "Between items pasted together", |ui| {
             let opts: Vec<(crate::selection::JoinSeparator, &str)> =
                 crate::selection::JoinSeparator::ALL
                     .iter()
@@ -2007,7 +2007,7 @@ impl ShelfApp {
             pick(ui, &mut st.join_separator, &opts, 180.0);
             note(
                 ui,
-                "When you pick several snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
+                "When you pick several history items or snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
             );
         });
 
@@ -2034,6 +2034,18 @@ impl ShelfApp {
                     180.0,
                 );
             });
+        });
+        row(ui, "Pinned items", |ui| {
+            pick(
+                ui,
+                &mut st.collapse_pins,
+                &[(false, "At the top"), (true, "Folded into one line")],
+                220.0,
+            );
+            note(
+                ui,
+                "Folded: History shows one line, “Pinned (7) ▸”, that opens them. A search always shows them.",
+            );
         });
         anchored(ui, crate::tours::SettingKey::Duplicates, |ui| {
             row(ui, "Copying the same thing", |ui| {
@@ -2427,20 +2439,20 @@ impl ShelfApp {
             keys_and_what(
                 ui,
                 t(th::per_os(
-                    "⌘⏎ · ⌘-click on a history item · the Copy only button",
-                    "Ctrl+Enter · Ctrl-click on a history item · the Copy only button",
+                    "⌘⏎ · the Copy only button · Copy only in the right-click menu",
+                    "Ctrl+Enter · the Copy only button · Copy only in the right-click menu",
                 )),
                 "Copies without pasting.",
             );
         });
-        row(ui, "Pick several snippets", |ui| {
+        row(ui, "Pick several items", |ui| {
             keys_and_what(
                 ui,
                 t(th::per_os(
                     "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
                     "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
                 )),
-                "Picks snippets to paste together, in the order you pick them. Esc clears the picks.",
+                "Picks history items or snippets to paste together, in the order you pick them. Esc clears the picks.",
             );
         });
         row(ui, "Open a folder", |ui| {

@@ -76,6 +76,16 @@ also be listed on this page.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
   that order: the number badges, the "3 snippets selected" panel. With `CLIPCRAFT_OPEN_POPUP=snippets`
   it picks rows of the pop-up's Snippets tab instead.
+- `CLIPCRAFT_PICK_HISTORY=3,1,2` opens History with those rows of the list (counted from 1, pinned
+  items first) picked, in that order: the number badges and the "3 items selected" panel. With
+  `CLIPCRAFT_OPEN_POPUP=history` it picks rows of the pop-up's History tab instead.
+- `CLIPCRAFT_PINS=1` pins five more items of the sample history, three of them with a title
+  (Build, Thanks, Home address), in the order Build, Order, Thanks, Home address, SELECT.
+- `CLIPCRAFT_DRAG_PIN=3,1` opens History with the 3rd pinned row held in a drag, the drop line
+  before the 1st (leave the second number out for the end of the pins): the lifted row and the
+  line.
+- `CLIPCRAFT_OPEN_DIALOG=edit-text` opens "Edit text" for the selected item (use
+  `CLIPCRAFT_SELECT=text`).
 - `CLIPCRAFT_DRAG=2,4` opens Snippets with the 2nd row held in a drag, the drop line before the
   4th row (leave the second number out for the end of the list): the lifted row and the line.
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
