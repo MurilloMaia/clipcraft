@@ -440,6 +440,7 @@ impl ShelfApp {
         });
         // More actions on the selected item: ⇧⌘S snippet, ⌘S secrets, ⌘T temporary, ⌘I show,
         // ⌘O open a secret, ⌘⏎ copy only.
+        let k_link = crate::keys::take_link_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
@@ -479,6 +480,9 @@ impl ShelfApp {
             }
             if k_copy {
                 self.pick(ctx, Pick::Clip(id), How::CopyOnly);
+            }
+            if let Some(act) = k_link {
+                self.use_link(ctx, id, act);
             }
         }
         if let Some(id) = self.history.selected
@@ -922,7 +926,8 @@ impl ShelfApp {
         let buttons = over || keyboard;
 
         let revealed = self.history.reveal.contains_key(&c.id);
-        let title = crate::views::list_title(c, st, revealed, &self.secrets.names);
+        let shown = crate::views::row_text(c, st, revealed, &self.secrets.names);
+        let after = format!("{}{}", shown.tail, shown.after);
         let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
@@ -957,9 +962,13 @@ impl ShelfApp {
             index: st.show_numbers.then_some(num),
             icon,
             tile: tile_kind,
-            title: &title,
+            title: &shown.title,
             // Secrets: the name, then dots. The value is never shown in the list.
             masked: c.secret_id().is_some(),
+            quiet: crate::widgets::Quiet {
+                before: &shown.before,
+                after: &after,
+            },
             badge,
             // The pin and time slots make room for the row's buttons.
             pinned: c.pinned && !buttons,
@@ -2041,6 +2050,7 @@ mod tests {
                     tile: crate::widgets::TileKind::Neutral,
                     title: "x",
                     masked: false,
+                    quiet: crate::widgets::Quiet::default(),
                     badge: None,
                     pinned: false,
                     time: None,
@@ -2423,6 +2433,7 @@ mod tests {
                     tile: crate::widgets::TileKind::Neutral,
                     title: "A rather long title that will be cut",
                     masked: false,
+                    quiet: crate::widgets::Quiet::default(),
                     badge,
                     pinned,
                     time: Some(time),

@@ -75,6 +75,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "E"), t("Code / plain text")),
             (sc("⇧⌘", "F"), t("Format code")),
             (sc("⌘", "O"), t("Open in Secrets")),
+            (sc("⌘", "L"), t("Open link in browser")),
+            (sc("⇧⌘", "L"), t("Copy link without tracking")),
+            (sc("⇧⌘", "M"), t("Copy link as Markdown")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌘", "Z"), t("Undo delete")),
             ("esc".to_string(), t("Clear the search, or hide")),
@@ -121,6 +124,9 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "P"), t("Pin / unpin")),
             (sc("⌘", "I"), t("Show / hide hidden text")),
             (sc("⌘", "S"), t("Save to Secrets…")),
+            (sc("⌘", "L"), t("Open link in browser")),
+            (sc("⇧⌘", "L"), t("Copy link without tracking")),
+            (sc("⇧⌘", "M"), t("Copy link as Markdown")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌃", "Space"), t("Preview panel")),
             (clear_keys_label(), t("Clear history…")),
@@ -652,6 +658,29 @@ pub fn take_help_key(ctx: &egui::Context) -> bool {
                 && (i.consume_key(Modifiers::COMMAND, Key::Questionmark)
                     || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Slash)))
     })
+}
+
+/// Which link key was pressed (consumed if so), #222: ⌘L opens the link in the browser, ⇧⌘L
+/// copies it without tracking parameters, ⇧⌘M copies it as a Markdown link. The two with ⇧ come
+/// first, since egui matches ⌘L against ⇧⌘L too. Whether the selected item is a link is for the
+/// caller (`ShelfApp::use_link`); Enter is never one of these.
+pub fn take_link_key(ctx: &egui::Context) -> Option<crate::app::LinkAction> {
+    ctx.input_mut(link_key_in)
+}
+
+/// `take_link_key` for code that already holds the input.
+pub fn link_key_in(i: &mut egui::InputState) -> Option<crate::app::LinkAction> {
+    use crate::app::LinkAction;
+    let both = Modifiers::SHIFT | Modifiers::COMMAND;
+    if i.consume_key(both, Key::L) {
+        Some(LinkAction::CopyClean)
+    } else if i.consume_key(both, Key::M) {
+        Some(LinkAction::CopyMarkdown)
+    } else if i.consume_key(Modifiers::COMMAND, Key::L) {
+        Some(LinkAction::Open)
+    } else {
+        None
+    }
 }
 
 /// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a

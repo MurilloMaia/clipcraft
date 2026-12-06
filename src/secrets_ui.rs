@@ -644,6 +644,7 @@ impl ShelfApp {
                                                     tile: TileKind::Secret,
                                                     title: &x.name,
                                                     masked: false,
+                                                    quiet: crate::widgets::Quiet::default(),
                                                     badge: None,
                                                     pinned: pinned.contains(&x.id),
                                                     time: Some(&time),

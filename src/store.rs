@@ -604,6 +604,13 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// Draw ␣ ⇥ ↵ for the spaces, tabs and line breaks at the ends of a text, in rows and in the
+    /// detail panel (#232). Display only. Added after 0.9: older settings files get false.
+    pub show_marks: bool,
+    /// Blink the menu-bar or tray icon when a copy is saved (#232); a skipped copy dims it.
+    pub blink_on_copy: bool,
+    /// Play a short sound when a copy is saved (#232).
+    pub sound_on_copy: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -746,6 +753,9 @@ impl Default for Settings {
             code_format_on_convert: false,
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
+            show_marks: false,
+            blink_on_copy: false,
+            sound_on_copy: false,
             check_updates: true,
             update_last_check: 0,
             update_known: None,
@@ -802,6 +812,8 @@ pub struct Store {
     pub ignore_next: bool,
     /// What happened to the last copy (for the Exclude apps page).
     pub last_copy: LastCopy,
+    /// The newest copy the tray icon may react to (#232); not saved.
+    pub copy_feedback: crate::feedback::Last,
     /// The history database and what is known of the files on disk, behind their own lock so
     /// a save writes with the store unlocked (see `save.rs`).
     pub(crate) disk: Arc<std::sync::Mutex<crate::save::Disk>>,
@@ -868,6 +880,7 @@ impl Store {
             copy_source: None,
             ignore_next: false,
             last_copy: LastCopy::default(),
+            copy_feedback: crate::feedback::Last::default(),
             disk: Arc::default(),
             history_open: false,
             ignore_rx: Vec::new(),

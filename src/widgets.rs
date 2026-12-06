@@ -1924,6 +1924,14 @@ pub fn skeleton_row(ui: &mut Ui) {
 
 // ------------------------------------------------------------------ list rows (§4.3)
 
+/// Text a row draws in `text_tertiary` around its title: `before` ahead of it, `after` behind it.
+/// Display only: a screen reader reads the row's name, never these.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Quiet<'a> {
+    pub before: &'a str,
+    pub after: &'a str,
+}
+
 /// What a list row shows.
 #[derive(Clone, Copy, Debug)]
 pub struct RowSpec<'a> {
@@ -1935,6 +1943,9 @@ pub struct RowSpec<'a> {
     pub title: &'a str,
     /// A masked value: "••••••" in `text_tertiary` after the title.
     pub masked: bool,
+    /// Quiet text before and after the title (marks for spaces and line breaks at the ends of a
+    /// text, a link's path).
+    pub quiet: Quiet<'a>,
     /// A language badge ("py").
     pub badge: Option<&'a str>,
     pub pinned: bool,
@@ -2117,6 +2128,18 @@ pub fn list_row_sensing(
         title_right = br.left() - 8.0;
     }
     let body = font(ui, Step::Body, Weight::Regular);
+    if !row.quiet.before.is_empty() {
+        let r = th::text_elided(
+            &p,
+            pos2(x, cy),
+            Align2::LEFT_CENTER,
+            row.quiet.before,
+            body.clone(),
+            pal.text_tertiary,
+            title_right - x,
+        );
+        x = r.right();
+    }
     let tr = th::text_elided(
         &p,
         pos2(x, cy),
@@ -2126,6 +2149,17 @@ pub fn list_row_sensing(
         pal.text_primary,
         title_right - x,
     );
+    if !row.quiet.after.is_empty() {
+        th::text_elided(
+            &p,
+            pos2(tr.right(), cy),
+            Align2::LEFT_CENTER,
+            row.quiet.after,
+            body.clone(),
+            pal.text_tertiary,
+            title_right - tr.right(),
+        );
+    }
     if row.masked {
         th::text_elided(
             &p,
@@ -2539,6 +2573,7 @@ fn state_column(ui: &mut Ui, pal: &Pal, name: &str, n: usize) {
                 tile: TileKind::Neutral,
                 title: crate::i18n::t("Notes"),
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: false,
                 time: None,
@@ -2865,6 +2900,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Secret,
                 title: "GitHub token",
                 masked: true,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: true,
                 time: Some(&crate::i18n::tf("{} min", &[&10])),
@@ -2881,6 +2917,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Neutral,
                 title: "Meeting notes: move the launch review",
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: false,
                 time: Some(&crate::i18n::tf("{} s", &[&32])),
@@ -2896,6 +2933,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Neutral,
                 title: "import json…",
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: Some("py"),
                 pinned: false,
                 time: Some(&crate::i18n::tf("{} min", &[&2])),
@@ -2911,6 +2949,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Neutral,
                 title: "Picture 320 × 200",
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: false,
                 time: Some(&crate::i18n::tf("{} min", &[&4])),
@@ -2927,6 +2966,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Temporary,
                 title: "Card number •••• 1111",
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: false,
                 time: Some(&crate::i18n::tf("{} s", &[&40])),
@@ -2942,6 +2982,7 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 tile: TileKind::Success,
                 title: "OK",
                 masked: false,
+                quiet: crate::widgets::Quiet::default(),
                 badge: None,
                 pinned: false,
                 time: None,
@@ -3200,6 +3241,7 @@ mod tests {
                     tile: TileKind::Neutral,
                     title: "Notes",
                     masked: false,
+                    quiet: crate::widgets::Quiet::default(),
                     badge: None,
                     pinned: false,
                     time: None,
