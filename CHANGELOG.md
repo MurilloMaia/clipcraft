@@ -12,6 +12,12 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **Copied checksums are no longer treated as secrets.** A bare MD5 (32 characters) or SHA-256
+  (64 characters) hash stays in the history, like a git commit hash. It is still secret when a
+  word such as `key`, `secret` or `token` comes right before it, or with a `0x` prefix.
+  `Authorization: Missing credentials` and `SECRET_NAME=my-app-secret` are not secrets either.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
