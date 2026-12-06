@@ -2358,6 +2358,30 @@ impl ShelfApp {
             "Snippet folders and single snippets get their own shortcuts on the Snippets screen.",
         );
 
+        group(ui, "Moving through the list");
+        note(
+            ui,
+            th::per_os(
+                "With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). ⌃N and ⌃P move down and up in every list.",
+                "With the pop-up open, press the shortcut again to go to the next item. Add Shift to go back (Alt if the shortcut already has Shift).",
+            ),
+        );
+        checkbox(
+            ui,
+            &mut st.paste_on_release,
+            "Paste when I let go of the shortcut keys",
+            None,
+        );
+        note(
+            ui,
+            "Off by default. After the shortcut has moved to an item, letting go of its modifier keys pastes that item, so opening the pop-up with a quick tap never pastes. Needs a shortcut with ⌘, ⌃, ⌥ or ⇧. Does not work where the system doesn't tell which keys are down (Wayland).",
+        );
+        checkbox(ui, &mut st.vim_keys, "Vim keys in lists (j k h l)", None);
+        note(
+            ui,
+            "Off by default. j and k move down and up, h and l go to the previous or next list. They only work while no text field has the keys: never in the search box, and in the pop-up with its search field hidden only while nothing is typed.",
+        );
+
         group(ui, "Discover them");
         note(
             ui,

@@ -565,6 +565,11 @@ pub struct Settings {
     // Advanced
     pub alt_deletes: bool,
     pub shift_paste_deletes: bool,
+    /// Letting go of the keys of the open shortcut pastes the item the pop-up stopped on, when
+    /// the shortcut was pressed again to step to it (#231). Off by default.
+    pub paste_on_release: bool,
+    /// j / k / h / l move in the lists while no text field has the keys (#231). Off by default.
+    pub vim_keys: bool,
     /// Keep the interface still (no moving background, pulses or slides).
     pub reduce_motion: bool,
     /// What the history / snippets shortcut opens.
@@ -743,6 +748,8 @@ impl Default for Settings {
             hotkey_settings: String::new(),
             alt_deletes: false,
             shift_paste_deletes: false,
+            paste_on_release: false,
+            vim_keys: false,
             reduce_motion: false,
             open_mode: OpenMode::Popup,
             popup_position: PopupPosition::Cursor,

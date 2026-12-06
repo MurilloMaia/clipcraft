@@ -3406,4 +3406,39 @@ pub const PT: &[(&str, &str)] = &[
         "Off by default: a single word like “tan” is mostly just a word.",
         "Desligado por padrão: uma palavra solta como “tan” quase sempre é só uma palavra.",
     ),
+    ("The open shortcut", "O atalho de abrir"),
+    (
+        "Next item, with ⇧ the one before",
+        "Próximo item, com ⇧ o anterior",
+    ),
+    ("Move down / up", "Descer / subir"),
+    ("Moving through the list", "Andar pela lista"),
+    (
+        "With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). ⌃N and ⌃P move down and up in every list.",
+        "Com o pop-up aberto, aperte o atalho de novo para ir ao próximo item. Some ⇧ para voltar (⌥ se o atalho já tiver ⇧). ⌃N e ⌃P descem e sobem em qualquer lista.",
+    ),
+    (
+        "With the pop-up open, press the shortcut again to go to the next item. Add Shift to go back (Alt if the shortcut already has Shift).",
+        "Com o pop-up aberto, aperte o atalho de novo para ir ao próximo item. Some Shift para voltar (Alt se o atalho já tiver Shift).",
+    ),
+    (
+        "Paste when I let go of the shortcut keys",
+        "Colar quando eu soltar as teclas do atalho",
+    ),
+    (
+        "Off by default. After the shortcut has moved to an item, letting go of its modifier keys pastes that item, so opening the pop-up with a quick tap never pastes. Needs a shortcut with ⌘, ⌃, ⌥ or ⇧. Does not work where the system doesn't tell which keys are down (Wayland).",
+        "Desligado por padrão. Depois que o atalho andou até um item, soltar as teclas modificadoras cola esse item; abrir o pop-up com um toque rápido nunca cola. Precisa de um atalho com ⌘, ⌃, ⌥ ou ⇧. Não funciona onde o sistema não informa quais teclas estão apertadas (Wayland).",
+    ),
+    (
+        "Vim keys in lists (j k h l)",
+        "Teclas do Vim nas listas (j k h l)",
+    ),
+    (
+        "Off by default. j and k move down and up, h and l go to the previous or next list. They only work while no text field has the keys: never in the search box, and in the pop-up with its search field hidden only while nothing is typed.",
+        "Desligado por padrão. j e k descem e sobem; h e l vão para a lista anterior ou a próxima. Só valem enquanto nenhum campo de texto está com as teclas: nunca na caixa de busca e, no pop-up com o campo de busca oculto, só enquanto nada foi digitado.",
+    ),
+    (
+        "Here it is. Press the shortcut again to move to the next item.",
+        "Aqui está. Aperte o atalho de novo para ir ao próximo item.",
+    ),
 ];

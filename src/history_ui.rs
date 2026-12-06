@@ -504,10 +504,19 @@ impl ShelfApp {
         );
         // A pinned row being dragged keeps Esc: it cancels the drag (#228).
         let dragging = self.history.dnd.dragging();
+        // ⌃N ⌃P on a Mac and j k with "Vim keys in lists" move like ↑ ↓ (#231).
+        let nav = crate::keys::take_nav_keys(
+            ctx,
+            crate::keys::Nav {
+                vim: self.store.lock_or_recover().settings.vim_keys,
+                field_hidden: false,
+            },
+            &self.history.search,
+        );
         let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
             (
-                i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                i.consume_key(Modifiers::NONE, Key::ArrowUp) | nav.up,
+                i.consume_key(Modifiers::NONE, Key::ArrowDown) | nav.down,
                 enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
                 i.consume_key(Modifiers::COMMAND, Key::P),
                 !dragging && i.consume_key(Modifiers::NONE, Key::Escape),

@@ -172,7 +172,7 @@ chmod +x ClipCraft_<version>_x86_64.AppImage && ./ClipCraft_<version>_x86_64.App
 
 ClipCraft runs on X11 and Wayland. On Wayland, apps cannot see which window is in front, so
 excluding apps and showing where a copy came from work only in an X11 session, and the
-global shortcuts, which go through X11, may not work in every Wayland desktop. The tray icon
+global shortcuts, which go through X11, may not work in every Wayland desktop. Where they don't work, the pop-up opens from the tray icon, and "Paste when I let go of the shortcut keys" needs X11 too, because Wayland doesn't say which keys are down. The tray icon
 uses StatusNotifierItem, which KDE shows out of the box. GNOME needs the AppIndicator
 extension.
 
@@ -211,6 +211,8 @@ permission to paste.
 | --- | --- |
 | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the pop-up, from any app |
 | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd> | Open the pop-up on Snippets, from any app |
+| The open shortcut again, with the pop-up showing | Move to the next item (add <kbd>⇧</kbd>, or <kbd>⌥</kbd> if it has <kbd>⇧</kbd>, to go back). Settings → Shortcuts can paste the item when you let go of the keys |
+| <kbd>⌃</kbd><kbd>N</kbd> / <kbd>⌃</kbd><kbd>P</kbd> (macOS) | Move down or up in a list. An optional setting adds <kbd>j</kbd> <kbd>k</kbd> <kbd>h</kbd> <kbd>l</kbd> for lists, never while you type |
 | <kbd>Enter</kbd> or double-click | Paste the selected item (or copy only, if "Paste automatically" is off) |
 | <kbd>⌘</kbd><kbd>Enter</kbd> / <kbd>Ctrl</kbd><kbd>Enter</kbd> | Copy without pasting |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> | Paste item 1 to 9 |

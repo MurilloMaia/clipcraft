@@ -13,6 +13,17 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Faster keyboard flow in the pop-up and the lists.** Press the open shortcut again while the
+  pop-up is showing to move to the next item (it wraps at the end); add ⇧ (or ⌥ when your
+  shortcut already has ⇧, as the default does) to go back. ⌃N and ⌃P move down and up in every
+  list on a Mac, also from the search box (Ctrl+N and Ctrl+P keep their jobs, new and pin,
+  elsewhere; other text fields keep their own Emacs keys). Two settings in Settings →
+  Shortcuts, both off: "Paste when I let go of the shortcut keys" pastes the item the shortcut
+  stepped to once you release its modifier keys (a quick tap that only opens the pop-up never
+  pastes; typing, a click or any other key cancels it), and "Vim keys in lists" adds j / k
+  (down / up) and h / l (the previous or next list: History and Snippets in the pop-up,
+  folders and snippets in Snippets), only while no text field has the keys. On Wayland the
+  global shortcut and the key-release check may not work, as the system does not report them.
 - **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
   it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
   search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓

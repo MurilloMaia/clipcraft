@@ -1655,7 +1655,7 @@ Portuguese draft:
 
 | # | Kind / anchor / wait | Title | Body | Try / OK |
 |---|---|---|---|---|
-| P1 | D · `StatusHotkey` · `PopupOpened(History)` | Open the pop-up | Press the shortcut in any app. The pop-up opens where your pointer is. | Try: press {hotkey}. OK: Here it is. |
+| P1 | D · `StatusHotkey` · `PopupOpened(History)` | Open the pop-up | Press the shortcut in any app. The pop-up opens where your pointer is. | Try: press {hotkey}. OK: Here it is. Press the shortcut again to move to the next item. |
 | P2 | D · `PopupSearch` · `SearchTyped{len≥2}` | Type to find | Just start typing. You don't need to click the search field. | Try: type "meet". OK: Only matching items are left. |
 | P3 | D · `PopupTabs` · `PopupTabChanged(Snippets)` | Snippets are one key away | Press ⇥ to switch between History and Snippets. | Try: press ⇥. OK: These are your Snippets. Press ⇥ to go back. |
 | P4 | D · `PopupList` · `Picked{how: CopyOnly}` or `Picked` | Paste, or just copy | ⏎ pastes into the app you were in. {⌘}⏎ only copies it, so you can paste it yourself. | Try: press {⌘} ⏎. OK: Copied only (practice: nothing was copied). |

@@ -577,7 +577,9 @@ fn open_popup_copy(c: &Ctx) -> StepCopy {
         t("Press the shortcut in any app. The pop-up opens where your pointer is."),
     )
     .try_it(t("Try it: press"), &c.hotkey)
-    .success(t("Here it is."))
+    .success(t(
+        "Here it is. Press the shortcut again to move to the next item.",
+    ))
 }
 
 /// P4's words: what ⏎ and Copy only do, and what the pick was.

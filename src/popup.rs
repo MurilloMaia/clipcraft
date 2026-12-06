@@ -78,7 +78,19 @@ pub(crate) struct PopupKeys {
     pub step_up: bool,
     pub step_down: bool,
     pub toggle: bool,
+    /// The open shortcut with ⇧ (or ⌥) added: one item back, wrapping at the top (#231).
+    pub step_back: bool,
+    /// h / l with "Vim keys in lists": History / Snippets (#231).
+    pub go_tab: Option<PopupTab>,
     pub quick: Option<usize>,
+}
+
+/// What the pop-up reads besides its fixed keys (#231).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PopupNav {
+    pub nav: crate::keys::Nav,
+    /// The key and modifiers that step back: the open shortcut of this tab with ⇧ or ⌥ added.
+    pub back: Option<(Key, Modifiers)>,
 }
 
 impl PopupKeys {
@@ -108,8 +120,21 @@ impl PopupKeys {
             self.step_up,
             self.step_down,
             self.toggle,
+            self.step_back,
         ];
-        flags.iter().filter(|f| **f).count() + self.quick.is_some() as usize
+        flags.iter().filter(|f| **f).count()
+            + self.quick.is_some() as usize
+            + self.go_tab.is_some() as usize
+    }
+
+    /// Anything beyond moving up and down: it ends "paste when I let go" (#231).
+    fn is_more_than_moving(&self) -> bool {
+        PopupKeys {
+            up: false,
+            down: false,
+            step_back: false,
+            ..*self
+        } != PopupKeys::default()
     }
 }
 
@@ -117,7 +142,18 @@ impl PopupKeys {
 /// hide, ⌘S Save to Secrets (Ctrl outside the Mac). The old Maccy-style ⌥P and ⌥⌫ still work,
 /// unlisted. The delete keys are left to the search box while there is text in it (#60). Runs
 /// before the box is drawn, so taking a key here keeps it from the text.
+#[cfg(test)]
 pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
+    take_popup_keys_with(ctx, search, PopupNav::default())
+}
+
+/// [`take_popup_keys`] with the extra ways to move (#231): ⌃N ⌃P on a Mac, j k h l when the
+/// setting is on, and the open shortcut with ⇧ for one item back.
+pub(crate) fn take_popup_keys_with(
+    ctx: &egui::Context,
+    search: &str,
+    extra: PopupNav,
+) -> PopupKeys {
     // "Clear history" first: egui matches ⌘⌫ against ⌥⌘⌫ too (extra ⌥ and ⇧ are ignored).
     let (clear_mods, clear_key) = crate::keys::clear_keys();
     let clear = ctx.input_mut(|i| i.consume_key(clear_mods, clear_key));
@@ -151,6 +187,10 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
     // only works while the field is empty, since it types a space otherwise.
     let search_focused = ctx.memory(|m| m.has_focus(popup_search_id()));
     let toggle_ok = !ctx.text_edit_focused() || (search_focused && search.is_empty());
+    let step_back = extra
+        .back
+        .is_some_and(|(key, mods)| crate::keys::take_combo(ctx, key, mods));
+    let moved = crate::keys::take_nav_keys(ctx, extra.nav, search);
     let keys = ctx.input_mut(|i| {
         let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
         let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
@@ -168,8 +208,16 @@ pub(crate) fn take_popup_keys(ctx: &egui::Context, search: &str) -> PopupKeys {
             step_up,
             step_down,
             toggle,
-            up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
-            down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
+            step_back,
+            go_tab: if moved.left {
+                Some(PopupTab::History)
+            } else if moved.right {
+                Some(PopupTab::Snippets)
+            } else {
+                None
+            },
+            up: i.consume_key(Modifiers::NONE, Key::ArrowUp) | moved.up,
+            down: i.consume_key(Modifiers::NONE, Key::ArrowDown) | moved.down,
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
             enter: i.consume_key(Modifiers::NONE, Key::Enter),
             esc: i.consume_key(Modifiers::NONE, Key::Escape),
@@ -291,6 +339,8 @@ pub struct Popup {
     pub side_shift: f32,
     /// Bring the selected row into view on the next frame (the strip appeared or changed).
     pub reveal_sel: bool,
+    /// "Paste when I let go of the shortcut keys" is watching the keyboard (#231).
+    pub release: Option<crate::hotkeys::ReleaseWatch>,
 }
 
 impl Popup {
@@ -454,6 +504,14 @@ fn full_geom(v: &egui::ViewportInfo) -> Option<egui::Rect> {
     ))
 }
 
+/// The row after stepping `delta` from `sel` among `n`, wrapping round at the ends (#231).
+pub(crate) fn wrap_step(sel: usize, n: usize, delta: i32) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    (sel.min(n - 1) as i64 + i64::from(delta)).rem_euclid(n as i64) as usize
+}
+
 /// What the pop-up's footer and header asked for this frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ask {
@@ -469,6 +527,81 @@ impl ShelfApp {
     pub(crate) fn open_popup_folder(&mut self, ctx: &egui::Context, folder: u64) {
         self.popup.folder = Some(folder);
         self.open_popup(ctx, PopupTab::Snippets);
+    }
+
+    /// Move the pop-up's selection one item (`delta` 1 or -1) for the open shortcut pressed
+    /// again, wrapping round at the ends (#231). With "Paste when I let go" on, this is what
+    /// lets the release paste.
+    pub(crate) fn step_popup(&mut self, ctx: &egui::Context, delta: i32) {
+        let entries = self.popup_entries();
+        let Some(pp) = self.popup.open.as_mut() else {
+            return;
+        };
+        pp.sel = wrap_step(pp.sel, entries.len(), delta);
+        pp.reveal_sel = true;
+        if let Some(e) = entries.get(pp.sel) {
+            pp.picks.collapse(e.id());
+        }
+        let tab = pp.tab;
+        self.arm_release(tab, true);
+        ctx.request_repaint();
+    }
+
+    /// Start watching for the shortcut's keys to be let go, when Settings has "Paste when I let
+    /// go of the shortcut keys" on. `stepped`: the shortcut moved to an item.
+    pub(crate) fn arm_release(&mut self, tab: PopupTab, stepped: bool) {
+        let text = {
+            let s = self.store.lock_or_recover();
+            if !s.settings.paste_on_release {
+                return;
+            }
+            match tab {
+                PopupTab::History => s.settings.hotkey_history.clone(),
+                PopupTab::Snippets => s.settings.hotkey_snippets.clone(),
+            }
+        };
+        let Some(pp) = self.popup.open.as_mut() else {
+            return;
+        };
+        let stepped = stepped || pp.release.is_some_and(|w| w.stepped);
+        pp.release = crate::hotkeys::ReleaseWatch::for_shortcut(&text, stepped);
+    }
+
+    /// Stop watching for the keys to be let go: something else was done in the pop-up.
+    pub(crate) fn popup_release_off(&mut self) {
+        if let Some(pp) = self.popup.open.as_mut() {
+            pp.release = None;
+        }
+    }
+
+    /// One frame of watching: true when the keys have been let go after the shortcut stepped
+    /// to an item, so the pop-up uses the selected one as if Enter were pressed.
+    fn popup_release_due(&mut self, ctx: &egui::Context) -> bool {
+        let Some(pp) = self.popup.open.as_mut() else {
+            return false;
+        };
+        let Some(watch) = pp.release else {
+            return false;
+        };
+        // Typing a search or picking several items is not stepping to one.
+        if !pp.search.is_empty() || pp.picks.is_multi() {
+            pp.release = None;
+            return false;
+        }
+        match watch.update(platform::modifiers_held()) {
+            crate::hotkeys::ReleaseStep::Wait => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(40));
+                false
+            }
+            crate::hotkeys::ReleaseStep::Paste => {
+                pp.release = None;
+                true
+            }
+            crate::hotkeys::ReleaseStep::Off => {
+                pp.release = None;
+                false
+            }
+        }
     }
 
     /// Turn the window into the quick pop-up, placed as chosen in Settings.
@@ -504,6 +637,7 @@ impl ShelfApp {
             auto_side: false,
             side_shift: 0.0,
             reveal_sel: false,
+            release: None,
         });
         self.tours
             .observe(crate::tours::TourEvent::PopupOpened(tab));
@@ -883,7 +1017,35 @@ impl ShelfApp {
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
-        let keys = take_popup_keys(ctx, &search_text);
+        let (tab_now, find_shown) = self
+            .popup
+            .open
+            .as_ref()
+            .map_or((PopupTab::History, false), |p| (p.tab, p.find_shown));
+        let open_text = if tab_now == PopupTab::History {
+            &st.hotkey_history
+        } else {
+            &st.hotkey_snippets
+        };
+        let keys = take_popup_keys_with(
+            ctx,
+            &search_text,
+            PopupNav {
+                nav: crate::keys::Nav {
+                    vim: st.vim_keys,
+                    field_hidden: !(st.popup_show_search || find_shown),
+                },
+                back: crate::hotkeys::reverse_combo(open_text),
+            },
+        );
+        // The open shortcut with ⇧ added: one item back (#231).
+        if keys.step_back {
+            self.step_popup(ctx, -1);
+        }
+        // Anything but moving ends "paste when I let go" (#231), and so does a click.
+        if keys.is_more_than_moving() || ctx.input(|i| i.pointer.any_pressed()) {
+            self.popup_release_off();
+        }
         let PopupKeys {
             up,
             down,
@@ -895,6 +1057,8 @@ impl ShelfApp {
             find,
             ..
         } = keys;
+        // The keys were let go after the shortcut stepped to an item: paste it (#231).
+        let enter = enter || self.popup_release_due(ctx);
         if find && let Some(pp) = &mut self.popup.open {
             pp.find_shown = true;
             pp.focus_search = true;
@@ -938,6 +1102,7 @@ impl ShelfApp {
             .map(|p| p.picks.ids().to_vec())
             .unwrap_or_default();
         let mut esc = esc;
+        let mut switched = false;
         if let Some(pp) = &mut self.popup.open {
             scroll_sel = std::mem::take(&mut pp.reveal_sel);
             pp.picks.prune(&snippet_ids);
@@ -992,12 +1157,18 @@ impl ShelfApp {
                 pp.picks.clear();
                 esc = false;
             }
-            if tab_key {
-                pp.tab = if pp.tab == PopupTab::History {
+            let want_tab = if tab_key {
+                Some(if pp.tab == PopupTab::History {
                     PopupTab::Snippets
                 } else {
                     PopupTab::History
-                };
+                })
+            } else {
+                keys.go_tab.filter(|t| *t != pp.tab)
+            };
+            if let Some(t) = want_tab {
+                switched = true;
+                pp.tab = t;
                 pp.sel = 0;
                 // egui would also move the focus on Tab: typing goes on in the search field.
                 pp.focus_search = true;
@@ -1020,7 +1191,7 @@ impl ShelfApp {
             }
         }
         // Tab switched the list: read it again.
-        let entries = if tab_key {
+        let entries = if switched {
             self.popup_entries()
         } else {
             entries
@@ -2332,6 +2503,7 @@ mod tests {
             auto_side: false,
             side_shift: 0.0,
             reveal_sel: false,
+            release: None,
         };
         // Landing on a snippet starts the wait.
         assert_eq!(pp.rest(Some(7), 10.0), 0.0);
@@ -2466,6 +2638,18 @@ mod tests {
     }
 
     #[test]
+    fn stepping_wraps_round_both_ways() {
+        assert_eq!(wrap_step(0, 3, 1), 1);
+        assert_eq!(wrap_step(2, 3, 1), 0);
+        assert_eq!(wrap_step(0, 3, -1), 2);
+        assert_eq!(wrap_step(1, 3, -1), 0);
+        // A selection past the end (the list shrank) is brought in first; no items: row 0.
+        assert_eq!(wrap_step(9, 3, 1), 0);
+        assert_eq!(wrap_step(4, 0, 1), 0);
+        assert_eq!(wrap_step(0, 1, 1), 0);
+    }
+
+    #[test]
     fn the_search_placeholder_names_the_scope() {
         assert_eq!(
             search_hint(PopupTab::History, None),
@@ -2583,6 +2767,151 @@ mod tests {
 
         fn has_clip(app: &ShelfApp, id: u64) -> bool {
             app.store.lock_or_recover().clips.iter().any(|c| c.id == id)
+        }
+
+        /// #231: the open shortcut pressed again with the pop-up showing steps down, wraps at
+        /// the end, keeps what was typed, and a shortcut for the other list still switches it.
+        #[test]
+        fn the_open_shortcut_again_steps_to_the_next_item() {
+            use crate::hotkeys::{HotAction, HotTarget};
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            let n = app.popup_entries().len();
+            assert!(n >= 3, "the test store has items");
+            app.popup.open.as_mut().unwrap().search = String::new();
+            let history = Some(HotTarget::Action(HotAction::History));
+            app.on_global_hotkey(&ctx, history);
+            assert_eq!(sel(&app), 1);
+            app.on_global_hotkey(&ctx, history);
+            assert_eq!(sel(&app), 2);
+            for _ in 2..n {
+                app.on_global_hotkey(&ctx, history);
+            }
+            assert_eq!(sel(&app), 0, "wraps round after the last item");
+            // Not armed while the setting is off: nothing to paste on release.
+            assert!(app.popup.open.as_ref().unwrap().release.is_none());
+            // The other list's shortcut opens that list afresh, as before.
+            app.on_global_hotkey(&ctx, Some(HotTarget::Action(HotAction::Snippets)));
+            let pp = app.popup.open.as_ref().unwrap();
+            assert_eq!((pp.tab, pp.sel), (PopupTab::Snippets, 0));
+        }
+
+        /// #231: with ⇧ (⌥ when the shortcut has ⇧) added, the shortcut reaches the window as a
+        /// key press and steps one item back, wrapping at the top.
+        #[test]
+        fn the_open_shortcut_with_shift_steps_back() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            let n = app.popup_entries().len();
+            let text = app.store.lock_or_recover().settings.hotkey_history.clone();
+            let (key, mods) = crate::hotkeys::reverse_combo(&text).expect("the default has one");
+            frame_with(&ctx, &mut app, 1.1, mods, vec![press(key, mods)]);
+            assert_eq!(sel(&app), n - 1);
+            frame_with(&ctx, &mut app, 1.2, mods, vec![press(key, mods)]);
+            assert_eq!(sel(&app), n - 2);
+            // The plain key without the extra modifier is not a step.
+            frame(&ctx, &mut app, 1.3, vec![press(key, Modifiers::NONE)]);
+            assert_eq!(sel(&app), n - 2);
+        }
+
+        /// #231: letting go of the keys pastes only after the shortcut stepped, and only with
+        /// the setting on; opening with a quick tap never pastes the top item.
+        #[test]
+        fn the_release_watch_needs_the_setting_and_a_step() {
+            use crate::hotkeys::{HotAction, HotTarget};
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            app.arm_release(PopupTab::History, false);
+            assert!(app.popup.open.as_ref().unwrap().release.is_none());
+            app.store.lock_or_recover().settings.paste_on_release = true;
+            app.arm_release(PopupTab::History, false);
+            let w = app.popup.open.as_ref().unwrap().release.expect("armed");
+            assert!(!w.stepped, "a tap that only opens never pastes");
+            app.on_global_hotkey(&ctx, Some(HotTarget::Action(HotAction::History)));
+            assert!(app.popup.open.as_ref().unwrap().release.unwrap().stepped);
+            // Typing a search ends the watch.
+            app.popup.open.as_mut().unwrap().search = "x".into();
+            assert!(!app.popup_release_due(&ctx));
+            assert!(app.popup.open.as_ref().unwrap().release.is_none());
+        }
+
+        /// #231 conflicts: j k h l with the setting on move only while no text field has the
+        /// keys. With the search field hidden the pop-up filters as you type, so the letters move
+        /// only while nothing is typed; with it shown they type.
+        #[test]
+        fn vim_keys_never_steal_letters_from_the_search() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = app(&ctx, Tab::History);
+            {
+                let mut s = app.store.lock_or_recover();
+                s.settings.vim_keys = true;
+                s.settings.popup_show_search = false;
+            }
+            app.open_popup(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.0, vec![]);
+            let typed =
+                |k: Key, t: &str| vec![press(k, Modifiers::NONE), egui::Event::Text(t.into())];
+            frame(&ctx, &mut app, 1.1, typed(Key::J, "j"));
+            assert_eq!(sel(&app), 1);
+            assert_eq!(app.popup.open.as_ref().unwrap().search, "");
+            frame(&ctx, &mut app, 1.2, typed(Key::K, "k"));
+            assert_eq!(sel(&app), 0);
+            // l / h switch the list.
+            frame(&ctx, &mut app, 1.3, typed(Key::L, "l"));
+            assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Snippets);
+            frame(&ctx, &mut app, 1.4, typed(Key::H, "h"));
+            assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
+            // A letter that is not a key starts the filter; after that j types.
+            frame(&ctx, &mut app, 1.5, typed(Key::A, "a"));
+            assert_eq!(app.popup.open.as_ref().unwrap().search, "a");
+            frame(&ctx, &mut app, 1.6, typed(Key::J, "j"));
+            assert_eq!(app.popup.open.as_ref().unwrap().search, "aj");
+            // With the field shown and focused, j types and never moves.
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            {
+                let mut s = app.store.lock_or_recover();
+                s.settings.vim_keys = true;
+                s.settings.popup_show_search = true;
+            }
+            frame(&ctx, &mut app, 1.1, vec![]);
+            frame(&ctx, &mut app, 1.2, typed(Key::J, "j"));
+            assert_eq!(sel(&app), 0);
+            assert_eq!(app.popup.open.as_ref().unwrap().search, "j");
+            // Off: j is a plain letter either way.
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = crate::snippets_ui::screen_tests::app(&ctx, Tab::History);
+            app.store.lock_or_recover().settings.popup_show_search = false;
+            app.open_popup(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.0, vec![]);
+            frame(&ctx, &mut app, 1.2, typed(Key::J, "j"));
+            assert_eq!(sel(&app), 0);
+            assert_eq!(app.popup.open.as_ref().unwrap().search, "j");
+        }
+
+        /// #231: ⌃N / ⌃P move on a Mac, also from the search box (a one-line field has no line to
+        /// go down to), and ⌃N / ⌃P with ⌘ or ⇧ are not them. Elsewhere Ctrl+P is still Pin.
+        #[test]
+        fn ctrl_n_and_p_move_only_on_a_mac() {
+            let ctx = crate::theme::a11y_check::context();
+            let mut app = opened(&ctx, PopupTab::History);
+            frame(&ctx, &mut app, 1.1, vec![]);
+            let ctrl = Modifiers::CTRL;
+            frame_with(&ctx, &mut app, 1.2, ctrl, vec![press(Key::N, ctrl)]);
+            assert_eq!(sel(&app), usize::from(cfg!(target_os = "macos")));
+            if cfg!(target_os = "macos") {
+                frame_with(&ctx, &mut app, 1.3, ctrl, vec![press(Key::P, ctrl)]);
+                assert_eq!(sel(&app), 0);
+                // ⌘P still pins, ⌃⌘N is not ⌃N.
+                let both = Modifiers {
+                    ctrl: true,
+                    mac_cmd: true,
+                    command: true,
+                    ..Modifiers::NONE
+                };
+                frame_with(&ctx, &mut app, 1.4, both, vec![press(Key::N, both)]);
+                assert_eq!(sel(&app), 0);
+            }
         }
 
         /// Tours §6.1: F1 opens Settings → Help "anywhere in the window", the pop-up included.
