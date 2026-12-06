@@ -68,6 +68,10 @@ for fg in ["kind/pinned", "kind/temporary", "kind/secret", "state/danger", "stat
 PAIRS += [
     ("accent/on-fill", "accent/fill", TEXT),
     ("state/on-danger", "state/danger-fill", TEXT),
+    # Hovered and pressed buttons: the label colour at 10 % over the fill (src/theme.rs
+    # `hover_over`). A fill that passes at rest can still fail here (#241's first Light + Coral).
+    ("accent/on-fill", "accent/fill-hover", TEXT),
+    ("state/on-danger", "state/danger-fill-hover", TEXT),
     ("kind/pinned", "kind/pinned-bg", TEXT), ("kind/temporary", "kind/temporary-bg", TEXT),
     ("kind/secret", "kind/secret-bg", TEXT), ("state/danger", "state/danger-bg", TEXT),
     ("state/success", "state/success-bg", TEXT),
@@ -107,6 +111,19 @@ def over(top, bottom):
     return "#" + "".join("%02X" % round(t[i] * t[3] + b[i] * (1 - t[3])) for i in range(3))
 
 
+HOVER_ALPHA = "1A"   # 26 / 255, as `hover_over` in src/theme.rs
+
+
+def hover_fill(on, fill):
+    """The fill of a hovered or pressed primary / danger button: `on` at 10 % over `fill`."""
+    return over("#" + on.lstrip("#")[:6] + HOVER_ALPHA, fill)
+
+
+# Derived tokens (not in the design file): the button hover fills, so the tables cover them too.
+T["accent/fill-hover"] = [hover_fill(T["accent/on-fill"][i], T["accent/fill"][i]) for i in range(len(THEMES))]
+T["state/danger-fill-hover"] = [hover_fill(T["state/on-danger"][i], T["state/danger-fill"][i]) for i in range(len(THEMES))]
+
+
 def glass_bg(panel, i):
     return over(T[panel][i], over(T["fx/grid-major"][i], T["bg/window"][i]))
 
@@ -130,6 +147,7 @@ def check_glass():
 # text / focus ring, and the selected-row tint. Coral is the new-install brand default.
 # Fills are the app's own (theme.rs `Accent::colors`); text and tints are derived from them.
 ACCENT_KEYS = ["accent/fill", "accent/on-fill", "accent/text", "bg/selected"]
+ACCENT_DERIVED = ["accent/fill-hover"]   # computed from the fill and the text on it
 ACCENTS = {
     "Coral":   {"Light": ["#B83F2F", "#FFFFFF", "#AE3A2E", "#F8E4E0"], "Dark": ["#F08070", "#2A1410", "#FF9A8D", "#4A2926"]},
     "Cyan":    {"Light": ["#006BA1", "#FFFFFF", "#006091", "#DBEAF2"], "Dark": ["#22E4FF", "#041B1F", "#3DE7FF", "#183941"]},
@@ -140,13 +158,14 @@ ACCENTS = {
     "Rose":    {"Light": ["#BF285D", "#FFFFFF", "#AC2454", "#F6E1E8"], "Dark": ["#FF7AA8", "#1F0F14", "#FF8AB2", "#452C39"]},
 }
 # Every pair above that has an accent token or the selected tint on either side.
-ACCENT_PAIRS = [p for p in PAIRS if any(k in ACCENT_KEYS or k == "focus/ring" for k in p[:2])]
+ACCENT_PAIRS = [p for p in PAIRS if any(k in ACCENT_KEYS or k in ACCENT_DERIVED or k == "focus/ring" for k in p[:2])]
 
 
 def accent_value(token, accent, mode):
     """A token's colour in the Default theme (mode Light or Dark) with this accent."""
     fill, on, text, sel = ACCENTS[accent][mode]
     over = {"accent/fill": fill, "accent/on-fill": on, "accent/text": text, "focus/ring": text if mode == "Dark" else fill, "bg/selected": sel}
+    over["accent/fill-hover"] = hover_fill(on, fill)
     if accent == "Blue":
         over["focus/ring"] = T["focus/ring"][THEMES.index(mode)]
     return over.get(token, T[token][THEMES.index(mode)])
