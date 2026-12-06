@@ -530,6 +530,8 @@ pub enum ImportVerdict {
     SavingOff,
     /// Blank.
     Empty,
+    /// Older than "Keep for N days": it would be removed again at once.
+    TooOld,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -657,6 +659,9 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
+    /// settings files get none.
+    pub last_transform: Option<crate::transform::Transform>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -830,6 +835,7 @@ impl Default for Settings {
             code_format_on_convert: false,
             popup_desc_secs: 2,
             join_separator: crate::selection::JoinSeparator::NewLine,
+            last_transform: None,
             show_marks: false,
             backup_folder: String::new(),
             last_backup: 0,
@@ -2179,6 +2185,11 @@ impl Store {
             return ImportVerdict::Already;
         }
         let pinned = item.pinned && sensitive.is_none();
+        let days = self.settings.max_age_days as u64;
+        let when = item.copied.unwrap_or_else(now_secs);
+        if !pinned && days > 0 && now_secs().saturating_sub(when) > days * 86_400 {
+            return ImportVerdict::TooOld;
+        }
         if !pinned && room.room == 0 {
             return ImportVerdict::Full;
         }

@@ -38,6 +38,14 @@ build-provenance attestation for every file.
   Nothing is removed to make room when the history is full. Snippet shortcuts from a file
   stay off until you turn them on. Every source is a plain parser with tests and a fuzz seed
   (new fuzz target `import_sources`).
+- **Paste as: change a text on its way out.** For a text item or a snippet, "Paste as" in
+  More actions (History) offers Trimmed, One line, lower case, UPPER CASE, Title Case, Without
+  empty lines and Quoted ("> " before each line). ⇧⌘A (Ctrl+Shift+A) opens a small list in
+  History, Snippets and the quick pop-up where one letter chooses (T, O, L, U, C, E, Q) and
+  ⏎ takes the first; the one you used last is first. With several items picked, "Paste as…"
+  changes the joined text. The item or snippet in your list is never changed, and pictures,
+  saved secrets and hidden items don't offer it. Case changes follow Unicode (ß becomes SS in
+  capitals).
 - **Pins you can name, edit and put in order.** A pinned text item can have a Title (F2 goes to
   it in the details): it shows in the list, in the quick pop-up and in the tray menu, and the
   search finds it. Put the pins in the order you want: drag a pinned row, press ⌥↑ / ⌥↓

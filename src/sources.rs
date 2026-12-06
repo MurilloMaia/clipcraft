@@ -311,14 +311,16 @@ pub fn parse_maccy_db(path: &Path) -> Result<Parsed, ImportError> {
     let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true);
     let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false);
     let _ = conn.pragma_update(None, "query_only", true);
-    let mut q = conn
-        .prepare(
-            "SELECT i.Z_PK, i.ZPIN, i.ZLASTCOPIEDAT, i.ZFIRSTCOPIEDAT, i.ZNUMBEROFCOPIES, \
-                    c.ZTYPE, c.ZVALUE \
-             FROM ZHISTORYITEM i LEFT JOIN ZHISTORYITEMCONTENT c ON c.ZITEM = i.Z_PK \
-             ORDER BY i.ZLASTCOPIEDAT DESC, i.Z_PK DESC, c.Z_PK",
-        )
-        .map_err(not_maccy)?;
+    // A value over the text limit is not read into memory at all (pictures can be large); the
+    // item then counts as unusable.
+    let sql = format!(
+        "SELECT i.Z_PK, i.ZPIN, i.ZLASTCOPIEDAT, i.ZFIRSTCOPIEDAT, i.ZNUMBEROFCOPIES, \
+                c.ZTYPE, CASE WHEN length(CAST(c.ZVALUE AS BLOB)) > {MAX_TEXT_BYTES} \
+                              THEN NULL ELSE c.ZVALUE END \
+         FROM ZHISTORYITEM i LEFT JOIN ZHISTORYITEMCONTENT c ON c.ZITEM = i.Z_PK \
+         ORDER BY i.ZLASTCOPIEDAT DESC, i.Z_PK DESC, c.Z_PK"
+    );
+    let mut q = conn.prepare(&sql).map_err(not_maccy)?;
     let rows = q
         .query_map([], |r| {
             Ok((

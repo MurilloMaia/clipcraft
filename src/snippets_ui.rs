@@ -683,6 +683,7 @@ impl ShelfApp {
             self.snippets.picks.clear();
         }
         let mut use_now: Option<(u64, How)> = None;
+        let (mut paste_as_many, mut paste_as_one) = (false, false);
         // Enter and ⌘Enter paste or copy every picked snippet, joined, when several are picked.
         let mut use_multi: Option<How> = None;
         if let Some(n) = keys.quick
@@ -836,6 +837,7 @@ impl ShelfApp {
                     if let Some(how) = out.use_how {
                         use_multi = Some(how);
                     }
+                    paste_as_many |= out.paste_as;
                     if let Some(to) = out.move_to {
                         move_cmd = Some(MoveCmd::ToFolder(
                             self.snippets.picks.in_list_order(&ids),
@@ -873,6 +875,7 @@ impl ShelfApp {
                         &mut format_now,
                     );
                     use_now = use_now.or(out.use_now);
+                    paste_as_one |= out.paste_as;
                     delete_snippet = delete_snippet.or(out.delete);
                     hotkeys_changed |= out.hotkeys_changed;
                 });
@@ -1269,6 +1272,12 @@ impl ShelfApp {
                 },
             );
         }
+        if paste_as_many {
+            let order = self.snippets.picks.ids().to_vec();
+            self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(order));
+        } else if paste_as_one && let Some((_, sn)) = &selected {
+            self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(vec![sn.id]));
+        }
         if let Some(how) = use_multi {
             let order = self.snippets.picks.ids().to_vec();
             self.use_snippets_joined(ctx, &order, how);
@@ -1363,6 +1372,18 @@ impl ShelfApp {
                     self.snippets.confirm_delete_multi = !asking;
                 }
             });
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste as…")
+                .hint("⇧⌘", "A")
+                .on_hover_text(t(
+                    "Paste them together, changed: trimmed, one line, case, quoted…",
+                ))
+                .clicked()
+            {
+                out.paste_as = true;
+            }
         });
         if self.snippets.confirm_delete_multi {
             ui.add_space(8.0);
@@ -1913,6 +1934,14 @@ impl ShelfApp {
                     .clicked()
                 {
                     self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
+                }
+                // Next to Delete: the text changed on its way out (#224).
+                if sn.image.is_none()
+                    && w::icon_button(ui, Icon::Paste, "Paste as…")
+                        .on_hover_text(t("Paste it changed: trimmed, one line, case, quoted…"))
+                        .clicked()
+                {
+                    out.paste_as = true;
                 }
             });
         });
@@ -2496,12 +2525,16 @@ struct MultiOut {
     clear: bool,
     delete: bool,
     move_to: Option<u64>,
+    /// "Paste as…": open the chooser for the picked snippets (#224).
+    paste_as: bool,
 }
 
 /// What the editor asked for this frame.
 #[derive(Default)]
 struct EditorOut {
     use_now: Option<(u64, How)>,
+    /// "Paste as…" for this snippet (#224).
+    paste_as: bool,
     delete: Option<u64>,
     hotkeys_changed: bool,
 }

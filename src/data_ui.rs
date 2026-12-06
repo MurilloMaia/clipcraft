@@ -332,7 +332,8 @@ impl ShelfApp {
                 };
                 self.dialogs.data = Some(DataDialog::Restore(Box::new(RestoreState {
                     name: file_name(path),
-                    with_settings: !plan.settings_changed.is_empty(),
+                    // Opt-in: a restore only adds unless the person ticks this.
+                    with_settings: false,
                     turn_on_shortcuts: false,
                     folder,
                     backup: b,

@@ -23,7 +23,8 @@ pub struct HistoryPlan {
     pub already: usize,
     /// Left out: look like a password or key, and Settings says never to keep those.
     pub looks_secret: usize,
-    /// Left out: "Don't save text like this", a saved secret's value, saving text is off, blank.
+    /// Left out: "Don't save text like this", a saved secret's value, saving text is off, blank,
+    /// older than "Keep for N days".
     pub ignored: usize,
     /// Left out: the history is full (nothing is removed to make room).
     pub full: usize,
@@ -48,6 +49,7 @@ impl HistoryPlan {
             ImportVerdict::Ignored
             | ImportVerdict::SavedSecret
             | ImportVerdict::SavingOff
+            | ImportVerdict::TooOld
             | ImportVerdict::Empty => self.ignored += 1,
         }
     }
@@ -385,6 +387,29 @@ mod tests {
         apply(&mut s, again);
         assert_eq!(s.folders.len(), 1, "merged by name");
         assert_eq!(s.folders[0].snippets.len(), 3);
+    }
+
+    /// An item older than "Keep for N days" would be removed again at once: it is left out, and
+    /// the preview says so. Pins are never aged out.
+    #[test]
+    fn items_older_than_the_age_limit_are_left_out() {
+        let now = crate::store::now_secs();
+        let mut s = Store::empty(None);
+        s.settings.max_age_days = 30;
+        let parsed = || Parsed {
+            history: vec![
+                item("ancient", Some(now - 90 * 86_400), false),
+                item("old pin", Some(now - 90 * 86_400), true),
+                item("recent", Some(now - 86_400), false),
+            ],
+            ..Default::default()
+        };
+        let plan = preview(&mut s, &parsed());
+        assert_eq!((plan.history.add, plan.history.ignored), (2, 1));
+        let done = apply(&mut s, parsed());
+        assert_eq!(done.history, plan.history);
+        s.expire(now);
+        assert_eq!(s.clips.len(), 2, "what was promised is what stays");
     }
 
     #[test]
