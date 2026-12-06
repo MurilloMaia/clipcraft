@@ -245,6 +245,41 @@ pub(crate) fn check_store() -> Store {
             s.add_text(t.to_string());
         }
     }
+    // Pins you can name and order (#228): five more pins, three of them with a title, put in the
+    // order Build, Order, Thanks, Home address, SELECT.
+    if crate::hooks::is_set("CLIPCRAFT_PINS") {
+        let order = [
+            "cargo build",
+            "Order #48213",
+            "Thanks for the update",
+            "221B Example",
+            "SELECT name",
+        ];
+        for (prefix, title) in [
+            ("Thanks for the update", Some("Thanks")),
+            ("cargo build", Some("Build")),
+            ("221B Example", Some("Home address")),
+            ("SELECT name", None),
+        ] {
+            if let Some(c) = s
+                .clips
+                .iter_mut()
+                .find(|c| c.text().is_some_and(|t| t.starts_with(prefix)))
+            {
+                c.set_pinned(true);
+                c.name = title.map(str::to_string);
+            }
+        }
+        for (n, prefix) in order.iter().enumerate() {
+            if let Some(c) = s
+                .clips
+                .iter_mut()
+                .find(|c| c.pinned && c.text().is_some_and(|t| t.starts_with(prefix)))
+            {
+                c.pin_order = n as u32 + 1;
+            }
+        }
+    }
     // A long history, to check that History stays quick (#65).
     if let Some(n) = crate::hooks::var("CLIPCRAFT_DEMO_ITEMS").and_then(|v| v.parse::<usize>().ok())
     {
@@ -383,6 +418,54 @@ impl ShelfApp {
         if let Some(c) = found {
             self.history.selected = Some(c.id);
         }
+        // CLIPCRAFT_DRAG_PIN=3,1: the 3rd pinned row is held in a drag, with the drop line before
+        // the 1st (the second number is optional: the end of the pins) (#228).
+        if let Some(v) = self
+            .screenshot
+            .as_ref()
+            .and_then(|_| crate::hooks::var("CLIPCRAFT_DRAG_PIN"))
+        {
+            let mut n = v.split(',').filter_map(|n| n.trim().parse::<usize>().ok());
+            let pins: Vec<u64> = s
+                .ordered()
+                .iter()
+                .filter(|c| c.pinned)
+                .map(|c| c.id)
+                .collect();
+            if let Some(id) = n
+                .next()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| pins.get(i))
+            {
+                self.history.selected = Some(*id);
+                self.history.dnd.drag = Some(crate::reorder::Drag {
+                    ids: vec![*id],
+                    grab: egui::vec2(60.0, 15.0),
+                    cancelled: false,
+                    hook_gap: Some(n.next().map_or(pins.len(), |g| g.saturating_sub(1))),
+                });
+            }
+        }
+        // CLIPCRAFT_PICK_HISTORY=3,1,2: those rows of the History list (counted from 1, pinned
+        // items first) are picked, in that order (#223).
+        if let Some(list) = self
+            .screenshot
+            .as_ref()
+            .and_then(|_| crate::hooks::var("CLIPCRAFT_PICK_HISTORY"))
+        {
+            let ordered = s.ordered();
+            let mut rows: Vec<u64> = ordered.iter().filter(|c| c.pinned).map(|c| c.id).collect();
+            rows.extend(ordered.iter().filter(|c| !c.pinned).map(|c| c.id));
+            for n in list
+                .split(',')
+                .filter_map(|n| n.trim().parse::<usize>().ok())
+            {
+                if let Some(id) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+                    self.history.picks.toggle(*id, None);
+                    self.history.selected = Some(*id);
+                }
+            }
+        }
     }
 
     /// The hooks that open a dialog, a welcome page, a pop-over or an update-check state.
@@ -412,6 +495,13 @@ impl ShelfApp {
                     self.tab = Tab::Settings;
                     self.settings.section = crate::settings_ui::Section::Data;
                     self.open_data_demo(d == "import");
+                }
+                // "Edit text…" for the selected item (#228).
+                Some("edit-text") => {
+                    self.tab = Tab::History;
+                    if let Some(id) = self.history.selected {
+                        self.open_edit_text(ctx, id);
+                    }
                 }
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),

@@ -627,7 +627,7 @@ static HISTORY_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Choose an item"),
-                t("Click an item, or move with ↑ ↓. Its details show on the right."),
+                t("Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together."),
             )
             .success(t("That's the detail panel."))
         },
@@ -956,8 +956,12 @@ static PINS_STEPS: [Step; 3] = [
         place: Side::Right,
         copy: |c| {
             let body = tf(
-                "The Pinned list shows only pinned items. Press {} again to unpin.",
-                &[&crate::theme::sc("⌘", "P")],
+                "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, F2 gives it a title, {} moves it, and {} edits its text.",
+                &[
+                    &crate::theme::sc("⌘", "P"),
+                    &crate::theme::sc("⌥", "↑ ↓"),
+                    &crate::theme::sc("⇧⌘", "E"),
+                ],
             );
             StepCopy::new(t("All your pins"), &last_body(c, &body))
                 .success(t("These are your pinned items."))
@@ -1557,7 +1561,7 @@ static DELETE_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Delete one"),
-                t("Something in your history that shouldn't be there? Delete it."),
+                t("Something in your history that shouldn't be there? Delete it. To delete several, Shift-click or ⌘-click (Ctrl-click) them first: one Undo brings them all back."),
             )
             .try_it(t("Try it: click the bin, or press"), &caps("⌘", "⌫"))
             .success(t("Deleted. It's gone from the list."))
@@ -5449,6 +5453,9 @@ pub(crate) mod tests {
                 crate::undo::Deleted::Clip(d) => d.id() != id,
                 crate::undo::Deleted::Snippet(_)
                 | crate::undo::Deleted::Snippets(_)
+                | crate::undo::Deleted::Clips(_)
+                | crate::undo::Deleted::MovedPins(_)
+                | crate::undo::Deleted::Edited(_)
                 | crate::undo::Deleted::Moved(_) => false,
             }),
             "only the step's own sample can be undone"

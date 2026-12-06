@@ -832,16 +832,25 @@ pub fn imported_message(r: &Imported, folder: Option<&str>) -> String {
 /// names (never secret values, which stay in the system vault).
 pub fn backup_json(store: &Store) -> String {
     let history: Vec<serde_json::Value> = store
-        .clips
-        .iter()
+        .clips_pins_in_order()
+        .into_iter()
         .filter(|c| c.sensitive.is_none())
         .filter_map(|c| {
             c.text().map(|t| {
-                serde_json::json!({
+                // A pin's title and place are kept: the order of the pinned items is the order they
+                // are shown in, and `pin_title` is what the person called it (#228).
+                let mut item = serde_json::json!({
                     "text": t,
                     "copied": crate::store::local_time(c.created),
                     "pinned": c.pinned,
-                })
+                });
+                if let Some(title) = c.pin_title() {
+                    item["title"] = serde_json::Value::String(title.to_string());
+                }
+                if c.pinned && c.pin_order > 0 {
+                    item["pin_order"] = serde_json::json!(c.pin_order);
+                }
+                item
             })
         })
         .collect();

@@ -30,6 +30,7 @@ mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 mod help_ui;
+mod history_pick;
 mod history_ui;
 mod hooks;
 mod hotkeys;
@@ -46,6 +47,7 @@ mod linux_clip;
 mod marks;
 mod monitor;
 mod onboarding;
+mod pins;
 mod platform;
 mod popup;
 mod practice;

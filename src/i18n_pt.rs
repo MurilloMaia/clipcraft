@@ -899,7 +899,10 @@ pub const PT: &[(&str, &str)] = &[
     ("Go to tab 1–4", "Ir para a aba 1–4"),
     ("Pause or resume saving", "Pausar ou retomar o salvamento"),
     ("Undo delete", "Desfazer exclusão"),
-    ("Clear the search, or hide", "Limpar a busca, ou ocultar"),
+    (
+        "Clear the selection or the search, or hide",
+        "Limpar a seleção ou a busca, ou ocultar",
+    ),
     (
         "Full list: Settings → Shortcuts",
         "Lista completa: Configurações → Atalhos",
@@ -2155,14 +2158,14 @@ pub const PT: &[(&str, &str)] = &[
         "Copia, e cola se “Colar automaticamente” estiver ligado. O botão Colar sempre cola.",
     ),
     (
-        "⌘⏎ · ⌘-click on a history item · the Copy only button",
-        "⌘⏎ · ⌘-clique num item do histórico · o botão Apenas copiar",
+        "⌘⏎ · the Copy only button · Copy only in the right-click menu",
+        "⌘⏎ · o botão Apenas copiar · Apenas copiar no menu do botão direito",
     ),
     (
-        "Ctrl+Enter · Ctrl-click on a history item · the Copy only button",
-        "Ctrl+Enter · Ctrl-clique num item do histórico · o botão Apenas copiar",
+        "Ctrl+Enter · the Copy only button · Copy only in the right-click menu",
+        "Ctrl+Enter · o botão Apenas copiar · Apenas copiar no menu do botão direito",
     ),
-    ("Pick several snippets", "Escolher vários snippets"),
+    ("Pick several items", "Escolher vários itens"),
     (
         "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
         "⇧-clique · ⌘-clique · ⇧↑ ⇧↓ · ⇧Espaço",
@@ -2172,8 +2175,8 @@ pub const PT: &[(&str, &str)] = &[
         "Shift-clique · Ctrl-clique · Shift+↑ ↓ · Ctrl+Espaço (Shift+Espaço no pop-up)",
     ),
     (
-        "Picks snippets to paste together, in the order you pick them. Esc clears the picks.",
-        "Escolhe snippets para colar juntos, na ordem em que você escolheu. Esc limpa a escolha.",
+        "Picks history items or snippets to paste together, in the order you pick them. Esc clears the picks.",
+        "Escolhe itens do histórico ou snippets para colar juntos, na ordem em que você escolheu. Esc limpa a escolha.",
     ),
     ("Copies without pasting.", "Copia sem colar."),
     ("Open a folder", "Abrir uma pasta"),
@@ -2482,8 +2485,8 @@ pub const PT: &[(&str, &str)] = &[
     ("Use an item", "Use um item"),
     ("Choose an item", "Escolha um item"),
     (
-        "Click an item, or move with ↑ ↓. Its details show on the right.",
-        "Clique num item, ou mova com ↑ ↓. Os detalhes aparecem à direita.",
+        "Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together.",
+        "Clique num item, ou mova com ↑ ↓. Os detalhes aparecem à direita. Shift-clique ou ⌘-clique (Ctrl-clique) escolhe vários para colar juntos.",
     ),
     ("That's the detail panel.", "Esse é o painel de detalhes."),
     (
@@ -2556,8 +2559,8 @@ pub const PT: &[(&str, &str)] = &[
         "Fixado. Ele foi para o topo.",
     ),
     (
-        "The Pinned list shows only pinned items. Press {} again to unpin.",
-        "A lista Fixados mostra só os itens fixados. Pressione {} de novo para desafixar.",
+        "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, F2 gives it a title, {} moves it, and {} edits its text.",
+        "A lista Fixados mostra só os itens fixados. Pressione {} de novo para desafixar. Com um fixado selecionado, F2 dá um título, {} o move e {} edita o texto.",
     ),
     ("All your pins", "Todos os seus fixados"),
     (
@@ -2714,8 +2717,8 @@ pub const PT: &[(&str, &str)] = &[
     ("Delete, undo and clear", "Apagar, desfazer e limpar"),
     ("Delete one", "Apague um item"),
     (
-        "Something in your history that shouldn't be there? Delete it.",
-        "Tem algo no seu histórico que não devia estar lá? Apague.",
+        "Something in your history that shouldn't be there? Delete it. To delete several, Shift-click or ⌘-click (Ctrl-click) them first: one Undo brings them all back.",
+        "Tem algo no seu histórico que não devia estar lá? Apague. Para apagar vários, Shift-clique ou ⌘-clique (Ctrl-clique) neles antes: um Desfazer traz todos de volta.",
     ),
     (
         "Try it: click the bin, or press",
@@ -3214,12 +3217,12 @@ pub const PT: &[(&str, &str)] = &[
     ("New line", "Nova linha"),
     ("Blank line", "Linha em branco"),
     (
-        "Between snippets pasted together",
-        "Entre snippets colados juntos",
+        "Between items pasted together",
+        "Entre itens colados juntos",
     ),
     (
-        "When you pick several snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
-        "Ao escolher vários snippets com Shift-clique ou ⌘-clique (Ctrl-clique), eles são colados na ordem em que você os escolheu, com isto entre eles.",
+        "When you pick several history items or snippets with Shift-click or ⌘-click (Ctrl-click), they are pasted in the order you picked them, with this between them.",
+        "Ao escolher vários itens do histórico ou snippets com Shift-clique ou ⌘-clique (Ctrl-clique), eles são colados na ordem em que você os escolheu, com isto entre eles.",
     ),
     ("Select a range", "Selecionar um intervalo"),
     ("Move, keeping the selection", "Mover, mantendo a seleção"),
@@ -3228,7 +3231,123 @@ pub const PT: &[(&str, &str)] = &[
         "Incluir ou tirar da seleção",
     ),
     ("Clear the selection", "Limpar a seleção"),
-    ("Select several snippets", "Selecionar vários snippets"),
+    ("Select several items", "Selecionar vários itens"),
+    // Several History items at once (#223)
+    ("{} items deleted", "{} itens apagados"),
+    ("{} items restored", "{} itens restaurados"),
+    ("{} items selected", "{} itens selecionados"),
+    ("{} picture", "{} imagem"),
+    ("{} pictures", "{} imagens"),
+    (
+        "Left out: {}. Pictures and secrets can't be joined into text.",
+        "Ficaram de fora: {}. Imagens e secrets não podem ser juntados em texto.",
+    ),
+    (
+        "Left out when pasted together: {}. Pictures and secrets can't be joined into text.",
+        "Ficam de fora ao colar juntos: {}. Imagens e secrets não podem ser juntados em texto.",
+    ),
+    (
+        "Nothing to paste together: pictures and secrets can't be joined into text.",
+        "Nada para colar junto: imagens e secrets não podem ser juntados em texto.",
+    ),
+    ("{} item made temporary", "{} item tornado temporário"),
+    ("{} items made temporary", "{} itens tornados temporários"),
+    ("{} item kept", "{} item mantido"),
+    ("{} items kept", "{} itens mantidos"),
+    (
+        "{} item left out: pictures and secrets can't be temporary.",
+        "{} item ficou de fora: imagens e secrets não podem ser temporários.",
+    ),
+    (
+        "{} items left out: pictures and secrets can't be temporary.",
+        "{} itens ficaram de fora: imagens e secrets não podem ser temporários.",
+    ),
+    ("{} snippet added to “{}”", "{} snippet adicionado a “{}”"),
+    (
+        "{} snippets added to “{}”",
+        "{} snippets adicionados a “{}”",
+    ),
+    (
+        "{} item left out: temporary items and secrets can't be snippets.",
+        "{} item ficou de fora: itens temporários e secrets não podem virar snippets.",
+    ),
+    (
+        "{} items left out: temporary items and secrets can't be snippets.",
+        "{} itens ficaram de fora: itens temporários e secrets não podem virar snippets.",
+    ),
+    ("Keep them (not temporary)", "Mantê-los (não temporários)"),
+    ("Nothing changed", "Nada mudou"),
+    // Pins you can name, edit and order (#228)
+    ("Title of a pin", "Título de um fixado"),
+    (
+        "Move the pin up or down",
+        "Mover o fixado para cima ou para baixo",
+    ),
+    ("Edit text…", "Editar texto…"),
+    ("Edit text", "Editar texto"),
+    ("Pinned items", "Itens fixados"),
+    ("At the top", "No topo"),
+    ("Folded into one line", "Recolhidos em uma linha"),
+    (
+        "Folded: History shows one line, “Pinned (7) ▸”, that opens them. A search always shows them.",
+        "Recolhidos: o Histórico mostra uma linha, “Fixados (7) ▸”, que os abre. Uma busca sempre os mostra.",
+    ),
+    ("Pinned ({})", "Fixados ({})"),
+    ("Moved {} pins", "{} fixados movidos"),
+    ("Text changed", "Texto alterado"),
+    (
+        "Text changed. It looks private, so it is now temporary.",
+        "Texto alterado. Parece privado, então agora é temporário.",
+    ),
+    (
+        "Clear the search and show All or Pinned to reorder pins",
+        "Limpe a busca e mostre Tudo ou Fixados para reordenar os fixados",
+    ),
+    (
+        "Only pinned items can be moved. Pin it first.",
+        "Só itens fixados podem ser movidos. Fixe-o primeiro.",
+    ),
+    (
+        "Show the text first to edit it.",
+        "Mostre o texto primeiro para editá-lo.",
+    ),
+    (
+        "Pin it first to give it a title.",
+        "Fixe-o primeiro para dar um título.",
+    ),
+    (
+        "Change the text of this item. It is checked like text you copy: if it looks like a password or a key, the item becomes temporary.",
+        "Mude o texto deste item. Ele é verificado como o texto que você copia: se parecer uma senha ou uma chave, o item fica temporário.",
+    ),
+    (
+        "Save with ⌘⏎. Undo brings the old text back for a few seconds.",
+        "Salve com ⌘⏎. Desfazer traz o texto antigo de volta por alguns segundos.",
+    ),
+    (
+        "Save with Ctrl+Enter. Undo brings the old text back for a few seconds.",
+        "Salve com Ctrl+Enter. Desfazer traz o texto antigo de volta por alguns segundos.",
+    ),
+    (
+        "The text can't be empty. Delete the item instead.",
+        "O texto não pode ficar vazio. Apague o item.",
+    ),
+    (
+        "That is the value of a saved secret. It can't be kept as plain text in History.",
+        "Esse é o valor de um secret salvo. Ele não pode ficar como texto simples no Histórico.",
+    ),
+    (
+        "That looks like a password or a key, and Settings → Privacy & secrets says not to keep those.",
+        "Isso parece uma senha ou uma chave, e Configurações → Privacidade e secrets manda não guardar esses.",
+    ),
+    ("A name for this pin", "Um nome para este fixado"),
+    (
+        "A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets.",
+        "Um fixado é simples: um título, um lugar na lista e o texto. Para atalho ou marcadores, use Snippets.",
+    ),
+    (
+        "Change the text. Undo brings the old text back.",
+        "Muda o texto. Desfazer traz o texto antigo de volta.",
+    ),
     // Moving snippets (#249)
     (
         "Open a folder and clear the search to reorder",

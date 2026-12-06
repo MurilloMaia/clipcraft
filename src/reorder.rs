@@ -3,7 +3,10 @@
 //! drawing anything. A snippet is in exactly one place before and after every move: the
 //! lists are rebuilt from a partition of the old one, never edited in place.
 
+use crate::i18n::t;
 use crate::store::{Folder, Snippet, Store};
+use crate::theme::{self as th, Step, Weight, tok};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 
 /// Where a block of snippets goes inside its folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,21 +20,39 @@ pub enum MoveTo {
     Index(usize),
 }
 
-/// Move the snippets `ids` (kept in their current order, as one block) inside `list`.
-/// Returns whether the order changed. Ids that aren't in the list are ignored.
-pub fn move_block(list: &mut Vec<Snippet>, ids: &[u64], to: MoveTo) -> bool {
-    let moving = |s: &Snippet| ids.contains(&s.id);
+/// Something with an id that can be moved in a list: a snippet, or a bare id.
+pub trait Movable {
+    fn move_id(&self) -> u64;
+}
+
+impl Movable for Snippet {
+    fn move_id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl Movable for u64 {
+    fn move_id(&self) -> u64 {
+        *self
+    }
+}
+
+/// Move the items `ids` (kept in their current order, as one block) inside `list`: snippets of a
+/// folder, or the ids of the pinned History items (#228). Returns whether the order changed. Ids
+/// that aren't in the list are ignored.
+pub fn move_block<T: Movable>(list: &mut Vec<T>, ids: &[u64], to: MoveTo) -> bool {
+    let moving = |s: &T| ids.contains(&s.move_id());
     if !list.iter().any(moving) {
         return false;
     }
-    let before: Vec<u64> = list.iter().map(|s| s.id).collect();
+    let before: Vec<u64> = list.iter().map(Movable::move_id).collect();
     let first = list.iter().position(moving).unwrap_or(0);
     let last = list.iter().rposition(moving).unwrap_or(0);
     let rest_before = |end: usize| list[..end].iter().filter(|s| !moving(s)).count();
     let (rest_first, rest_last) = (rest_before(first), rest_before(last));
-    let (block, rest): (Vec<Snippet>, Vec<Snippet>) = std::mem::take(list)
+    let (block, rest): (Vec<T>, Vec<T>) = std::mem::take(list)
         .into_iter()
-        .partition(|s| ids.contains(&s.id));
+        .partition(|s| ids.contains(&s.move_id()));
     let at = match to {
         MoveTo::Up => rest_first.saturating_sub(1),
         MoveTo::Down => (rest_last + 1).min(rest.len()),
@@ -44,7 +65,7 @@ pub fn move_block(list: &mut Vec<Snippet>, ids: &[u64], to: MoveTo) -> bool {
     list.extend(rest);
     list.extend(block);
     list.extend(tail);
-    list.iter().map(|s| s.id).ne(before)
+    list.iter().map(Movable::move_id).ne(before)
 }
 
 /// The order of the folders a move touched, as it was before it: what Undo puts back.
@@ -231,6 +252,345 @@ pub fn auto_scroll(y: f32, top: f32, bottom: f32) -> f32 {
         MAX * ((y - (bottom - EDGE)) / EDGE).clamp(0.0, 1.0)
     } else {
         0.0
+    }
+}
+
+// ------------------------------------------------------------------ the right-click menu
+
+/// The right-click menu's moves: Move up, Move down, Move to top, Move to bottom (a separator
+/// first). Where `can_reorder` is false they are off and `reason` is said instead.
+pub fn order_menu(ui: &mut egui::Ui, can_reorder: bool, reason: &str) -> Option<MoveTo> {
+    use crate::widgets as w;
+    let mut chosen = None;
+    w::menu_separator(ui);
+    ui.add_enabled_ui(can_reorder, |ui| {
+        for (label, to) in [
+            ("Move up", MoveTo::Up),
+            ("Move down", MoveTo::Down),
+            ("Move to top", MoveTo::Top),
+            ("Move to bottom", MoveTo::Bottom),
+        ] {
+            if w::menu_item(ui, None, label, None, w::MenuFlags::default()).clicked() {
+                chosen = Some(to);
+                ui.close();
+            }
+        }
+    });
+    if !can_reorder {
+        w::menu_header(ui, reason);
+    }
+    chosen
+}
+
+// ------------------------------------------------------------------ dragging a row
+
+/// A press on a row that may become a drag.
+#[derive(Clone, Copy, Debug)]
+pub struct Pending {
+    pub id: u64,
+    pub origin: Pos2,
+    pub start: f64,
+}
+
+/// A drag of one row, or of the picked ones as a block.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    /// The rows that move, in list order.
+    pub ids: Vec<u64>,
+    /// Where on the row the pointer took hold.
+    pub grab: Vec2,
+    /// Esc was pressed: the drop does nothing.
+    pub cancelled: bool,
+    /// Check pictures: the drag is shown held before this row (counted from 0).
+    pub hook_gap: Option<usize>,
+}
+
+/// The press and the drag of one list (the Snippets screen's, and History's pinned items).
+#[derive(Clone, Debug, Default)]
+pub struct DragState {
+    pub pending: Option<Pending>,
+    pub drag: Option<Drag>,
+}
+
+/// What a list tells the drag each frame.
+pub struct DragView<'a> {
+    /// The rows as drawn, top to bottom: (id, rect). A list that draws only the rows in view
+    /// gives those, and `skipped_above` says how many rows that stay are above them.
+    pub rows: &'a [(u64, Rect)],
+    pub skipped_above: usize,
+    /// Reordering works here (it doesn't in All, or while searching).
+    pub can_reorder: bool,
+    /// Why it doesn't, shown beside the pointer.
+    pub reason: &'a str,
+    /// Places a row can be dropped on besides the list (a folder in the sidebar), with their
+    /// rects, and their id when it is dropped there.
+    pub targets: &'a [(u64, Rect)],
+    /// The name shown on the lifted row.
+    pub title: &'a dyn Fn(u64) -> String,
+    /// Draw how many rows move on the lifted row of a block.
+    pub count_badge: bool,
+}
+
+/// Where a released drag asks for the rows to go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dropped {
+    /// Inside the list, before the `index`th of the rows that don't move (`MoveTo::Index`).
+    Within(Vec<u64>, usize),
+    /// On one of the view's `targets`.
+    OnTarget(Vec<u64>, u64),
+}
+
+impl DragState {
+    /// Is a row being dragged?
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// Does this row's press start something that may become a drag? Call for each row drawn,
+    /// with the row's response. Not with Shift or ⌘ (Ctrl) held: those clicks pick rows.
+    pub fn note_press(&mut self, ctx: &egui::Context, resp: &egui::Response, id: u64) {
+        if resp.is_pointer_button_down_on()
+            && self.pending.is_none()
+            && self.drag.is_none()
+            && let Some((origin, start)) = ctx.input(|i| {
+                (i.pointer.primary_down() && !i.modifiers.shift && !i.modifiers.command)
+                    .then(|| i.pointer.press_origin().zip(i.pointer.press_start_time()))
+                    .flatten()
+            })
+        {
+            self.pending = Some(Pending { id, origin, start });
+        }
+    }
+
+    /// A press on a row becomes a drag after a few points of movement, or after a short hold and
+    /// then any movement (`drag_phase`). While it lasts, the dragged row (or the picked ones, as a
+    /// block) is drawn lifted under the pointer, a 2-point line shows where it would land, a
+    /// target under the pointer is outlined, and the list scrolls near its edges. Releasing
+    /// returns where it was dropped; Esc cancels. `ids_for` gives the rows that move when a
+    /// drag of row `id` starts (the picked ones, if it is one of them).
+    pub fn step(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &DragView,
+        ids_for: &mut dyn FnMut(u64) -> Vec<u64>,
+    ) -> Option<Dropped> {
+        let ctx = ui.ctx().clone();
+        let pal = th::pal(&ctx);
+        let clip = ui.clip_rect();
+        let (down, pointer, now, dt) = ctx.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.latest_pos(),
+                i.time,
+                i.stable_dt.min(0.05),
+            )
+        });
+        let rows = view.rows;
+        let mut dropped = None;
+        if self.drag.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && let Some(d) = &mut self.drag
+        {
+            d.cancelled = true;
+        }
+        // The hook for check pictures holds the drag where it says, with no pointer.
+        let held_by_hook = self.drag.as_ref().is_some_and(|d| d.hook_gap.is_some());
+        let mut at = pointer;
+        if let Some(d) = &self.drag
+            && let Some(gap) = d.hook_gap
+        {
+            let y = rows.get(gap).map_or_else(
+                || rows.last().map_or(clip.top(), |r| r.1.bottom()),
+                |r| r.1.top(),
+            );
+            at = Some(pos2(clip.center().x, y + 1.0));
+        }
+        if let Some(p) = self.pending {
+            if !down {
+                // Let go: drop it where it is, or nowhere after Esc.
+                if let Some(d) = self.drag.take()
+                    && !d.cancelled
+                    && let Some(pos) = pointer
+                {
+                    dropped = Self::drop_target(view, d, pos, clip);
+                }
+                self.pending = None;
+            } else if let Some(pos) = pointer {
+                let phase = drag_phase((pos - p.origin).length(), (now - p.start) as f32);
+                if phase != DragPhase::Pressed {
+                    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                if phase == DragPhase::Dragging && self.drag.is_none() {
+                    let ids = ids_for(p.id);
+                    let from = rows
+                        .iter()
+                        .find(|r| r.0 == p.id)
+                        .map_or(p.origin, |r| r.1.left_top());
+                    self.drag = Some(Drag {
+                        ids,
+                        grab: p.origin - from,
+                        cancelled: false,
+                        hook_gap: None,
+                    });
+                }
+            }
+        }
+        let Some(d) = self.drag.clone() else {
+            return dropped;
+        };
+        if d.cancelled {
+            return dropped;
+        }
+        let Some(pos) = at else {
+            return dropped;
+        };
+        if !held_by_hook {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            ctx.request_repaint();
+        }
+        let moving = &d.ids;
+        let spans: Vec<(u64, f32, f32)> = rows
+            .iter()
+            .map(|(id, r)| (*id, r.top(), r.bottom()))
+            .collect();
+        let over_target = view.targets.iter().find(|(_, r)| r.contains(pos));
+        let over_list = clip.contains(pos);
+        let painter = ui.painter();
+        // The drop line between the rows where it would land.
+        if over_list && view.can_reorder && over_target.is_none() {
+            let index = drop_index(&spans, moving, pos.y);
+            if let Some(y) = drop_line_y(&spans, moving, index) {
+                let fixed = spans.iter().filter(|s| !moving.contains(&s.0)).count();
+                let gap = if index == 0 {
+                    y
+                } else if index >= fixed {
+                    y + 1.0
+                } else {
+                    y - 1.0
+                };
+                let line = Rect::from_min_max(
+                    pos2(clip.left() + 2.0, gap - 1.0),
+                    pos2(clip.right() - 2.0, gap + 1.0),
+                );
+                painter.rect_filled(line, CornerRadius::same(1), pal.accent_fill);
+                for x in [line.left(), line.right()] {
+                    painter.circle_filled(pos2(x, gap), 3.0, pal.accent_fill);
+                }
+            }
+        }
+        // Where reordering is off, say why next to the pointer.
+        if over_list && !view.can_reorder && over_target.is_none() {
+            let tip = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("reorder-drag-tip"),
+            ));
+            let g = tip.layout_no_wrap(
+                t(view.reason).to_string(),
+                th::font_at(&ctx, Step::Label, Weight::Regular),
+                pal.text_primary,
+            );
+            let r = Rect::from_min_size(pos + vec2(14.0, 18.0), g.size() + vec2(16.0, 10.0));
+            tip.rect_filled(r, CornerRadius::same(tok::R_BADGE), pal.raised);
+            tip.rect_stroke(
+                r,
+                CornerRadius::same(tok::R_BADGE),
+                Stroke::new(1.0, pal.border_subtle),
+                egui::StrokeKind::Inside,
+            );
+            tip.galley(r.min + vec2(8.0, 5.0), g, pal.text_primary);
+        }
+        // The target under the pointer takes the rows.
+        if let Some((_, r)) = over_target {
+            let tip = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("reorder-drop-target"),
+            ));
+            let rad = CornerRadius::same(th::control_radius());
+            tip.rect_filled(*r, rad, th::alpha(pal.accent_fill, 40));
+            tip.rect_stroke(
+                *r,
+                rad,
+                Stroke::new(2.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+        }
+        // The lifted row (or the first of the block with how many), under the pointer.
+        if let Some((_, first)) = rows.iter().find(|r| moving.contains(&r.0)) {
+            let ghost = Rect::from_min_size(
+                pos2(first.left(), pos.y - d.grab.y),
+                vec2(first.width(), first.height()),
+            );
+            let title = (view.title)(moving[0]);
+            let layer = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("reorder-ghost"),
+            ));
+            let rad = CornerRadius::same(th::control_radius());
+            layer.add(
+                egui::Shadow {
+                    offset: [0, 3],
+                    blur: 12,
+                    spread: 0,
+                    color: Color32::from_black_alpha(70),
+                }
+                .as_shape(ghost, rad),
+            );
+            layer.rect_filled(ghost, rad, pal.raised);
+            layer.rect_stroke(
+                ghost,
+                rad,
+                Stroke::new(1.0, pal.accent_fill),
+                egui::StrokeKind::Inside,
+            );
+            let title = if title.trim().is_empty() {
+                t("Untitled").to_string()
+            } else {
+                title
+            };
+            th::text_elided(
+                &layer,
+                pos2(ghost.left() + 16.0, ghost.center().y),
+                Align2::LEFT_CENTER,
+                &title,
+                th::font_at(&ctx, Step::Body, Weight::Regular),
+                pal.text_primary,
+                ghost.width() - 56.0,
+            );
+            if moving.len() > 1 && view.count_badge {
+                crate::snippets_ui::paint_pick_badge(
+                    &layer,
+                    pos2(ghost.right() - 20.0, ghost.center().y),
+                    moving.len(),
+                    &pal,
+                );
+            }
+        }
+        // Near the top or bottom edge the list scrolls.
+        if over_list && !held_by_hook {
+            let v = auto_scroll(pos.y, clip.top(), clip.bottom());
+            if v != 0.0 {
+                ui.scroll_with_delta(vec2(0.0, -v * dt));
+            }
+        }
+        dropped
+    }
+
+    /// What dropping `d` at `pos` asks for: a target under the pointer takes it; inside the list
+    /// it goes where the pointer is, if reordering works here; anywhere else nothing.
+    fn drop_target(view: &DragView, d: Drag, pos: Pos2, clip: Rect) -> Option<Dropped> {
+        if let Some((tid, _)) = view.targets.iter().find(|(_, r)| r.contains(pos)) {
+            return Some(Dropped::OnTarget(d.ids, *tid));
+        }
+        if !(view.can_reorder && clip.contains(pos)) {
+            return None;
+        }
+        let spans: Vec<(u64, f32, f32)> = view
+            .rows
+            .iter()
+            .map(|(id, r)| (*id, r.top(), r.bottom()))
+            .collect();
+        let index = drop_index(&spans, &d.ids, pos.y) + view.skipped_above;
+        Some(Dropped::Within(d.ids, index))
     }
 }
 

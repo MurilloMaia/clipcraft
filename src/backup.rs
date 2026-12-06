@@ -96,6 +96,10 @@ fn history_item(v: &Value) -> Option<ImportText> {
         copies: 1,
         pinned: o.get("pinned").and_then(Value::as_bool).unwrap_or(false),
         title: o.get("title").and_then(Value::as_str).map(str::to_string),
+        pin_order: o
+            .get("pin_order")
+            .and_then(Value::as_u64)
+            .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32),
         ..Default::default()
     })
 }
@@ -628,6 +632,79 @@ mod tests {
             restored_settings(&s.settings, b.settings.as_ref().unwrap(), 0, |_| 0).unwrap();
         assert_eq!(new.hotkey_history, before);
         s.settings = new;
+    }
+
+    /// Pins keep their title and order through a backup and a restore, and restored pins go
+    /// after the pins that are already there, which keep their order (#228).
+    #[test]
+    fn pin_titles_and_order_survive_a_backup_and_restore() {
+        let d = dir("pins");
+        let mut a = Store::empty(None);
+        a.settings.backup_folder = d.to_string_lossy().into_owned();
+        for t in ["one", "two", "three", "plain"] {
+            a.add_text(t.into());
+        }
+        let id = |s: &Store, t: &str| s.clips.iter().find(|c| c.text() == Some(t)).unwrap().id;
+        let (one, two, three) = (id(&a, "one"), id(&a, "two"), id(&a, "three"));
+        for (i, t) in [one, two, three].into_iter().enumerate() {
+            let c = a.clips.iter_mut().find(|c| c.id == t).unwrap();
+            c.set_pinned(true);
+            c.name = Some(format!("Title {i}"));
+        }
+        // Put them in a hand-made order: one, three, two (newest copies are shown first).
+        a.move_pins(&[one], crate::reorder::MoveTo::Top).unwrap();
+        let shown = |s: &Store| -> Vec<String> {
+            s.pin_ids()
+                .iter()
+                .map(|i| {
+                    s.clips
+                        .iter()
+                        .find(|c| c.id == *i)
+                        .unwrap()
+                        .text()
+                        .unwrap()
+                        .to_string()
+                })
+                .collect()
+        };
+        assert_eq!(shown(&a), ["one", "three", "two"]);
+        let path = back_up(&a, &d, 1_700_000_000).unwrap();
+        let b = read_backup(&path).unwrap();
+        let pins: Vec<_> = b.parsed.history.iter().filter(|h| h.pinned).collect();
+        assert_eq!(pins.len(), 3);
+        assert!(pins.iter().all(|h| h.title.is_some() && h.pin_order > 0));
+
+        // Into an empty store: the same pins, titles and order.
+        let mut fresh = Store::empty(None);
+        fresh.settings.backup_folder = d.to_string_lossy().into_owned();
+        let b = read_backup(&path).unwrap();
+        restore(&mut fresh, b, false, 1_700_000_001).unwrap();
+        assert_eq!(shown(&fresh), ["one", "three", "two"]);
+        let titled = |s: &Store, t: &str| {
+            s.clips
+                .iter()
+                .find(|c| c.text() == Some(t))
+                .unwrap()
+                .pin_title()
+                .map(str::to_string)
+        };
+        assert_eq!(titled(&fresh, "three").as_deref(), Some("Title 2"));
+        assert_eq!(titled(&fresh, "one").as_deref(), Some("Title 0"));
+        assert!(
+            fresh
+                .clips
+                .iter()
+                .any(|c| c.text() == Some("plain") && !c.pinned)
+        );
+
+        // Into a store that has a pin of its own: that one stays first.
+        let mut mine = Store::empty(None);
+        mine.settings.backup_folder = d.to_string_lossy().into_owned();
+        mine.add_text("mine".into());
+        mine.clips[0].set_pinned(true);
+        restore(&mut mine, read_backup(&path).unwrap(), false, 1_700_000_002).unwrap();
+        assert_eq!(shown(&mine), ["mine", "one", "three", "two"]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

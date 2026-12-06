@@ -56,6 +56,9 @@ impl HistoryPlan {
 /// Judge every text (and add the ones that pass when `add`).
 fn history(store: &mut Store, items: &[ImportText], add: bool) -> HistoryPlan {
     let mut plan = HistoryPlan::default();
+    if add && items.iter().any(|i| i.pinned && i.pin_order > 0) {
+        store.place_pins();
+    }
     let mut room = store.import_room();
     // Texts without a date are put at the top in the order of the file: the first line is the
     // newest by one second each.

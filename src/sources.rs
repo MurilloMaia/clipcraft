@@ -366,11 +366,27 @@ pub fn parse_maccy_db(path: &Path) -> Result<Parsed, ImportError> {
                 first_copied: core_data_date(first),
                 copies: copies.unwrap_or(1).clamp(1, 1_000_000) as u32,
                 pinned: pin.as_deref().is_some_and(|p| !p.is_empty()),
-                title: None,
+                // Maccy's pin key, held here until the places are worked out below.
+                title: pin.filter(|p| !p.is_empty()),
+                pin_order: 0,
             });
         }
     }
     finish(&mut out, current.take());
+    // Maccy's pins are keys (b, c, …) shown in key order: that order is kept as their places.
+    let mut keyed: Vec<(String, usize)> = out
+        .history
+        .iter()
+        .enumerate()
+        .filter_map(|(i, h)| h.title.clone().map(|k| (k, i)))
+        .collect();
+    keyed.sort();
+    for (place, (_, i)) in keyed.into_iter().enumerate() {
+        out.history[i].pin_order = place as u32 + 1;
+    }
+    for h in &mut out.history {
+        h.title = None;
+    }
     if out.history.is_empty() && out.unusable == 0 {
         return Err(ImportError::Nothing);
     }
@@ -969,6 +985,8 @@ mod tests {
         assert_eq!(p.unusable, 2);
         let alpha = &p.history[1];
         assert!(alpha.pinned);
+        assert_eq!((alpha.pin_order, alpha.title.as_deref()), (1, None));
+        assert_eq!(p.history[0].pin_order, 0);
         assert_eq!(alpha.copied, Some(786_000_000 + 978_307_200));
         assert_eq!(alpha.first_copied, Some(785_000_000 + 978_307_200));
         assert_eq!(alpha.copies, 3);

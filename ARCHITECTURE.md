@@ -346,7 +346,11 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
 - **Schema versions (`db::MIGRATIONS`).** The schema version is SQLite's `PRAGMA user_version`
   (in the file header, so it can be read before any table exists, and set inside the same
   transaction as a schema change). `MIGRATIONS` is an ordered list of `(version, fn)`:
-  1 creates the tables (`clips` with `rank`, its index, `meta`), 2 rehashes the rows (#127).
+  1 creates the tables (`clips` with `rank`, its index, `meta`), 2 rehashes the rows (#127),
+  3 stamps the file for pin titles and places (#228: `Clip.name` as a pinned text's title and
+  `Clip.pin_order`, both optional fields of the row's JSON, so the step touches no row and a
+  row nobody ordered is written as before; the stamp makes an older build refuse the file
+  instead of rewriting its rows without them).
   `HistoryDb::open` runs each step above the file's version once, in order, all in one
   transaction that also sets `user_version`. That transaction commits only once every row
   then reads as `load` reads it (`read_rows`: decodes as `Clip`, key equals the item's id). So

@@ -225,6 +225,15 @@ pub struct Clip {
     /// Shown as code in this language (None: plain text).
     #[serde(default)]
     pub lang: Option<crate::code::Lang>,
+    /// Its place among the pinned items once they were put in order by hand (#228): 1 is the
+    /// first; 0 (not saved at all): no place yet, so it goes after the placed ones. Added after
+    /// 0.9: older rows read 0, and a row without a place is written as it always was.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pin_order: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Clip {
@@ -483,6 +492,8 @@ pub struct LastCopy {
 pub struct ImportRoom {
     seen: std::collections::HashSet<u64>,
     room: usize,
+    /// The highest place a pin has now: imported pins that come with a place go after it.
+    pin_base: u32,
 }
 
 /// A text to bring into the history (see [`Store::import_text`]).
@@ -496,6 +507,8 @@ pub struct ImportText {
     pub pinned: bool,
     /// A pinned item's title.
     pub title: Option<String>,
+    /// A pinned item's place among the pins in the file (1 is the first; 0: none).
+    pub pin_order: u32,
 }
 
 /// What an import does with one text.
@@ -644,6 +657,9 @@ pub struct Settings {
     /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
     /// get a new line.
     pub join_separator: crate::selection::JoinSeparator,
+    /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
+    /// listing them at the top (#228). Added after 0.9: older settings files get false.
+    pub collapse_pins: bool,
     /// Draw ␣ ⇥ ↵ for the spaces, tabs and line breaks at the ends of a text, in rows and in the
     /// detail panel (#232). Display only. Added after 0.9: older settings files get false.
     pub show_marks: bool,
@@ -809,6 +825,7 @@ impl Default for Settings {
             tray_show_snippets: true,
             code_auto_detect: false,
             code_default_lang: None,
+            collapse_pins: false,
             code_indent: 4,
             code_format_on_convert: false,
             popup_desc_secs: 2,
@@ -1230,15 +1247,24 @@ impl Store {
     /// "Export history…": saved text items as `[copied, text, pinned]`, with `copied` as
     /// `local_time` writes it.
     pub fn history_export(&self) -> serde_json::Result<Vec<u8>> {
-        let texts: Vec<_> = self
-            .clips
-            .iter()
-            .filter(|c| c.sensitive.is_none())
-            .filter_map(|c| {
-                c.text()
-                    .map(|t| (local_time(c.created), t.to_string(), c.pinned))
-            })
-            .collect();
+        // `[copied, text, pinned]`, as it always was; a pin with a title has it as a fourth
+        // element (#228). The pinned items come in the order they are shown.
+        let mut texts: Vec<serde_json::Value> = Vec::new();
+        for c in self.clips_pins_in_order() {
+            if c.sensitive.is_some() {
+                continue;
+            }
+            let Some(t) = c.text() else { continue };
+            let mut row = vec![
+                serde_json::Value::String(local_time(c.created)),
+                serde_json::Value::String(t.to_string()),
+                serde_json::Value::Bool(c.pinned),
+            ];
+            if let Some(title) = c.pin_title() {
+                row.push(serde_json::Value::String(title.to_string()));
+            }
+            texts.push(serde_json::Value::Array(row));
+        }
         serde_json::to_vec_pretty(&texts)
     }
 
@@ -1500,7 +1526,7 @@ impl Store {
 
     /// Like [`Self::secret_for_text`]; and a secret recognized by its 0.6.0 fingerprint gets
     /// the current one, now that its value is at hand (#127).
-    fn recognize_secret(&mut self, text: &str) -> Option<u64> {
+    pub(crate) fn recognize_secret(&mut self, text: &str) -> Option<u64> {
         let (i, how) = self.find_secret(text)?;
         if how == crate::secrets::FpMatch::Legacy
             && let Some(key) = self.lasting_fp_key()
@@ -1915,6 +1941,7 @@ impl Store {
                     copies: 1,
                     source: None,
                     lang: None,
+                    pin_order: 0,
                 },
             );
             self.trim();
@@ -1932,7 +1959,7 @@ impl Store {
             .iter_mut()
             .find(|c| c.secret_id() == Some(secret_id))
         {
-            c.pinned = pinned;
+            c.set_pinned(pinned);
         }
         self.touch();
     }
@@ -2080,6 +2107,7 @@ impl Store {
                 copies: 1,
                 source: self.copy_source.clone(),
                 lang,
+                pin_order: 0,
             },
         );
         self.trim();
@@ -2095,7 +2123,21 @@ impl Store {
         ImportRoom {
             seen: self.clips.iter().map(|c| c.hash).collect(),
             room: self.settings.max_history.max(1).saturating_sub(unpinned),
+            pin_base: self.clips.iter().map(|c| c.pin_order).max().unwrap_or(0),
         }
+    }
+
+    /// Give every pin the place it is shown in (what a drag does), without changing what is
+    /// shown. An import whose pins come with places calls it first, so they go after the pins
+    /// you have instead of in among them.
+    pub fn place_pins(&mut self) {
+        let order = self.pin_ids();
+        for (i, id) in order.into_iter().enumerate() {
+            if let Some(c) = self.clips.iter_mut().find(|c| c.id == id) {
+                c.pin_order = i as u32 + 1;
+            }
+        }
+        self.touch();
     }
 
     /// One text from another app or a backup (#217), through the rules copied text goes through:
@@ -2161,7 +2203,10 @@ impl Store {
                 c.copies = item.copies.max(1);
                 c.source = None;
                 if pinned {
-                    c.pinned = true;
+                    c.set_pinned(true);
+                    if item.pin_order > 0 {
+                        c.pin_order = room.pin_base.saturating_add(item.pin_order.min(1_000_000));
+                    }
                     c.name = item
                         .title
                         .as_deref()
@@ -2212,6 +2257,7 @@ impl Store {
                 copies: 1,
                 source: self.copy_source.clone(),
                 lang: None,
+                pin_order: 0,
             },
         );
         self.trim();
@@ -2336,6 +2382,27 @@ impl Store {
             SortBy::LastUsed => {}
             SortBy::Copied => v.sort_by_key(|c| std::cmp::Reverse(c.created)),
             SortBy::MostUsed => v.sort_by_key(|c| std::cmp::Reverse(c.uses)),
+        }
+        Self::pins_in_order(v)
+    }
+
+    /// The items as stored, with the pinned ones in the order the person gave them (what the
+    /// export and the backup write).
+    pub fn clips_pins_in_order(&self) -> Vec<&Clip> {
+        Self::pins_in_order(self.clips.iter().collect())
+    }
+
+    /// The pinned items keep the order the person gave them (#228): they are taken out of their
+    /// places in the list, put in order (the ones with a place first, the others after them in
+    /// the order they had), and put back in the same places.
+    fn pins_in_order(mut v: Vec<&Clip>) -> Vec<&Clip> {
+        if v.iter().any(|c| c.pinned && c.pin_order > 0) {
+            let slots: Vec<usize> = (0..v.len()).filter(|i| v[*i].pinned).collect();
+            let mut pins: Vec<&Clip> = slots.iter().map(|i| v[*i]).collect();
+            pins.sort_by_key(|c| (c.pin_order == 0, c.pin_order));
+            for (slot, c) in slots.into_iter().zip(pins) {
+                v[slot] = c;
+            }
         }
         v
     }
