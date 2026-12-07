@@ -21,7 +21,7 @@ on:
       - assets/fonts/**
       - .github/workflows/pages.yml
       - README.md
-      - docs/updates.md
+      - docs/user/updates.md
   workflow_dispatch:
 
 # No permissions at the top level; each job asks for exactly what it needs.

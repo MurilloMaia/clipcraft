@@ -229,7 +229,7 @@
           <div class="reveal">
             <h2 id="privacy-title">Everything stays on your computer</h2>
             <p class="section-lede">ClipCraft holds everything you copy, so it is built to keep that to itself.</p>
-            <p class="more">How detection, temporary items and secrets work: <a href="https://github.com/MurilloMaia/clipcraft/blob/main/design/privacy-logic.md">privacy logic</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/updates.md">update check</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/SECURITY.md">security policy</a></p>
+            <p class="more">How detection, temporary items and secrets work: <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/user/privacy.md">privacy logic</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/user/updates.md">update check</a> · <a href="https://github.com/MurilloMaia/clipcraft/blob/main/SECURITY.md">security policy</a></p>
           </div>
           <ul class="checklist">
             <li class="reveal"><strong>Local only.</strong> History, snippets and settings are files in your own data folder. There is no account, no sync, no telemetry, no analytics and no crash reporting.</li>
@@ -294,7 +294,7 @@
               <li>Open it. macOS says it "cannot be checked for malicious software" because it is not notarised yet. Click <strong>Done</strong>, then go to <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose <strong>Open</strong>.)</li>
               <li>To let ClipCraft paste for you, allow it under <strong>Privacy &amp; Security → Accessibility</strong> when it asks.</li>
             </ol>
-            <p>Releases are signed with the same project certificate (<a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/macos-signing.md#the-projects-release-identity">how to check it</a>), so macOS should keep the Accessibility and keychain permissions across updates.</p>
+            <p>Releases are signed with the same project certificate (<a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/release/macos-signing.md#the-projects-release-identity">how to check it</a>), so macOS should keep the Accessibility and keychain permissions across updates.</p>
           </article>
           <article class="install-card reveal" data-os="windows" aria-labelledby="install-windows">
             <h3 id="install-windows">Windows</h3>
@@ -325,7 +325,7 @@ chmod +x ClipCraft_&lt;version&gt;_x86_64.AppImage
         <pre class="copyable" tabindex="0"><code>minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 sha256sum -c SHA256SUMS.txt --ignore-missing      # macOS: shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 gh attestation verify &lt;file&gt; --repo MurilloMaia/clipcraft</code></pre>
-        <p>minisign should say "Signature and comment signature verified" (its trusted comment names the version), and the other two should report the file as OK. The key above is the release key (key id <code>794848951FA622E5</code>); <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/updates.md#release-signing-keys">docs/updates.md</a> explains the backup key. The in-app updater does all of this for you, with the keys built into the app.</p>
+        <p>minisign should say "Signature and comment signature verified" (its trusted comment names the version), and the other two should report the file as OK. The key above is the release key (key id <code>794848951FA622E5</code>); <a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/user/updates.md#release-signing-keys">docs/user/updates.md</a> explains the backup key. The in-app updater does all of this for you, with the keys built into the app.</p>
       </div>
     </section>
 

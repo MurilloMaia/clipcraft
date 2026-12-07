@@ -193,7 +193,7 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
 /// macOS, before a new copy replaces this one (#75): said plainly, not hidden. macOS ties the
 /// Accessibility (paste) permission and the keychain access to the app's signature (its
 /// designated requirement). Releases are signed with the project's release certificate (#55,
-/// docs/macos-signing.md), but this copy isn't (an ad-hoc release up to 0.8, a CI build, or a
+/// docs/release/macos-signing.md), but this copy isn't (an ad-hoc release up to 0.8, a CI build, or a
 /// copy built with the local identity), so the new version is signed differently and macOS
 /// asks again, once.
 const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.";

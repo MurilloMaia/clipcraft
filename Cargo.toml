@@ -4,6 +4,9 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*"]
+# A crate's own fuzz crate (crates/<name>/fuzz, cargo-fuzz: nightly, its own [workspace] and
+# Cargo.lock) is never part of this workspace.
+exclude = ["crates/*/fuzz"]
 
 [workspace.package]
 version = "0.10.0"
@@ -18,6 +21,7 @@ authors = ["Murillo Maia"]
 # The members of this workspace.
 clipcraft-color = { path = "crates/clipcraft-color" }
 clipcraft-i18n = { path = "crates/clipcraft-i18n" }
+clipcraft-model = { path = "crates/clipcraft-model" }
 clipcraft-selection = { path = "crates/clipcraft-selection" }
 clipcraft-text = { path = "crates/clipcraft-text" }
 
@@ -49,7 +53,7 @@ unimplemented = "warn"
 unwrap_used = "warn"
 # A curated part of clippy::pedantic: the lints that catch real mistakes or needless work,
 # not the ones about taste (casts, long functions, literal separators). See
-# docs/reviews/code-review-2026-11.md for the counts of the full set.
+# docs/archive/code-review-2026-11.md for the counts of the full set.
 borrow_as_ptr = "warn"
 cloned_instead_of_copied = "warn"
 explicit_iter_loop = "warn"

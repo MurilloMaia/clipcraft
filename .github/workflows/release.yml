@@ -21,7 +21,7 @@
 # must have it: the publish job fails without it. Check by hand with
 #   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 # The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
-# `release` environment, which only `v*` tags can use. See docs/updates.md.
+# `release` environment, which only `v*` tags can use. See docs/user/updates.md.
 #
 # <version> is the tag without its "v". Where to find them:
 #   latest:   https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest

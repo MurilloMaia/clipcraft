@@ -141,7 +141,7 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
      app, checked again with `codesign --verify --strict`, and the image is unmounted. If the
      running copy is signed with the project's release certificate (its designated
      requirement is `RELEASE_REQUIREMENT` in `apps/clipcraft/src/update_install.rs`, see
-     [macos-signing.md](macos-signing.md#the-projects-release-identity)), the staged app must
+     [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), the staged app must
      satisfy that same requirement too (`codesign --verify --strict -R =<requirement>`), or
      the update stops with "Couldn't get the update ready": an update can't swap a
      release-signed ClipCraft for an ad-hoc or differently signed one. A copy that isn't
@@ -187,7 +187,7 @@ runs.
 ### macOS: paste permission and keychain access after an update
 
 macOS ties the Accessibility (paste) permission and the keychain "Always Allow" choice to the
-app's signature (its designated requirement, see [macos-signing.md](macos-signing.md)).
+app's signature (its designated requirement, see [macos-signing.md](../release/macos-signing.md)).
 
 - **Release-signed copy to a release-signed update:** releases are signed with the project's
   release certificate, so both have the same designated requirement and macOS should keep
@@ -200,7 +200,7 @@ app's signature (its designated requirement, see [macos-signing.md](macos-signin
   this next to "Restart to update" and "Open the disk image".
 
 Nothing is lost either way: the secrets stay in the keychain, they only need that permission
-again. If pasting stays blocked, see [Troubleshooting](macos-signing.md#troubleshooting).
+again. If pasting stays blocked, see [Troubleshooting](../release/macos-signing.md#troubleshooting).
 Gatekeeper's first-open warning stays until releases are signed with a Developer ID and
 notarized (#55).
 
@@ -212,7 +212,7 @@ notarized (#55).
   refused, and `codesign --verify` must pass on the published app.
 - macOS: that the Accessibility permission and keychain access really carry over from one
   release-signed version to the next (the certificate is self-signed and not trusted on
-  users' Macs; see [macos-signing.md](macos-signing.md#the-projects-release-identity)), and
+  users' Macs; see [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), and
   that the release-signed check accepts the next real release.
 - Windows: SmartScreen on the unsigned installer (#56), and the installer's own exit (ClipCraft
   has quit by then, so it can't see the exit code).
@@ -263,5 +263,5 @@ downloading the new version by hand.
 
 `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` (and, for Download and install,
 `downloading|verifying|ready|manual|install-failed|cancelled`) with `--screenshot` renders each
-state without any network (see [testing.md](testing.md)). The tests in `apps/clipcraft/src/update.rs` and
+state without any network (see [testing.md](../dev/testing.md)). The tests in `apps/clipcraft/src/update.rs` and
 `apps/clipcraft/src/update_install.rs` use only a fake feed on `127.0.0.1` and a fake installer.

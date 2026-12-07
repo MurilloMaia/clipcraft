@@ -1,6 +1,11 @@
+> **Historical (2026-11-24), not maintained.** The design and usability review of the first
+> version, which started the roadmap ([ROADMAP.md](../../ROADMAP.md)). Its findings became issues; file
+> names and line numbers are those of that day (`src/…` is now `apps/clipcraft/src/…`). See the
+> [docs index](../README.md) for current documents.
+
 # ClipCraft design and usability review
 
-Reviewed on 2026-11-24 against `design/fable-design.md` ("Cryo Console"), `design/brief.md` and `design/privacy-logic.md`. Audience assumed: people who don't program, on macOS, Windows and Linux, in English and Portuguese.
+Reviewed on 2026-11-24 against `docs/archive/cryo-console-design-2026-11.md` ("Cryo Console"), `docs/archive/redesign-brief-2026-11.md` and `docs/user/privacy.md`. Audience assumed: people who don't program, on macOS, Windows and Linux, in English and Portuguese.
 
 ## How this was checked
 
@@ -337,7 +342,7 @@ Same problem as "Recording" (M17), stronger in Portuguese: "Gravando" with a dot
 
 ## Where the build differs from the spec
 
-| Spec (`design/fable-design.md`) | Built | Reference |
+| Spec (`docs/archive/cryo-console-design-2026-11.md`) | Built | Reference |
 |---|---|---|
 | Row gap 2 | 8 px (2 + default item spacing 6) | `src/app.rs:1614` |
 | Section header: chevron, caps, fading hairline, count, for all sections | Only PINNED. "Recent" is a stock collapsing header | `src/app.rs:1579` |

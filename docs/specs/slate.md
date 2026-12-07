@@ -1,8 +1,14 @@
 # Slate: implementation spec
 
+> **Status: built.** Phases 1 to 9 shipped as the 0.6 releases, and the code cites these sections
+> (`docs/specs/slate.md §…`). The text is kept as written: where it and the code differ, the code
+> wins, and [ARCHITECTURE.md](../../ARCHITECTURE.md#theme-and-design-system) describes the code. The
+> final check against the feature inventory is in the archive
+> ([slate-audit](../archive/slate-audit-2026-11.md)).
+
 The single source of truth for building the "Slate" interface (milestone **0.6 Slate redesign**).
 It turns the approved proposal in [`docs/wireframes/`](../wireframes/README.md) into code changes,
-phase by phase. It replaces [`design/fable-design.md`](../../design/fable-design.md) ("Cryo Console").
+phase by phase. It replaces [`docs/archive/cryo-console-design-2026-11.md`](../archive/cryo-console-design-2026-11.md) ("Cryo Console").
 
 Written against `main` at 5ffdc2f (app version 0.4.4, eframe / egui 0.37). Line numbers below are
 from that commit and will drift; the function names will not.
@@ -1482,7 +1488,7 @@ the owner merges:
 - **Files:** any (cleanup), `CHANGELOG.md`, `README.md` screenshots section if any.
 - **Done when:** every FEATURES row is ticked or explained; `grep` finds no legacy alias; all tests,
   Windows check and Linux Docker pass; no new warnings.
-- **As done:** the row-by-row table is [slate-audit.md](slate-audit.md), not the PR body. The
+- **As done:** the row-by-row table is [slate-audit.md](../archive/slate-audit-2026-11.md), not the PR body. The
   differences from this spec are in §11.
 - **Labels / effort:** ux, tests · effort:M.
 
@@ -1523,7 +1529,7 @@ All nine defaults held through phases 1 to 9. No owner or reviewer changed one.
 
 This section was written at phase 9 (#110), after every phase had merged. Where it and
 sections 1 to 9 disagree, this section says what the app does. The feature-by-feature audit
-against FEATURES.md is in [slate-audit.md](slate-audit.md).
+against FEATURES.md is in [slate-audit.md](../archive/slate-audit-2026-11.md).
 
 **Layout and components**
 

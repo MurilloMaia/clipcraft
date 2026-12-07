@@ -2,7 +2,7 @@
 //! that choose the screen, the dialog or the state to draw, and taking the picture.
 //!
 //! Every hook is read through `crate::hooks::var` / `is_set`, which give nothing outside a
-//! `--screenshot` run (#129); docs/testing.md lists them.
+//! `--screenshot` run (#129); docs/dev/testing.md lists them.
 
 use crate::app::{ShelfApp, Tab};
 use crate::history_ui::Filter;

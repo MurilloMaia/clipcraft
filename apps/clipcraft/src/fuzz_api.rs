@@ -5,6 +5,9 @@
 //! Built only for the fuzz crate (`cfg(fuzzing)`, set by `cargo fuzz`) and for the tests, which
 //! run every file of the seed corpora (`fuzz/corpus/<target>/`) through the same functions, so
 //! a crash input saved there stays fixed.
+//!
+//! A target of a parser that lives in a crate is next to that crate instead (`color`:
+//! `crates/clipcraft-color/fuzz`, with its own entry point and corpus test).
 
 use crate::importer;
 use crate::store::{Settings, Store};
@@ -21,7 +24,6 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("release_json", release_json),
     ("sha256sums", sha256sums),
     ("minisig", minisig),
-    ("color", color),
     ("import_sources", import_sources),
 ];
 
@@ -234,29 +236,6 @@ pub fn minisig(data: &[u8]) {
     }
 }
 
-/// Any copied text, as Settings → Types and the swatches read it as a colour (#219). Whatever
-/// reads is one short line with no control characters; it is written as HEX and as RGB and reads
-/// back as exactly the same colour, and as HSL reads back too, with the same opacity.
-pub fn color(data: &[u8]) {
-    use clipcraft_color::{self as color, Format, Options};
-    let text = String::from_utf8_lossy(data);
-    for bare_hex in [false, true] {
-        for names in [false, true] {
-            let opts = Options { bare_hex, names };
-            let Some(c) = color::parse(&text, opts) else {
-                continue;
-            };
-            let t = text.trim();
-            assert!(t.len() <= 80 && !t.chars().any(char::is_control), "{t:?}");
-            for f in [Format::Hex, Format::Rgb] {
-                assert_eq!(color::parse(&f.write(c), opts), Some(c), "{f:?} {c:?}");
-            }
-            let back = color::parse(&Format::Hsl.write(c), opts).expect("HSL reads back");
-            assert_eq!(back.a, c.a);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +258,38 @@ mod tests {
                 assert!(run.is_ok(), "{name}: {} fails", f.display());
             }
         }
+    }
+
+    /// Every fuzz target, in `fuzz/` or next to a crate (`crates/<name>/fuzz`), is a line of the
+    /// workflow's matrix with the folder it is in, so none goes unrun; and each crate's own fuzz
+    /// crate is kept out of the workspace.
+    #[test]
+    fn every_fuzz_target_runs_in_the_workflow() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/fuzz.yml")).unwrap();
+        let mut fuzz_dirs = vec!["fuzz".to_string()];
+        for entry in std::fs::read_dir(root.join("crates")).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            if root
+                .join(format!("crates/{name}/fuzz/Cargo.toml"))
+                .is_file()
+            {
+                fuzz_dirs.push(format!("crates/{name}/fuzz"));
+            }
+        }
+        let mut targets = 0;
+        for dir in fuzz_dirs {
+            for file in std::fs::read_dir(root.join(&dir).join("fuzz_targets")).unwrap() {
+                let file = file.unwrap().path();
+                let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+                let line = format!("{{ target: {name}, dir: {dir} }}");
+                assert!(workflow.contains(&line), "fuzz.yml has no `{line}`");
+                targets += 1;
+            }
+        }
+        assert_eq!(workflow.matches("{ target: ").count(), targets);
+        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        assert!(manifest.contains(r#"exclude = ["crates/*/fuzz"]"#));
     }
 
     #[derive(Debug, PartialEq, Eq, serde::Deserialize)]

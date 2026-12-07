@@ -57,7 +57,7 @@ pub const SIG_SUFFIX: &str = ".minisig";
 const MAX_SIG: u64 = 4 * 1024;
 
 /// The minisign public keys a release's checksum file must be signed with (either one). See
-/// docs/updates.md for how they are kept and rotated.
+/// docs/user/updates.md for how they are kept and rotated.
 pub const SIGNING_KEYS: &[&str] = &[
     // Primary, key id 794848951FA622E5: signs every release, from the `release` environment of
     // `.github/workflows/release.yml`.
@@ -1184,7 +1184,7 @@ fn check_bundle(app: &Path, version: &str) -> Result<(), String> {
 
 /// macOS: the designated requirement of every release signed with the project's self-signed
 /// release certificate (`packaging/macos/clipcraft-release-signing.crt`, SHA-1 `41301fbb…`; see
-/// docs/macos-signing.md). macOS ties the Accessibility permission and keychain access to it, so
+/// docs/release/macos-signing.md). macOS ties the Accessibility permission and keychain access to it, so
 /// it must never change. Pinned in `scripts/package-macos.sh` and
 /// `.github/workflows/package.yml` too: change all three together.
 #[cfg(any(target_os = "macos", test))]

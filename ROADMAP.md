@@ -2,14 +2,14 @@
 
 **Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.10.0 (2026-12-07). **Last updated:** 2026-12-07.
 
-The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [design/ux-review.md](design/ux-review.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
+The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
 1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0, P1 and P2 items on the board are done (5, 4 and 7).
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
-4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([design/privacy-logic.md](design/privacy-logic.md)).
+4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)).
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
@@ -45,7 +45,7 @@ Native-speaker review of the Spanish ([#260](https://github.com/MurilloMaia/clip
 ## Decisions already taken
 
 - **The Windows installer stays unsigned for now** ([#56](https://github.com/MurilloMaia/clipcraft/issues/56), closed as not planned): a certificate or Azure Trusted Signing account is the only missing piece, and the README explains the SmartScreen step. Reopen it when one is chosen.
-- **macOS builds are signed with the project's own certificate**, not an Apple Developer ID, so the first launch still shows a warning ([docs/macos-signing.md](docs/macos-signing.md)). Updates are signed and checked against keys built into the app.
+- **macOS builds are signed with the project's own certificate**, not an Apple Developer ID, so the first launch still shows a warning ([docs/release/macos-signing.md](docs/release/macos-signing.md)). Updates are signed and checked against keys built into the app.
 - **Languages beyond the Latin script wait for fonts and layout** (#265 to #267); the bundled font is a Latin subset of Inter.
 - **No automation interface or MCP server yet.** #233 starts with control commands only; reading history from a script would let any local process read it, so it needs its own decision.
 
@@ -69,4 +69,4 @@ The first plan was a list of milestones named after the versions it expected: 0.
 
 ## Following the Craft conventions
 
-ClipCraft borrows the process and structure conventions of the Craft repositories ([AGENTS.md](AGENTS.md)) and keeps its own choices where aligning would mean a rewrite: egui and eframe used directly, `jiff` instead of `chrono`, translations in this repository, its own CI workflows, a single crate, no MCP entry point yet. The list, with reasons, is under "Relation to the Craft standards" in [AGENTS.md](AGENTS.md#relation-to-the-craft-standards).
+ClipCraft borrows the process and structure conventions of the Craft repositories ([AGENTS.md](AGENTS.md)) and keeps its own choices where aligning would mean a rewrite: egui and eframe used directly, `jiff` instead of `chrono`, translations in this repository, its own CI workflows, a smaller workspace, no MCP entry point yet. The list, with reasons, is under "Relation to the Craft standards" in [AGENTS.md](AGENTS.md#relation-to-the-craft-standards).
