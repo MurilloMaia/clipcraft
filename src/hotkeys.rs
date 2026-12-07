@@ -238,6 +238,103 @@ impl HotkeysState {
     }
 }
 
+/// The key and modifiers (as egui reads them) that step back in the pop-up (#231): the open
+/// shortcut with ⇧ added, or ⌥ added when it already has ⇧ (the default does). The global
+/// shortcut can't carry them: the system only fires the exact combination registered, so the
+/// extra key reaches the window as an ordinary key press. None for a shortcut that has both,
+/// can't be read, or uses the Windows / Super key (egui doesn't see it).
+pub(crate) fn reverse_combo(text: &str) -> Option<(egui::Key, egui::Modifiers)> {
+    let h = check_shortcut(text).ok()?;
+    let mac = cfg!(target_os = "macos");
+    if h.mods.contains(Modifiers::META) && !mac {
+        return None;
+    }
+    let mut mods = h.mods;
+    if !mods.contains(Modifiers::SHIFT) {
+        mods |= Modifiers::SHIFT;
+    } else if !mods.contains(Modifiers::ALT) {
+        mods |= Modifiers::ALT;
+    } else {
+        return None;
+    }
+    let name = format!("{:?}", h.key);
+    let name = name
+        .strip_prefix("Key")
+        .or_else(|| name.strip_prefix("Digit"))
+        .unwrap_or(&name);
+    let key = egui::Key::ALL
+        .iter()
+        .copied()
+        .find(|k| crate::shortcuts::key_name(*k) == name)?;
+    let mac_cmd = mac && mods.contains(Modifiers::META);
+    let ctrl = mods.contains(Modifiers::CONTROL);
+    Some((
+        key,
+        egui::Modifiers {
+            alt: mods.contains(Modifiers::ALT),
+            ctrl,
+            shift: mods.contains(Modifiers::SHIFT),
+            mac_cmd,
+            command: if mac { mac_cmd } else { ctrl },
+        },
+    ))
+}
+
+/// "Paste when I let go of the shortcut keys" (#231): the modifiers the open shortcut needs
+/// and whether the shortcut was pressed again to step to an item. The pop-up checks the
+/// keyboard every frame while this is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseWatch {
+    pub need: crate::shortcuts::Mods,
+    /// The shortcut stepped to another item: only then does letting go paste (a quick tap that
+    /// just opens the pop-up never pastes what is on top).
+    pub stepped: bool,
+}
+
+/// What a frame of watching decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReleaseStep {
+    /// The keys are still down.
+    Wait,
+    /// They were let go after stepping: paste the item the pop-up stopped on.
+    Paste,
+    /// Stop watching: they were let go without stepping, or the system can't tell.
+    Off,
+}
+
+impl ReleaseWatch {
+    /// The watch for `text`, a stored shortcut: None when it has no modifier to let go of (a
+    /// function key alone) or can't be read.
+    pub(crate) fn for_shortcut(text: &str, stepped: bool) -> Option<Self> {
+        let h = check_shortcut(text).ok()?;
+        let need = crate::shortcuts::Mods {
+            ctrl: h.mods.contains(Modifiers::CONTROL),
+            alt: h.mods.contains(Modifiers::ALT),
+            shift: h.mods.contains(Modifiers::SHIFT),
+            cmd: h.mods.contains(Modifiers::META),
+        };
+        (need.ctrl || need.alt || need.shift || need.cmd).then_some(Self { need, stepped })
+    }
+
+    /// One look at the keyboard (`held`: the modifiers down now, None where the system doesn't
+    /// say). Pastes once none of the shortcut's modifiers is down any more.
+    pub(crate) fn update(&self, held: Option<crate::shortcuts::Mods>) -> ReleaseStep {
+        let Some(h) = held else {
+            return ReleaseStep::Off;
+        };
+        let n = self.need;
+        let still =
+            (n.ctrl && h.ctrl) || (n.alt && h.alt) || (n.shift && h.shift) || (n.cmd && h.cmd);
+        if still {
+            ReleaseStep::Wait
+        } else if self.stepped {
+            ReleaseStep::Paste
+        } else {
+            ReleaseStep::Off
+        }
+    }
+}
+
 /// What a global shortcut does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HotAction {
@@ -398,13 +495,24 @@ impl ShelfApp {
             None => None,
         };
         let popup_mode = self.store.lock_or_recover().settings.open_mode == store::OpenMode::Popup;
+        // The open shortcut again, with the pop-up already showing that list: one item down
+        // (⇧ added, or ⌥ when it has ⇧: one up, read by the pop-up's own keys), #231.
+        if popup_mode
+            && let Some(tab) = action.and_then(popup_tab_of)
+            && self.popup.open.as_ref().is_some_and(|p| p.tab == tab)
+        {
+            self.step_popup(ctx, 1);
+            return;
+        }
         match action {
             Some(HotAction::History) if popup_mode => {
                 self.open_popup(ctx, crate::popup::PopupTab::History);
+                self.arm_release(crate::popup::PopupTab::History, false);
                 return;
             }
             Some(HotAction::Snippets) if popup_mode => {
                 self.open_popup(ctx, crate::popup::PopupTab::Snippets);
+                self.arm_release(crate::popup::PopupTab::Snippets, false);
                 return;
             }
             Some(HotAction::History) => {
@@ -423,6 +531,15 @@ impl ShelfApp {
         }
         self.history.focus_search = true;
         self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);
+    }
+}
+
+/// The pop-up list a global shortcut opens, for the two that open one.
+fn popup_tab_of(a: HotAction) -> Option<crate::popup::PopupTab> {
+    match a {
+        HotAction::History => Some(crate::popup::PopupTab::History),
+        HotAction::Snippets => Some(crate::popup::PopupTab::Snippets),
+        _ => None,
     }
 }
 
@@ -529,5 +646,62 @@ mod tests {
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].starts_with("Pack: ") && errors[0].contains("fire while typing"));
         assert!(errors[1].starts_with("paste: ") && errors[1].contains("kept for the system"));
+    }
+
+    /// #231: the key that steps back is the open shortcut with ⇧ added, or ⌥ when it has ⇧.
+    #[test]
+    fn the_reverse_combo_adds_shift_or_alt() {
+        let mac = cfg!(target_os = "macos");
+        let (key, m) = reverse_combo("CmdOrCtrl+Alt+V").unwrap();
+        assert_eq!(key, egui::Key::V);
+        assert!(m.shift && m.alt);
+        // The default has ⇧ already: ⌥ is added instead.
+        let (key, m) = reverse_combo("CmdOrCtrl+Shift+V").unwrap();
+        assert_eq!(key, egui::Key::V);
+        assert!(m.shift && m.alt);
+        assert_eq!(m.mac_cmd, mac);
+        assert_eq!(m.ctrl, !mac);
+        // Digits and function keys.
+        assert_eq!(reverse_combo("Ctrl+Alt+Digit1").unwrap().0, egui::Key::Num1);
+        assert_eq!(reverse_combo("F5").unwrap().0, egui::Key::F5);
+        // Both already there, unreadable, or refused: no way back by shortcut.
+        assert!(reverse_combo("Ctrl+Alt+Shift+V").is_none());
+        assert!(reverse_combo("Cmd+Nope").is_none());
+        assert!(reverse_combo("CmdOrCtrl+V").is_none());
+        // The Super key is not seen by the window outside the Mac.
+        assert_eq!(reverse_combo("Super+Alt+V").is_some(), mac);
+    }
+
+    /// #231: letting go pastes only after a step, only when none of the shortcut's modifiers is
+    /// down, and never where the system doesn't say which keys are down.
+    #[test]
+    fn letting_go_of_the_keys_pastes_after_a_step() {
+        use crate::shortcuts::Mods;
+        let w = ReleaseWatch::for_shortcut("CmdOrCtrl+Shift+V", true).unwrap();
+        let held = |ctrl, shift, cmd| {
+            Some(Mods {
+                ctrl,
+                alt: false,
+                shift,
+                cmd,
+            })
+        };
+        let (c, m) = if cfg!(target_os = "macos") {
+            (false, true)
+        } else {
+            (true, false)
+        };
+        assert_eq!(w.update(held(c, true, m)), ReleaseStep::Wait);
+        // One of two let go: still waiting; both: paste.
+        assert_eq!(w.update(held(c, false, m)), ReleaseStep::Wait);
+        assert_eq!(w.update(held(false, false, false)), ReleaseStep::Paste);
+        assert_eq!(w.update(None), ReleaseStep::Off);
+        // Never stepped: letting go only ends the watch.
+        let tap = ReleaseWatch::for_shortcut("CmdOrCtrl+Shift+V", false).unwrap();
+        assert_eq!(tap.update(held(false, false, false)), ReleaseStep::Off);
+        assert_eq!(tap.update(held(c, true, m)), ReleaseStep::Wait);
+        // A function key alone has nothing to let go of; a refused shortcut neither.
+        assert!(ReleaseWatch::for_shortcut("F5", true).is_none());
+        assert!(ReleaseWatch::for_shortcut("CmdOrCtrl+V", true).is_none());
     }
 }

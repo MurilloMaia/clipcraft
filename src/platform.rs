@@ -1511,6 +1511,56 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
     None
 }
 
+/// The modifier keys held down right now (also while another app has the keyboard), for "paste
+/// when I let go of the shortcut keys" (#231). None where the system doesn't tell (Wayland):
+/// the setting then never pastes.
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "Win32 calls (FFI)")
+)]
+pub fn modifiers_held() -> Option<crate::shortcuts::Mods> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSEvent, NSEventModifierFlags};
+        let f = NSEvent::modifierFlags_class();
+        return Some(crate::shortcuts::Mods {
+            ctrl: f.contains(NSEventModifierFlags::Control),
+            alt: f.contains(NSEventModifierFlags::Option),
+            shift: f.contains(NSEventModifierFlags::Shift),
+            cmd: f.contains(NSEventModifierFlags::Command),
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        };
+        // SAFETY: GetAsyncKeyState only reads the keyboard state for a virtual-key code.
+        let down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
+        return Some(crate::shortcuts::Mods {
+            ctrl: down(VK_CONTROL),
+            alt: down(VK_MENU),
+            shift: down(VK_SHIFT),
+            cmd: down(VK_LWIN) || down(VK_RWIN),
+        });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let (shift, ctrl, alt, sup) = crate::x11_front::modifiers_held()?;
+        return Some(crate::shortcuts::Mods {
+            ctrl,
+            alt,
+            shift,
+            cmd: sup,
+        });
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
+    None
+}
+
 /// Where the mouse pointer is on screen, in points from the top-left of the main display.
 #[cfg_attr(
     target_os = "windows",

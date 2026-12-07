@@ -28,6 +28,17 @@ build-provenance attestation for every file.
   in folders is written exactly as before. ClipCraft 0.9.0 opening a file that does: it reads
   every folder and snippet (the sub-folders show as ordinary folders, the loose snippets in a
   folder called "No folder") and loses none of them, but the file it saves after that is flat.
+- **Faster keyboard flow in the pop-up and the lists.** Press the open shortcut again while the
+  pop-up is showing to move to the next item (it wraps at the end); add ⇧ (or ⌥ when your
+  shortcut already has ⇧, as the default does) to go back. ⌃N and ⌃P move down and up in every
+  list on a Mac, also from the search box (Ctrl+N and Ctrl+P keep their jobs, new and pin,
+  elsewhere; other text fields keep their own Emacs keys). Two settings in Settings →
+  Shortcuts, both off: "Paste when I let go of the shortcut keys" pastes the item the shortcut
+  stepped to once you release its modifier keys (a quick tap that only opens the pop-up never
+  pastes; typing, a click or any other key cancels it), and "Vim keys in lists" adds j / k
+  (down / up) and h / l (the previous or next list: History and Snippets in the pop-up,
+  folders and snippets in Snippets), only while no text field has the keys. On Wayland the
+  global shortcut and the key-release check may not work, as the system does not report them.
 - **Backup, restore and import from other apps, in Settings → Backup & import (#217).**
   *Back up now* saves everything a backup holds (settings, snippets with their pictures, the
   text of your history, and the names, never the values, of your secrets) to a folder you

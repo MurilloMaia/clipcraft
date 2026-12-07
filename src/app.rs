@@ -1596,7 +1596,11 @@ impl ShelfApp {
             ),
             _ => (None, ""),
         };
-        crate::keys::take_list_keys(ctx, id, search)
+        let nav = crate::keys::Nav {
+            vim: self.store.lock_or_recover().settings.vim_keys,
+            field_hidden: false,
+        };
+        crate::keys::take_list_keys(ctx, id, search, nav)
     }
 
     /// Shortcuts that work on every screen of the window.

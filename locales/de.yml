@@ -1506,6 +1506,17 @@
 "Only text can be pasted as another text: not pictures, secrets or hidden items.": "Nur Text lässt sich verändert einfügen: keine Bilder, Secrets oder verborgenen Einträge."
 "Paste them together, changed: trimmed, one line, case, quoted…": "Alle zusammen verändert einfügen: ohne Randleerzeichen, in einer Zeile, Groß-/Kleinschreibung, in Anführungszeichen…"
 "Paste it changed: trimmed, one line, case, quoted…": "Verändert einfügen: ohne Randleerzeichen, in einer Zeile, Groß-/Kleinschreibung, in Anführungszeichen…"
+"The open shortcut": "Das Öffnen-Tastenkürzel"
+"Next item, with ⇧ the one before": "Nächster Eintrag, mit ⇧ der vorherige"
+"Move down / up": "Nach unten / oben"
+"Moving through the list": "Durch die Liste gehen"
+"With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). ⌃N and ⌃P move down and up in every list.": "Drücke bei geöffnetem Popup das Tastenkürzel erneut, um zum nächsten Eintrag zu gehen. Mit ⇧ geht es zurück (⌥, wenn das Tastenkürzel schon ⇧ enthält). ⌃N und ⌃P gehen in jeder Liste nach unten und oben."
+"With the pop-up open, press the shortcut again to go to the next item. Add Shift to go back (Alt if the shortcut already has Shift).": "Drücke bei geöffnetem Popup das Tastenkürzel erneut, um zum nächsten Eintrag zu gehen. Mit Shift geht es zurück (Alt, wenn das Tastenkürzel schon Shift enthält)."
+"Paste when I let go of the shortcut keys": "Einfügen, wenn ich die Tasten loslasse"
+"Off by default. After the shortcut has moved to an item, letting go of its modifier keys pastes that item, so opening the pop-up with a quick tap never pastes. Needs a shortcut with ⌘, ⌃, ⌥ or ⇧. Does not work where the system doesn't tell which keys are down (Wayland).": "Standardmäßig aus. Wenn das Tastenkürzel zu einem Eintrag gegangen ist, fügt das Loslassen der Sondertasten diesen Eintrag ein; ein kurzes Antippen zum Öffnen des Popups fügt nie etwas ein. Erfordert ein Tastenkürzel mit ⌘, ⌃, ⌥ oder ⇧. Funktioniert nicht, wo das System nicht meldet, welche Tasten gedrückt sind (Wayland)."
+"Vim keys in lists (j k h l)": "Vim-Tasten in Listen (j k h l)"
+"Off by default. j and k move down and up, h and l go to the previous or next list. They only work while no text field has the keys: never in the search box, and in the pop-up with its search field hidden only while nothing is typed.": "Standardmäßig aus. j und k gehen nach unten und oben; h und l wechseln zur vorherigen oder nächsten Liste. Sie gelten nur, solange kein Textfeld die Tasten hat: nie im Suchfeld und im Popup mit verstecktem Suchfeld nur, solange nichts getippt ist."
+"Here it is. Press the shortcut again to move to the next item.": "Da ist es. Drücke das Tastenkürzel erneut, um zum nächsten Eintrag zu gehen."
 
 # Backup & import (#217)
 "The backup was written but couldn't be read back, so it was removed.": "Das Backup wurde geschrieben, ließ sich aber nicht wieder lesen und wurde daher entfernt."
