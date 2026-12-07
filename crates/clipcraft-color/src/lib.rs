@@ -10,6 +10,11 @@
 //! `#123` is a colour here (it is `#112233`, as the web reads it), and so is an issue number
 //! like it. That costs a swatch, nothing more: Enter still pastes the text as it was copied.
 
+// The `color` fuzz target's entry point (crates/clipcraft-color/fuzz): built for `cargo fuzz` and for
+// the tests only.
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
+
 /// A colour with its opacity, each part 0 to 255 (`a` 255 is opaque). The red, green and blue
 /// are not multiplied by `a`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

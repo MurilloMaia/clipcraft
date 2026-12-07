@@ -1,4 +1,5 @@
-# Runs the cargo-fuzz targets in fuzz/ (see fuzz/README.md) for a short, fixed time each: on
+# Runs every cargo-fuzz target (see fuzz/README.md): those in fuzz/, which build the whole app,
+# and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on
 # pull requests that change a parser they reach, and every week from main. A crash fails the
 # run, and the input that caused it is kept as a workflow artifact (14 days).
 name: Fuzz
@@ -42,7 +43,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [import_snippets, settings_file, release_json, sha256sums, minisig, color, import_sources]
+        # `dir` is the fuzz crate the target is in. A new crate's target is one more line here.
+        include:
+          - { target: import_snippets, dir: fuzz }
+          - { target: settings_file, dir: fuzz }
+          - { target: release_json, dir: fuzz }
+          - { target: sha256sums, dir: fuzz }
+          - { target: minisig, dir: fuzz }
+          - { target: color, dir: crates/clipcraft-color/fuzz }
+          - { target: import_sources, dir: fuzz }
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
@@ -58,24 +67,26 @@ jobs:
           toolchain: nightly
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: fuzz
+          workspaces: ${{ matrix.dir }}
           # Only from main (the weekly run): a pull request never writes the cache it reads.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Linux libraries
+        # Only the app's own fuzz crate builds eframe and the tray; a crate's is plain Rust.
+        if: matrix.dir == 'fuzz'
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
           sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
       - name: Build
-        working-directory: fuzz
+        working-directory: ${{ matrix.dir }}
         # `--locked`: the fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
         # flag; once everything is fetched against the lock, its build changes nothing).
         run: |
           cargo +nightly fetch --locked
           cargo +nightly fuzz build "$TARGET"
       - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds
-        working-directory: fuzz
+        working-directory: ${{ matrix.dir }}
         # The committed seeds are read only; what the run finds goes to a scratch corpus.
         run: |
           mkdir -p "$RUNNER_TEMP/corpus"
@@ -86,6 +97,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-crash-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}/
+          path: ${{ matrix.dir }}/artifacts/${{ matrix.target }}/
           retention-days: 14
           if-no-files-found: ignore

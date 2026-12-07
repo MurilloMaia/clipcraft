@@ -116,8 +116,9 @@ A docs-only pull request (Markdown, `docs/`, `design/`, issue templates; the lis
 
 If you change a parser of outside input (the snippets importer, `settings.json`, the update
 check or `SHA256SUMS.txt`), also run its fuzz target for a minute or two: see
-[fuzz/README.md](fuzz/README.md). [fuzz.yml](.github/workflows/fuzz.yml) runs them on such pull
-requests and every week.
+[fuzz/README.md](fuzz/README.md) (the targets are in `fuzz/` and next to the crate they fuzz,
+`crates/*/fuzz`). [fuzz.yml](.github/workflows/fuzz.yml) runs them on such pull requests and
+every week.
 
 ### Linux check in Docker
 

@@ -182,7 +182,8 @@ the Security tab as a code-scanning alert. State on 2026-11-29:
 - [x] **Fuzzing:** cargo-fuzz (libFuzzer) targets in [fuzz/](../fuzz/README.md) for the
       parsers of outside input: `import_snippets` (snippet exports, backups and Clipy's XML),
       `settings_file` (`settings.json`), `release_json` (the update check's GitHub answer
-      and asset choice) and `sha256sums` (a release's `SHA256SUMS.txt`).
+      and asset choice) and `sha256sums` (a release's `SHA256SUMS.txt`); `color` is next to its crate in
+      `crates/clipcraft-color/fuzz`.
       [fuzz.yml](../.github/workflows/fuzz.yml) runs each for 90 seconds on pull requests
       that touch them and every week; `cargo test` runs the seed corpora.
 

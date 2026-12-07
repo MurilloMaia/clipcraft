@@ -13,52 +13,6 @@ use crate::store::{Clip, ClipData, SensitiveAction, Store, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui;
 
-impl Clip {
-    /// The title the person gave a pinned text item (None: no title, not pinned, not text). A
-    /// title is kept when the item is unpinned, and shows again when it is pinned again.
-    pub fn pin_title(&self) -> Option<&str> {
-        if !self.pinned || self.text().is_none() {
-            return None;
-        }
-        self.name
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-    }
-
-    /// Pin or unpin. A pin made now has no place yet (it goes after the ones put in order by
-    /// hand), and an unpinned item forgets its place. Returns whether it changed.
-    pub fn set_pinned(&mut self, on: bool) -> bool {
-        if self.pinned == on {
-            return false;
-        }
-        self.pinned = on;
-        self.pin_order = 0;
-        if on {
-            self.expires_at = None; // pinned items stay
-        }
-        true
-    }
-
-    /// What names a pinned item in a toast or a drag: its title, or the start of its text.
-    pub fn pin_label(&self) -> String {
-        if let Some(t) = self.pin_title() {
-            return t.to_string();
-        }
-        match &self.data {
-            ClipData::Text(t) if self.sensitive.is_none() => t
-                .trim()
-                .lines()
-                .next()
-                .unwrap_or("")
-                .chars()
-                .take(40)
-                .collect(),
-            _ => self.display_name().unwrap_or_default(),
-        }
-    }
-}
-
 /// The places the pins had before a move, for Undo.
 #[derive(Clone, Debug)]
 pub struct MovedPins {
