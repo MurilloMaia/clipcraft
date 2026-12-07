@@ -428,10 +428,9 @@ supported and covered by the same test suite, but see less daily use, so reports
 systems are especially welcome.
 
 - What changed in each version: [CHANGELOG.md](CHANGELOG.md).
-- What comes next: [design/roadmap.md](design/roadmap.md), the
+- What comes next: [roadmap](ROADMAP.md), the
   [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the
-  [issues](https://github.com/MurilloMaia/clipcraft/issues). Next up are signed builds for
-  macOS and Windows.
+  [issues](https://github.com/MurilloMaia/clipcraft/issues).
 - The design: the "Slate" interface, its 104 frames and contrast tables are in
   [docs/wireframes/](docs/wireframes/README.md); the implementation spec is
   [docs/specs/slate.md](docs/specs/slate.md), and the check that nothing was lost in the
@@ -477,6 +476,10 @@ ClipCraft stands on [egui and eframe](https://github.com/emilk/egui),
 [Cargo.toml](Cargo.toml). Thanks also to [Clipy](https://github.com/Clipy/Clipy), the macOS
 clipboard manager whose settings and snippets ClipCraft can import, and
 [Maccy](https://github.com/p0deje/Maccy), whose history it can read.
+
+Every bundled asset, its author, source and licence are listed in
+[ATTRIBUTION.md](ATTRIBUTION.md), and the notices that travel with the app are in
+[NOTICE](NOTICE).
 
 ### Bundled fonts
 

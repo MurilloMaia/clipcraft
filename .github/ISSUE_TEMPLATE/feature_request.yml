@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Please check the [roadmap](https://github.com/MurilloMaia/clipcraft/blob/main/design/roadmap.md) and the existing issues first; it may already be planned.
+        Thanks for the idea. Please check the [roadmap](https://github.com/MurilloMaia/clipcraft/blob/main/ROADMAP.md) and the existing issues first; it may already be planned.
   - type: textarea
     id: problem
     attributes:

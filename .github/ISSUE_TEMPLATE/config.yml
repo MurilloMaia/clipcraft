@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/MurilloMaia/clipcraft/security/advisories/new
     about: Please report security problems privately, never in a public issue.
   - name: Read the roadmap
-    url: https://github.com/MurilloMaia/clipcraft/blob/main/design/roadmap.md
+    url: https://github.com/MurilloMaia/clipcraft/blob/main/ROADMAP.md
     about: See what is planned before you suggest a feature.

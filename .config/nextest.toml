@@ -1,0 +1,7 @@
+# Minimum cargo-nextest for this repository: GHSA-vc25-qg58-w57c is fixed in 0.9.150, so an
+# older nextest refuses to run (exit 92 REQUIRED_VERSION_NOT_MET).
+#
+# cargo-nextest (https://nexte.st) is optional here: `cargo test --locked` is what CI runs and
+# stays the reference. Locally, `cargo nextest run --locked` runs every test in its own process.
+# It does not run doctests; use `cargo test --doc` for those.
+nextest-version = "0.9.150"
