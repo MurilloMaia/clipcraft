@@ -64,6 +64,7 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
+| `folder_tree.rs` | Snippet folders as a tree (#229): folders inside folders (one level) and the "No folder" holder, as plain functions on `Vec<Folder>` (`repair`, `move_folder`, `remove_tree`, labels), with the tests that no move loses or duplicates a snippet. |
 | `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
 | `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
@@ -392,6 +393,17 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   changes aren't saved until ClipCraft restarts (only permissions or the disk make them
   unreadable); for `history.db`, which a restart doesn't fix, it points to "Start fresh…". While `secrets.json` is unreadable, no secret can be added,
   because a new id could be one the vault already uses.
+- **Folders in folders (#229).** `snippets.json` is still a flat list of folders. A `Folder`
+  may carry `parent` (the top-level folder it is in), `loose` (the one holder of snippets that
+  are in no folder) and `collapsed`; none is written at its default, so a file that uses no tree
+  is byte for byte what 0.9.0 wrote, and nothing is written at all until something changes. The
+  holder always exists in memory once there is a folder, and is left out of the file, an export
+  and a backup while it is empty. `folder_tree::repair` runs on every load and import: it puts
+  the list in tree order and fixes a parent that is missing, loops or is too deep by moving that
+  folder to the top level, so nothing is dropped. ClipCraft 0.9.0 reads a file with a tree (serde
+  ignores the fields it doesn't know) and shows every sub-folder as a folder of its own and the
+  loose snippets in a folder named "No folder": nothing is lost, but the flat file it saves
+  after that has forgotten the nesting.
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
   read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently

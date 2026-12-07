@@ -300,6 +300,20 @@ pub struct Folder {
     /// A global shortcut that opens the quick pop-up with just this folder (may be empty).
     #[serde(default)]
     pub hotkey: String,
+    /// The top-level folder this one is inside (None: a top-level folder). The tree is kept in
+    /// flat order in the file; see `folder_tree`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u64>,
+    /// The one folder that holds the snippets that are in no folder ("No folder").
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub loose: bool,
+    /// Its sub-folders are folded away in the sidebar.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collapsed: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1086,7 +1100,38 @@ impl Store {
                 s.next_id = s.next_id.max(sn.id + 1);
             }
         }
+        // Folders in folders and loose snippets (#229): a file from 0.9.0 has neither, and a
+        // hand-edited one may have a tree that doesn't hold together. Nothing is written until
+        // something changes, and a "No folder" holder nobody used is never written.
+        crate::folder_tree::repair(&mut s.folders);
+        if !s.folders.is_empty() {
+            s.ensure_loose();
+        }
         s
+    }
+
+    /// The folder that holds the snippets that are in no folder, made if it isn't there yet.
+    pub fn ensure_loose(&mut self) -> u64 {
+        if let Some(f) = crate::folder_tree::loose(&self.folders) {
+            return f.id;
+        }
+        let id = self.new_id();
+        crate::folder_tree::ensure_loose(&mut self.folders, || id)
+    }
+
+    /// Where a new snippet goes when no folder was asked for: the first folder, else "No folder".
+    pub fn default_folder_id(&self) -> Option<u64> {
+        self.folders
+            .iter()
+            .find(|f| !f.loose)
+            .or_else(|| self.folders.first())
+            .map(|f| f.id)
+    }
+
+    /// How a folder is shown where there is room for a path: "Folder › Sub-folder", the name of
+    /// a top-level folder, nothing for "No folder".
+    pub fn folder_path(&self, id: u64) -> String {
+        crate::folder_tree::path_label(&self.folders, id)
     }
 
     /// The history, from `dir/history.db` (SQLite). An older `history.json` is moved into an
@@ -1351,7 +1396,9 @@ impl Store {
         self.save_seq += 1;
         let mut files = Vec::new();
         if self.may_write("snippets.json") {
-            files.push(JsonFile::Snippets(self.folders.clone()));
+            files.push(JsonFile::Snippets(crate::folder_tree::for_disk(
+                &self.folders,
+            )));
         }
         if self.may_write("settings.json") {
             files.push(JsonFile::Settings(Box::new(self.settings.clone())));
@@ -1844,7 +1891,9 @@ impl Store {
                 ..Default::default()
             });
         }
+        let default = self.default_folder_id();
         folder
+            .or(default)
             .and_then(|f| self.folders.iter().position(|x| x.id == f))
             .unwrap_or(0)
     }
@@ -3492,6 +3541,78 @@ pub(crate) mod tests {
         let fresh = dir.join("fresh");
         std::fs::create_dir_all(&fresh).unwrap();
         assert!(!Store::load_from(Some(fresh)).folders.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #229: a snippets.json from before folders in folders loads as it was, nothing is written
+    /// until something changes, and a change that doesn't use the tree writes it as before.
+    #[test]
+    fn an_old_snippets_file_loads_unchanged_and_is_saved_in_the_old_shape() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("nested-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = r#"[
+  {"id": 1, "name": "Replies", "enabled": true, "snippets": [
+    {"id": 2, "title": "Thanks", "content": "Thank you", "image": null, "hotkey": "", "created": 5, "uses": 3, "lang": null, "description": ""}
+  ], "hotkey": "Ctrl+Alt+R"},
+  {"id": 3, "name": "Code", "enabled": false, "snippets": [
+    {"id": 4, "title": "Hello", "content": "println!()", "image": null, "hotkey": "", "created": 6, "uses": 0, "lang": null, "description": ""}
+  ], "hotkey": ""}
+]"#;
+        std::fs::write(dir.join("snippets.json"), old).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        // The same folders and snippets, plus the (empty) place for snippets in no folder.
+        let real: Vec<&Folder> = s.folders.iter().filter(|f| !f.loose).collect();
+        assert_eq!(real.len(), 2);
+        assert_eq!(real[0].name, "Replies");
+        assert_eq!(real[0].hotkey, "Ctrl+Alt+R");
+        assert_eq!(real[1].snippets[0].content, "println!()");
+        assert!(real.iter().all(|f| f.parent.is_none() && !f.collapsed));
+        assert!(s.folders[0].loose && s.folders[0].snippets.is_empty());
+        assert_eq!(
+            std::fs::read(dir.join("snippets.json")).unwrap(),
+            old.as_bytes()
+        );
+        // Something changes that has nothing to do with the tree: the file is written, with the
+        // same folders and none of the new fields.
+        let added = s.add_text_snippet(Some(3), "Another", "text");
+        s.save().unwrap();
+        let text = std::fs::read_to_string(dir.join("snippets.json")).unwrap();
+        for key in ["parent", "loose", "collapsed", "No folder"] {
+            assert!(!text.contains(key), "{key} in {text}");
+        }
+        let back = Store::load_from(Some(dir.clone()));
+        assert_eq!(back.snippet(4).map(|(f, _)| f.id), Some(3));
+        assert_eq!(back.snippet(added).map(|(f, _)| f.id), Some(3));
+        // Using the tree writes it, and it comes back whole.
+        let mut s = back;
+        let sub = s.new_id();
+        crate::folder_tree::add_folder(
+            &mut s.folders,
+            Folder {
+                id: sub,
+                name: "Greetings".into(),
+                enabled: true,
+                ..Default::default()
+            },
+            Some(1),
+        );
+        let loose = s.ensure_loose();
+        let kept = s.add_text_snippet(Some(loose), "Loose", "no folder");
+        let deep = s.add_text_snippet(Some(sub), "Deep", "in a sub-folder");
+        s.save().unwrap();
+        let back = Store::load_from(Some(dir.clone()));
+        assert_eq!(
+            back.snippet(kept).map(|(f, _)| (f.loose, f.id)),
+            Some((true, loose))
+        );
+        let (f, _) = back.snippet(deep).unwrap();
+        assert_eq!((f.id, f.parent), (sub, Some(1)));
+        assert_eq!(
+            crate::folder_tree::snippet_count(&back.folders),
+            crate::folder_tree::snippet_count(&s.folders)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

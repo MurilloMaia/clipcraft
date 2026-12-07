@@ -2114,6 +2114,99 @@ mod tests {
         assert_eq!((count(&app, first), count(&app, second)), (n1, n2));
     }
 
+    /// #229: a snippet dropped on a sub-folder of the sidebar, or on "No folder", moves there; a
+    /// sub-folder is drawn under its folder, indented, and folding the folder hides it.
+    #[test]
+    fn a_snippet_dropped_on_a_sub_folder_or_on_no_folder_moves_there() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.tab = crate::app::Tab::Snippets;
+        let (parent, sub, loose) = {
+            let mut s = app.store.lock_or_recover();
+            let parent = s.folders[1].id;
+            let sub = s.new_id();
+            crate::folder_tree::add_folder(
+                &mut s.folders,
+                crate::store::Folder {
+                    id: sub,
+                    name: "Inside".into(),
+                    enabled: true,
+                    ..Default::default()
+                },
+                Some(parent),
+            );
+            let loose = s.ensure_loose();
+            (parent, sub, loose)
+        };
+        settle(&ctx, &mut app);
+        let rects = crate::shell::folder_drop_rects(&ctx);
+        let order: Vec<u64> = rects.iter().map(|r| r.0).collect();
+        assert_eq!(order[0], loose, "No folder is first: {order:?}");
+        let at = |id: u64| rects.iter().find(|r| r.0 == id).map(|r| r.1).unwrap();
+        assert_eq!(
+            order.iter().position(|x| *x == sub),
+            order.iter().position(|x| *x == parent).map(|i| i + 1),
+            "the sub-folder is right under its folder"
+        );
+        assert!(
+            at(sub).top() > at(parent).top() && at(sub).height() > 0.0,
+            "and drawn below it"
+        );
+        let find_in =
+            |app: &ShelfApp, id: u64| app.store.lock_or_recover().snippet(id).map(|(f, _)| f.id);
+        for target in [sub, loose] {
+            let moving = {
+                let s = app.store.lock_or_recover();
+                s.folders
+                    .iter()
+                    .find(|f| Some(f.id) == app.snippets.sel_folder)
+                    .and_then(|f| f.snippets.first().map(|sn| (sn.id, sn.title.clone())))
+                    .expect("the folder in view has a snippet")
+            };
+            let row = crate::app::tests::app_frame_bounds(&ctx, &mut app, WINDOW)
+                .into_iter()
+                .find(|(role, name, _, _)| {
+                    *role == egui::accesskit::Role::ListItem && name.starts_with(&moving.1)
+                })
+                .map(|(_, _, _, r)| r.center())
+                .expect("the row is drawn");
+            let to = at(target).center();
+            let p = egui::PointerButton::Primary;
+            let ev = |pos: egui::Pos2, pressed: Option<bool>| {
+                let mut v = vec![egui::Event::PointerMoved(pos)];
+                if let Some(d) = pressed {
+                    v.push(egui::Event::PointerButton {
+                        pos,
+                        button: p,
+                        pressed: d,
+                        modifiers: Modifiers::NONE,
+                    });
+                }
+                v
+            };
+            app_frame(&ctx, &mut app, WINDOW, ev(row, Some(true)));
+            app_frame(&ctx, &mut app, WINDOW, vec![]);
+            app_frame(&ctx, &mut app, WINDOW, ev(to, None));
+            app_frame(&ctx, &mut app, WINDOW, ev(to, None));
+            app_frame(&ctx, &mut app, WINDOW, ev(to, Some(false)));
+            app_frame(&ctx, &mut app, WINDOW, vec![]);
+            assert_eq!(find_in(&app, moving.0), Some(target), "dropped on {target}");
+            settle(&ctx, &mut app);
+        }
+        // Folding the folder hides its sub-folder from the sidebar, and its count takes the
+        // sub-folder's snippets in.
+        app.toggle_fold(parent);
+        settle(&ctx, &mut app);
+        let order: Vec<u64> = crate::shell::folder_drop_rects(&ctx)
+            .iter()
+            .map(|r| r.0)
+            .collect();
+        assert!(
+            order.contains(&parent) && !order.contains(&sub),
+            "{order:?}"
+        );
+    }
+
     /// #182 reproduced: Enter in a picture's Name field used the picture (History's list took
     /// it, since the field counted as the search box). It now only ends the editing.
     #[test]

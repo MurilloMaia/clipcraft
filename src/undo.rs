@@ -254,8 +254,11 @@ impl Store {
             Some(fi) => fi,
             None => {
                 let at = folder_index.min(self.folders.len());
+                let id = folder.id;
                 self.folders.insert(at, folder);
-                at
+                // Back in the tree (a sub-folder whose folder is gone too goes to the top).
+                crate::folder_tree::repair(&mut self.folders);
+                self.folders.iter().position(|f| f.id == id).unwrap_or(at)
             }
         };
         if let Some(p) = picture {

@@ -469,13 +469,13 @@ impl ShelfApp {
                 ))
                 .clicked();
         });
-        let folders: Vec<(u64, String)> = self
-            .store
-            .lock_or_recover()
-            .folders
-            .iter()
-            .map(|f| (f.id, f.name.clone()))
-            .collect();
+        let folders: Vec<(u64, String)> = {
+            let s = self.store.lock_or_recover();
+            s.folders
+                .iter()
+                .map(|f| (f.id, crate::folder_tree::pick_label(&s.folders, f.id)))
+                .collect()
+        };
         field_label(ui, t("Add to snippets"));
         th::field_scope(ui, |ui| {
             let combo = egui::ComboBox::from_id_salt("history-picks-folder")

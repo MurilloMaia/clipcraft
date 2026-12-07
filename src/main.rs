@@ -27,6 +27,7 @@ mod data_ui;
 mod db;
 mod detail;
 mod feedback;
+mod folder_tree;
 mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;

@@ -866,15 +866,18 @@ impl ShelfApp {
             PopupTab::Snippets => s
                 .folders
                 .iter()
-                // One folder when it was opened by that folder's shortcut, else every folder that is on.
+                // One folder when it was opened by that folder's shortcut (with its
+                // sub-folders), else every folder that is on.
                 .filter(|f| match pp.folder {
-                    Some(id) => f.id == id,
+                    Some(id) => f.id == id || f.parent == Some(id),
                     None => f.enabled,
                 })
                 .flat_map(|f| {
+                    // "Folder › Sub-folder"; none for snippets that are in no folder.
+                    let label = s.folder_path(f.id);
                     f.snippets.iter().map(move |sn| Entry::Snippet {
                         id: sn.id,
-                        folder: f.name.clone(),
+                        folder: label.clone(),
                         title: sn.title.clone(),
                         content: sn.content.clone(),
                         image: sn.image.is_some(),
@@ -905,12 +908,11 @@ impl ShelfApp {
     /// The name of the folder the pop-up was opened on (by that folder's shortcut).
     fn popup_folder_name(&self) -> Option<String> {
         let id = self.popup.open.as_ref()?.folder?;
-        self.store
-            .lock_or_recover()
-            .folders
+        let s = self.store.lock_or_recover();
+        s.folders
             .iter()
-            .find(|f| f.id == id)
-            .map(|f| f.name.clone())
+            .any(|f| f.id == id)
+            .then(|| crate::folder_tree::pick_label(&s.folders, id))
     }
 
     /// ⌘I / "Show": a saved secret's value or a hidden item's text, for a few seconds.
@@ -1636,7 +1638,9 @@ impl ShelfApp {
         let (selected, outlined, rank) = state;
         let pal = th::pal(ctx);
         let num = i + 1;
-        let one_folder = self.popup.open.as_ref().is_some_and(|p| p.folder.is_some());
+        // On one folder's pop-up its own snippets don't repeat its name; those of its
+        // sub-folders keep their "Folder › Sub-folder".
+        let own_label = self.popup_folder_name();
         let (title, spoken, tile, badge, time, pinned, temporary, masked, described, hidden) =
             match e {
                 Entry::Clip(c) => {
@@ -1699,11 +1703,12 @@ impl ShelfApp {
                         _ => TileFill::Icon(icon, TileKind::Neutral),
                     };
                     // Inside a single folder the folder name would only repeat.
-                    let title = if one_folder {
-                        title.clone()
-                    } else {
-                        format!("{folder} › {title}")
-                    };
+                    let title =
+                        if folder.is_empty() || own_label.as_deref() == Some(folder.as_str()) {
+                            title.clone()
+                        } else {
+                            format!("{folder} › {title}")
+                        };
                     (
                         title.clone(),
                         title,
@@ -2017,7 +2022,12 @@ impl ShelfApp {
             None if lang.is_some() => Tile::Icon(Icon::Code, TileKind::Neutral),
             None => Tile::Icon(Icon::Snippet, TileKind::Neutral),
         };
-        crate::detail::header(ui, &tile, title, Some((folder, BadgeKind::Neutral)));
+        crate::detail::header(
+            ui,
+            &tile,
+            title,
+            (!folder.is_empty()).then_some((folder, BadgeKind::Neutral)),
+        );
         let how = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             crate::app::use_buttons(ui, auto_paste)

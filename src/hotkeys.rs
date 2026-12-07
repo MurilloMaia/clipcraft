@@ -53,7 +53,7 @@ pub(crate) fn wanted(s: &Store) -> Vec<(String, String, HotTarget)> {
     }
     for f in &s.folders {
         wanted.push((
-            f.name.clone(),
+            crate::folder_tree::pick_label(&s.folders, f.id),
             f.hotkey.trim().to_string(),
             HotTarget::Folder(f.id),
         ));
@@ -635,6 +635,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            ..Default::default()
         });
         let (keep, errors) = plan(wanted(&s));
         let targets: Vec<HotTarget> = keep.iter().map(|p| p.target).collect();

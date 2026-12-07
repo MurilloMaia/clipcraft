@@ -353,10 +353,10 @@ impl ShelfApp {
         {
             let s = store.lock_or_recover();
             app.history.selected = s.clips.first().map(|c| c.id);
-            app.snippets.sel_folder = s.folders.first().map(|f| f.id);
+            app.snippets.sel_folder = s.default_folder_id();
             app.snippets.sel_snippet = s
-                .folders
-                .first()
+                .default_folder_id()
+                .and_then(|id| s.folders.iter().find(|f| f.id == id))
                 .and_then(|f| f.snippets.first())
                 .map(|s| s.id);
             app.select_hooks(&s);
@@ -610,12 +610,7 @@ impl ShelfApp {
     ) -> bool {
         let (moved, name) = {
             let mut s = self.store.lock_or_recover();
-            let name = s
-                .folders
-                .iter()
-                .find(|f| f.id == to)
-                .map(|f| f.name.clone())
-                .unwrap_or_default();
+            let name = crate::folder_tree::pick_label(&s.folders, to);
             (s.move_snippets_to_folder(ids, to), name)
         };
         let Some(m) = moved else {
