@@ -4,7 +4,10 @@
 //! * `--screenshot <file.png>` draws the window with sample data (never the person's own),
 //!   saves one picture after a few frames and quits. The `CLIPCRAFT_*` variables (read through
 //!   [`hooks`], and only in such a run) choose what the picture shows.
+//! * `--version` (`-V`) prints the version and exits, starting nothing.
 //! * `--hidden` starts with the window hidden (used by "Open at login").
+//!
+//! A debug build refuses to start on the real data folder ([`guard`], #288).
 //!
 //! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
 //! values in the system's secure store through [`secrets`]); [`monitor`] watches the clipboard
@@ -30,6 +33,7 @@ mod folder_tree;
 mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
+mod guard;
 mod help_ui;
 mod history_pick;
 mod history_ui;
@@ -90,6 +94,17 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    // First of all, before any file, database, keychain, clipboard, hotkey, tray, lock or
+    // window: `--version` starts nothing (every build), and a debug build refuses to open the
+    // real data folder (#288).
+    if args.iter().skip(1).any(|a| a == "--version" || a == "-V") {
+        println!("ClipCraft {}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+    if let Err(e) = guard::check(&args) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     let screenshot: Option<PathBuf> = args
         .iter()
         .position(|a| a == "--screenshot")

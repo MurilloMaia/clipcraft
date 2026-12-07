@@ -1058,6 +1058,12 @@ impl Store {
         if let Some(d) = std::env::var_os("CLIPCRAFT_DATA_DIR") {
             return Some(PathBuf::from(d));
         }
+        Self::default_dir_unset()
+    }
+
+    /// The real data folder: what [`Store::default_dir`] gives with `CLIPCRAFT_DATA_DIR` unset
+    /// (the data guard compares against it, #288). Reads nothing and creates nothing.
+    pub fn default_dir_unset() -> Option<PathBuf> {
         dirs::data_dir().map(|d| d.join("ClipCraft"))
     }
 
