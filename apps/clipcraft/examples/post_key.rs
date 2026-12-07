@@ -4,7 +4,10 @@
 fn main() {
     use core_graphics::event::{CGEvent, CGEventFlags};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-    let args: Vec<String> = std::env::args().collect();
+    // Numbers and letters only: a lossy conversion never panics.
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     let pid: i32 = args[1]
         .parse()
         .expect("usage: post_key <pid> <keycode> [mods]");

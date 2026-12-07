@@ -22,7 +22,7 @@ fn fresh_home(name: &str) -> PathBuf {
     home.canonicalize().unwrap()
 }
 
-fn run(home: &Path, args: &[&str]) -> Output {
+fn run<S: AsRef<std::ffi::OsStr>>(home: &Path, args: &[S]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clipcraft"))
         .args(args)
         .current_dir(home)
@@ -61,7 +61,7 @@ fn a_debug_build_without_a_data_dir_refuses_and_creates_nothing() {
         return; // a release build always starts, by design
     }
     let home = fresh_home("refuse");
-    let out = run(&home, &[]);
+    let out = run(&home, &[] as &[&str]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let found = contents(&home);
     let _ = std::fs::remove_dir_all(&home);
@@ -88,4 +88,29 @@ fn version_prints_and_starts_nothing() {
         );
         assert!(found.is_empty(), "{flag} created under HOME: {found:?}");
     }
+}
+
+/// #283: an argument that isn't Unicode used to panic in `std::env::args()` (exit code 101)
+/// before the guard ran.
+#[cfg(unix)]
+#[test]
+fn a_non_unicode_argument_does_not_panic() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let bad = OsStr::from_bytes(b"\xff");
+    // Unknown arguments are ignored: a debug build still stops at the guard (status 2) ...
+    if cfg!(debug_assertions) {
+        let home = fresh_home("nonunicode");
+        let out = run(&home, &[bad]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let found = contents(&home);
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(found.is_empty(), "created under HOME: {found:?}");
+    }
+    // ... and `--version` still works with one anywhere on the line.
+    let home = fresh_home("nonunicode-version");
+    let out = run(&home, &[bad, OsStr::new("--version")]);
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(out.status.code(), Some(0));
 }

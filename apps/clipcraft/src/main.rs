@@ -24,6 +24,7 @@ mod app_icon;
 mod app_picker;
 mod ask_ui;
 mod backup;
+mod cli;
 mod code;
 mod data_ui;
 mod db;
@@ -93,11 +94,13 @@ use eframe::egui;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
-    let args: Vec<String> = std::env::args().collect();
+    // `args_os`, not `args`: an argument that isn't Unicode must not panic at startup (#283).
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let cli = cli::Cli::parse(&args);
     // First of all, before any file, database, keychain, clipboard, hotkey, tray, lock or
     // window: `--version` starts nothing (every build), and a debug build refuses to open the
     // real data folder (#288).
-    if args.iter().skip(1).any(|a| a == "--version" || a == "-V") {
+    if cli.version {
         println!("ClipCraft {}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);
     }
@@ -105,12 +108,8 @@ fn main() -> eframe::Result {
         eprintln!("{e}");
         std::process::exit(2);
     }
-    let screenshot: Option<PathBuf> = args
-        .iter()
-        .position(|a| a == "--screenshot")
-        .and_then(|i| args.get(i + 1))
-        .map(PathBuf::from);
-    let start_hidden = args.iter().any(|a| a == "--hidden");
+    let screenshot: Option<PathBuf> = cli.screenshot;
+    let start_hidden = cli.hidden;
     // The CLIPCRAFT_* review hooks are read only in a --screenshot run (#129).
     hooks::enable(screenshot.is_some());
 

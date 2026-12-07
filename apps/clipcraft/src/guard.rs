@@ -53,7 +53,7 @@ impl std::fmt::Display for GuardError {
 /// `default_dir`: the data folder an unset `CLIPCRAFT_DATA_DIR` would give (the real one).
 pub fn data_guard(
     debug: bool,
-    args: &[String],
+    args: &[OsString],
     data_dir: Option<&OsStr>,
     allow_real: Option<&OsStr>,
     default_dir: Option<&Path>,
@@ -61,7 +61,7 @@ pub fn data_guard(
     if !debug || allow_real == Some(OsStr::new("1")) {
         return Ok(());
     }
-    let screenshot = args.iter().skip(1).any(|a| a == "--screenshot");
+    let screenshot = args.iter().skip(1).any(|a| a == OsStr::new("--screenshot"));
     match data_dir {
         None if screenshot => Ok(()),
         None => Err(GuardError::NoDataDir),
@@ -76,7 +76,7 @@ pub fn data_guard(
 
 /// The guard for this process: reads the real environment and default folder (read-only:
 /// nothing is created).
-pub fn check(args: &[String]) -> Result<(), GuardError> {
+pub fn check(args: &[OsString]) -> Result<(), GuardError> {
     data_guard(
         cfg!(debug_assertions),
         args,
@@ -139,8 +139,8 @@ fn fold_case(p: PathBuf) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| (*s).to_string()).collect()
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -283,6 +283,22 @@ mod tests {
             data_guard(true, &a, Some(OsStr::new("x")), None, None),
             Ok(())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_unicode_argument_is_not_a_screenshot_and_does_not_panic() {
+        use std::os::unix::ffi::OsStrExt;
+        let real = temp("real-i");
+        let mut a = args(&["clipcraft"]);
+        a.push(OsStr::from_bytes(b"\xff").to_os_string());
+        assert_eq!(
+            data_guard(true, &a, None, None, Some(&real)),
+            Err(GuardError::NoDataDir)
+        );
+        a.push(OsString::from("--screenshot"));
+        assert_eq!(data_guard(true, &a, None, None, Some(&real)), Ok(()));
+        let _ = std::fs::remove_dir_all(&real);
     }
 
     #[test]
