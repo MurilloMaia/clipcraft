@@ -14,6 +14,13 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- Developer-facing: a debug build refuses to open your real data folder. Without
+  `CLIPCRAFT_DATA_DIR`, or with it pointing at the real folder, it prints the safe command and
+  exits with status 2 before it opens anything (`--screenshot` is unaffected;
+  `CLIPCRAFT_ALLOW_REAL_DATA=1` is for the owner). Release builds are unchanged. `clipcraft
+  --version` (or `-V`) now prints the version and exits (#288).
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

@@ -61,12 +61,27 @@ sudo apt-get install pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcu
   libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev
 ```
 
+### Run a dev build
+
+```bash
+CLIPCRAFT_DATA_DIR=$(mktemp -d) cargo run -p clipcraft
+```
+
+A debug build (anything without `--release`) refuses to start on your real data folder: with
+`CLIPCRAFT_DATA_DIR` unset, or pointing at the real folder (symlinks and letter case are
+resolved), it prints the command above to stderr and exits with status 2 before it opens any
+file, the keychain, the clipboard or a window. `--screenshot <file.png>` runs on sample data and
+needs no data folder. `CLIPCRAFT_ALLOW_REAL_DATA=1` lifts the guard for the owner's own debug
+build, on purpose; contributors and agents never set it. Release builds are not affected.
+`clipcraft --version` prints the version and exits in every build.
+
 ## Never touch your real data
 
 ClipCraft's data folder holds your real clipboard history, and the system keychain holds your
 real secrets. While developing:
 
-- Run the app only with `--screenshot <file.png>` and `CLIPCRAFT_DATA_DIR` set to a fresh
+- A debug build refuses to run on the real folder anyway (see "Run a dev build"), but do not
+  rely on it. Run the app only with `--screenshot <file.png>` and `CLIPCRAFT_DATA_DIR` set to a fresh
   temporary folder (see [Screenshots](#screenshots)), or point `CLIPCRAFT_DATA_DIR` at a
   throw-away folder when you start it by hand.
 - Tests must use their own temporary data folder and an in-memory vault, as the existing ones

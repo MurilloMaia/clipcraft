@@ -17,6 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub const OPTIONS: &[&str] = &[
     // Another data folder (tests and check pictures always point it at a fresh folder).
     "CLIPCRAFT_DATA_DIR",
+    // A debug build opens the real data folder only with this set to 1 (guard.rs, #288).
+    "CLIPCRAFT_ALLOW_REAL_DATA",
 ];
 
 /// Open only in a `--screenshot` run (set once by `main`).
