@@ -23,6 +23,8 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown) and the text transforms (`transform`). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet. `snippet_files` joins it later. |
+| `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
 
@@ -34,8 +36,10 @@ are in `clipcraft-model`, and `store.rs` re-exports them (`store::Clip`, `store:
 call sites did not change. `Settings` and `Store` are still in `store.rs`: `Settings` holds the
 colour theme (`theme.rs`, egui), the tours' progress (`tours.rs`) and the update notice
 (`update.rs`), and `Store` the files, the save thread and the platform calls. Those have to be split
-along their own lines before the importers, `snippet_files`, `folder_tree`, `placeholders` and
-`search` can follow. A crate's public API is only what the app uses.
+along their own lines before the importers, `snippet_files` and `placeholders` can follow.
+`folder_tree` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
+them in `main.rs` (`use clipcraft_snippets::folder_tree`, `use clipcraft_search as search`), so
+`crate::folder_tree::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
@@ -101,13 +105,11 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
 | `snippet_files.rs` | Snippets on disk (#273): one JSON file per folder under `snippets/` (`file_stem`, `load`, `assemble`, `save`, `migrate`), with the tests for names, moves, deletes, broken files and the move from `snippets.json`. |
-| `folder_tree.rs` | Snippet folders as a tree (#229): folders inside folders (one level) and the "No folder" holder, as plain functions on `Vec<Folder>` (`repair`, `move_folder`, `remove_tree`, labels), with the tests that no move loses or duplicates a snippet. |
 | `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
 | `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
 | `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
 | `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
-| `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
 | `practice.rs` | Practice mode (`Sandbox`): `enter_practice` swaps a memory-only store of samples into `ShelfApp::store`, `real_store()` is what still acts on the world outside the window, `leave_practice` swaps back; `reset_item_state`, the simulated `practice_pick`, the copy mirror (`CopyMark`), the practice store's own expiry, the egui copy guard (`CopyGuard`), the banner and Sample badges, and the `guarded_calls_stay_guarded` source scan. |
@@ -311,7 +313,7 @@ only what that screen remembers between frames; the data itself stays in the `St
 | `dialogs` | `Dialogs` (`views.rs`) | Clear history, set aside, welcome, factory reset, "still running". |
 | `shell` | `ShellState` (`shell.rs`) | The sidebar's width and form, the shortcut strip, where toasts centre, "scroll the selection into view". |
 | `media` | `Media` (`views.rs`) | Pictures and app icons handed to egui. |
-| `queries` | `Queries` (`search.rs`) | The search mode and the compiled searches. |
+| `queries` | `Queries` (`clipcraft-search`) | The search mode and the compiled searches. |
 | `clipboard` | `ClipboardState` (`app.rs`) | The system clipboard and the paste permission. |
 | `hotkeys` | `HotkeysState` (`hotkeys.rs`) | The system's shortcut manager, what is registered, presses not handled yet. |
 | `recorder` | `RecorderState` (`shortcuts.rs`) | Which shortcut box is recording, what it caught. |
@@ -430,7 +432,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   case or by a file ClipCraft doesn't know, keeping the name a folder already has while it fits.
   *Loading* reads `snippets/**/*.json` (three levels, hidden files skipped), sorts by
   `position` then name, gives a second folder or snippet with a used id a new one (copying its
-  picture), and `folder_tree::repair` runs on the whole list afterwards. A file that isn't a
+  picture), and `folder_tree::repair` (`clipcraft-snippets`) runs on the whole list afterwards. A file that isn't a
   folder goes through `read_or_set_aside` and is named in `Store::snippet_aside`
   (`app::snippet_files_note`). *Saving* is `SaveJob::run` -> `snippet_files::save` under the disk
   lock: `Disk::snippet_files` knows which file each folder id has and the hash of its bytes, so

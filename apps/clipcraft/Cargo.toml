@@ -16,7 +16,9 @@ workspace = true
 clipcraft-color.workspace = true
 clipcraft-i18n.workspace = true
 clipcraft-model.workspace = true
+clipcraft-search.workspace = true
 clipcraft-selection.workspace = true
+clipcraft-snippets.workspace = true
 clipcraft-text.workspace = true
 
 arboard = "3.7.0"

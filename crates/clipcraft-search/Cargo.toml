@@ -1,0 +1,16 @@
+[package]
+name = "clipcraft-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "ClipCraft's search: exact, fuzzy, pattern and mixed matching, with no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+clipcraft-model.workspace = true
+regex = "1.13.1"
