@@ -4,7 +4,7 @@
 # keyring 3.6.3 stays as it is (Cargo.toml asks for exactly that).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-app_lock="$here/../../Cargo.lock"
+app_lock="$here/../../../Cargo.lock"
 lock="$here/Cargo.lock"
 
 # versions <lockfile> <crate>: every locked version of that crate, one per line.

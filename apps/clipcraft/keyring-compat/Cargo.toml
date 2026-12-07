@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
 
-# Its own workspace: never a member of ClipCraft's (the root Cargo.toml lists only apps/* and crates/*).
+# Its own workspace: never a member of ClipCraft's (the root Cargo.toml lists apps/* and crates/*, which match only direct children, so this folder is not a member).
 [workspace]
 
 [dependencies]

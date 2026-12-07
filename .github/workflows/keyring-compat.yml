@@ -2,7 +2,7 @@
 # ClipCraft uses now, in the real macOS Keychain, Windows Credential Manager and Linux Secret
 # Service. Each runner uses its own throwaway store (a new keychain on macOS, the runner
 # account's Credential Manager on Windows, a fresh gnome-keyring on Linux), never anyone's
-# real secrets. See tests/keyring-compat/ for what is checked.
+# real secrets. See apps/clipcraft/keyring-compat/ for what is checked.
 name: Keyring compatibility
 
 on:
@@ -12,7 +12,7 @@ on:
       - Cargo.toml
       - apps/clipcraft/Cargo.toml
       - apps/clipcraft/src/secrets.rs
-      - tests/keyring-compat/**
+      - apps/clipcraft/keyring-compat/**
       - .github/workflows/keyring-compat.yml
   push:
     branches: [main]
@@ -21,7 +21,7 @@ on:
       - Cargo.toml
       - apps/clipcraft/Cargo.toml
       - apps/clipcraft/src/secrets.rs
-      - tests/keyring-compat/**
+      - apps/clipcraft/keyring-compat/**
       - .github/workflows/keyring-compat.yml
   workflow_dispatch:
 
@@ -34,7 +34,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  HELPER: tests/keyring-compat
+  HELPER: apps/clipcraft/keyring-compat
 
 jobs:
   compat:
@@ -57,7 +57,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: tests/keyring-compat
+          workspaces: apps/clipcraft/keyring-compat
       - name: The helper uses ClipCraft's names
         run: |
           grep -qxF 'const SERVICE: &str = "ClipCraft";' apps/clipcraft/src/secrets.rs

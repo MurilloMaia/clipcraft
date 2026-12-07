@@ -1,5 +1,5 @@
 # OSV-Scanner (https://google.github.io/osv-scanner/configuration/) for
-# tests/keyring-compat/Cargo.lock, this test crate's own lockfile. OSV-Scanner reads only the
+# apps/clipcraft/keyring-compat/Cargo.lock, this test crate's own lockfile. OSV-Scanner reads only the
 # osv-scanner.toml next to the scanned lockfile, and OpenSSF Scorecard's Vulnerabilities check
 # scans every lockfile in the repository.
 #
