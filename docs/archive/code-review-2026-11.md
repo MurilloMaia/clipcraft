@@ -1,3 +1,8 @@
+> **Historical (2026-11-26), not maintained.** A code review of ClipCraft 0.6.0. Its findings were
+> fixed or filed as issues; file names and line numbers are those of that commit (`src/…` is now
+> `apps/clipcraft/src/…`). See [ARCHITECTURE.md](../../ARCHITECTURE.md) for the code as it is, and
+> the [docs index](../README.md) for current documents.
+
 # ClipCraft code review, November 2026
 
 Reviewed: `main` at `ebf42ac` (0.6.0, about 30,600 lines of Rust before formatting, 43,400 after),

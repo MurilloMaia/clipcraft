@@ -55,4 +55,4 @@ workspace, with its own `Cargo.lock`, whose library is ClipCraft's own `apps/cli
 fuzz crate repeats ClipCraft's dependencies. Keep each dependency's version requirement,
 features and default-feature setting in sync with `../apps/clipcraft/Cargo.toml`, including target-specific
 entries. `fuzz_api::tests::the_fuzz_crate_matches_the_app` checks both manifests during
-`cargo test`. The app's own build, `cargo deny` and the top-level `Cargo.lock` never see this folder (the three crates in `../crates` are path dependencies).
+`cargo test`. The app's own build, `cargo deny` and the top-level `Cargo.lock` never see this folder (the crates in `../crates` are path dependencies).

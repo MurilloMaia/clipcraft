@@ -1,6 +1,6 @@
 # Builds the installers for all three systems. Called by ci.yml (ad-hoc signed, on main) and
 # by release.yml (macOS signed with the project's self-signed identity from the `release`
-# environment, docs/macos-signing.md). Can also be started by hand (workflow_dispatch) to get
+# environment, docs/release/macos-signing.md). Can also be started by hand (workflow_dispatch) to get
 # ad-hoc signed installers from any branch.
 name: Package
 

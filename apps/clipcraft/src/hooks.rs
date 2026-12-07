@@ -1,5 +1,5 @@
 //! The review hooks: `CLIPCRAFT_*` environment variables that choose what a check picture
-//! (`--screenshot`) shows, listed in docs/testing.md (#129).
+//! (`--screenshot`) shows, listed in docs/dev/testing.md (#129).
 //!
 //! Every hook is read through [`var`] or [`is_set`], which answer nothing unless `main` opened
 //! the gate for a `--screenshot` run. So a variable left in the environment can't change a
@@ -11,7 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// Real options, documented in docs/testing.md and read directly in every run (the list the
+/// Real options, documented in docs/dev/testing.md and read directly in every run (the list the
 /// test below checks against).
 #[cfg(test)]
 pub const OPTIONS: &[&str] = &[
@@ -133,12 +133,12 @@ mod tests {
 
     /// The app (test code left out) reads a `CLIPCRAFT_*` variable from the environment only
     /// through the `--screenshot` gate, or when it is a real option in `OPTIONS`; and every one
-    /// is documented in docs/testing.md.
+    /// is documented in docs/dev/testing.md.
     #[test]
     fn every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate() {
         let docs = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/testing.md"
+            "/../../docs/dev/testing.md"
         ))
         .unwrap();
         let mut hooks = BTreeSet::new();
@@ -182,7 +182,7 @@ mod tests {
             .chain(hooks.iter().map(String::as_str))
         {
             if !docs.contains(&format!("`{name}")) {
-                problems.push(format!("{name} isn't documented in docs/testing.md"));
+                problems.push(format!("{name} isn't documented in docs/dev/testing.md"));
             }
         }
         // What only test code reads must be in TEST_ONLY (and documented there too).
@@ -196,7 +196,7 @@ mod tests {
         }
         for name in TEST_ONLY {
             if !docs.contains(&format!("`{name}")) {
-                problems.push(format!("{name} isn't documented in docs/testing.md"));
+                problems.push(format!("{name} isn't documented in docs/dev/testing.md"));
             }
         }
         assert!(problems.is_empty(), "{}", problems.join("\n"));
