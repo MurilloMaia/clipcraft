@@ -23,19 +23,20 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown) and the text transforms (`transform`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
+| `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
 
-The crates are plain text and list logic. None depends on egui, eframe, the system or
-`crate::i18n`: where a value needs a window or a translation (a `Color32`, a label passed through
-`t(…)`), the app converts it. A module moves into `crates/` only when it compiles without those;
+The crates are plain text, list and translation logic. None depends on egui, eframe or the
+system: where a value needs a window (a `Color32`), the app converts it. A crate that shows text
+calls `clipcraft_i18n::t(…)` itself; the app's `i18n.rs` re-exports it, so `crate::i18n::t` keeps working. A module moves into `crates/` only when it compiles without those;
 the others stay in the app until what they use is moved too (the history data model in `store.rs`
 is what `search`, `importer`, `sources`, `snippet_files`, `folder_tree` and `placeholders` still
 need). A crate's public API is only what the app uses.
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
-`apps/clipcraft/src/main.rs`, plus path dependencies on the three crates) and
-`tests/keyring-compat/`. Shared files stay at the repository root: `assets/`, `locales/` and
-`i18n/` (the `rust-i18n` macro and the tests reach them as `../../locales`), `packaging/`,
-`scripts/`, `docs/`.
+`apps/clipcraft/src/main.rs`, plus path dependencies on the crates) and
+`tests/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
+translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
+and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 
 ## Bird's-eye view
 
@@ -135,8 +136,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 
 | Module | What it does |
 | --- | --- |
-| `i18n.rs` | `t("…")`, `tf`, `tn`: English source text, swapped for the current language. |
-| `locales/*.yml` | One translation file per language: the English text is the key. |
+| `i18n.rs` | Re-exports `clipcraft-i18n` (`t("…")`, `tf`, `tn`: English source text, swapped for the current language); the crate holds the code and `locales/*.yml`, one translation file per language with the English text as the key. |
 | `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has an entry in every language file, and every entry is still used. |
 
 **Operating system**
@@ -735,7 +735,7 @@ also refuse it while `self.tours.acting` is on, and extend
    (`batch_b_is_new_for_0_6_5_…`, `batch_c_is_new_for_0_6_5_…`) pin today's value, so a bump
    updates them on purpose. Today `CATALOGUE_REV` is 2: the welcome tour shipped alone at 1
    in 0.6.5, and every other tour is 2, for the next release.
-6. **Translations.** Add every new string to every file in `locales/`; `i18n_check` fails on one without
+6. **Translations.** Add every new string to every file in `crates/clipcraft-i18n/locales/`; `i18n_check` fails on one without
    an entry, or an entry left unused.
 7. **Tests**, in `tour_catalogue.rs` next to the others:
    - add its keys to `tour_keys_are_stable` and its key to `every_flow_has_a_tour` (and the
@@ -768,13 +768,14 @@ installing is planned in #75.
 ## Languages (i18n)
 
 The source text is English. Any visible string goes through `t("…")` (or `tf` with arguments,
-`tn` for counts), which looks it up in the current language's file in `locales/` and falls back to
-English. The `rust-i18n` crate reads those files when the program is built (`build.rs` makes a
+`tn` for counts), which looks it up in the current language's file in `crates/clipcraft-i18n/locales/` and falls back to
+English. The `rust-i18n` crate reads those files when the `clipcraft-i18n` crate is built (its `build.rs` makes a
 change to one rebuild it); the files are flat, one `"English text": "translation"` line each, so
 the dots in the sentences never nest. English has no file. The list of languages is one macro,
-`translated_languages!` in `i18n.rs`. The app's own widgets call `t` for you. "Match system" reads the OS language with
-`sys-locale`. The current language is a global atomic; in tests it is thread-local, so parallel
-tests don't affect each other. `i18n_check.rs` fails the build's tests if a visible English
+`translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`. The app's own widgets call `t` for you. "Match system" reads the OS language with
+`sys-locale`. The current language is a global atomic; in tests it is thread-local (the `per-thread-language`
+feature of `clipcraft-i18n`, switched on by the app's dev-dependency), so parallel tests don't
+affect each other. `i18n_check.rs` fails the build's tests if a visible English
 literal has no entry in a language file, or if an entry is no longer used. Details, and how to add a
 language: [CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-every-language).
 
@@ -841,11 +842,11 @@ two developer tools, not tests.)
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a line in each `locales/*.yml`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
-| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `locales/*.yml`. `cargo test` tells you what's missing. |
+| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |

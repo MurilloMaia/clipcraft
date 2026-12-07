@@ -10,7 +10,7 @@ them, so ClipCraft uses the same ones where the meaning matches. Sources, both M
 
 Only single words and short stock phrases ("Clear history", "Paste automatically") were taken
 over; where ClipCraft's own sentence is longer, it is ClipCraft's own. See "Credits" in
-`i18n/README.md`.
+`crates/clipcraft-i18n/i18n/README.md`.
 
 ClipCraft's own tone is plain and short: no jokes, no exclamation marks, informal address in
 the way Maccy does it (Spanish *tú*, German *du*, French *vous*), because the buttons and

@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 # The parts of ClipCraft that need no window (crates/).
 clipcraft-color.workspace = true
+clipcraft-i18n.workspace = true
 clipcraft-selection.workspace = true
 clipcraft-text.workspace = true
 
@@ -41,15 +42,12 @@ plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-# The translation files in locales/ (#235): read when the program is built and compiled in.
-rust-i18n = "4.2.4"
 semver = "1.0.28"
 serde.workspace = true
 serde_json.workspace = true
 # Content hashes saved in history.db (#127): SipHash-1-3, the algorithm DefaultHasher uses
 # today, but fixed (already in the tree through phf).
 siphasher = "1.0.4"
-sys-locale = "0.3.2"
 # Typed errors for the store, vault, importer and formatter (#128); already in the tree
 # through several dependencies.
 thiserror = "2.0.21"
@@ -89,6 +87,8 @@ block2 = "0.6"
 # Only examples/make_icons.rs and the icon tests: renders assets/icons/*.svg (pure Rust, so
 # the icons come out the same on every system).
 [dev-dependencies]
+# One language per thread in the tests, which run in parallel (a release build never has it).
+clipcraft-i18n = { workspace = true, features = ["per-thread-language"] }
 resvg = { version = "0.50.0", default-features = false }
 # The update tests sign their own checksum files with a key made in the test (never a real one).
 minisign = { version = "0.10.0", default-features = false }

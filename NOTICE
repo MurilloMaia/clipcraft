@@ -13,10 +13,10 @@ DejaVu Sans symbol subset (assets/fonts/symbols-dejavu.ttf) — Bitstream Vera F
 Noto Sans Symbols 2 and Noto Sans Math subsets (assets/fonts/symbols-noto2.ttf, symbols-notomath.ttf) and Noto Emoji subset (assets/fonts/symbols-notoemoji.ttf) — SIL Open Font License 1.1, Copyright Google Inc. and Google LLC. See assets/fonts/LICENSE-Noto.txt.
 egui default fonts compiled in through eframe (crate epaint_default_fonts 0.37.0) — Hack, Copyright (c) 2018 Source Foundry Authors (MIT; on DejaVu, public domain, and Bitstream Vera Sans Mono, Copyright (c) 2003 Bitstream, Inc.); Ubuntu Light (Ubuntu Font Licence 1.0); Noto Emoji (SIL Open Font License 1.1); the egui icon subset of emoji-icon-font, Copyright (c) 2014 John Slegers (MIT). The licence texts are in the crate's fonts/ folder.
 
-Interface translations (locales/es.yml, de.yml, fr.yml) — the single words and short stock phrases follow the localizations of two MIT-licensed clipboard managers; no sentence was copied. Their copyright notices, as their licences ask:
+Interface translations (crates/clipcraft-i18n/locales/es.yml, de.yml, fr.yml) — the single words and short stock phrases follow the localizations of two MIT-licensed clipboard managers; no sentence was copied. Their copyright notices, as their licences ask:
   Maccy, https://github.com/p0deje/Maccy — Copyright (c) 2025 Alex Rodionov. MIT License.
   Clipy, https://github.com/Clipy/Clipy — Copyright (c) 2015-2018 Clipy Project. MIT License.
-The MIT permission notice is the same as in LICENSE-MIT and is reproduced in i18n/README.md.
+The MIT permission notice is the same as in LICENSE-MIT and is reproduced in crates/clipcraft-i18n/i18n/README.md.
 
 The website film (site/media/clipcraft-film.mp4) is rendered with HyperFrames by HeyGen (Apache-2.0, https://github.com/heygen-com/hyperframes); no HyperFrames code is part of ClipCraft or the website.
 

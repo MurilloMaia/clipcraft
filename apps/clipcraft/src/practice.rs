@@ -2186,7 +2186,7 @@ mod tests {
             "i18n_check.rs",
             "write_i18n_template",
             1,
-            "a test run by hand: writes i18n/template.yml in the source folder",
+            "a test run by hand: writes crates/clipcraft-i18n/i18n/template.yml in the source folder",
         ),
         (
             "app.rs",

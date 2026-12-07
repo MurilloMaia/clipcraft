@@ -769,6 +769,7 @@ dependencies = [
  "base64",
  "block2 0.6.2",
  "clipcraft-color",
+ "clipcraft-i18n",
  "clipcraft-selection",
  "clipcraft-text",
  "core-foundation 0.10.1",
@@ -791,13 +792,11 @@ dependencies = [
  "regex",
  "rfd",
  "rusqlite",
- "rust-i18n",
  "semver",
  "serde",
  "serde_json",
  "sha2",
  "siphasher",
- "sys-locale",
  "thiserror 2.0.21",
  "tray-icon",
  "unicode-segmentation",
@@ -806,6 +805,15 @@ dependencies = [
  "winit",
  "wl-clipboard-rs",
  "x11rb 0.14.0",
+]
+
+[[package]]
+name = "clipcraft-i18n"
+version = "0.10.0"
+dependencies = [
+ "rust-i18n",
+ "serde",
+ "sys-locale",
 ]
 
 [[package]]

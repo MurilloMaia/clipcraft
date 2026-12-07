@@ -37,7 +37,8 @@ cargo test
 
 The repository is a Cargo workspace. The app is `apps/clipcraft` (the binary `clipcraft`, built
 to `target/debug/clipcraft`; `cargo build -p clipcraft` builds only it), and `crates/clipcraft-*`
-hold the logic that needs no window (colours, links, text transforms, picking several rows).
+hold the logic that needs no window (colours, links, text transforms, picking several rows, the
+translations).
 `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt` from the root cover all of them.
 [ARCHITECTURE.md](ARCHITECTURE.md#workspace-layout) says what lives where.
 
@@ -161,18 +162,18 @@ the pull request. Keep them out of the repository (`/shots/` is ignored).
 ## Translations: every visible string needs every language
 
 The interface is written in English and translated to Portuguese (Brazil), Spanish, German and
-French. Each language is one file in `locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`).
+French. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`).
 A line is the English text in double quotes, which is the key, then the translation:
 
 ```yaml
 "Clear history": "Verlauf löschen"
 ```
 
-- Put visible text through `t("…")`, `tf("…", &[…])` or `tn(…)` from `apps/clipcraft/src/i18n.rs`, or the
+- Put visible text through `t("…")`, `tf("…", &[…])` or `tn(…)` from `crates/clipcraft-i18n` (the app's `crate::i18n` re-exports it), or the
   app's own widgets that translate their text. Don't pass a literal straight to egui
   (`ui.label("…")`).
-- Add a line for each new or changed English string to **every** file in `locales/`, then run
-  `cargo test write_i18n_template -- --ignored` to refresh `i18n/template.yml`.
+- Add a line for each new or changed English string to **every** file in `crates/clipcraft-i18n/locales/`, then run
+  `cargo test write_i18n_template -- --ignored` to refresh `crates/clipcraft-i18n/i18n/template.yml`.
 - Keep every `{}` where it belongs in the sentence; the app fills it in. A key written
   `"context|text"` is the same English word shown in two places that need different words.
 - Sentences that differ per system use `theme::per_os("mac sentence", "other sentence")`;
@@ -182,22 +183,22 @@ A line is the English text in double quotes, which is the key, then the translat
   match the English.
 - Follow the word choices at the top of each file (for example, "Secrets" and "Snippets" stay in
   English, and excluding apps is "Ignorar apps" in Portuguese). Spanish, German and French follow
-  the glossary in [i18n/GLOSSARY.md](i18n/GLOSSARY.md), taken from the clipboard managers Maccy
+  the glossary in [GLOSSARY.md](crates/clipcraft-i18n/i18n/GLOSSARY.md), taken from the clipboard managers Maccy
   and Clipy, so the words match what their users already know.
 
 ### Add a language
 
 Five steps. Only one place in the Rust code lists languages.
 
-1. **Copy the template.** `cp i18n/template.yml locales/<tag>.yml`, where `<tag>` is the language
+1. **Copy the template.** `cp crates/clipcraft-i18n/i18n/template.yml crates/clipcraft-i18n/locales/<tag>.yml`, where `<tag>` is the language
    tag (`it`, `nl`, `pt-PT`, `zh-Hans`). Latin-script languages work with the bundled font (a
    Latin subset of Inter); Cyrillic, Greek, right-to-left and CJK languages need font or layout
    work first (check the characters of your language against `apps/clipcraft/src/fonts.rs`) and are not
    accepted yet.
 2. **Translate every line.** Fill each `""` with the translation, in plain, short words. Read
-   [i18n/GLOSSARY.md](i18n/GLOSSARY.md) and `locales/pt-BR.yml` for the vocabulary, and write a
+   [GLOSSARY.md](crates/clipcraft-i18n/i18n/GLOSSARY.md) and `crates/clipcraft-i18n/locales/pt-BR.yml` for the vocabulary, and write a
    few comment lines at the top of your file about the choices you made. Do not change a key.
-3. **Add one line to `translated_languages!` in `apps/clipcraft/src/i18n.rs`:** the variant name (also what
+3. **Add one line to `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`:** the variant name (also what
    `settings.json` stores, so it never changes), the code for `CLIPCRAFT_LANG`, the file's tag,
    the language in its own words (the picker shows it), the first part of the system locale it
    answers to, and whether a count of 0 takes the singular (only French does of ours).
