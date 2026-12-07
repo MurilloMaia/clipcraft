@@ -110,7 +110,7 @@ base64 -i identity.p12 | tr -d '\n'   # the MACOS_SIGNING_P12_BASE64 secret
 ```
 
 Then replace `packaging/macos/clipcraft-release-signing.crt`, and the SHA-1 and requirement in
-`scripts/package-macos.sh`, `.github/workflows/package.yml` and `src/update_install.rs`
+`scripts/package-macos.sh`, `.github/workflows/package.yml` and `apps/clipcraft/src/update_install.rs`
 (`RELEASE_REQUIREMENT`; a test checks the three agree).
 
 ### Why the local identity matters

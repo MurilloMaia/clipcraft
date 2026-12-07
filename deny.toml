@@ -73,6 +73,9 @@ confidence-threshold = 0.9
 # them, but don't fail.
 multiple-versions = "warn"
 wildcards = "deny"
+# The workspace's own crates are path dependencies without a version (all of them are
+# `publish = false`); a wildcard on a crates.io dependency still fails.
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

@@ -9,13 +9,15 @@ on:
   pull_request:
     paths:
       - fuzz/**
-      - src/main.rs
-      - src/fuzz_api.rs
-      - src/importer.rs
-      - src/store.rs
-      - src/update.rs
-      - src/update_install.rs
+      - apps/clipcraft/src/main.rs
+      - apps/clipcraft/src/fuzz_api.rs
+      - apps/clipcraft/src/importer.rs
+      - apps/clipcraft/src/store.rs
+      - apps/clipcraft/src/update.rs
+      - apps/clipcraft/src/update_install.rs
+      - apps/clipcraft/Cargo.toml
       - Cargo.toml
+      - crates/**
       - .github/workflows/fuzz.yml
   workflow_dispatch:
 

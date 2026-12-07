@@ -11,7 +11,7 @@ Scanned again on 2026-11-28 over every commit reachable from any ref of a mirror
 
 - [x] **gitleaks** (`ghcr.io/gitleaks/gitleaks`, `detect --log-opts=--all`): one finding, a
       false positive: the made-up key `0123456789abcdef-fedcba9876543210` in the test
-      `an_unreadable_fingerprint_key_is_kept_with_its_fingerprints` (`src/store.rs`). It is
+      `an_unreadable_fingerprint_key_is_kept_with_its_fingerprints` (`apps/clipcraft/src/store.rs`). It is
       listed in [.gitleaksignore](../.gitleaksignore).
 - [x] **TruffleHog 3** (`git file://…`): 0 verified and 0 unverified secrets.
 - [x] **Manual grep of every revision** for private-key blocks, token prefixes (`ghp_`,

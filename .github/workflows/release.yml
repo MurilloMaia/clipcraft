@@ -4,7 +4,7 @@
 # part (v0.8.0-rc.1) is published as a pre-release, which `releases/latest` skips.
 #
 # Release assets. The in-app updater (#75) picks its download by these exact names, so they
-# are part of the app's contract: change them only together with src/update.rs.
+# are part of the app's contract: change them only together with apps/clipcraft/src/update.rs.
 #
 #   ClipCraft_<version>_universal.dmg     macOS 11+, Apple Silicon and Intel
 #   ClipCraft_<version>_x64-setup.exe     Windows x86_64, NSIS per-user installer
@@ -17,7 +17,7 @@
 #                                         "timestamp:<unix> file:SHA256SUMS.txt version:<version>"
 #
 # The app (every version after 0.8.1) installs an update only when SHA256SUMS.txt.minisig is valid for
-# one of the public keys built into it (src/update_install.rs, SIGNING_KEYS), so every release
+# one of the public keys built into it (apps/clipcraft/src/update_install.rs, SIGNING_KEYS), so every release
 # must have it: the publish job fails without it. Check by hand with
 #   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 # The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
@@ -187,11 +187,11 @@ jobs:
           test -s release/SHA256SUMS.txt.minisig
       - name: Check the signature as the app will
         env:
-          # The primary key: the first of SIGNING_KEYS in src/update_install.rs.
+          # The primary key: the first of SIGNING_KEYS in apps/clipcraft/src/update_install.rs.
           MINISIGN_PUBLIC_KEY: RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
         run: |
           set -euo pipefail
-          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" src/update_install.rs \
+          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" apps/clipcraft/src/update_install.rs \
             || { echo "::error::The app doesn't have the key this release is checked with"; exit 1; }
           minisign -V -P "$MINISIGN_PUBLIC_KEY" \
             -m release/SHA256SUMS.txt -x release/SHA256SUMS.txt.minisig

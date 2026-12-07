@@ -11,7 +11,7 @@ The feed is this repository's own GitHub Releases, as decided in #73:
 https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
 ```
 
-The URL is the `RELEASES_URL` constant in `src/update.rs`, so it can move later. The app
+The URL is the `RELEASES_URL` constant in `apps/clipcraft/src/update.rs`, so it can move later. The app
 reads `tag_name` (`vX.Y.Z`, as `.github/workflows/release.yml` creates it), `html_url` and
 `body` (the release notes). It compares the tag as semver with the running version
 (`CARGO_PKG_VERSION`):
@@ -87,7 +87,7 @@ links. Any other link in the answer is dropped.
 
 When About shows a newer version, it also offers **Download and install** if the release has
 an installer for this system, a `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.minisig`.
-Without them About points to the release page instead. The code is `src/update_install.rs`.
+Without them About points to the release page instead. The code is `apps/clipcraft/src/update_install.rs`.
 
 ### Which file
 
@@ -140,7 +140,7 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
      version) and copied with `ditto` to a hidden `.ClipCraft.app.update` beside the running
      app, checked again with `codesign --verify --strict`, and the image is unmounted. If the
      running copy is signed with the project's release certificate (its designated
-     requirement is `RELEASE_REQUIREMENT` in `src/update_install.rs`, see
+     requirement is `RELEASE_REQUIREMENT` in `apps/clipcraft/src/update_install.rs`, see
      [macos-signing.md](macos-signing.md#the-projects-release-identity)), the staged app must
      satisfy that same requirement too (`codesign --verify --strict -R =<requirement>`), or
      the update stops with "Couldn't get the update ready": an update can't swap a
@@ -224,7 +224,7 @@ The release workflow signs `SHA256SUMS.txt` with [minisign](https://jedisct1.git
 and the app checks that signature before it reads the checksums. Without it, whoever can
 publish a release (a stolen GitHub session or token, a compromised release job) could write the
 installer and its checksum alike. Two public keys are built into the app
-(`SIGNING_KEYS` in `src/update_install.rs`); a signature by either one is accepted:
+(`SIGNING_KEYS` in `apps/clipcraft/src/update_install.rs`); a signature by either one is accepted:
 
 | Key | Key id | Public key | Where the private key is |
 |---|---|---|---|
@@ -263,5 +263,5 @@ downloading the new version by hand.
 
 `CLIPCRAFT_UPDATE=available|none|failed|noinfo|checking` (and, for Download and install,
 `downloading|verifying|ready|manual|install-failed|cancelled`) with `--screenshot` renders each
-state without any network (see [testing.md](testing.md)). The tests in `src/update.rs` and
-`src/update_install.rs` use only a fake feed on `127.0.0.1` and a fake installer.
+state without any network (see [testing.md](testing.md)). The tests in `apps/clipcraft/src/update.rs` and
+`apps/clipcraft/src/update_install.rs` use only a fake feed on `127.0.0.1` and a fake installer.

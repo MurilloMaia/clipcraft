@@ -40,7 +40,7 @@ Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
 
 The variables below are read only together with `--screenshot`: without it, every one of them
 is ignored, so one left in your environment can't change a normal session (#129). They are all
-read through `src/hooks.rs`, and the test
+read through `apps/clipcraft/src/hooks.rs`, and the test
 `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans the
 source to keep it that way: a `CLIPCRAFT_*` variable read anywhere else fails it, unless it is
 a real option listed in `hooks::OPTIONS` (today only `CLIPCRAFT_DATA_DIR`). Every variable must
@@ -58,7 +58,7 @@ also be listed on this page.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
 - `CLIPCRAFT_LANG=pt|es|de|fr|en` shows the interface in that language (the codes of
-  `translated_languages!` in `src/i18n.rs`).
+  `translated_languages!` in `apps/clipcraft/src/i18n.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.
 
@@ -273,7 +273,7 @@ done
 
 The window size is `CLIPCRAFT_SIZE`; there is no `CLIPCRAFT_WINDOW_SIZE`, and a variable the
 app doesn't read is silently ignored. The test `tour_keys_are_stable` in
-`src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step waits
+`apps/clipcraft/src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step waits
 up to half a second for its anchor to scroll into view, so `tour …: step … has none of its
 anchors on screen` on stderr means the anchor really is missing: worth a look, except after
 Show me on the four steps whose anchor goes away then (`GONE_ONCE_SHOWN` in the tests; the
@@ -322,6 +322,14 @@ use your data folder or the system keychain.
   ("The guard scan, and adding a guarded call") says how to add one.
 
 Run them alone with `cargo test --locked practice` or `cargo test --locked tour`.
+
+## Which tests run where
+
+`cargo test --locked` from the repository root runs every workspace member: the app's tests
+(`apps/clipcraft`) and those of `crates/clipcraft-color`, `clipcraft-text` and
+`clipcraft-selection`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+Tests that read repository files (`docs/testing.md`, `locales/`, `i18n/template.yml`,
+`fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
 ## Read only by `cargo test`
 

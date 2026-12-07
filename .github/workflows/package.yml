@@ -74,12 +74,12 @@ jobs:
     # policy allows `v*` tags only. An empty name (ci.yml, workflow_dispatch) is no environment.
     environment: ${{ inputs.release && 'release' || '' }}
     env:
-      # Same as `minimum-system-version` in Cargo.toml, for both architectures (rustc's own
+      # Same as `minimum-system-version` in apps/clipcraft/Cargo.toml, for both architectures (rustc's own
       # default for x86_64 is older, and the newest Xcode may not link for it any more).
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       # The designated requirement of the project's release identity (SHA-1 of
       # packaging/macos/clipcraft-release-signing.crt). Pinned in scripts/package-macos.sh and
-      # src/update_install.rs too: change all three together.
+      # apps/clipcraft/src/update_install.rs too: change all three together.
       RELEASE_REQUIREMENT: identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

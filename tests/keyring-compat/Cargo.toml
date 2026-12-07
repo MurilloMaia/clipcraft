@@ -8,13 +8,13 @@ edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
 
-# Not a member of any workspace (ClipCraft's Cargo.toml has none either).
+# Its own workspace: never a member of ClipCraft's (the root Cargo.toml lists only apps/* and crates/*).
 [workspace]
 
 [dependencies]
 # Exactly what ClipCraft 0.3 had (Cargo.toml before #87).
 keyring3 = { package = "keyring", version = "=3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
-# What ClipCraft has now (Cargo.toml: `keyring = "4.2"`, default features). The workflow sets
+# What ClipCraft has now (apps/clipcraft/Cargo.toml: `keyring = "4.2"`, default features). The workflow sets
 # the exact versions of it and its store crates from ClipCraft's Cargo.lock (sync-lock.sh).
 keyring4 = { package = "keyring", version = "4.2" }
 

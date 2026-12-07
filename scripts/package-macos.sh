@@ -45,7 +45,7 @@ OUT="${OUT_DIR:-dist}"
 log() { printf '\n==> %s\n' "$*"; }
 
 # The project's release signing certificate (packaging/macos/clipcraft-release-signing.crt):
-# its SHA-1, and the designated requirement every release carries. src/update_install.rs has
+# its SHA-1, and the designated requirement every release carries. apps/clipcraft/src/update_install.rs has
 # the same requirement (RELEASE_REQUIREMENT): a copy signed this way only accepts an update
 # that satisfies it. Change them together, never one alone.
 RELEASE_CERT_SHA1="41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30"
@@ -140,6 +140,9 @@ lipo -info "$BIN_DIR/$BIN"
 
 # ---- .app ------------------------------------------------------------------------------
 log "Making $APP_NAME.app"
+# cargo-packager reads paths relative to apps/clipcraft (where its settings are); an existing
+# folder is made absolute first, a missing one would be taken as apps/clipcraft/$OUT.
+mkdir -p "$OUT"
 rm -rf "$OUT/$APP_NAME.app"
 cargo packager --release ${TRIPLE:+--target "$TRIPLE"} --formats app --out-dir "$OUT"
 APP="$OUT/$APP_NAME.app"

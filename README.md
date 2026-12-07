@@ -412,7 +412,7 @@ described in [docs/packaging.md](docs/packaging.md).
   Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes
   are reviewed ([docs/testing.md](docs/testing.md)).
 - **Strict lints.** `unsafe` is denied except in a few documented FFI calls, `unwrap` is not
-  allowed outside tests, and every `#[allow]` must give a reason (see `[lints]` in
+  allowed outside tests, and every `#[allow]` must give a reason (see `[workspace.lints]` in
   [Cargo.toml](Cargo.toml)).
 - **Supply chain.** GitHub Actions are pinned to commit SHAs with a read-only token by default,
   dependencies are kept current by [Renovate](renovate.json), and a weekly job checks them

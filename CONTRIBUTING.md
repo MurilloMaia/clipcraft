@@ -35,6 +35,12 @@ cargo build
 cargo test
 ```
 
+The repository is a Cargo workspace. The app is `apps/clipcraft` (the binary `clipcraft`, built
+to `target/debug/clipcraft`; `cargo build -p clipcraft` builds only it), and `crates/clipcraft-*`
+hold the logic that needs no window (colours, links, text transforms, picking several rows).
+`cargo build`, `cargo test`, `cargo clippy` and `cargo fmt` from the root cover all of them.
+[ARCHITECTURE.md](ARCHITECTURE.md#workspace-layout) says what lives where.
+
 ### macOS
 
 Xcode Command Line Tools (`xcode-select --install`). To test pasting (Accessibility) across
@@ -147,7 +153,7 @@ A line is the English text in double quotes, which is the key, then the translat
 "Clear history": "Verlauf löschen"
 ```
 
-- Put visible text through `t("…")`, `tf("…", &[…])` or `tn(…)` from `src/i18n.rs`, or the
+- Put visible text through `t("…")`, `tf("…", &[…])` or `tn(…)` from `apps/clipcraft/src/i18n.rs`, or the
   app's own widgets that translate their text. Don't pass a literal straight to egui
   (`ui.label("…")`).
 - Add a line for each new or changed English string to **every** file in `locales/`, then run
@@ -156,7 +162,7 @@ A line is the English text in double quotes, which is the key, then the translat
   `"context|text"` is the same English word shown in two places that need different words.
 - Sentences that differ per system use `theme::per_os("mac sentence", "other sentence")`;
   both need an entry.
-- `src/i18n_check.rs` enforces this: a test fails for any visible literal without an entry in
+- `apps/clipcraft/src/i18n_check.rs` enforces this: a test fails for any visible literal without an entry in
   any language, for an entry that is no longer used, for a repeated key and for `{}` that do not
   match the English.
 - Follow the word choices at the top of each file (for example, "Secrets" and "Snippets" stay in
@@ -171,12 +177,12 @@ Five steps. Only one place in the Rust code lists languages.
 1. **Copy the template.** `cp i18n/template.yml locales/<tag>.yml`, where `<tag>` is the language
    tag (`it`, `nl`, `pt-PT`, `zh-Hans`). Latin-script languages work with the bundled font (a
    Latin subset of Inter); Cyrillic, Greek, right-to-left and CJK languages need font or layout
-   work first (check the characters of your language against `src/fonts.rs`) and are not
+   work first (check the characters of your language against `apps/clipcraft/src/fonts.rs`) and are not
    accepted yet.
 2. **Translate every line.** Fill each `""` with the translation, in plain, short words. Read
    [i18n/GLOSSARY.md](i18n/GLOSSARY.md) and `locales/pt-BR.yml` for the vocabulary, and write a
    few comment lines at the top of your file about the choices you made. Do not change a key.
-3. **Add one line to `translated_languages!` in `src/i18n.rs`:** the variant name (also what
+3. **Add one line to `translated_languages!` in `apps/clipcraft/src/i18n.rs`:** the variant name (also what
    `settings.json` stores, so it never changes), the code for `CLIPCRAFT_LANG`, the file's tag,
    the language in its own words (the picker shows it), the first part of the system locale it
    answers to, and whether a count of 0 takes the singular (only French does of ours).
@@ -190,7 +196,7 @@ Five steps. Only one place in the Rust code lists languages.
 
 ## Changing the database schema
 
-`history.db` carries its schema version in `PRAGMA user_version`, and `src/db.rs` lists the
+`history.db` carries its schema version in `PRAGMA user_version`, and `apps/clipcraft/src/db.rs` lists the
 steps in `MIGRATIONS`. To change the schema:
 
 - Append a new `(version, fn)` with the next number. Never edit, reorder or renumber a step
@@ -222,8 +228,8 @@ an icon rail.
   [the six themes](docs/wireframes/png/11-themes/11-07-popups-all-themes.png).
 - The implementation spec: [docs/specs/slate.md](docs/specs/slate.md), and the check that
   nothing was lost in the redesign: [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
-- Colours, type, sizes and themes live in `src/theme.rs`; the shared controls in
-  `src/widgets.rs`. `CLIPCRAFT_GALLERY=1` draws every control in every state.
+- Colours, type, sizes and themes live in `apps/clipcraft/src/theme.rs`; the shared controls in
+  `apps/clipcraft/src/widgets.rs`. `CLIPCRAFT_GALLERY=1` draws every control in every state.
 - Use the theme's tokens, never hard-coded colours. Every text and control colour pair must
   meet WCAG AA in all six themes, and a test checks this.
 - Hand-drawn controls need a screen-reader name and a visible focus ring. Text is never

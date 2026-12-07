@@ -10,7 +10,8 @@ on:
     paths:
       - Cargo.lock
       - Cargo.toml
-      - src/secrets.rs
+      - apps/clipcraft/Cargo.toml
+      - apps/clipcraft/src/secrets.rs
       - tests/keyring-compat/**
       - .github/workflows/keyring-compat.yml
   push:
@@ -18,7 +19,8 @@ on:
     paths:
       - Cargo.lock
       - Cargo.toml
-      - src/secrets.rs
+      - apps/clipcraft/Cargo.toml
+      - apps/clipcraft/src/secrets.rs
       - tests/keyring-compat/**
       - .github/workflows/keyring-compat.yml
   workflow_dispatch:
@@ -58,8 +60,8 @@ jobs:
           workspaces: tests/keyring-compat
       - name: The helper uses ClipCraft's names
         run: |
-          grep -qxF 'const SERVICE: &str = "ClipCraft";' src/secrets.rs
-          grep -qF 'format!("secret-{id}")' src/secrets.rs
+          grep -qxF 'const SERVICE: &str = "ClipCraft";' apps/clipcraft/src/secrets.rs
+          grep -qF 'format!("secret-{id}")' apps/clipcraft/src/secrets.rs
           grep -qxF 'const SERVICE: &str = "ClipCraft";' "$HELPER/src/main.rs"
           grep -qF 'format!("secret-{id}")' "$HELPER/src/main.rs"
       - name: Use ClipCraft's exact keyring 4 versions

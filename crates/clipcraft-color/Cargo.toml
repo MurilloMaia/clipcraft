@@ -1,0 +1,14 @@
+[package]
+name = "clipcraft-color"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Colour parsing and writing (HEX, RGB, HSL) for ClipCraft: plain text work, no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]

@@ -4,7 +4,7 @@
 //! again:
 //!
 //! - `write3`: keyring 3.6 saves three secrets the way ClipCraft 0.3 did.
-//! - `use4`: keyring 4 does what ClipCraft's `Vault::System` does today (src/secrets.rs):
+//! - `use4`: keyring 4 does what ClipCraft's `Vault::System` does today (apps/clipcraft/src/secrets.rs):
 //!   reads all three, changes one, deletes one, saves a new one.
 //! - `check3`: keyring 3.6 sees exactly what keyring 4 left (the downgrade case).
 //! - `cleanup`: deletes every secret this program may have saved. Always run it.
@@ -23,7 +23,7 @@
 
 use std::process::ExitCode;
 
-/// ClipCraft's names, as in src/secrets.rs (`SERVICE` and `account`), which the test
+/// ClipCraft's names, as in apps/clipcraft/src/secrets.rs (`SERVICE` and `account`), which the test
 /// `secrets::tests::secure_store_names_stay_the_same` pins. The workflow checks they match.
 const SERVICE: &str = "ClipCraft";
 fn account(id: u64) -> String {
