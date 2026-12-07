@@ -75,7 +75,7 @@ def type_step(size, wt, mono):
 
 # ---------------------------------------------------------------- language and keys
 _pt = {}
-_src = os.path.join(os.path.dirname(__file__), "..", "..", "..", "locales", "pt-BR.yml")
+_src = os.path.join(os.path.dirname(__file__), "..", "..", "..", "crates", "clipcraft-i18n", "locales", "pt-BR.yml")
 if os.path.exists(_src):
     # One entry per line: "English": "Português", both JSON-style strings (see locales/pt-BR.yml).
     import json

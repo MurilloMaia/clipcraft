@@ -1,0 +1,27 @@
+[package]
+name = "clipcraft-i18n"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Translations for ClipCraft: t(), the language list and the locale files, no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# One language per thread instead of one for the process, so tests that switch language do
+# not disturb each other (they run in parallel threads). The crate's own tests always have it;
+# the app turns it on for its tests only (a dev-dependency), never for a release build.
+per-thread-language = []
+
+[dependencies]
+serde.workspace = true
+# The translation files in locales/ (#235): read when the program is built and compiled in.
+rust-i18n = "4.2.4"
+sys-locale = "0.3.2"
+
+[dev-dependencies]
+serde_json.workspace = true

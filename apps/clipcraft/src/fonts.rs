@@ -336,7 +336,10 @@ mod tests {
         }
         // The translations too: every letter, accent and punctuation mark of every language file
         // (Spanish ñ ¿, German ß, French œ « » and no-break spaces, ...) (#235).
-        let locales = concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales");
+        let locales = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/clipcraft-i18n/locales"
+        );
         for entry in std::fs::read_dir(locales).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_none_or(|e| e != "yml") {
@@ -362,7 +365,7 @@ mod tests {
                         missing
                             .entry(c)
                             .or_default()
-                            .push(format!("locales/{name} ({:?})", font.family));
+                            .push(format!("clipcraft-i18n/locales/{name} ({:?})", font.family));
                     }
                 }
             }

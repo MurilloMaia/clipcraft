@@ -3,7 +3,7 @@
 //! The check reads the source files and looks at the string literals passed straight to the
 //! calls that put text on screen:
 //! * `t("…")`, `tf("…")`, `tn(…)` and the app's own widgets that translate their text
-//!   (`primary_button`, `row`, `note`, …): the literal needs an entry in each language's file (`i18n/<code>.po`).
+//!   (`primary_button`, `row`, `note`, …): the literal needs an entry in each language's file (`crates/clipcraft-i18n/locales/<tag>.yml`).
 //! * egui's own calls (`ui.label`, `ui.button`, `ui.checkbox`, `RichText::new`, …) and the
 //!   toasts, which show the text as given: a literal with letters there never reaches the
 //!   translator, so it fails unless it is on the short allow-list below.
@@ -363,7 +363,7 @@ fn has_letters(s: &str) -> bool {
 }
 
 /// The source files the checks read, as (file name, code with comments and tests blanked):
-/// every file but this check. `i18n.rs` is read too, because its
+/// every file but this check. The `clipcraft-i18n` crate is read too, because its
 /// language names (`t("Match system")`) are interface text. The crates the app uses
 /// (`crates/*/src`) are read as well: their labels are the keys the app looks up.
 fn every_source() -> Vec<(String, String)> {
@@ -395,7 +395,7 @@ fn every_source() -> Vec<(String, String)> {
 /// The file of a language, as written.
 fn file_text(lang: Language) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../locales")
+        .join("../../crates/clipcraft-i18n/locales")
         .join(format!("{}.yml", lang.tag().unwrap_or_default()));
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -518,7 +518,7 @@ fn every_visible_text_has_an_entry_in_every_language() {
     }
     assert!(
         all.is_empty(),
-        "{} texts would show in English in a translated interface (add them to locales/<tag>.yml):\n{}",
+        "{} texts would show in English in a translated interface (add them to crates/clipcraft-i18n/locales/<tag>.yml):\n{}",
         all.len(),
         all.join("\n")
     );
@@ -566,7 +566,7 @@ fn every_entry_is_used() {
         let unused = unused_entries(*lang, &literals);
         assert!(
             unused.is_empty(),
-            "{} entries of locales/{}.yml are not used by any code (remove them):\n{}",
+            "{} entries of clipcraft-i18n/locales/{}.yml are not used by any code (remove them):\n{}",
             unused.len(),
             lang.tag().unwrap_or_default(),
             unused
@@ -705,11 +705,12 @@ fn template_lists_every_text_once() {
         let extra: Vec<_> = k.difference(&first).take(10).collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
-            "locales/{code}.yml differs from locales/{}.yml: missing {missing:?}, extra {extra:?}",
+            "clipcraft-i18n/locales/{code}.yml differs from clipcraft-i18n/locales/{}.yml: missing {missing:?}, extra {extra:?}",
             langs[0].0
         );
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../i18n/template.yml");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/clipcraft-i18n/i18n/template.yml");
     let want = template_text(Language::Portuguese);
     // (A Windows checkout may have turned the line ends into CR LF.)
     let have = std::fs::read_to_string(&path)
@@ -717,17 +718,18 @@ fn template_lists_every_text_once() {
         .replace("\r\n", "\n");
     assert!(
         have == want,
-        "i18n/template.yml is out of date: run `cargo test write_i18n_template -- --ignored`"
+        "crates/clipcraft-i18n/i18n/template.yml is out of date: run `cargo test write_i18n_template -- --ignored`"
     );
 }
 
-/// Rewrites i18n/template.yml from the Portuguese file. Run it by hand after adding or
+/// Rewrites crates/clipcraft-i18n/i18n/template.yml from the Portuguese file. Run it by hand after adding or
 /// changing an English text (`cargo test write_i18n_template -- --ignored`).
 #[test]
-#[ignore = "writes i18n/template.yml; run by hand"]
+#[ignore = "writes crates/clipcraft-i18n/i18n/template.yml; run by hand"]
 fn write_i18n_template() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../i18n/template.yml");
-    std::fs::write(&path, template_text(Language::Portuguese)).expect("write i18n/template.yml");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/clipcraft-i18n/i18n/template.yml");
+    std::fs::write(&path, template_text(Language::Portuguese)).expect("write template.yml");
 }
 
 /// Both sentences given to `per_os` need an entry, so the one for the other systems can't be

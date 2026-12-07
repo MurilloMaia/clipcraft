@@ -69,7 +69,7 @@ also be listed on this page.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
 - `CLIPCRAFT_LANG=pt|es|de|fr|en` shows the interface in that language (the codes of
-  `translated_languages!` in `apps/clipcraft/src/i18n.rs`).
+  `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.
 
@@ -338,8 +338,8 @@ Run them alone with `cargo test --locked practice` or `cargo test --locked tour`
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
 (`apps/clipcraft`) and those of `crates/clipcraft-color`, `clipcraft-text` and
-`clipcraft-selection`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
-Tests that read repository files (`docs/testing.md`, `locales/`, `i18n/template.yml`,
+`clipcraft-selection` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+Tests that read repository files (`docs/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
 ## Read only by `cargo test`

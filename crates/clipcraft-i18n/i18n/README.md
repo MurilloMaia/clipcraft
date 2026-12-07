@@ -8,7 +8,7 @@
 * `GLOSSARY.md`: the clipboard-manager words Spanish, German and French use, and where they
   come from.
 
-How to add a language: [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-language).
+How to add a language: [CONTRIBUTING.md](../../../CONTRIBUTING.md#add-a-language).
 
 ## Reviews
 

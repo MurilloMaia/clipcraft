@@ -40,7 +40,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### Help wanted
 
-Native-speaker review of the Spanish ([#260](https://github.com/MurilloMaia/clipcraft/issues/260)), German ([#261](https://github.com/MurilloMaia/clipcraft/issues/261)) and French ([#262](https://github.com/MurilloMaia/clipcraft/issues/262)) translations. How to review: [i18n/README.md](i18n/README.md#reviews). Windows and Linux reports are especially welcome (see [SUPPORT.md](SUPPORT.md)).
+Native-speaker review of the Spanish ([#260](https://github.com/MurilloMaia/clipcraft/issues/260)), German ([#261](https://github.com/MurilloMaia/clipcraft/issues/261)) and French ([#262](https://github.com/MurilloMaia/clipcraft/issues/262)) translations. How to review: [crates/clipcraft-i18n/i18n/README.md](crates/clipcraft-i18n/i18n/README.md#reviews). Windows and Linux reports are especially welcome (see [SUPPORT.md](SUPPORT.md)).
 
 ## Decisions already taken
 
