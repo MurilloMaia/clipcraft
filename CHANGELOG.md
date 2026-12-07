@@ -144,6 +144,20 @@ build-provenance attestation for every file.
   screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
   says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
   option is shown as unavailable there.
+- **More snippet placeholders (#225).** Besides `{date}`, `{time}` and `{clipboard}`:
+  `{date:long}` (25 November 2026, in the language of the app), `{date:short}`, `{date:iso}`
+  and `{time:long}` (14:05:09); offsets such as `{date+7d}`, `{date-1w}`, `{date+1m}`,
+  `{date+1y}`, `{time+2h}` and `{time-30m}`, with a format too (`{date+7d:long}`);
+  `{ask:Label}`, which opens a small sheet before pasting (Enter goes to the next field and
+  pastes from the last, ⌘Enter pastes, Esc cancels and nothing is pasted; the same label is
+  asked once, also across snippets pasted together); and `{cursor}`, which puts the caret back
+  at that point after the paste by pressing the left arrow (it needs the permission that
+  pasting for you already needs, a few apps ignore it, it counts characters the way a caret
+  steps, and it can be turned off in Settings → General). `{{` in front of a placeholder writes
+  it as text (`{{date}` pastes `{date}`). Anything else between braces is pasted as written, so
+  snippets you already have paste exactly as before, including other tools' templates
+  (`{{name}}`, `${{ secrets.TOKEN }}`, `{{> header}}`). The Insert buttons in the snippet editor list the
+  new ones.
 - **Spanish, German and French.** Settings → Appearance → Language lists each language in its
   own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
   languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native

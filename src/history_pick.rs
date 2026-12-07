@@ -225,7 +225,7 @@ impl ShelfApp {
             .last()
             .map(|(id, _)| (*id, ctx.input(|i| i.time)));
         if self.set_clipboard_text(&text, plan.concealed) {
-            self.after_use(ctx, paste);
+            self.after_use(ctx, paste, 0);
             if let Some(msg) = plan.left_out_message() {
                 self.toasts.info(ctx, msg);
             }

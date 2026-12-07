@@ -2565,7 +2565,9 @@ mod tests {
         // The ones "reached only through `pick`" are called from nowhere else.
         let only_pick = ["use_clip", "use_secret", "use_snippet_id", "use_snippet"];
         for (file, name, body) in &fns {
-            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()));
+            // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
+            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()))
+                || file == "ask_ui.rs" && name == "ask_finish";
             for f in only_pick {
                 if body.contains(&format!(".{f}(")) && !inside {
                     bad.push(format!("{file}: {name} calls {f} outside `pick`"));

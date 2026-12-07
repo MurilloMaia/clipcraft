@@ -271,12 +271,54 @@ fn decide(
     (skip, marks.confidential)
 }
 
-/// Press the system "paste" shortcut a moment after our window steps aside.
-pub fn paste_into_front_app() {
-    std::thread::spawn(|| {
+/// Press the system "paste" shortcut a moment after our window steps aside. With `back` above
+/// 0 (a snippet's `{cursor}`, #225), then press the left arrow that many times, once the
+/// other app has taken the text in, so the caret ends up where the `{cursor}` was.
+pub fn paste_into_front_app(back: usize) {
+    std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(350));
         press_paste();
+        if back > 0 {
+            std::thread::sleep(Duration::from_millis(CARET_WAIT_MS));
+            press_left(back);
+        }
     });
+}
+
+/// How long the other app gets to take in a paste before the caret is moved.
+const CARET_WAIT_MS: u64 = 250;
+
+/// macOS: post `n` bare left arrows (no ⌘, no ⇧: a held key must not turn them into a selection
+/// or a jump to the start of the line).
+#[cfg(target_os = "macos")]
+fn press_left(n: usize) {
+    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    const KEY_LEFT: u16 = 123; // kVK_LeftArrow
+    let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
+        return;
+    };
+    for _ in 0..n {
+        for down in [true, false] {
+            if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), KEY_LEFT, down) {
+                ev.set_flags(CGEventFlags::empty());
+                ev.post(CGEventTapLocation::HID);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn press_left(n: usize) {
+    use enigo::{Direction, Key, Keyboard, Settings};
+    let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else {
+        return;
+    };
+    for _ in 0..n {
+        let _ = enigo.key(Key::LeftArrow, Direction::Click);
+        std::thread::sleep(Duration::from_millis(3));
+    }
 }
 
 /// macOS: post Cmd+V straight to the system. Uses the fixed key position of V, so it never

@@ -1027,6 +1027,8 @@ impl ShelfApp {
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
+        // The sheet that asks for a snippet's fields has the keys while it is open (#225).
+        let ask_open = self.ask_open();
         let (tab_now, find_shown) = self
             .popup
             .open
@@ -1037,17 +1039,21 @@ impl ShelfApp {
         } else {
             &st.hotkey_snippets
         };
-        let keys = take_popup_keys_with(
-            ctx,
-            &search_text,
-            PopupNav {
-                nav: crate::keys::Nav {
-                    vim: st.vim_keys,
-                    field_hidden: !(st.popup_show_search || find_shown),
+        let keys = if ask_open {
+            PopupKeys::default()
+        } else {
+            take_popup_keys_with(
+                ctx,
+                &search_text,
+                PopupNav {
+                    nav: crate::keys::Nav {
+                        vim: st.vim_keys,
+                        field_hidden: !(st.popup_show_search || find_shown),
+                    },
+                    back: crate::hotkeys::reverse_combo(open_text),
                 },
-                back: crate::hotkeys::reverse_combo(open_text),
-            },
-        );
+            )
+        };
         // The open shortcut with ⇧ added: one item back (#231).
         if keys.step_back {
             self.step_popup(ctx, -1);

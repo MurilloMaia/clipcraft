@@ -338,7 +338,7 @@ impl ShelfApp {
                 return;
             }
             self.clipboard.paste_blocked = false;
-            self.after_use(ctx, true);
+            self.after_use(ctx, true, 0);
             if self.clipboard.paste_blocked {
                 // Without the system permission nothing was pasted: stay on this item.
                 return;
@@ -425,6 +425,7 @@ impl ShelfApp {
         // records a shortcut).
         if self.popup.open.is_none()
             && !self.dialog_open()
+            && self.dialogs.ask.is_none()
             && self.recorder.key.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {

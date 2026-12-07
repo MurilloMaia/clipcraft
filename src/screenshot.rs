@@ -506,6 +506,8 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // A snippet's `{ask:...}` fields (#225).
+                Some("ask") => self.open_ask_demo(),
                 // Backup & import (#217): the preview of a backup and of a Maccy history.
                 Some(d @ ("restore" | "import")) => {
                     self.tab = Tab::Settings;
