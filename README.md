@@ -407,7 +407,7 @@ described in [docs/release/packaging.md](docs/release/packaging.md).
 
 - **One native binary.** Rust 2024 and [egui](https://github.com/emilk/egui) (immediate-mode
   UI), SQLite for the history, the system keychain for secrets. No web view, no runtime.
-- **Tested on every system.** Over 550 unit tests run on macOS, Windows and Linux in
+- **Tested on every system.** Over 900 tests run on macOS, Windows and Linux in
   [CI](.github/workflows/ci.yml), together with rustfmt, Clippy, a build on the minimum
   supported Rust (1.95) and [cargo-deny](deny.toml) for licences, advisories and sources.
   Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes
