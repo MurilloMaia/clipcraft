@@ -127,7 +127,7 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           # Written from main only, as in the test job below.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true'
         run: |
@@ -174,7 +174,7 @@ jobs:
           # this job and compiler when Cargo.lock differs) and writes none: its own copy, over
           # 1 GB a job, could be read by no other pull request and pushed main's caches out of
           # the repository's 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         # With what the X server step at the end needs, so apt runs once.

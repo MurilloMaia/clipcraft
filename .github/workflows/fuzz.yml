@@ -86,7 +86,7 @@ jobs:
             fuzz
             crates/clipcraft-color/fuzz
           # Only runs on main write the cache: a pull request never writes the cache it reads.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux libraries
         # For the app's own fuzz crate, which builds eframe and the tray.
         run: |
