@@ -1,6 +1,11 @@
 # Runs the cargo-fuzz targets in fuzz/ (see fuzz/README.md) for a short, fixed time each: on
-# pull requests that change a parser they reach, and every week from main. A crash fails the
-# run, and the input that caused it is kept as a workflow artifact (14 days).
+# pull requests and pushes to main that change a parser they reach, and every week from main.
+# A crash fails the run, and the input that caused it is kept as a workflow artifact (14 days).
+#
+# One job builds every target once and then runs them. They used to be one job per target,
+# and each of the seven compiled the whole app with the sanitizer from nothing (about nine
+# minutes each, with a build cache that never hit, because an undated nightly is a new
+# compiler every day).
 name: Fuzz
 
 on:
@@ -19,73 +24,134 @@ on:
       - Cargo.toml
       - crates/**
       - .github/workflows/fuzz.yml
+  # The same changes on main (keep the two lists the same), so the build cache below is
+  # written there (only runs on main save it) and stays warm for the pull requests that read it.
+  push:
+    branches: [main]
+    paths:
+      - fuzz/**
+      - apps/clipcraft/src/main.rs
+      - apps/clipcraft/src/fuzz_api.rs
+      - apps/clipcraft/src/importer.rs
+      - apps/clipcraft/src/store.rs
+      - apps/clipcraft/src/update.rs
+      - apps/clipcraft/src/update_install.rs
+      - apps/clipcraft/Cargo.toml
+      - Cargo.toml
+      - crates/**
+      - .github/workflows/fuzz.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; runs on main and the weekly run finish.
 concurrency:
   group: fuzz-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   # As in ci.yml: the libraries eframe/winit, arboard and the tray need to build on Ubuntu.
   LINUX_BUILD_LIBS: pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev
+  # cargo-fuzz needs nightly (-Z sanitizer=address). A dated one (#204): a broken nightly
+  # cannot fail a pull request, and the build cache is keyed by the compiler, so it only hits
+  # while the compiler stays the same. To move it, change the date here and in fuzz/README.md.
+  FUZZ_TOOLCHAIN: nightly-2026-12-05
   # Keep in step with fuzz/README.md.
   CARGO_FUZZ_VERSION: "0.13.2"
   FUZZ_SECONDS: "90"
+  # The folders that hold a cargo-fuzz crate, separated by spaces. Every target of each
+  # (`cargo fuzz list`) is built and run, so a new target needs no change here.
+  FUZZ_CRATES: fuzz
 
 jobs:
   fuzz:
-    name: Fuzz (${{ matrix.target }})
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [import_snippets, settings_file, release_json, sha256sums, minisig, color, import_sources]
+    name: Fuzz (all targets)
     runs-on: ubuntu-26.04
     timeout-minutes: 40
-    env:
-      # From the matrix, through the environment (never into the script text).
-      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # cargo-fuzz needs nightly (-Z sanitizer=address).
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: nightly
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
-          # Only from main (the weekly run): a pull request never writes the cache it reads.
-          save-if: ${{ github.event_name != 'pull_request' }}
+          # Only runs on main write the cache: a pull request never writes the cache it reads.
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
       - name: Linux libraries
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
           sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
       - name: Install cargo-fuzz
+        # Comes back with the cache (~/.cargo/bin); then this only checks the version.
         run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
-      - name: Build
-        working-directory: fuzz
-        # `--locked`: the fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
+      - name: Build every target
+        # `--locked`: each fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
         # flag; once everything is fetched against the lock, its build changes nothing).
+        # `cargo fuzz build` without a name builds every target of the crate, and they share
+        # one build of the app and its dependencies.
         run: |
-          cargo +nightly fetch --locked
-          cargo +nightly fuzz build "$TARGET"
-      - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds
-        working-directory: fuzz
-        # The committed seeds are read only; what the run finds goes to a scratch corpus.
+          for crate in $FUZZ_CRATES; do
+            (
+              cd "$crate"
+              cargo fetch --locked
+              cargo fuzz build
+            )
+          done
+      - name: Fuzz each target for ${{ env.FUZZ_SECONDS }} seconds
+        # The committed seeds are read only; what a run finds goes to a scratch corpus. As many
+        # targets at once as the runner has processors (libFuzzer uses one each), so every
+        # target still gets its full time on a processor of its own.
         run: |
-          mkdir -p "$RUNNER_TEMP/corpus"
-          cargo +nightly fuzz run "$TARGET" "$RUNNER_TEMP/corpus" "corpus/$TARGET" -- \
-            -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=4096 -timeout=30
-      - name: Keep the crash input
+          at_once=$(nproc)
+          logs="$RUNNER_TEMP/fuzz-logs"
+          mkdir -p "$logs"
+          failed=()
+          count=0
+          for crate in $FUZZ_CRATES; do
+            cd "$GITHUB_WORKSPACE/$crate"
+            mapfile -t targets < <(cargo fuzz list)
+            if [ "${#targets[@]}" -eq 0 ]; then
+              echo "::error::$crate has no fuzz targets"
+              exit 1
+            fi
+            for ((i = 0; i < ${#targets[@]}; i += at_once)); do
+              batch=("${targets[@]:i:at_once}")
+              pids=()
+              for target in "${batch[@]}"; do
+                mkdir -p "$RUNNER_TEMP/corpus/$target"
+                cargo fuzz run "$target" "$RUNNER_TEMP/corpus/$target" "corpus/$target" -- \
+                  -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=4096 -timeout=30 \
+                  > "$logs/$target.log" 2>&1 &
+                pids+=("$!")
+              done
+              for k in "${!batch[@]}"; do
+                target=${batch[k]}
+                if wait "${pids[k]}"; then result=ok; else result=FAILED; failed+=("$target"); fi
+                echo "::group::$target: $result"
+                cat "$logs/$target.log"
+                echo "::endgroup::"
+                # The line libFuzzer ends with ("Done N runs in S second(s)"), outside the group.
+                grep -a '^Done [0-9]* runs' "$logs/$target.log" | sed "s/^/$target: /" || true
+                count=$((count + 1))
+              done
+            done
+          done
+          echo "$count targets ran."
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Fuzz targets that failed: ${failed[*]} (the input is in the artifact fuzz-crashes)"
+            exit 1
+          fi
+      - name: Keep the crash inputs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crash-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}/
+          name: fuzz-crashes
+          # One folder per target, under the fuzz crate that holds it.
+          path: fuzz/artifacts/
           retention-days: 14
           if-no-files-found: ignore

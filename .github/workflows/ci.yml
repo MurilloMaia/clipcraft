@@ -125,6 +125,9 @@ jobs:
           toolchain: "1.95"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: needs.changes.outputs.code == 'true'
+        with:
+          # Written from main only, as in the test job below.
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true'
         run: |
@@ -142,6 +145,18 @@ jobs:
         os: [windows-latest, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # The test build, for speed. Most of this job was not compiling but
+      # running the tests: the ones that draw every screen of the tours take minutes in an
+      # unoptimized build. Level 1 makes them several times faster and costs little to compile;
+      # debug assertions and overflow checks stay on (they do not depend on the level), so the
+      # tests check what they checked before. Line tables are enough for a backtrace with
+      # file and line, and make the build, the link and the cache smaller. Set through the
+      # environment, not Cargo.toml, so a local `cargo test` builds as it always did.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # A failing test prints where it came from.
+      RUST_BACKTRACE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.code == 'true'
@@ -154,11 +169,18 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: needs.changes.outputs.code == 'true'
+        with:
+          # Only runs on main write the cache. A pull request reads main's (the newest one for
+          # this job and compiler when Cargo.lock differs) and writes none: its own copy, over
+          # 1 GB a job, could be read by no other pull request and pushed main's caches out of
+          # the repository's 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }} # TEMPORARY, to measure a warm run on this pull request
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
+        # With what the X server step at the end needs, so apt runs once.
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
-          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS xvfb openbox xterm xdotool x11-utils
       - name: Build
         if: needs.changes.outputs.code == 'true'
         run: cargo build --locked --all-targets
@@ -173,7 +195,6 @@ jobs:
       - name: Which app is in front, on a real X server (Linux)
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xvfb openbox xterm xdotool x11-utils
           # Wait for each piece to be ready instead of fixed sleeps (#213): on a slow runner
           # xdotool used to ask for focus before openbox managed windows.
           wait_for() { # <what> <command...>: up to 30 s
