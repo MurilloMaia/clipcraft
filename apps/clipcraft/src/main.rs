@@ -67,6 +67,7 @@ mod secrets_ui;
 mod settings_ui;
 mod shell;
 mod shortcuts;
+mod smart_ui;
 mod snippet_files;
 mod snippets_ui;
 mod sources;

@@ -24,6 +24,7 @@ Next to a crate:
 | Target  | Folder                      | Reads                                                                       |
 | ------- | --------------------------- | --------------------------------------------------------------------------- |
 | `color` | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
+| `smart` | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
 
 ## Running
 

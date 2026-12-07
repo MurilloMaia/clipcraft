@@ -72,7 +72,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Every folder that holds a cargo-fuzz crate (the `dir` values of the matrix below).
-      FUZZ_CRATES: fuzz crates/clipcraft-color/fuzz
+      FUZZ_CRATES: fuzz crates/clipcraft-color/fuzz crates/clipcraft-text/fuzz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +85,7 @@ jobs:
           workspaces: |
             fuzz
             crates/clipcraft-color/fuzz
+            crates/clipcraft-text/fuzz
           # Only runs on main write the cache: a pull request never writes the cache it reads.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux libraries
@@ -143,6 +144,7 @@ jobs:
           - { target: minisig, dir: fuzz }
           - { target: color, dir: crates/clipcraft-color/fuzz }
           - { target: import_sources, dir: fuzz }
+          - { target: smart, dir: crates/clipcraft-text/fuzz }
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:

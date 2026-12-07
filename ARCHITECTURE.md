@@ -21,7 +21,7 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | --- | --- |
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
-| `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown) and the text transforms (`transform`). |
+| `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …). What the data files contain is written from these, so a change here is a file-format change. |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |

@@ -3,7 +3,7 @@ name = "clipcraft-text"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Links and text transforms for ClipCraft: plain text work, no window."
+description = "Links, text transforms and smart details (dates, numbers, emails, paths) for ClipCraft: plain text work, no window."
 license.workspace = true
 authors.workspace = true
 publish = false
@@ -12,7 +12,6 @@ publish = false
 workspace = true
 
 [dependencies]
+jiff = "1.0.3"
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

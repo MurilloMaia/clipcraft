@@ -397,6 +397,14 @@ pub struct Settings {
     pub color_bare_hex: bool,
     /// Also read the CSS colour names (`red`, `tan`) as colours (#219). Off by default.
     pub color_names: bool,
+    /// Smart details (#226): read a text that is one date and time, number, email address or
+    /// file path, and show its parts in the details with a copy for each. On by default; each
+    /// has its own switch under Settings → Types → Recognise. Added after 0.10: older settings
+    /// files get true.
+    pub smart_time: bool,
+    pub smart_number: bool,
+    pub smart_email: bool,
+    pub smart_path: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -413,6 +421,16 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Which smart details are read (#226).
+    pub fn smart_enabled(&self) -> clipcraft_text::smart::Enabled {
+        clipcraft_text::smart::Enabled {
+            time: self.smart_time,
+            number: self.smart_number,
+            email: self.smart_email,
+            path: self.smart_path,
+        }
+    }
+
     /// What counts as a colour (#219): the codes with `#` and the functions always, the two
     /// spellings that take ordinary words only when Settings → Types says so.
     pub fn color_options(&self) -> clipcraft_color::Options {
@@ -561,6 +579,10 @@ impl Default for Settings {
             sound_on_copy: false,
             color_bare_hex: false,
             color_names: false,
+            smart_time: true,
+            smart_number: true,
+            smart_email: true,
+            smart_path: true,
             check_updates: true,
             update_last_check: 0,
             update_known: None,

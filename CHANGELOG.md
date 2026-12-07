@@ -15,6 +15,20 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Smart details for common text.** A text that is only a date and time, a number, an email
+  address or a file path says so in the detail panel and gets one line per part, each with a
+  Copy (#226). A Unix time (10 or 13 digits, 2001 to 2039), an ISO 8601 / RFC 3339 date or an
+  RFC 2822 date shows your local time, UTC and "3 days ago", and copies as ISO 8601 or Unix
+  time; a number (`1,234.50`, `1.234,50`, `-$12.50`, `0xFF`) shows grouped for your language and
+  as a plain number, and a whole number as hex, binary and octal; an email address (also
+  `Name <a@b.c>` and `mailto:`) copies its address, name and domain; a file path copies its name
+  and folder, and **Reveal** shows it in the file manager (the one moment ClipCraft looks for
+  the file, and it is never opened or run). A JSON item gets **Copy minified** next to Format.
+  Nothing is read from a text with more in it (a sentence with a date, a year on its own, a
+  phone number, a version), hidden items get nothing, nothing touches the network, and the list
+  rows are unchanged. Each kind has a switch under Settings → Types → Recognise.
+
 ### Changed
 - Developer-facing: a debug build refuses to open your real data folder. Without
   `CLIPCRAFT_DATA_DIR`, or with it pointing at the real folder, it prints the safe command and

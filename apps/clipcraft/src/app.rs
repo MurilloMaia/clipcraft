@@ -1182,6 +1182,88 @@ impl ShelfApp {
         }
     }
 
+    /// Copy one part of a smart detail (#226): an ISO time, a plain number, an address, a file
+    /// name. Never the default action. Nothing in practice mode, which copies nothing.
+    pub(crate) fn copy_smart(&mut self, ctx: &egui::Context, text: &str) {
+        if self.practising() {
+            self.toasts.info(
+                ctx,
+                crate::i18n::t("Practice: nothing was opened or copied"),
+            );
+            return;
+        }
+        if !self.set_clipboard_text(text, false) {
+            self.toasts.clipboard_error(ctx);
+            return;
+        }
+        self.toasts.success(ctx, crate::i18n::t("Copied"));
+        if self.store.lock_or_recover().settings.hide_after_use && self.screenshot.is_none() {
+            self.hide_window(ctx);
+        }
+    }
+
+    /// "Reveal" on a file path (#226): the one moment a copied path is looked at, because the
+    /// person asked. The path is read again from the item, so only what the item says is shown.
+    pub(crate) fn reveal_path(&mut self, ctx: &egui::Context, id: u64) {
+        if self.practising() {
+            self.toasts.info(
+                ctx,
+                crate::i18n::t("Practice: nothing was opened or copied"),
+            );
+            return;
+        }
+        let full = {
+            let s = self.store.lock_or_recover();
+            let Some(c) = s.clips.iter().find(|c| c.id == id) else {
+                return;
+            };
+            if c.sensitive.is_some() || !s.settings.smart_path {
+                return;
+            }
+            let Some(p) = c.text().and_then(clipcraft_text::smart::path::parse) else {
+                return;
+            };
+            p.full
+        };
+        let t = crate::i18n::t;
+        let Some(path) =
+            crate::smart_ui::expand_home(&full, crate::smart_ui::home_dir().as_deref())
+        else {
+            self.toasts
+                .error(ctx, t("Couldn't find your home folder"), None);
+            return;
+        };
+        match platform::reveal(&path) {
+            platform::Reveal::Shown => {}
+            platform::Reveal::Missing => {
+                self.toasts
+                    .info(ctx, t("There is no file or folder at that path"));
+            }
+            platform::Reveal::Failed => {
+                self.toasts
+                    .error(ctx, t("Couldn't show it in the file manager"), None);
+            }
+        }
+    }
+
+    /// "Copy minified" on a JSON item (#226): the same text without the blanks between its
+    /// tokens. Nothing for a hidden item or a text that is not valid JSON.
+    pub(crate) fn copy_minified(&mut self, ctx: &egui::Context, id: u64) {
+        let min = {
+            let s = self.store.lock_or_recover();
+            let Some(c) = s.clips.iter().find(|c| c.id == id) else {
+                return;
+            };
+            if c.sensitive.is_some() {
+                return;
+            }
+            c.text().and_then(clipcraft_text::smart::json::minify)
+        };
+        if let Some(min) = min {
+            self.copy_smart(ctx, &min);
+        }
+    }
+
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
@@ -1983,6 +2065,45 @@ pub(crate) mod tests {
             copied(&mut app, bare, Format::Rgb).as_deref(),
             Some("rgb(57, 153, 216)")
         );
+    }
+
+    /// #226: the parts of a smart detail and "Copy minified" put exactly that text on the
+    /// clipboard; a hidden item and a text that is not JSON get nothing.
+    #[test]
+    fn smart_copies_put_the_part_on_the_clipboard_and_skip_hidden_items() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hide_after_use = false;
+        let add = |app: &mut ShelfApp, t: &str| {
+            let mut s = app.store.lock_or_recover();
+            s.add_text(t.to_string());
+            s.clips[0].id
+        };
+        app.copy_smart(&ctx, "2026-12-07T14:30:05Z");
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some("2026-12-07T14:30:05Z")
+        );
+        let json = add(&mut app, "{ \"a\": [1, 2.0],\n  \"b\": \" x \" }");
+        app.copy_minified(&ctx, json);
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some(r#"{"a":[1,2.0],"b":" x "}"#)
+        );
+        app.clipboard.last_text = None;
+        let plain = add(&mut app, "just words");
+        let hidden = add(&mut app, "{ \"token\": 1 }");
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter_mut()
+            .find(|c| c.id == hidden)
+            .unwrap()
+            .sensitive = Some(store::Sensitive::Manual);
+        for id in [plain, hidden] {
+            app.copy_minified(&ctx, id);
+        }
+        assert_eq!(app.clipboard.last_text, None);
     }
 
     /// #128: a failed save is said once, in an error toast with the system's words, and again

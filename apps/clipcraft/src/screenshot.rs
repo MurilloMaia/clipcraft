@@ -245,6 +245,29 @@ pub(crate) fn check_store() -> Store {
             s.add_text(t.to_string());
         }
     }
+    // Smart details (#226): a Unix time, an ISO date, a number, an email address, a file path
+    // and a JSON text, newest first. `CLIPCRAFT_SELECT=time|number|email|path|json` selects the
+    // first of a kind.
+    if crate::hooks::is_set("CLIPCRAFT_SMART") {
+        for t in [
+            "{\n  \"name\": \"ClipCraft\",\n  \"tags\": [\"a\", \"b\"],\n  \"n\": 1.50\n}",
+            "/Users/ana/Documents/Reports/Q3 summary.pdf",
+            "Ana Silva <ana.silva@example.com>",
+            "1,234,567.89",
+            "2026-11-24T20:37:05+02:00",
+            "1795289820",
+        ] {
+            s.add_text(t.to_string());
+        }
+        // Shown as JSON code, as "Show as code" leaves it.
+        if let Some(c) = s
+            .clips
+            .iter_mut()
+            .find(|c| c.text().is_some_and(|t| t.starts_with("{\n  \"name\"")))
+        {
+            c.lang = Some(crate::code::Lang::Json);
+        }
+    }
     // Pins you can name and order (#228): five more pins, three of them with a title, put in the
     // order Build, Order, Thanks, Home address, SELECT.
     if crate::hooks::is_set("CLIPCRAFT_PINS") {
@@ -426,6 +449,24 @@ impl ShelfApp {
                     })
             }
             "link" => c.sensitive.is_none() && c.text().is_some_and(crate::detail::is_link),
+            "time" | "number" | "email" | "path" => {
+                c.sensitive.is_none()
+                    && c.text().is_some_and(|t| {
+                        let d = clipcraft_text::smart::recognise(
+                            t,
+                            &crate::store::local_zone(),
+                            '.',
+                            s.settings.smart_enabled(),
+                        );
+                        match kind.as_str() {
+                            "time" => d.time.is_some(),
+                            "number" => d.number.is_some() && d.time.is_none(),
+                            "email" => d.email.is_some(),
+                            _ => d.path.is_some(),
+                        }
+                    })
+            }
+            "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
             "marks" => {
                 c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())
             }
