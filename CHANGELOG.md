@@ -12,6 +12,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
 ### Added
 - **Paste one by one.** Pick two or more History items and choose "Paste one by one" (⇧⌘O,
   Ctrl+Shift+O), in History or the pop-up: the first goes on the clipboard, a small always-on-top
