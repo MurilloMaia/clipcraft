@@ -2382,13 +2382,13 @@ mod tests {
         (
             "snippet_files.rs",
             "migrate",
-            4,
+            1,
             "moving the real data folder's snippets.json at start; a practice store has no data folder",
         ),
         (
             "snippet_files.rs",
             "save",
-            4,
+            1,
             "the save thread writes a store's data folder; a practice store has none",
         ),
         (
@@ -2434,6 +2434,11 @@ mod tests {
         "OpenOptions::new(",
         "fs::rename(",
         "fs::copy(",
+        // The folder files are written by `clipcraft_snippets::files`; the app reaches them only
+        // through `snippet_files.rs`, which is listed above.
+        "clipcraft_snippets::files::save(",
+        "clipcraft_snippets::files::migrate(",
+        "clipcraft_snippets::files::copy_pictures(",
         "fs::remove_file(",
         "fs::remove_dir",
         "open_url(",

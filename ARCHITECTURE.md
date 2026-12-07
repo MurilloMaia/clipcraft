@@ -22,8 +22,8 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
-| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …). What the data files contain is written from these, so a change here is a file-format change. |
-| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet. `snippet_files` joins it later. |
+| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …), and the date forms (`dates`: `ymd`, `hm`, the month names). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); and the placeholders of a snippet's text (`placeholders`, #225). |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
@@ -36,10 +36,13 @@ are in `clipcraft-model`, and `store.rs` re-exports them (`store::Clip`, `store:
 call sites did not change. `Settings` and `Store` are still in `store.rs`: `Settings` holds the
 colour theme (`theme.rs`, egui), the tours' progress (`tours.rs`) and the update notice
 (`update.rs`), and `Store` the files, the save thread and the platform calls. Those have to be split
-along their own lines before the importers, `snippet_files` and `placeholders` can follow.
-`folder_tree` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
-them in `main.rs` (`use clipcraft_snippets::folder_tree`, `use clipcraft_search as search`), so
-`crate::folder_tree::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
+along their own lines before the importers can follow.
+`folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
+them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
+`crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
+`snippet_files` is cut in two: the format and its rules are `clipcraft_snippets::files`, which
+reaches the app through the `Host` trait (private folders and files, `save::write_atomic`, `read_or_set_aside`, the content hash and
+the clock); `snippet_files.rs` in the app is that trait's implementation (`AppFiles`) and the four calls the rest of the app makes.
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
@@ -104,7 +107,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
-| `snippet_files.rs` | Snippets on disk (#273): one JSON file per folder under `snippets/` (`file_stem`, `load`, `assemble`, `save`, `migrate`), with the tests for names, moves, deletes, broken files and the move from `snippets.json`. |
+| `snippet_files.rs` | Snippets on disk (#273), the app's side: `AppFiles` answers what `clipcraft_snippets::files` asks (`private::dir`, `save::write_atomic`, `read_or_set_aside`, `save::content_hash`, `now_secs`), and `load`, `save`, `migrate` and `copy_pictures` call it. Its tests start a `Store` on a data folder: loading, the move from `snippets.json` and the crash simulations. The format, the names, the plan and their tests are in `clipcraft-snippets`. |
 | `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
 | `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
@@ -426,7 +429,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   "No folder" holder in `_top-level.json` while it holds anything. The file is the `Folder`
   as it always was plus `position` (its place among its siblings, kept while the order holds
   so a delete doesn't rewrite the others). The `id` inside is the identity, never the name.
-  `snippet_files::file_stem` makes the name (accents kept; `/ \ : * ? " < > |`, control
+  `files::file_stem` (`clipcraft-snippets`) makes the name (accents kept; `/ \ : * ? " < > |`, control
   characters, edge dots and spaces and Windows reserved names become `_`; 120 characters at
   most; a leading `_` gets ` (folder)`), and `plan` gives ` (2)`, ` (3)` to a name taken in any
   case or by a file ClipCraft doesn't know, keeping the name a folder already has while it fits.

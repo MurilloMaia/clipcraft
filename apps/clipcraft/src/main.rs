@@ -51,7 +51,6 @@ mod marks;
 mod monitor;
 mod onboarding;
 mod pins;
-mod placeholders;
 mod platform;
 mod popup;
 mod practice;
@@ -90,9 +89,9 @@ mod window;
 mod x11_front;
 
 // Moved to crates (#293); the modules keep their old paths, so `crate::folder_tree::repair` and
-// `crate::search::Query` still work.
+// `crate::search::Query` and `crate::placeholders::expand` still work.
 use clipcraft_search as search;
-use clipcraft_snippets::folder_tree;
+use clipcraft_snippets::{folder_tree, placeholders};
 use eframe::egui;
 use std::path::PathBuf;
 

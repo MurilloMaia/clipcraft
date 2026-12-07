@@ -3,7 +3,7 @@
 //!
 //! # How it is stored
 //!
-//! The folders are a flat list, one file each (see `snippet_files`), as in 0.9.0's
+//! The folders are a flat list, one file each (see [`crate::files`]), as in 0.9.0's
 //! `snippets.json`. Three optional fields on a [`Folder`] carry the tree, and none is written
 //! while it has its default value:
 //!

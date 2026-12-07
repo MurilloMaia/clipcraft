@@ -6,12 +6,16 @@
 //! `skip_serializing_if` decides what older and newer builds can read. The tests at the bottom of
 //! each module pin the written form.
 //!
+//! `dates` holds the forms of a date and a time (`2026-11-24`, `20:37`, the month names of the
+//! language in use): pure functions of a civil date, used by the app and by the placeholders.
+//!
 //! `Store` (loading, saving, the lists and their rules) and `Settings` itself stay in the app: the
 //! settings hold the colour theme, the tours' progress and the update notice, which are still
 //! tied to the window.
 
 mod app_ref;
 mod clip;
+pub mod dates;
 mod lang;
 mod settings;
 mod snippet;
