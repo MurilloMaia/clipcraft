@@ -1,5 +1,12 @@
 # ClipCraft "Slate": a proposed new interface
 
+> **Status: built.** This proposal (made for 0.4.3, 2026-11-26) was approved and became the "Slate"
+> interface in 0.6; [docs/specs/slate.md](../specs/slate.md) is the implementation spec. The frames
+> and the text below are kept as proposed and are not updated as the app changes. Two parts are
+> still live: `tools/tokens.py` is the source of the colour values (a test in
+> `apps/clipcraft/src/theme.rs` compares the app's palette with it), and
+> [CONTRAST.md](CONTRAST.md) is generated from it.
+
 A design proposal for ClipCraft 0.4.3, made in FigCraft. It covers every screen, dialog, menu
 and state of today's app. Nothing is removed: [FEATURES.md](FEATURES.md) maps each feature to
 the frame where it lives.

@@ -20,7 +20,7 @@ for clipboard vocabulary, and have not been reviewed by a native speaker yet. Re
 ## Credits
 
 Terminology in `GLOSSARY.md`, and the choice of single words and short stock phrases in
-`locales/es.yml`, `de.yml` and `fr.yml` ("Clear history", "Paste automatically", "Launch at
+`../locales/es.yml`, `de.yml` and `fr.yml` ("Clear history", "Paste automatically", "Launch at
 login" and similar), follow the localizations of two MIT-licensed clipboard managers. No
 sentence was copied; where a phrase is the same as theirs it is because it is the usual word.
 

@@ -1,5 +1,8 @@
 # ClipCraft 0.4.3 feature inventory, mapped to the new design
 
+> **Historical (2026-11-26), not maintained.** The feature inventory of ClipCraft 0.4.3, used to
+> check that the Slate redesign lost nothing. Where it and the code disagree, the code wins.
+
 This list was made from the code (`src/*.rs`, the string table in `src/i18n_pt.rs`, `README.md`,
 `CHANGELOG.md`, `design/*.md`) and from `--screenshot` renders of today's app. Each line says
 where the feature lives in the new design ("Slate"). Frame names are the PNG names in this

@@ -26,7 +26,8 @@ keychain. Everything stays on your computer.
 [Usage](#usage) ·
 [Build from source](#build-from-source) ·
 [How it is built](#how-it-is-built) ·
-[Contributing](#contributing)
+[Contributing](#contributing) ·
+[Docs](docs/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.png">
@@ -127,10 +128,10 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as
   with any web request). Switch it off in Settings →
-  Privacy & secrets. The details are in [docs/updates.md](docs/updates.md).
+  Privacy & secrets. The details are in [docs/user/updates.md](docs/user/updates.md).
 
 How detection, temporary items and secrets work, step by step:
-[design/privacy-logic.md](design/privacy-logic.md). To report a security problem, see
+[docs/user/privacy.md](docs/user/privacy.md). To report a security problem, see
 [SECURITY.md](SECURITY.md).
 
 ## Install
@@ -159,7 +160,7 @@ Requires macOS 11 Big Sur or later, on Apple Silicon or Intel.
    yourself with <kbd>⌘</kbd><kbd>V</kbd>.
 
 From this version on, releases are signed with the same project certificate
-([how to check it](docs/macos-signing.md#the-projects-release-identity)), so macOS should keep
+([how to check it](docs/release/macos-signing.md#the-projects-release-identity)), so macOS should keep
 the Accessibility and keychain permissions across updates. The update from an earlier
 version asks for them once more.
 
@@ -206,7 +207,7 @@ release (from the first release made after it was added).
 
 minisign should say "Signature and comment signature verified" (its trusted comment names the
 version), and the other two should report the file as OK. The key above is the release key
-(key id `794848951FA622E5`); [docs/updates.md](docs/updates.md#release-signing-keys) explains
+(key id `794848951FA622E5`); [docs/user/updates.md](docs/user/updates.md#release-signing-keys) explains
 the backup key. The in-app updater does all of this for you, with the keys built into the app,
 and never installs a file whose checksums aren't signed or that doesn't match.
 
@@ -400,17 +401,17 @@ cargo test
   [CONTRIBUTING.md](CONTRIBUTING.md#linux).
 
 Installers (`.dmg`, `-setup.exe`, `.deb`, `.AppImage`), signing and the release process are
-described in [docs/packaging.md](docs/packaging.md).
+described in [docs/release/packaging.md](docs/release/packaging.md).
 
 ## How it is built
 
 - **One native binary.** Rust 2024 and [egui](https://github.com/emilk/egui) (immediate-mode
   UI), SQLite for the history, the system keychain for secrets. No web view, no runtime.
-- **Tested on every system.** Over 550 unit tests run on macOS, Windows and Linux in
+- **Tested on every system.** Over 900 tests run on macOS, Windows and Linux in
   [CI](.github/workflows/ci.yml), together with rustfmt, Clippy, a build on the minimum
   supported Rust (1.95) and [cargo-deny](deny.toml) for licences, advisories and sources.
   Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes
-  are reviewed ([docs/testing.md](docs/testing.md)).
+  are reviewed ([docs/dev/testing.md](docs/dev/testing.md)).
 - **Strict lints.** `unsafe` is denied except in a few documented FFI calls, `unwrap` is not
   allowed outside tests, and every `#[allow]` must give a reason (see `[workspace.lints]` in
   [Cargo.toml](Cargo.toml)).
@@ -418,8 +419,8 @@ described in [docs/packaging.md](docs/packaging.md).
   dependencies are kept current by [Renovate](renovate.json), and a weekly job checks them
   against the RustSec advisory database.
 - **Documented design.** [ARCHITECTURE.md](ARCHITECTURE.md) maps the modules, threads and data
-  flow; [design/privacy-logic.md](design/privacy-logic.md) explains how sensitive text is
-  handled; the full code review is in [docs/reviews/](docs/reviews/code-review-2026-11.md).
+  flow; [docs/user/privacy.md](docs/user/privacy.md) explains how sensitive text is
+  handled; [docs/README.md](docs/README.md) lists every document, by reader.
 
 ## Project status and roadmap
 
@@ -432,22 +433,24 @@ systems are especially welcome.
   [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the
   [issues](https://github.com/MurilloMaia/clipcraft/issues).
 - The design: the "Slate" interface, its 104 frames and contrast tables are in
-  [docs/wireframes/](docs/wireframes/README.md); the implementation spec is
-  [docs/specs/slate.md](docs/specs/slate.md), and the check that nothing was lost in the
-  redesign is [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
+  [docs/wireframes/](docs/wireframes/README.md), and the implementation spec is
+  [docs/specs/slate.md](docs/specs/slate.md).
+- Everything else, including the earlier designs and reviews kept as history:
+  the [documentation index](docs/README.md).
 
 ## Contributing
 
 Contributions are welcome: bug reports, translations, fixes and features. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks a pull request must
 pass, and how to render screenshots of any screen without touching your own data
-([docs/testing.md](docs/testing.md)). Everyone taking part is expected to follow the
+([docs/dev/testing.md](docs/dev/testing.md)). Everyone taking part is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Questions and help: see [SUPPORT.md](SUPPORT.md) (Q&A in
 [Discussions](https://github.com/MurilloMaia/clipcraft/discussions/categories/q-a)).
 
-For a map of the code (modules, data flow, threads, persistence), see [ARCHITECTURE.md](ARCHITECTURE.md).
+For a map of the code (modules, data flow, threads, persistence), see
+[ARCHITECTURE.md](ARCHITECTURE.md); for every other document, the [documentation index](docs/README.md).
 
 ## Security
 

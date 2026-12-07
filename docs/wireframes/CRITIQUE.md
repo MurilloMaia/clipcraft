@@ -1,5 +1,8 @@
 # Slate: adversarial design critique
 
+> **Historical (2026-11-26), not maintained.** A critique of the first draft of the Slate proposal.
+> What changed because of it is listed in [README.md](README.md) ("Changes after critique").
+
 Basis: all 95 PNGs in `png/`, the three docs, `tools/tokens.py`, and the live `clipcraft-slate.figcraft`
 document read through the FigCraft MCP tools (`open_file`, `inspect_document`, `get_node`, `screenshot`,
 `component.list`). Aggregate counts (spacing, radii, type, strokes) come from a read-only scan of every
@@ -208,7 +211,7 @@ is right; the finish is not.
 #### M20. Motion is not specified
 
 - **Frame(s):** `README.md` ("Limits of this proposal"), `04-02-appearance`, `08-01-toasts`, `01-05-history-temporary`, `01-12-history-shortcut-overlay`
-- **What is wrong:** "Hover, press and motion are not drawn; the timings of `design/fable-design.md` can stay." Those timings were written for a glowing top-tab UI. The new design adds things that move and have no spec: sidebar groups opening, the 208 to 52 pt rail collapse, the shortcut strip pushing the window content up by about 150 pt, banners expanding, the detail panel changing kind, the countdown bar, the toast, the in-place confirm, the moving grid. Toast durations are given (1.6 s, 4 s, 6 s) but not their entrance, exit or stacking. "Reduce motion" names "pulses or slides" that are never defined.
+- **What is wrong:** "Hover, press and motion are not drawn; the timings of `docs/archive/cryo-console-design-2026-11.md` can stay." Those timings were written for a glowing top-tab UI. The new design adds things that move and have no spec: sidebar groups opening, the 208 to 52 pt rail collapse, the shortcut strip pushing the window content up by about 150 pt, banners expanding, the detail panel changing kind, the countdown bar, the toast, the in-place confirm, the moving grid. Toast durations are given (1.6 s, 4 s, 6 s) but not their entrance, exit or stacking. "Reduce motion" names "pulses or slides" that are never defined.
 - **Why it matters:** Unspecified motion is implemented as either none or whatever is easy, and the strip resize on every ⌘ hold is exactly where jank will show.
 - **Fix:** A motion table in the README and a frame on page 00. Tokens: `motion/fast 90 ms`, `motion/base 140 ms`, `motion/slow 220 ms`, easing `cubic-bezier(0.2, 0, 0, 1)` for enter and move, linear for the countdown. Hover and press: fill cross-fade, fast. Selection: fill and bar fade, fast; no slide. Sidebar group open: height, base. Rail collapse: width, slow, labels fade in the first 90 ms. Detail panel content: cross-fade, fast. Banner and in-place confirm: height plus fade, base. Toast: fade plus 8 pt rise, base in, fast out; new toasts replace, never stack. Shortcut strip: appears after a 300 ms hold, overlays the bottom of the list (does not resize it), fade, fast. Countdown: linear width; last 10 s changes colour once, no pulse. Reduce motion: all durations 0 except opacity at 90 ms; grid still; countdown steps once per second.
 

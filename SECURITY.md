@@ -33,8 +33,8 @@ backports to older versions.
 
 | Version | Supported |
 | --- | --- |
-| 0.8.x (latest) | Yes |
-| Older than 0.8 | No |
+| The [latest release](https://github.com/MurilloMaia/clipcraft/releases/latest) | Yes |
+| Anything older | No |
 
 ## Threat model in short
 
@@ -46,7 +46,7 @@ What ClipCraft is designed to protect, and what it is not:
 - **Secrets live in the operating system's vault.** Values saved as secrets are stored only
   in the macOS Keychain, Windows Credential Manager or Linux Secret Service, under the
   service name `ClipCraft`. ClipCraft's own files hold only each secret's name, dates, use
-  count and a keyed 64-bit fingerprint. The fingerprint key is stored in the data folder,
+  count and a keyed 128-bit fingerprint. The fingerprint key is stored in the data folder,
   readable only by your user account.
 - **Sensitive text is kept out of files.** Text that looks like a card number, a private key
   or token, or a password is masked and, by default, kept only in memory for a short time.
@@ -56,14 +56,14 @@ What ClipCraft is designed to protect, and what it is not:
   release, carrying the app version and the operating system name. Certificates are always
   verified, redirects may not leave HTTPS, and the release-page button opens only
   `https://github.com/MurilloMaia/clipcraft/releases/…` links. It can be switched off in
-  Settings → Privacy & secrets. Details: [docs/updates.md](docs/updates.md).
+  Settings → Privacy & secrets. Details: [docs/user/updates.md](docs/user/updates.md).
 
 Out of scope, by design:
 
 - Anyone or anything that can already run code as your user, or read your files. Such a
   process can read the clipboard directly, read ClipCraft's data folder, and test guesses
   against the secret fingerprints (a known trade-off, described in
-  [design/privacy-logic.md](design/privacy-logic.md)).
+  [docs/user/privacy.md](docs/user/privacy.md)).
 - The security of the operating system's own keychain or credential store.
 - Other apps reading the system clipboard while something is on it.
 
@@ -80,7 +80,7 @@ Things we especially want to hear about:
 
 The macOS app is signed with the project's self-signed release certificate
 ([`packaging/macos/clipcraft-release-signing.crt`](packaging/macos/clipcraft-release-signing.crt), SHA-1
-`41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30`; [how to check it](docs/macos-signing.md#the-projects-release-identity)),
+`41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30`; [how to check it](docs/release/macos-signing.md#the-projects-release-identity)),
 not with an Apple Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and an installed copy only accepts updates signed
 with the same certificate. The Windows build is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)). Only download ClipCraft
 from this repository's [Releases page](https://github.com/MurilloMaia/clipcraft/releases), or
@@ -97,4 +97,4 @@ files but doesn't have the private key (for example with a stolen GitHub session
 can't get an update installed that way. The private key lives only in a GitHub Actions
 environment that only `v*` tag runs of the release workflow can use, and the backup is kept
 offline. How the keys are kept and rotated is in
-[docs/updates.md](docs/updates.md#release-signing-keys).
+[docs/user/updates.md](docs/user/updates.md#release-signing-keys).

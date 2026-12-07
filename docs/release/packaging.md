@@ -8,39 +8,13 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 
 `scripts/package-macos.sh` builds `dist/ClipCraft.app` and
 `dist/ClipCraft_<version>_<arch>.dmg` (`UNIVERSAL=1` for Apple Silicon + Intel, `OUT_DIR=<dir>`
-for another folder). It signs in
-one of four modes, and logs which:
+for another folder). It signs in one of four modes, first match wins, and logs which:
+Developer ID (not set up yet, #55), the project's release identity (what the release workflow
+uses), a local identity for builds you install on your own Mac, or ad-hoc.
 
-- **Developer ID** when `APPLE_SIGNING_IDENTITY` is set (plus notarization). Not set up yet
-  (#55).
-- Otherwise the **project's release identity** when `MACOS_SIGNING_P12_BASE64` and
-  `MACOS_SIGNING_P12_PASSWORD` are set: what the release workflow uses, from its `release`
-  environment. Self-signed, with a fixed designated requirement, not notarized.
-- Otherwise a **local identity**, when the keychain has a code-signing identity named
-  `ClipCraft Local Signing` (or `LOCAL_SIGNING_IDENTITY`).
-- Otherwise **ad-hoc**.
-
-Use the local identity for builds you install on your own Mac: macOS then keeps the
-Accessibility and keychain permissions across rebuilds, which an ad-hoc build loses every
-time. It is self-signed and for local builds only, and must be **trusted for code signing**
-once:
-
-```bash
-security find-certificate -c "ClipCraft Local Signing" -p > cert.pem
-security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem
-```
-
-macOS privacy permissions (TCC) only accept a trusted certificate, so without this step
-Accessibility is still refused. The script warns and reports `local=1 trusted=0` when the
-trust is missing.
-
-If pasting is refused after the switch from ad-hoc builds: trust the certificate, run
-`tccutil reset Accessibility io.github.murillomaia.clipcraft`, quit and reopen ClipCraft,
-press "Ask for permission" in the app, then quit and reopen it again. If it is still refused
-later, remove ClipCraft from Accessibility with − and press "Ask for permission" again.
-
-How to make the identity, troubleshooting, and the Developer ID setup are in
-[macos-signing.md](macos-signing.md).
+[macos-signing.md](macos-signing.md) is the reference for all four: the variables each one
+reads, how to make and trust the local identity (so macOS keeps the Accessibility and keychain
+permissions across rebuilds), how to check a build, and what to do when pasting is refused.
 
 ## Windows
 
@@ -57,7 +31,7 @@ It is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues
 cargo build --release && cargo packager --release --formats deb,appimage
 ```
 
-The build libraries are the ones listed in [CONTRIBUTING.md](../CONTRIBUTING.md#linux) (and
+The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.md#linux) (and
 in `.github/workflows/ci.yml`).
 
 ## CI and releases
@@ -65,13 +39,13 @@ in `.github/workflows/ci.yml`).
 - `.github/workflows/ci.yml` builds and tests on Windows and Linux, and keeps unsigned
   installers from `main` as workflow artifacts. `.github/workflows/macos.yml` ("macOS (best
   effort)") does the same for macOS on `main`, weekly and by hand: hosted macOS runners are
-  often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`. GitHub Actions is switched off for this
-  repository at the moment, so these workflows do not run until it is turned back on.
-- The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and the crates inherit). To release, move the notes under "Unreleased" in
-  [CHANGELOG.md](../CHANGELOG.md) to a new version heading, set the same version in
-  `Cargo.toml`, and push a tag `v<version>`. `.github/workflows/release.yml` checks that the
-  tag, `Cargo.toml` and the changelog agree, builds every installer, and **publishes** the
-  GitHub release (a tag like `v1.0.0-rc.1` becomes a pre-release). The assets are uploaded
+  often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`.
+- The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and
+  the crates inherit; `scripts/version.sh` prints it). The release steps are at the top of
+  [CHANGELOG.md](../../CHANGELOG.md). Pushing the tag `v<version>` starts
+  `.github/workflows/release.yml`, which checks that the tag, `Cargo.toml` and the changelog
+  agree, builds every installer, and **publishes** the GitHub release (a tag like
+  `v1.0.0-rc.1` becomes a pre-release). The assets are uploaded
   to a draft first and the release is made public only when all of them are there:
   `ClipCraft_<version>_universal.dmg`, `ClipCraft_<version>_x64-setup.exe`,
   `ClipCraft_<version>_x86_64.AppImage`, `clipcraft_<version>_amd64.deb` and
@@ -79,9 +53,9 @@ in `.github/workflows/ci.yml`).
   build-provenance attestation as a file, whose `.intoto.jsonl` suffix is what OpenSSF
   Scorecard looks for). The update check and updater rely on these names (the comment at the
   top of `release.yml` is the reference). Each asset has a build-provenance attestation:
-  `gh attestation verify <file> --repo MurilloMaia/clipcraft` (add
-  `--bundle clipcraft-<version>.intoto.jsonl` to check against the release's copy offline).
-- The app icon is described in [App icon](#app-icon) below.
+  [README → Verifying downloads](../../README.md#verifying-downloads) shows how to check it.
+  How `SHA256SUMS.txt` is signed, and how the keys are kept and rotated, is in
+  [updates.md](../user/updates.md#release-signing-keys).
 
 ## App icon
 
