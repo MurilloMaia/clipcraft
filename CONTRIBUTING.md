@@ -204,8 +204,10 @@ Five steps. Only one place in the Rust code lists languages.
    few comment lines at the top of your file about the choices you made. Do not change a key.
 3. **Add one line to `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`:** the variant name (also what
    `settings.json` stores, so it never changes), the code for `CLIPCRAFT_LANG`, the file's tag,
-   the language in its own words (the picker shows it), the first part of the system locale it
-   answers to, and whether a count of 0 takes the singular (only French does of ours).
+   the language in its own words (the picker shows it), its English name (the picker's search
+   finds a language by it), the first part of the system locale it answers to, and whether a
+   count of 0 takes the singular (only French does of ours). The picker sorts itself: do not
+   place the line by alphabet.
 4. **Run the checks.** `cargo test` fails on any untranslated, repeated or empty line, on
    placeholders that do not match, and on window layouts that overflow in your language. Fix the
    words that do not fit (shorter is better) rather than the layout.
