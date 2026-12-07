@@ -146,8 +146,11 @@ also be listed on this page.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
-- `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut` opens the Folder pop-over
+- `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut|language` opens the Folder pop-over
   (recording its shortcut), or "Type the shortcut" in Settings → Shortcuts.
+  `CLIPCRAFT_OPEN_POPOVER=language` opens the language drop-down's menu with its search field
+  (Settings → Appearance with `CLIPCRAFT_START_TAB=settings:appearance`, or the welcome with
+  `CLIPCRAFT_OPEN_WELCOME=1`); `language:ger` also types "ger" in the search.
 - `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet|delete-secret` opens that in-place
   question.
 - `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".

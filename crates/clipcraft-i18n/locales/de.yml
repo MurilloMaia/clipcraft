@@ -1671,3 +1671,7 @@
 "Paste queue finished": "Einfüge-Warteschlange beendet"
 "Paste queue ended": "Einfüge-Warteschlange abgebrochen"
 "Stop": "Stopp"
+"Search languages": "Sprachen suchen"
+"No language matches": "Keine Sprache gefunden"
+"{} language": "{} Sprache"
+"{} languages": "{} Sprachen"

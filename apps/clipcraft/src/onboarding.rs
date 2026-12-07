@@ -135,8 +135,17 @@ pub(crate) fn apply_welcome_hooks(
     ) {
         w.go_to(n, cfg!(target_os = "macos"));
     }
-    if var("CLIPCRAFT_OPEN_POPOVER").as_deref().map(str::trim) == Some("type-shortcut") {
+    let popover = var("CLIPCRAFT_OPEN_POPOVER");
+    if popover.as_deref().map(str::trim) == Some("type-shortcut") {
         ctx.data_mut(|d| d.insert_temp(crate::shortcuts::type_shortcut_hook_id(), true));
+    }
+    // `language` opens the language drop-down's menu; `language:ger` also types "ger" in it.
+    if let Some(rest) = popover
+        .as_deref()
+        .and_then(|v| v.trim().strip_prefix("language"))
+    {
+        let query = rest.strip_prefix(':').unwrap_or("").to_string();
+        ctx.data_mut(|d| d.insert_temp(crate::settings_ui::language_hook_id(), query));
     }
 }
 
@@ -421,9 +430,7 @@ impl ShelfApp {
             ui.spacing_mut().item_spacing.y = 4.0;
             small(ui, t("Language"));
             let mut l = lang;
-            let langs: Vec<(Language, &str)> =
-                Language::CHOICES.iter().map(|l| (*l, l.label())).collect();
-            if crate::settings_ui::pick_named(ui, Some(t("Language")), &mut l, &langs, 240.0) {
+            if crate::settings_ui::language_select(ui, Some(t("Language")), &mut l, 240.0) {
                 let mut s = self.store.lock_or_recover();
                 s.settings.language = l;
                 s.touch();
