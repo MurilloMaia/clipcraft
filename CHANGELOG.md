@@ -164,7 +164,10 @@ build-provenance attestation for every file.
   `snippets.json`, says so in About → "Is everything working?" and tries again at the next start.
   **Going back to 0.9.0:** it doesn't know the `snippets` folder, so it shows no snippets (they
   are still on disk). Quit ClipCraft, rename `snippets.json.migrated` back to `snippets.json`
-  and start 0.9.0; snippets changed since the move are only in the `snippets` folder.
+  and start 0.9.0; snippets changed since the move are only in the `snippets` folder. Move the
+  `snippets` folder out of the data folder too (keep it as a copy): a version with files uses the
+  `snippets` folder whenever it is there and ignores `snippets.json`, so changes made in 0.9.0
+  would not show after you update again.
   Changes made to the files while ClipCraft is running are not picked up until it starts again.
 - The language choice is a drop-down (six choices no longer fit one row), in Settings and in the
   welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
