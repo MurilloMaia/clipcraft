@@ -1,0 +1,86 @@
+# ClipCraft's own source rules, checked with ast-grep (lint/ast-grep/, see docs/dev/lint.md):
+# `args-os`, `string-error`, `no-script-host` and `no-shell-c`. The job tests the rules, then
+# scans apps/ and crates/. A rule at severity `error` fails the run; one at `warning` only
+# reports. The job is not a required check yet (a ruleset change for the owner, #282).
+#
+# Like ci.yml, a docs-only pull request or push (scripts/ci-code-changed.sh lists what counts)
+# skips the work but the job still reports success.
+name: ast-grep
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ast-grep-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The release binary is pinned by version and by the SHA-256 of its zip. To update: pick a
+  # release at https://github.com/ast-grep/ast-grep/releases, download the zip below, run
+  # `sha256sum` on it and change both lines (and the version in docs/dev/lint.md).
+  AST_GREP_VERSION: "0.51.3"
+  AST_GREP_SHA256: "22803eb0c5bf83164fb7fd76d4721d355ecf0c8466ef47342c1ec7d80897ca47"
+
+jobs:
+  ast-grep:
+    name: ast-grep rules
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      # Same decision as the `changes` job in ci.yml. Anything unclear counts as code.
+      - name: Code or docs only?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          code=true
+          case "$EVENT" in
+            pull_request)
+              if files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
+                code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+              fi
+              ;;
+            push)
+              if [ "$FORCED" != true ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] &&
+                git fetch --no-tags --depth=1 origin "$BEFORE" &&
+                files="$(git -c core.quotePath=false diff --name-only --no-renames "$BEFORE" HEAD)"; then
+                code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+              fi
+              ;;
+          esac
+          [ "$code" = false ] || code=true
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = true ]; then echo "Code changed: running the rules."; else echo "Docs-only change: the rules are skipped."; fi
+      - name: Install ast-grep (pinned release, checksum verified)
+        if: steps.diff.outputs.code == 'true'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/ast-grep"
+          mkdir -p "$dir"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$dir/ast-grep.zip" \
+            "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-x86_64-unknown-linux-gnu.zip"
+          echo "${AST_GREP_SHA256}  $dir/ast-grep.zip" | sha256sum --check --strict -
+          unzip -q "$dir/ast-grep.zip" -d "$dir/bin"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      - name: Rule tests
+        if: steps.diff.outputs.code == 'true'
+        run: |
+          ast-grep --version
+          ast-grep test --config lint/ast-grep/sgconfig.yml --skip-snapshot-tests
+      - name: Scan apps and crates
+        if: steps.diff.outputs.code == 'true'
+        run: ast-grep scan --config lint/ast-grep/sgconfig.yml apps crates

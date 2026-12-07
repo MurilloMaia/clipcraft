@@ -1,0 +1,40 @@
+id: string-error
+valid:
+  - |
+    fn check(app: &Path) -> Result<(), Error> {
+        Ok(())
+    }
+  - |
+    fn parse(s: &str) -> Result<u32, ParseError> {
+        todo!()
+    }
+  - |
+    // `String` as the Ok type is fine.
+    fn read() -> Result<String, std::io::Error> {
+        todo!()
+    }
+  - |
+    fn name() -> Option<String> {
+        None
+    }
+  - |
+    type Res = Result<(), Box<dyn std::error::Error>>;
+invalid:
+  - |
+    fn check(app: &Path) -> Result<(), String> {
+        Ok(())
+    }
+  - |
+    fn get(id: u64) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+  - |
+    type Res = Result<(), String>;
+  - |
+    fn full() -> std::result::Result<u8, String> {
+        Ok(1)
+    }
+  - |
+    pub(crate) fn combo(m: Mods) -> Option<Result<String, String>> {
+        None
+    }
