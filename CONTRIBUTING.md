@@ -22,6 +22,7 @@ problems go through [SECURITY.md](SECURITY.md), not public issues.
   work, this repository's layout and checks, and how it differs from the Craft standards);
   `CLAUDE.md` points to it. People can read it as the short version of this page.
 - **New to the code?** [ARCHITECTURE.md](ARCHITECTURE.md) maps the modules, the data flow and where to start.
+- **Looking for a document?** [docs/README.md](docs/README.md) lists every one, by reader.
 
 ## Development setup
 
@@ -46,7 +47,7 @@ translations).
 
 Xcode Command Line Tools (`xcode-select --install`). To test pasting (Accessibility) across
 rebuilds, package the app with `scripts/package-macos.sh` and a local signing identity; see
-[docs/macos-signing.md](docs/macos-signing.md).
+[docs/release/macos-signing.md](docs/release/macos-signing.md).
 
 ### Windows
 
@@ -92,11 +93,13 @@ real secrets. While developing:
 
 ## The checks
 
-Every pull request must pass these three, with no new warnings:
+Every pull request must pass these, with no new warnings:
 
 ```bash
 cargo build --locked --all-targets
 cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+cargo fmt --check
 
 # Windows type-check, from macOS or Linux (catches cfg errors that would break Windows):
 rustup target add x86_64-pc-windows-msvc   # once
@@ -111,7 +114,7 @@ the checks, say so in the pull request.
 [CI](.github/workflows/ci.yml) runs the same checks on Windows and Linux for every pull
 request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`) (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
-A docs-only pull request (Markdown, `docs/`, `design/`, issue templates; the list is in
+A docs-only pull request (Markdown, `docs/`, `site/`, issue templates; the list is in
 [scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.
 
 If you change a parser of outside input (the snippets importer, `settings.json`, the update
@@ -154,7 +157,7 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=dark CLIPCRAFT_LANG=pt CLIPCRAFT
 ```
 
 Every variable (`CLIPCRAFT_START_TAB`, `CLIPCRAFT_OPEN_DIALOG`, `CLIPCRAFT_OPEN_POPUP`,
-`CLIPCRAFT_GALLERY` and many more) is listed in [docs/testing.md](docs/testing.md).
+`CLIPCRAFT_GALLERY` and many more) is listed in [docs/dev/testing.md](docs/dev/testing.md).
 
 For a visible change, render it before and after, in English and one other language, in a light and a
 dark theme, and at the smallest window size, look at the pictures yourself, and attach them to
@@ -207,7 +210,7 @@ Five steps. Only one place in the Rust code lists languages.
    placeholders that do not match, and on window layouts that overflow in your language. Fix the
    words that do not fit (shorter is better) rather than the layout.
 5. **Look at it.** Render the narrow window and the main screens with `--screenshot`, in your
-   language, and read them for clipped text (the commands are in [docs/testing.md](docs/testing.md);
+   language, and read them for clipped text (the commands are in [docs/dev/testing.md](docs/dev/testing.md);
    `CLIPCRAFT_LANG=<code>`). Attach a few pictures to the pull request and say that you are a
    native speaker (or who reviewed it). Keep the pictures out of the repository.
 
@@ -243,8 +246,9 @@ an icon rail.
 - The design, every frame, and the contrast tables: [docs/wireframes/](docs/wireframes/README.md);
   for example [History](docs/wireframes/png/01-history/01-01-history-text.png) and
   [the six themes](docs/wireframes/png/11-themes/11-07-popups-all-themes.png).
-- The implementation spec: [docs/specs/slate.md](docs/specs/slate.md), and the check that
-  nothing was lost in the redesign: [docs/specs/slate-audit.md](docs/specs/slate-audit.md).
+- The implementation spec: [docs/specs/slate.md](docs/specs/slate.md). The check that nothing
+  was lost in the redesign is kept in the archive
+  ([slate-audit](docs/archive/slate-audit-2026-11.md)).
 - Colours, type, sizes and themes live in `apps/clipcraft/src/theme.rs`; the shared controls in
   `apps/clipcraft/src/widgets.rs`. `CLIPCRAFT_GALLERY=1` draws every control in every state.
 - Use the theme's tokens, never hard-coded colours. Every text and control colour pair must
@@ -264,7 +268,7 @@ an icon rail.
 - Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) for anything a user would
   notice, written for users rather than developers.
 - Don't change the version in `Cargo.toml`; that happens at release time
-  ([docs/packaging.md](docs/packaging.md)).
+  ([docs/release/packaging.md](docs/release/packaging.md)).
 - A maintainer reviews and merges.
 
 ## License

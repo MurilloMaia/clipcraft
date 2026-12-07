@@ -19,7 +19,7 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 
 | Member | What it is |
 | --- | --- |
-| `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `build.rs`, `examples/` and the installer settings (`[package.metadata.packager]`). |
+| `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown) and the text transforms (`transform`). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …). What the data files contain is written from these, so a change here is a file-format change. |
@@ -154,7 +154,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check. |
-| `update_install.rs` | "Download and install" (#75): picks the installer from the release's assets (one table, `RULES`), checks it against `SHA256SUMS.txt`, downloads it with progress and Cancel (HTTPS to GitHub's hosts only), and gets it ready for "Restart to update". Everything that touches the system (mounting the .dmg, staging the new copy, the swap helper, the Windows installer) is behind the `Installer` trait, so the tests use a fake one and a local fake server. See docs/updates.md. |
+| `update_install.rs` | "Download and install" (#75): picks the installer from the release's assets (one table, `RULES`), checks it against `SHA256SUMS.txt`, downloads it with progress and Cancel (HTTPS to GitHub's hosts only), and gets it ready for "Restart to update". Everything that touches the system (mounting the .dmg, staging the new copy, the swap helper, the Windows installer) is behind the `Installer` trait, so the tests use a fake one and a local fake server. See docs/user/updates.md. |
 
 ## The main data flow
 
@@ -756,7 +756,7 @@ also refuse it while `self.tours.acting` is on, and extend
    - `every_anchor_a_tour_uses_is_registered`, `every_wait_has_an_emitter` and
      `every_tour_has_a_group` then check the wiring on their own.
 8. **Docs.** List the tour and its step keys under `CLIPCRAFT_OPEN_TOUR` in
-   [docs/testing.md](docs/testing.md), and render each step in both languages for the pull
+   [docs/dev/testing.md](docs/dev/testing.md), and render each step in both languages for the pull
    request.
 
 ## The update check
@@ -801,9 +801,10 @@ tables are in [docs/wireframes/](docs/wireframes/README.md).
 
 ## Testing strategy
 
-`cargo test --locked` runs everything, in every workspace member. There is no `tests/` folder
-in a member: tests are `#[cfg(test)]` modules next to the code. (`apps/clipcraft/examples/` holds
-two developer tools, not tests.)
+`cargo test --locked` runs everything, in every workspace member. Tests are
+`#[cfg(test)]` modules next to the code, with one exception: `apps/clipcraft/tests/data_guard.rs`
+starts the debug binary to check that it refuses the real data folder (#288).
+(`apps/clipcraft/examples/` holds two developer tools, not tests.)
 
 - **Unit tests** for the store (adding, expiring, duplicates, loading broken or old files,
   migration to SQLite), search, the sensitive-text detector, shortcuts, the update logic and
@@ -821,14 +822,14 @@ two developer tools, not tests.)
 - **Screenshot hooks.** `--screenshot <file.png>` draws any screen, dialog or state from demo
   data into a PNG and exits. It never takes focus, never touches real data and never starts
   the watcher, shortcuts or update check. The `CLIPCRAFT_*` variables that choose the screen
-  are listed in [docs/testing.md](docs/testing.md). Use it to compare a UI change before and
+  are listed in [docs/dev/testing.md](docs/dev/testing.md). Use it to compare a UI change before and
   after. Every hook is read through `hooks::var` / `hooks::is_set` (`hooks.rs`), which return
   nothing unless `main` opened the gate for a `--screenshot` run. Outside such a run the hooks
   do nothing (#129). The test
   `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans
   `apps/clipcraft/src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
   (`hooks::OPTIONS`, only `CLIPCRAFT_DATA_DIR`). It also fails on any variable not listed in
-  docs/testing.md.
+  docs/dev/testing.md.
 - **Tours.** The state machine, placement and offer rules are pure and tested directly
   (`tours.rs`, `tour_ui.rs`). Headless `ShelfApp` tests start each tour at each step and check
   its anchor is drawn and the card stays off it, at two window sizes, both languages and two
@@ -838,7 +839,7 @@ two developer tools, not tests.)
   memory is unchanged, the system vault was never reached and the clipboard counter
   (`ClipboardState::writes`) is 0. Source scans keep every practice-mode guard in place
   (`guarded_calls_stay_guarded`), every anchor registered, every wait emitted and every key
-  stable. See "In-app tours" and [docs/testing.md](docs/testing.md#tours-and-practice-mode).
+  stable. See "In-app tours" and [docs/dev/testing.md](docs/dev/testing.md#tours-and-practice-mode).
 - **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs rustfmt, clippy with
   `-D warnings`, build and tests on macOS, Windows and Linux, `cargo deny`, and an MSRV
   check. A real-X11 test runs under Xvfb. The packaging workflow starts each installer once
@@ -855,8 +856,8 @@ two developer tools, not tests.)
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
-| Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |
+| Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/dev/testing.md](docs/dev/testing.md). |
 | Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the Portuguese. |
 | Add something that reaches outside the window (clipboard, files, browser, keychain) | "The guard scan, and adding a guarded call" under "In-app tours". |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
-| Change packaging or releases | [docs/packaging.md](docs/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |
+| Change packaging or releases | [docs/release/packaging.md](docs/release/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |

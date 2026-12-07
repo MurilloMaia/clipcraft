@@ -6,13 +6,13 @@
 set -euo pipefail
 
 # Documentation, by path. Files a test reads are code, even under docs/:
-# docs/testing.md (apps/clipcraft/src/hooks.rs) and docs/wireframes/tools/ (tokens.py, apps/clipcraft/src/theme.rs).
+# docs/dev/testing.md (apps/clipcraft/src/hooks.rs) and docs/wireframes/tools/ (tokens.py, apps/clipcraft/src/theme.rs).
 # CHANGELOG.md is read only by the release workflow, never by CI, so it counts as docs.
 # site/ is the project website: pages.yml builds and checks it; no Rust code or test reads it.
 is_docs() {
   case "$1" in
-    docs/testing.md | docs/wireframes/tools/*) return 1 ;;
-    *.md | docs/* | design/* | site/* | .github/ISSUE_TEMPLATE/*) return 0 ;;
+    docs/dev/testing.md | docs/wireframes/tools/*) return 1 ;;
+    *.md | docs/* | site/* | .github/ISSUE_TEMPLATE/*) return 0 ;;
     LICENSE-* | CITATION.cff | .gitleaksignore | .editorconfig) return 0 ;;
     *) return 1 ;;
   esac

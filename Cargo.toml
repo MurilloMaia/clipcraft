@@ -53,7 +53,7 @@ unimplemented = "warn"
 unwrap_used = "warn"
 # A curated part of clippy::pedantic: the lints that catch real mistakes or needless work,
 # not the ones about taste (casts, long functions, literal separators). See
-# docs/reviews/code-review-2026-11.md for the counts of the full set.
+# docs/archive/code-review-2026-11.md for the counts of the full set.
 borrow_as_ptr = "warn"
 cloned_instead_of_copied = "warn"
 explicit_iter_loop = "warn"

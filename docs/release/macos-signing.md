@@ -33,7 +33,7 @@ script prints a WARNING with the commands.
 | --- | --- |
 | Certificate | `CN=ClipCraft Release Signing (self-signed), O=ClipCraft open-source project`, RSA 3072, Code Signing only, valid until 2036-11-29 |
 | SHA-1 | `41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30` |
-| Public certificate | [`packaging/macos/clipcraft-release-signing.crt`](../packaging/macos/clipcraft-release-signing.crt) |
+| Public certificate | [`packaging/macos/clipcraft-release-signing.crt`](../../packaging/macos/clipcraft-release-signing.crt) |
 | Designated requirement | `identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"` |
 
 Releases from this one on are signed with it, so you can check that a copy of ClipCraft is
@@ -70,7 +70,7 @@ How releases use it:
   the same requirement (`codesign --verify --strict -R`), so an update can't replace it with an
   ad-hoc or differently signed app. A copy that isn't (an ad-hoc release up to 0.8, a CI or
   local build) keeps the old check, `codesign --verify --strict`, which is how it moves on to
-  a release-signed version. See [updates.md](updates.md).
+  a release-signed version. See [updates.md](../user/updates.md).
 - **Moving to a Developer ID later (#55)** changes the designated requirement, which the
   updater of release-signed copies refuses. Before the first Developer ID release, ship a
   release, still signed with this identity, whose updater also accepts the Developer ID

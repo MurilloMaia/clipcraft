@@ -29,5 +29,5 @@ Closes #
 
 ## Screenshots
 
-<!-- For visible changes: before and after, rendered with --screenshot (docs/testing.md).
+<!-- For visible changes: before and after, rendered with --screenshot (docs/dev/testing.md).
      English and Portuguese, light and dark, at the smallest window size when it matters. -->

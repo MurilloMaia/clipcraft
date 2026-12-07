@@ -1,3 +1,7 @@
+> **Historical (2026-11-27), not maintained.** The final check of the "Slate" redesign (0.6) against
+> the feature inventory, as the app was then. See the [docs index](../README.md) for current
+> documents.
+
 # Slate: final audit against FEATURES.md (phase 9)
 
 Every row of [`docs/wireframes/FEATURES.md`](../wireframes/FEATURES.md), checked against the app

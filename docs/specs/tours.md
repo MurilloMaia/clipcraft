@@ -14,7 +14,7 @@ Snippets.
 It builds on:
 
 - [slate.md](slate.md) (tokens, components, accessibility rules) and
-  [slate-audit.md](slate-audit.md) (what was built);
+  [slate-audit.md](../archive/slate-audit-2026-11.md) (what was built);
 - [../wireframes/FEATURES.md](../wireframes/FEATURES.md) (the feature inventory, written at 0.4.3:
   where it and the code disagree, the code wins);
 - the code at 0.6.2: `shell.rs`, `history_ui.rs`, `detail.rs`, `widgets.rs`, `hotkeys.rs`,
@@ -1978,7 +1978,7 @@ and the vault in memory, as every test does today.
 ### 9.1 Screenshot hooks
 
 New hooks, read through `hooks::var` only (so the `hooks.rs` source scan passes), and listed in
-`docs/testing.md` (the same test fails on an unlisted variable):
+`docs/dev/testing.md` (the same test fails on an unlisted variable):
 
 | Variable | Effect |
 |---|---|
@@ -2003,10 +2003,10 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_LANG=pt CLIPCRAFT_SIZE=760x480 \
   CLIPCRAFT_OPEN_TOUR=welcome:4 target/debug/clipcraft --screenshot "$TMPDIR/tour-welcome-4-pt.png"
 ```
 
-`examples/` gets a small script-free helper (or a `docs/testing.md` loop) that renders every
+`examples/` gets a small script-free helper (or a `docs/dev/testing.md` loop) that renders every
 step of every tour in Light and Dark. The audit issue (T11) runs it in all six themes.
 
-As built (T10): no `examples/` helper; docs/testing.md has the loop, the table of every tour's
+As built (T10): no `examples/` helper; docs/dev/testing.md has the loop, the table of every tour's
 step keys, and the per-state notes. `offer:` covers the in-app offers too ("Show me how it
 works" for `tray`, "What happened?" for `start-fresh`); for a tour with no offer of its own it
 shows whatever offer the screen makes anyway. `putback:` takes only the six settings tours.
@@ -2202,7 +2202,7 @@ below are what each issue copies.
   - `ToursUi` on `ShelfApp`, `tour_logic` and `tour_overlay` in `ui()`;
   - the keyboard model (§6.1) and AccessKit (§6.2);
   - the `CLIPCRAFT_OPEN_TOUR` / `CLIPCRAFT_TOUR_PHASE` hooks in `screenshot.rs` and
-    `docs/testing.md`;
+    `docs/dev/testing.md`;
   - one internal demo tour, test only, to exercise it.
 - Acceptance:
   - the placement and contrast tests pass for all 36 palettes;

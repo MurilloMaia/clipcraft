@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build ClipCraft.app and ClipCraft_<version>_<arch>.dmg in dist/.
 #
-# It signs in one of four ways (see docs/macos-signing.md), first match wins:
+# It signs in one of four ways (see docs/release/macos-signing.md), first match wins:
 #   1. Developer ID: APPLE_SIGNING_IDENTITY is set. Signs, and notarizes when the notary
 #      credentials are there too. Not set up yet (#55).
 #   2. Project identity: MACOS_SIGNING_P12_BASE64 is set (the release workflow). Signs with the
@@ -199,7 +199,7 @@ build keeps its old requirement), reset it and grant it again from the app:
 
   tccutil reset Accessibility io.github.murillomaia.clipcraft
 
-See "Troubleshooting" in docs/macos-signing.md for the full sequence.
+See "Troubleshooting" in docs/release/macos-signing.md for the full sequence.
 
 EOT
 }
@@ -248,7 +248,7 @@ elif has_identity "$LOCAL_IDENTITY"; then
   fi
   echo "Hint: switching from ad-hoc builds? If pasting is refused, run" \
     "\"tccutil reset Accessibility io.github.murillomaia.clipcraft\" and grant it again from the app" \
-    "(see docs/macos-signing.md, Troubleshooting)."
+    "(see docs/release/macos-signing.md, Troubleshooting)."
   /usr/bin/xattr -cr "$APP"
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$LOCAL_IDENTITY" "$APP/Contents/MacOS/$BIN"

@@ -32,7 +32,7 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
   in the system keychain) and never checks for updates.
 
-The README pictures in [docs/images/](images/) were made this way, at 2 pixels per point (on
+The README pictures in [docs/images/](../images/) were made this way, at 2 pixels per point (on
 a Retina display; a 1x display gives 1x pictures), so they stay sharp on high-density
 screens. The README shows them at half their pixel size with `width` attributes:
 
@@ -63,7 +63,7 @@ also be listed on this page.
   minimum window size still applies).
 - `CLIPCRAFT_THEME=system|light|dark|midnight|sepia|forest|high-contrast` picks the theme
   card (the sample data is dark otherwise).
-- `CLIPCRAFT_ACCENT=cyan|blue|violet|emerald|amber|rose` picks the accent (Light and Dark).
+- `CLIPCRAFT_ACCENT=coral|cyan|blue|violet|emerald|amber|rose` picks the accent (Light and Dark).
 - `CLIPCRAFT_FX=on|off` turns glow, glass panels and the grid on or off.
 - `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
@@ -339,7 +339,7 @@ Run them alone with `cargo test --locked practice` or `cargo test --locked tour`
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
 (`apps/clipcraft`) and those of `crates/clipcraft-color` (which also runs its fuzz seeds),
 `clipcraft-text`, `clipcraft-selection`, `clipcraft-model` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
-Tests that read repository files (`docs/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
+Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
 ## Read only by `cargo test`
@@ -357,4 +357,4 @@ These are read by test code alone (`#[cfg(test)]`), never by the app:
   `xterm`). Without it, that test returns at once and checks nothing.
 
 To render Linux screenshots on a Mac, run the build inside Docker under `xvfb-run`; see
-[CONTRIBUTING.md](../CONTRIBUTING.md#linux-check-in-docker).
+[CONTRIBUTING.md](../../CONTRIBUTING.md#linux-check-in-docker).
