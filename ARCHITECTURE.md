@@ -40,7 +40,7 @@ along their own lines before the importers, `snippet_files`, `folder_tree`, `pla
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
 (`crates/clipcraft-color/fuzz/`: the target sits next to the code it fuzzes; the root `Cargo.toml`
-lists `crates/*/fuzz` under `exclude`) and `tests/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
+lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
 translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
 and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 

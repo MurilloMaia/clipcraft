@@ -3,7 +3,7 @@
 # deny.toml ignores (#84): indirect, Linux-only crates with nothing to upgrade to yet.
 #
 # Keep this list in sync with `[advisories] ignore` in deny.toml, with fuzz/osv-scanner.toml and
-# with tests/keyring-compat/osv-scanner.toml (those crates' own lockfiles; OSV-Scanner reads only
+# with apps/clipcraft/keyring-compat/osv-scanner.toml (those crates' own lockfiles; OSV-Scanner reads only
 # the file next to each lockfile): same ids, same reasons. The keyring-compat file lists only the
 # zbus crates, the ones its lockfile contains. When cargo-deny reports one as
 # `advisory-not-detected`, delete it everywhere.
