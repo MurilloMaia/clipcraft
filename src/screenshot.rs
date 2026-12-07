@@ -361,6 +361,22 @@ impl ShelfApp {
                 _ => {}
             }
         }
+        // Check pictures only: CLIPCRAFT_QUEUE=1 starts "Paste one by one" with the first five
+        // History items and moves to the second ("2 of 5").
+        if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_QUEUE") {
+            let ids: Vec<u64> = self
+                .store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .take(5)
+                .map(|c| c.id)
+                .collect();
+            self.start_queue(ctx, &ids);
+            self.queue_next(ctx, false);
+            // The picture is about the indicator, not the toast that said it started.
+            self.toasts.current = None;
+        }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
         // Accessibility permission (the History banner, Settings → General and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {

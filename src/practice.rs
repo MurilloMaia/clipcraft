@@ -2111,6 +2111,9 @@ mod tests {
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined_as", 1),
+        // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
+        // queue's item.
+        ("queue.rs", "clear_queue_clipboard", 1),
         // Several History items pasted together (#223): the same.
         ("history_pick.rs", "use_clips_joined_as", 1),
         // Link actions (#222): opening the browser and the clipboard copy.
@@ -2185,8 +2188,18 @@ mod tests {
             1,
             "a test run by hand: writes i18n/template.yml in the source folder",
         ),
-        ("app.rs", "use_clip", 2, "reached only through `pick`"),
-        ("app.rs", "use_secret", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "put_clip",
+            2,
+            "reached only through `pick` and the paste queue, which pretends in practice mode",
+        ),
+        (
+            "app.rs",
+            "put_secret",
+            1,
+            "reached only through `pick` and the paste queue, which pretends in practice mode",
+        ),
         ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
         ("app.rs", "use_snippet", 1, "reached only through `pick`"),
         (

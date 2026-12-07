@@ -524,6 +524,8 @@ impl ShelfApp {
         });
         // More actions on the selected item: ⇧⌘S snippet, ⌘S secrets, ⌘T temporary, ⌘I show,
         // ⌘O open a secret, ⌘⏎ copy only.
+        // ⇧⌘O, before ⌘O below: paste the picked items one by one (#257).
+        let k_queue = crate::queue::take_queue_key(ctx);
         let k_link = crate::keys::take_link_key(ctx);
         let k_color = crate::keys::take_color_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
@@ -542,6 +544,14 @@ impl ShelfApp {
             &self.history.visible,
             self.history.selected,
         );
+        if k_queue {
+            let ids = if multi {
+                self.history.picks.ids().to_vec()
+            } else {
+                Vec::new()
+            };
+            self.start_queue(ctx, &ids);
+        }
         // ⌥↑ ⌥↓ move the selected pin, or the picked ones, one place (#228).
         if pk.reorder_up || pk.reorder_down {
             let to = if pk.reorder_up {

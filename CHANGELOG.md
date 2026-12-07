@@ -13,6 +13,18 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Paste one by one.** Pick two or more History items and choose "Paste one by one" (⇧⌘O,
+  Ctrl+Shift+O), in History or the pop-up: the first goes on the clipboard, a small always-on-top
+  indicator shows "2 of 5", and each step gives the next item in the order you picked them.
+  ClipCraft can't see a paste you do yourself, so the queue moves on with its own shortcut,
+  "Paste next, one by one" (Settings → Shortcuts; registered only while a queue runs): with
+  "Paste automatically" on it pastes the current item and loads the next, with it off it only
+  loads the next (paste with ⌘V yourself), and Next in the indicator does the same. Esc, Stop or
+  the last item ends it, and the clipboard is cleared if it still holds the queue's item. Each item
+  goes alone: a picture as a picture, a saved secret marked private and wiped after its temporary
+  time, a hidden item marked private. Nothing the queue copies is saved as a History item, and a
+  tour only pretends. Snippets can't be queued yet. Where the limits are (permission to paste,
+  administrator windows, Wayland), the README says.
 - **Folders inside folders, and snippets that are in no folder.** A snippet folder can hold
   sub-folders (one extra level). Make one with "New sub-folder" in a folder's ··· menu, move a
   folder in or out with "Inside folder" there, and drop a snippet on a sub-folder in the sidebar

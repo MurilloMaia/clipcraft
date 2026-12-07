@@ -622,6 +622,8 @@ pub struct Settings {
     pub hotkey_secrets: String,
     pub hotkey_clear: String,
     pub hotkey_settings: String,
+    /// "Paste next" while pasting one by one (#257). Registered only while a queue runs.
+    pub hotkey_queue: String,
     // Advanced
     pub alt_deletes: bool,
     pub shift_paste_deletes: bool,
@@ -815,6 +817,7 @@ impl Default for Settings {
             hotkey_secrets: String::new(),
             hotkey_clear: String::new(),
             hotkey_settings: String::new(),
+            hotkey_queue: "CmdOrCtrl+Shift+Space".into(),
             alt_deletes: false,
             shift_paste_deletes: false,
             paste_on_release: false,
