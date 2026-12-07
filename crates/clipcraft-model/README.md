@@ -2,8 +2,9 @@
 
 The plain data types of ClipCraft's files, with their serde: `Clip` and `ClipData` (a history
 item), `Sensitive`, `AppRef`, `Snippet` and `Folder`, `Lang` (the language an item is shown as
-code in) and the choices `settings.json` stores by name (`SortBy`, `SearchMode`, `ClearEvery`, …).
-No egui, no system call, so it is tested alone.
+code in) and the choices `settings.json` stores by name (`SortBy`, `SearchMode`, `ClearEvery`, …),
+and the date forms of the app (`dates`: `2026-11-24`, `20:37`, the month names). No egui, no
+system call, so it is tested alone.
 
 `history.db`, `snippets/*.json`, `settings.json`, backups and exports are written from and read
 into these types, so a change here is a file-format change: a field's name, its `#[serde(default)]`

@@ -3,7 +3,7 @@ name = "clipcraft-snippets"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "ClipCraft's snippet folders: the folder tree and its repair, with no window."
+description = "ClipCraft's snippets: the folder tree, the files they are kept in and the placeholders in their text, with no window."
 license.workspace = true
 authors.workspace = true
 publish = false
@@ -14,8 +14,17 @@ workspace = true
 [dependencies]
 # The texts a refused move shows.
 clipcraft-i18n.workspace = true
+# `Folder` and `Snippet` are what the files hold; `dates` are the forms of the date placeholders.
 clipcraft-model.workspace = true
-
-[dev-dependencies]
+# The date a placeholder is expanded with.
+jiff.workspace = true
+# One file per folder (`files`).
 serde.workspace = true
 serde_json.workspace = true
+# Counting the characters a caret steps over (#225): grapheme clusters, as egui's text fields
+# count them (already in the tree).
+unicode-segmentation = "1.13.3"
+
+[dev-dependencies]
+# One language per thread in the tests, which run in parallel (a release build never has it).
+clipcraft-i18n = { workspace = true, features = ["per-thread-language"] }

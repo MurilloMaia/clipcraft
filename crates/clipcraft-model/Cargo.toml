@@ -14,6 +14,8 @@ workspace = true
 [dependencies]
 # The text a value shows for itself (a sensitive item's label, a picture's default name).
 clipcraft-i18n.workspace = true
+# The date forms (`dates`).
+jiff.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

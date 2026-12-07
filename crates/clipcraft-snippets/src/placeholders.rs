@@ -230,16 +230,16 @@ fn when_text(
     };
     Some(if time {
         match format {
-            Format::Default | Format::Short => crate::store::hm(at),
+            Format::Default | Format::Short => clipcraft_model::dates::hm(at),
             Format::Long | Format::Iso => {
-                format!("{}:{:02}", crate::store::hm(at), at.second())
+                format!("{}:{:02}", clipcraft_model::dates::hm(at), at.second())
             }
         }
     } else {
         match format {
-            Format::Default | Format::Iso => crate::store::ymd(at.date()),
-            Format::Short => crate::store::day_month_year(at.date()),
-            Format::Long => crate::store::day_month_year_long(at.date()),
+            Format::Default | Format::Iso => clipcraft_model::dates::ymd(at.date()),
+            Format::Short => clipcraft_model::dates::day_month_year(at.date()),
+            Format::Long => clipcraft_model::dates::day_month_year_long(at.date()),
         }
     })
 }
@@ -337,7 +337,10 @@ mod tests {
     /// What `expand_placeholders` did before #225: three `replace` calls in a row.
     fn legacy(content: &str, clipboard: Option<&str>, now: Option<DateTime>) -> String {
         let (date, time) = match now {
-            Some(t) => (crate::store::ymd(t.date()), crate::store::hm(t)),
+            Some(t) => (
+                clipcraft_model::dates::ymd(t.date()),
+                clipcraft_model::dates::hm(t),
+            ),
             None => ("{date}".into(), "{time}".into()),
         };
         content
@@ -428,7 +431,7 @@ mod tests {
 
     #[test]
     fn dates_in_portuguese() {
-        use crate::i18n::{Language, set_language};
+        use clipcraft_i18n::{Language, set_language};
         set_language(Language::Portuguese);
         let long = run("{date:long}");
         let short = run("{date:short}");
@@ -439,15 +442,15 @@ mod tests {
 
     #[test]
     fn every_month_has_a_portuguese_long_name() {
-        use crate::i18n::{Language, set_language};
+        use clipcraft_i18n::{Language, set_language};
         set_language(Language::Portuguese);
         let names: Vec<String> = (1..=12)
-            .map(|m| crate::store::day_month_year_long(jiff::civil::date(2026, m, 1)))
+            .map(|m| clipcraft_model::dates::day_month_year_long(jiff::civil::date(2026, m, 1)))
             .collect();
         set_language(Language::English);
         for (m, name) in names.iter().enumerate() {
             assert!(
-                !name.contains(crate::store::LONG_MONTHS[m]),
+                !name.contains(clipcraft_model::dates::LONG_MONTHS[m]),
                 "{name}: month {} has no Portuguese name",
                 m + 1
             );

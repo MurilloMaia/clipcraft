@@ -27,6 +27,8 @@ clipcraft-selection = { path = "crates/clipcraft-selection" }
 clipcraft-snippets = { path = "crates/clipcraft-snippets" }
 clipcraft-text = { path = "crates/clipcraft-text" }
 
+# Local dates (#83): the system time zone, read through the OS on macOS and Windows.
+jiff = "1.0.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 
