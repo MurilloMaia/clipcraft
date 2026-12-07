@@ -171,7 +171,7 @@ the Security tab as a code-scanning alert. State on 2026-11-29:
       (RUSTSEC-2026-0192, -0370, -0371, -0372; #84) are ignored in
       [osv-scanner.toml](../osv-scanner.toml) too, with the same reasons, and in
       [fuzz/osv-scanner.toml](../fuzz/osv-scanner.toml) and
-      [tests/keyring-compat/osv-scanner.toml](../tests/keyring-compat/osv-scanner.toml)
+      [apps/clipcraft/keyring-compat/osv-scanner.toml](../apps/clipcraft/keyring-compat/osv-scanner.toml)
       (only the zbus crates) for those crates' own `Cargo.lock` files (OSV-Scanner reads only
       the file next to each lockfile). Keep all four lists in sync.
 - [x] **CodeQL alerts:** the first scan's 11 alerts were reviewed on 2026-12-02 and dismissed

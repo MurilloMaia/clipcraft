@@ -95,8 +95,8 @@
       "schedule": ["* 0-5 1 * *"]
     },
     {
-      "description": "tests/keyring-compat (#85) holds keyring at exactly 3.6.3 (what ClipCraft 0.3 used) on purpose, and its keyring 4 side is set from ClipCraft's own Cargo.lock by sync-lock.sh in the workflow. Never update it.",
-      "matchFileNames": ["tests/keyring-compat/**"],
+      "description": "apps/clipcraft/keyring-compat (#85) holds keyring at exactly 3.6.3 (what ClipCraft 0.3 used) on purpose, and its keyring 4 side is set from ClipCraft's own Cargo.lock by sync-lock.sh in the workflow. Never update it.",
+      "matchFileNames": ["apps/clipcraft/keyring-compat/**"],
       "enabled": false
     }
   ],
