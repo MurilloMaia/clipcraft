@@ -103,11 +103,13 @@ jobs:
             )
           done
       - name: Fuzz each target for ${{ env.FUZZ_SECONDS }} seconds
-        # The committed seeds are read only; what a run finds goes to a scratch corpus. As many
-        # targets at once as the runner has processors (libFuzzer uses one each), so every
-        # target still gets its full time on a processor of its own.
+        # The committed seeds are read only; what a run finds goes to a scratch corpus. Two
+        # targets at a time on a hosted runner (half its processors, which are hyperthreads;
+        # libFuzzer uses one each): with four at once every target got through about half the
+        # inputs it used to in its 90 seconds.
         run: |
-          at_once=$(nproc)
+          at_once=$(($(nproc) / 2))
+          [ "$at_once" -ge 1 ] || at_once=1
           logs="$RUNNER_TEMP/fuzz-logs"
           mkdir -p "$logs"
           failed=()
