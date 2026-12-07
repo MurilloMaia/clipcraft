@@ -54,6 +54,7 @@ mod platform;
 mod popup;
 mod practice;
 mod private;
+mod queue;
 mod reorder;
 mod save;
 mod screenshot;

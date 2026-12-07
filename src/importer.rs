@@ -574,6 +574,7 @@ fn shortcuts_in_use(store: &Store) -> std::collections::HashSet<String> {
         &s.hotkey_secrets,
         &s.hotkey_clear,
         &s.hotkey_settings,
+        &s.hotkey_queue,
     ];
     let mut used: std::collections::HashSet<String> =
         actions.iter().filter_map(|h| shortcut_key(h)).collect();

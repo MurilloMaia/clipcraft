@@ -211,6 +211,8 @@ pub struct ShelfApp {
     pub(crate) media: crate::views::Media,
     pub(crate) queries: crate::search::Queries,
     pub(crate) clipboard: ClipboardState,
+    /// "Paste one by one" (#257): the running queue.
+    pub(crate) queue: crate::queue::QueueState,
 
     // The system around the window.
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
@@ -333,6 +335,7 @@ impl ShelfApp {
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             ),
             clipboard: Default::default(),
+            queue: Default::default(),
             tours: Default::default(),
             practice: None,
         };
@@ -459,6 +462,8 @@ impl ShelfApp {
         if self.practising() {
             return;
         }
+        // A paste queue's item does not stay on the clipboard after ClipCraft quits.
+        self.clear_queue_clipboard();
         let hashes = self.store.lock_or_recover().quit_wipes();
         if hashes.is_empty() {
             return;
@@ -894,19 +899,26 @@ impl ShelfApp {
     /// Put a history item back on the clipboard, and optionally paste it.
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         self.history.flash = Some((id, ctx.input(|i| i.time)));
+        if self.put_clip(ctx, id) {
+            self.after_use(ctx, paste, 0);
+        }
+    }
+
+    /// Put a history item on the clipboard, without pasting it or saying anything: the part of
+    /// `use_clip` the paste queue (#257) shares. A saved secret goes the way `put_secret` says.
+    /// False when the item is gone or the clipboard refused it (a toast says so, if the
+    /// clipboard did).
+    pub(crate) fn put_clip(&mut self, ctx: &egui::Context, id: u64) -> bool {
         let (data, img, sensitive) = {
             let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
-                return;
+                return false;
             };
             let img = if c.is_image() { s.image(id) } else { None };
             (c.data, img, c.sensitive.is_some())
         };
-        if let ClipData::Secret { secret_id } = data {
-            self.use_secret(ctx, secret_id, paste);
-            return;
-        }
         let ok = match &data {
+            ClipData::Secret { secret_id } => return self.put_secret(ctx, *secret_id),
             ClipData::Text(t) => {
                 let ok = self.set_clipboard_text(t, sensitive);
                 self.store.lock_or_recover().mark_used(id);
@@ -920,18 +932,24 @@ impl ShelfApp {
                 }
                 None => self.screenshot.is_some(),
             },
-            ClipData::Secret { .. } => false,
         };
         if !ok {
             self.toasts.clipboard_error(ctx);
-            return;
         }
-        self.after_use(ctx, paste, 0);
+        ok
     }
 
     /// Copy a saved secret (and paste it if asked). The clipboard is wiped again after the
     /// temporary time, and the copy never enters the history.
     pub(crate) fn use_secret(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
+        if self.put_secret(ctx, id) {
+            self.after_use(ctx, paste, 0);
+        }
+    }
+
+    /// Put a saved secret on the clipboard, marked private, and schedule the wipe. The copy
+    /// never enters the history. False (with a toast) when the vault or the clipboard failed.
+    pub(crate) fn put_secret(&mut self, ctx: &egui::Context, id: u64) -> bool {
         let value = crate::store::use_secret_in(&self.store, id);
         match value {
             Ok(v) => {
@@ -941,17 +959,20 @@ impl ShelfApp {
                         let at = now_secs() + s.settings.sensitive_ttl_secs as u64;
                         s.clipboard_wipes.push((hash_text(&v), at));
                     }
-                    drop(s);
-                    self.after_use(ctx, paste, 0);
+                    true
                 } else {
                     self.toasts.clipboard_error(ctx);
+                    false
                 }
             }
-            Err(e) => self.toasts.error(
-                ctx,
-                crate::i18n::t("Couldn't read this secret from the system vault."),
-                Some(e.to_string()),
-            ),
+            Err(e) => {
+                self.toasts.error(
+                    ctx,
+                    crate::i18n::t("Couldn't read this secret from the system vault."),
+                    Some(e.to_string()),
+                );
+                false
+            }
         }
     }
 
@@ -1603,6 +1624,7 @@ impl eframe::App for ShelfApp {
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         self.transform_keys(&ctx);
+        self.queue_frame(&ctx);
         self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);

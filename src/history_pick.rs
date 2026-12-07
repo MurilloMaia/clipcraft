@@ -417,7 +417,7 @@ impl ShelfApp {
         head.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &count));
         let mut use_how = None;
         let (mut pin, mut temporary, mut delete, mut clear) = (false, false, false, false);
-        let mut paste_as = false;
+        let (mut paste_as, mut one_by_one) = (false, false);
         let mut folder: Option<Option<u64>> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -466,6 +466,13 @@ impl ShelfApp {
                 .hint("⇧⌘", "A")
                 .on_hover_text(t(
                     "Paste them together, changed: trimmed, one line, case, quoted…",
+                ))
+                .clicked();
+            // Each paste gives the next item (#257).
+            one_by_one = w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste one by one")
+                .hint("⇧⌘", "O")
+                .on_hover_text(t(
+                    "Each paste in the front app gives the next item, in the order you picked them",
                 ))
                 .clicked();
         });
@@ -550,6 +557,9 @@ impl ShelfApp {
         let acting = self.history.picks.in_list_order(&self.history.visible);
         if let Some(how) = use_how {
             self.use_clips_joined(ctx, &ids, how);
+        }
+        if one_by_one {
+            self.start_queue(ctx, &ids);
         }
         if paste_as {
             self.open_transform_chooser(ctx, crate::transform_ui::Target::Clips(ids.clone()));
