@@ -11,6 +11,7 @@ egui, eframe or the platform lives here; logic that needs neither is in
   the real data folder. Every other test is a `#[cfg(test)]` module next to its code.
 - [`examples/`](examples): two developer tools, `make_icons` (run by `scripts/make-icons.sh`) and
   `post_key` (sends one key press to a process, macOS only).
+- [`keyring-compat/`](keyring-compat/README.md): a separate CI-only crate, not part of the app.
 - `Cargo.toml`: the dependencies and the installer settings (`[package.metadata.packager]`, see
   [docs/release/packaging.md](../../docs/release/packaging.md)).
 
