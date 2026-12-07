@@ -563,6 +563,134 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    fn nested_source() -> Store {
+        let mut a = Store::empty(None);
+        let work = a.new_id();
+        crate::folder_tree::add_folder(
+            &mut a.folders,
+            Folder {
+                id: work,
+                name: "Work".into(),
+                enabled: true,
+                ..Default::default()
+            },
+            None,
+        );
+        let replies = a.new_id();
+        crate::folder_tree::add_folder(
+            &mut a.folders,
+            Folder {
+                id: replies,
+                name: "Replies".into(),
+                enabled: true,
+                ..Default::default()
+            },
+            Some(work),
+        );
+        a.add_text_snippet(Some(work), "Standup", "yesterday, today");
+        a.add_text_snippet(Some(replies), "Thanks", "Thank you!");
+        let loose = a.ensure_loose();
+        a.add_text_snippet(Some(loose), "Link", "https://example.com");
+        a
+    }
+
+    fn where_is(s: &Store, title: &str) -> Option<String> {
+        s.folders
+            .iter()
+            .find(|f| f.snippets.iter().any(|sn| sn.title == title))
+            .map(|f| crate::folder_tree::pick_label(&s.folders, f.id))
+    }
+
+    /// #229: a backup of a tree restores as a tree, into a fresh store and into one that already
+    /// has a folder of the same name; a backup from before folders in folders restores flat; the
+    /// preview counts are what the restore adds, and the preview changes nothing.
+    #[test]
+    fn a_nested_backup_restores_nested_and_the_preview_matches() {
+        let d = dir("nested");
+        let b = parse_backup(&importer::backup_json(&nested_source())).unwrap();
+        // A fresh computer.
+        let mut fresh = Store::empty(None);
+        fresh.settings.backup_folder = d.to_string_lossy().into_owned();
+        let plan = plan_restore(&mut fresh, &b);
+        assert!(fresh.folders.is_empty(), "a preview changes nothing");
+        let r = restore(&mut fresh, b, false, 1_700_000_000).unwrap();
+        assert_eq!(
+            (plan.plan.snippets.new_folders, plan.plan.snippets.snippets),
+            (r.snippets.new_folders, r.snippets.snippets)
+        );
+        assert_eq!((r.snippets.new_folders, r.snippets.snippets), (2, 3));
+        assert_eq!(where_is(&fresh, "Standup").as_deref(), Some("Work"));
+        assert_eq!(
+            where_is(&fresh, "Thanks").as_deref(),
+            Some("Work › Replies")
+        );
+        assert_eq!(where_is(&fresh, "Link").as_deref(), Some("No folder"));
+        // A computer with its own Work folder, a sub-folder of that name and loose snippets:
+        // what is there stays, only what is missing is added, and the preview said so.
+        let mut mine = Store::empty(None);
+        mine.settings.backup_folder = d.to_string_lossy().into_owned();
+        let work = mine.new_id();
+        mine.folders.push(Folder {
+            id: work,
+            name: "Work".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        mine.add_text_snippet(Some(work), "Standup", "yesterday, today");
+        let loose = mine.ensure_loose();
+        mine.add_text_snippet(Some(loose), "Mine", "mine");
+        let before: Vec<(u64, usize)> = mine
+            .folders
+            .iter()
+            .map(|f| (f.id, f.snippets.len()))
+            .collect();
+        let b = parse_backup(&importer::backup_json(&nested_source())).unwrap();
+        let plan = plan_restore(&mut mine, &b);
+        assert_eq!(
+            mine.folders
+                .iter()
+                .map(|f| (f.id, f.snippets.len()))
+                .collect::<Vec<_>>(),
+            before
+        );
+        let r = restore(&mut mine, b, false, 1_700_000_001).unwrap();
+        assert_eq!(
+            (
+                plan.plan.snippets.new_folders,
+                plan.plan.snippets.snippets,
+                plan.plan.snippets.skipped
+            ),
+            (
+                r.snippets.new_folders,
+                r.snippets.snippets,
+                r.snippets.skipped
+            )
+        );
+        assert_eq!(
+            (
+                r.snippets.new_folders,
+                r.snippets.snippets,
+                r.snippets.skipped
+            ),
+            (1, 2, 1)
+        );
+        assert_eq!(where_is(&mine, "Thanks").as_deref(), Some("Work › Replies"));
+        assert_eq!(where_is(&mine, "Mine").as_deref(), Some("No folder"));
+        assert_eq!(where_is(&mine, "Link").as_deref(), Some("No folder"));
+        assert!(
+            mine.folders.iter().filter(|f| f.name == "Work").count() == 1,
+            "no second Work folder"
+        );
+        // An older, flat backup restores flat: no sub-folder and no "No folder" is made.
+        let mut flat = Store::empty(None);
+        flat.settings.backup_folder = d.to_string_lossy().into_owned();
+        let b = parse_backup(OLD_BACKUP).unwrap();
+        restore(&mut flat, b, false, 1_700_000_002).unwrap();
+        assert!(!flat.folders.is_empty());
+        assert!(flat.folders.iter().all(|f| f.parent.is_none() && !f.loose));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn restoring_without_the_settings_leaves_them_alone() {
         let d = dir("nosettings");

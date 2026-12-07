@@ -634,7 +634,9 @@ mod tests {
         s.add_text("history only".into());
         s.save().unwrap();
         assert!(marked("snippets.json") && marked("settings.json") && marked("secrets.json"));
-        s.folders[0].name = "Renamed".into();
+        // (The first folder is "No folder", which isn't written while nothing is in it.)
+        let first = s.folders.iter().position(|f| !f.loose).unwrap();
+        s.folders[first].name = "Renamed".into();
         s.save().unwrap();
         assert!(!marked("snippets.json"), "the snippets changed");
         assert!(marked("settings.json") && marked("secrets.json"));

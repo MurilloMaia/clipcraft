@@ -1726,7 +1726,7 @@ Practice mode uses a memory vault, so the tour itself never triggers the prompt.
 
 | # | Kind / anchor / wait | Title | Body | Try / OK |
 |---|---|---|---|---|
-| G1 | D · `SnippetsNewFolder` · `FolderCreated` | Make a folder | Folders keep snippets in order. Each folder can have its own shortcut. | Try: press ⇧ {⌘} N. OK: New folder made. |
+| G1 | D · `SnippetsNewFolder` · `FolderCreated` | Make a folder | Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut. | Try: press ⇧ {⌘} N. OK: New folder made. |
 | G2 | D · `SnippetsNew` · `SnippetCreated` | Add a snippet | Give it a title and type the text you reuse. | Try: press {⌘} N. OK: Saved. |
 | G3 | D · `SnippetInsert` · `PlaceholderInserted` | Fill in the date for you | Insert {date}, {time} or {clipboard}. They're filled in each time you paste. | OK: It's filled in when you paste. |
 | G4 | L · `SnippetShortcut` | Paste it by shortcut | Record a shortcut here to paste this snippet from any app. | |

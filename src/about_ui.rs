@@ -603,7 +603,7 @@ impl ShelfApp {
                 pictures: s.clips.iter().filter(|c| c.is_image()).count(),
                 pinned: s.clips.iter().filter(|c| c.pinned).count(),
                 temporary: s.clips.iter().filter(|c| c.expires_at.is_some()).count(),
-                folders: s.folders.len(),
+                folders: s.folders.iter().filter(|f| !f.loose).count(),
                 snippets: s.folders.iter().map(|f| f.snippets.len()).sum(),
                 secrets: s.secrets.len(),
                 copies: s.clips.iter().map(|c| c.copies.max(1) as u64).sum(),

@@ -2212,6 +2212,11 @@ pub struct SidebarItem<'a> {
     pub name: Option<&'a str>,
     /// Dimmed: label and icon in `text_tertiary` (a folder left out of the menu and pop-up).
     pub muted: bool,
+    /// Indented one more step (a sub-folder).
+    pub depth: u8,
+    /// Some for a folder with sub-folders: an arrow in the indent says whether they are folded
+    /// away (the caller makes the arrow a button).
+    pub fold: Option<bool>,
 }
 
 /// A sidebar item (or any list item drawn like one): full width, 32 high (44 with a second line),
@@ -2263,13 +2268,26 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     } else if t.hover > 0.0 {
         p.rect_filled(rect, cr(r), th::alpha(pal.hover, (255.0 * t.hover) as u8));
     }
-    let indent = if item.child { 16.0 } else { 0.0 };
+    let indent = if item.child { 16.0 } else { 0.0 } + 16.0 * f32::from(item.depth);
     let mut x = rect.left() + 12.0 + indent;
     let first_y = if item.second.is_some() {
         rect.top() + 14.0
     } else {
         rect.center().y
     };
+    if let Some(collapsed) = item.fold {
+        icons::paint_at(
+            &p,
+            if collapsed {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            },
+            pos2(x - 8.0, first_y),
+            12.0,
+            pal.text_tertiary,
+        );
+    }
     if let (Some(ic), false) = (item.icon, item.hide_icon) {
         let icon_fg = if strong {
             pal.accent_text
@@ -2350,6 +2368,10 @@ fn sidebar_item_inner(ui: &mut Ui, item: &SidebarItem) -> Response {
     if item.open {
         resp.ctx
             .accesskit_node_builder(resp.id, |n| n.set_expanded(true));
+    }
+    if let Some(collapsed) = item.fold {
+        resp.ctx
+            .accesskit_node_builder(resp.id, |n| n.set_expanded(!collapsed));
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

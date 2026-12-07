@@ -290,6 +290,8 @@ fn snippet_png(store: &Store, id: u64) -> Option<Vec<u8>> {
 /// and each picture snippet with its PNG under `PNG_KEY`. (Snippets never hold secret values.)
 pub fn folders_json(store: &Store, folders: &[Folder]) -> serde_json::Value {
     use base64::Engine;
+    // The tree goes along (`parent`, `loose`); an unused "No folder" does not.
+    let folders = &crate::folder_tree::for_disk(folders);
     let mut v =
         serde_json::to_value(folders).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
     let Some(list) = v.as_array_mut() else {
@@ -420,6 +422,9 @@ pub(crate) fn folders_from_json(list: Vec<serde_json::Value>) -> Result<Snippets
         }
         out.folders.push(f);
     }
+    // A tree that doesn't hold together (a parent that isn't there, one level too many) is
+    // put right, never dropped.
+    crate::folder_tree::repair(&mut out.folders);
     Ok(out)
 }
 
@@ -667,45 +672,47 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
     let mut out = Imported::default();
     let mut used = shortcuts_in_use(store);
     let into = into.filter(|id| store.folders.iter().any(|f| f.id == *id));
+    // The file's folder ids -> the folders they became here, so a sub-folder lands in the
+    // folder its file put it in (a file's ids mean nothing here).
+    let mut placed: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
     for mut f in folders {
-        let target = into.or_else(|| {
-            let name = f.name.trim().to_lowercase();
-            store
-                .folders
-                .iter()
-                .find(|x| x.name.trim().to_lowercase() == name)
-                .map(|x| x.id)
-        });
-        let Some(ti) = target.and_then(|id| store.folders.iter().position(|x| x.id == id)) else {
-            f.id = store.new_id();
-            let name = f.name.clone();
-            claim_shortcut(&mut f.hotkey, &name, (f.id, None), &mut used, &mut out);
-            let snippets = std::mem::take(&mut f.snippets);
-            store.folders.push(f);
-            let new = store.folders.len() - 1;
-            out.new_folders += 1;
-            for mut sn in snippets {
-                // Duplicates inside the file itself are skipped too.
-                if store.folders[new]
-                    .snippets
+        let (file_id, file_parent, was_loose) = (f.id, f.parent.take(), f.loose);
+        f.loose = false;
+        let parent = file_parent.and_then(|p| placed.get(&p).copied());
+        let target = into
+            .or_else(|| was_loose.then(|| store.ensure_loose()))
+            .or_else(|| {
+                // A folder with the name of one beside it (any capitals) is merged into it.
+                let name = f.name.trim().to_lowercase();
+                store
+                    .folders
                     .iter()
-                    .any(|x| same_snippet(x, &sn))
-                {
-                    out.skipped += 1;
-                    continue;
-                }
-                let png = pictures.remove(&sn.id);
-                sn.id = store.new_id();
-                save_picture(store, &mut sn, png);
-                let at = (store.folders[new].id, Some(sn.id));
-                let title = sn.title.clone();
-                claim_shortcut(&mut sn.hotkey, &title, at, &mut used, &mut out);
-                store.folders[new].snippets.push(sn);
-                out.snippets += 1;
+                    .find(|x| {
+                        !x.loose && x.parent == parent && x.name.trim().to_lowercase() == name
+                    })
+                    .map(|x| x.id)
+            });
+        let snippets = std::mem::take(&mut f.snippets);
+        let target = match target {
+            Some(id) => id,
+            None => {
+                f.id = store.new_id();
+                let name = f.name.clone();
+                claim_shortcut(&mut f.hotkey, &name, (f.id, None), &mut used, &mut out);
+                let id = f.id;
+                // Collapsed state is the person's own choice here, not the file's.
+                f.collapsed = false;
+                crate::folder_tree::add_folder(&mut store.folders, f, parent);
+                out.new_folders += 1;
+                id
             }
-            continue;
         };
-        for mut sn in f.snippets {
+        placed.insert(file_id, target);
+        for mut sn in snippets {
+            // Duplicates inside the file itself are skipped too.
+            let Some(ti) = store.folders.iter().position(|x| x.id == target) else {
+                break;
+            };
             if store.folders[ti]
                 .snippets
                 .iter()
@@ -717,11 +724,13 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
             let png = pictures.remove(&sn.id);
             sn.id = store.new_id();
             save_picture(store, &mut sn, png);
-            let at = (store.folders[ti].id, Some(sn.id));
+            let at = (target, Some(sn.id));
             let title = sn.title.clone();
             claim_shortcut(&mut sn.hotkey, &title, at, &mut used, &mut out);
-            store.folders[ti].snippets.push(sn);
-            out.snippets += 1;
+            if let Some(ti) = store.folders.iter().position(|x| x.id == target) {
+                store.folders[ti].snippets.push(sn);
+                out.snippets += 1;
+            }
         }
     }
     store.touch();
@@ -940,6 +949,7 @@ mod tests {
                 hotkey: "CmdOrCtrl+Alt+T".into(),
                 ..Default::default()
             }],
+            ..Default::default()
         });
         let mut fresh = Store::empty(None);
         let r = merge_folders(&mut fresh, parse_snippets(&backup_json(&a)).unwrap(), None);
@@ -1433,5 +1443,126 @@ mod tests {
         assert_eq!(st.tray_inline, 0);
         assert_eq!(st.group_size, 30);
         assert!(st.auto_paste);
+    }
+
+    fn nested_store() -> Store {
+        let mut a = Store::empty(None);
+        let work = a.new_id();
+        crate::folder_tree::add_folder(
+            &mut a.folders,
+            Folder {
+                id: work,
+                name: "Work".into(),
+                enabled: true,
+                ..Default::default()
+            },
+            None,
+        );
+        let replies = a.new_id();
+        crate::folder_tree::add_folder(
+            &mut a.folders,
+            Folder {
+                id: replies,
+                name: "Replies".into(),
+                enabled: true,
+                hotkey: "CmdOrCtrl+Alt+R".into(),
+                collapsed: true,
+                ..Default::default()
+            },
+            Some(work),
+        );
+        a.add_text_snippet(Some(work), "Standup", "yesterday, today");
+        a.add_text_snippet(Some(replies), "Thanks", "Thank you!");
+        let loose = a.ensure_loose();
+        a.add_text_snippet(Some(loose), "Link", "https://example.com");
+        a
+    }
+
+    fn path_of(s: &Store, title: &str) -> String {
+        let (f, _) = s
+            .folders
+            .iter()
+            .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
+            .find(|(_, sn)| sn.title == title)
+            .unwrap();
+        crate::folder_tree::pick_label(&s.folders, f.id)
+    }
+
+    /// #229: an export of a tree, imported into a fresh store, puts every sub-folder back in
+    /// its folder and the snippets that were in no folder in "No folder"; importing it again
+    /// adds nothing.
+    #[test]
+    fn a_nested_export_imports_with_its_tree_and_never_duplicates() {
+        let a = nested_store();
+        let bytes = export_json(&a, &a.folders).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("\"parent\"") && text.contains("\"loose\""));
+        let mut b = Store::empty(None);
+        let r = merge_folders(&mut b, parse_snippets(&text).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets, r.skipped), (2, 3, 0));
+        assert_eq!(path_of(&b, "Standup"), "Work");
+        assert_eq!(path_of(&b, "Thanks"), "Work › Replies");
+        assert_eq!(path_of(&b, "Link"), "No folder");
+        assert!(b.folders[0].loose, "No folder is first");
+        // The folded state is the person's own, not the file's; the shortcut waits for a yes.
+        assert!(b.folders.iter().all(|f| !f.collapsed));
+        assert!(b.folders.iter().all(|f| f.hotkey.is_empty()));
+        assert_eq!(r.offered.len(), 1);
+        // Again: nothing new, nothing doubled.
+        let before = crate::folder_tree::snippet_count(&b.folders);
+        let n = b.folders.len();
+        let r = merge_folders(&mut b, parse_snippets(&text).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets, r.skipped), (0, 0, 3));
+        assert_eq!(crate::folder_tree::snippet_count(&b.folders), before);
+        assert_eq!(b.folders.len(), n);
+    }
+
+    /// A backup carries the tree too, and a tree with a parent that isn't in the file still
+    /// imports every snippet.
+    #[test]
+    fn a_backup_carries_the_tree_and_a_broken_tree_loses_nothing() {
+        let a = nested_store();
+        let mut b = Store::empty(None);
+        merge_folders(&mut b, parse_snippets(&backup_json(&a)).unwrap(), None);
+        assert_eq!(path_of(&b, "Thanks"), "Work › Replies");
+        let broken = r#"[
+          {"id": 5, "name": "Orphan", "enabled": true, "parent": 99, "snippets": [
+            {"id": 1, "title": "Kept", "content": "still here"}]},
+          {"id": 6, "name": "Loop", "enabled": true, "parent": 6, "snippets": [
+            {"id": 2, "title": "Also kept", "content": "me too"}]}
+        ]"#;
+        let mut c = Store::empty(None);
+        let r = merge_folders(&mut c, parse_snippets(broken).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets), (2, 2));
+        assert_eq!(path_of(&c, "Kept"), "Orphan");
+        assert_eq!(path_of(&c, "Also kept"), "Loop");
+    }
+
+    /// Importing from a folder's own pop-over still puts everything in that folder, a sub-folder
+    /// too; a flat file merges into the top-level folder of the same name.
+    #[test]
+    fn importing_into_a_folder_stays_flat_and_flat_files_match_top_level_names() {
+        let a = nested_store();
+        let text = String::from_utf8(export_json(&a, &a.folders).unwrap()).unwrap();
+        let mut b = Store::empty(None);
+        let dest = b.new_id();
+        b.folders.push(Folder {
+            id: dest,
+            name: "Inbox".into(),
+            enabled: true,
+            ..Default::default()
+        });
+        let r = merge_folders(&mut b, parse_snippets(&text).unwrap(), Some(dest));
+        assert_eq!((r.new_folders, r.snippets), (0, 3));
+        assert_eq!(b.folders.len(), 1);
+        assert_eq!(b.folders[0].snippets.len(), 3);
+        // Clipy-style flat file: "Work" matches the top-level Work, not the sub-folder.
+        let mut c = nested_store();
+        let n = c.folders.len();
+        let flat = "<folders><folder><title>work</title><snippets><snippet><title>New one</title><content>x</content></snippet></snippets></folder></folders>";
+        let r = merge_folders(&mut c, parse_snippets(flat).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets), (0, 1));
+        assert_eq!(c.folders.len(), n);
+        assert_eq!(path_of(&c, "New one"), "Work");
     }
 }

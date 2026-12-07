@@ -1192,7 +1192,11 @@ impl ShelfApp {
             Option<crate::transform::Transform>,
         ) = {
             let s = self.store.lock_or_recover();
-            let folders = s.folders.iter().map(|f| (f.id, f.name.clone())).collect();
+            let folders = s
+                .folders
+                .iter()
+                .map(|f| (f.id, crate::folder_tree::pick_label(&s.folders, f.id)))
+                .collect();
             let colour = match (c.text(), c.sensitive) {
                 (Some(t), None) => color::parse(t, s.settings.color_options()),
                 _ => None,

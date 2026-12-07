@@ -88,6 +88,9 @@ also be listed on this page.
   `CLIPCRAFT_SELECT=text`).
 - `CLIPCRAFT_DRAG=2,4` opens Snippets with the 2nd row held in a drag, the drop line before the
   4th row (leave the second number out for the end of the list): the lifted row and the line.
+- `CLIPCRAFT_NESTED=1` adds folders in folders (a folded one too) and snippets in no folder to the
+  sample snippets. `CLIPCRAFT_FOLDER=3` opens Snippets on the 3rd folder of the sidebar's list
+  (counted from 1; `all` for All snippets).
 - `CLIPCRAFT_SELECT_CODE=1` starts History, Snippets and the pop-up on the first item shown
   as code.
 - `CLIPCRAFT_DEMO_ITEMS=<n>` adds `n` older plain-text items to the sample history (e.g.

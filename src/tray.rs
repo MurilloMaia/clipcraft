@@ -343,11 +343,23 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
 
     let snippets = |out: &mut Vec<Line>| {
         let folders: Vec<&store::Folder> = store.folders.iter().filter(|f| f.enabled).collect();
-        if !st.tray_show_snippets || folders.is_empty() {
+        if !st.tray_show_snippets || folders.iter().all(|f| f.loose && f.snippets.is_empty()) {
             return;
         }
         out.push(Line::Header(t("Snippets").to_string()));
-        for f in folders {
+        // Snippets that are in no folder come first, straight in the menu. A sub-folder is a
+        // menu of its own named "Folder › Sub-folder" (one level of menus, so the tray menu
+        // stays the same depth on every system).
+        for f in folders.iter().filter(|f| f.loose) {
+            out.extend(f.snippets.iter().map(|sn| {
+                item(
+                    &format!("snip:{}", sn.id),
+                    &sn.title.replace('&', "&&"),
+                    None,
+                )
+            }));
+        }
+        for f in folders.into_iter().filter(|f| !f.loose) {
             let mut lines: Vec<Line> = f
                 .snippets
                 .iter()
@@ -363,7 +375,7 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
                 lines.push(Line::Note(t("Empty").to_string()));
             }
             out.push(Line::Sub {
-                text: f.name.replace('&', "&&"),
+                text: store.folder_path(f.id).replace('&', "&&"),
                 lines,
             });
         }
