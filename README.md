@@ -52,12 +52,16 @@ account and no server.
   (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux), type a few letters,
   press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
-  its own global shortcut and a description, and snippets can fill in `{date}`, `{time}` and
-  `{clipboard}`. Import and export them, or bring them over from
+  its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
+  (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
+  where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
 - **Backup, restore and import.** Settings → Backup & import saves a backup to a folder you
   choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
   CSV or JSON files. See [Backup, restore and import](#backup-restore-and-import).
+- **Paste several items.** Pick items with <kbd>Shift</kbd>-click or <kbd>⌘</kbd>-click, then paste
+  them together, or one by one: each paste in the front app gives the next one, with a small
+  "2 of 5" indicator. See [Paste one by one](#paste-one-by-one).
 - **Secrets.** Save any item under a name. The value goes to the macOS Keychain, Windows
   Credential Manager or Linux Secret Service; History shows only 🔒 and the name.
 - **Temporary items.** Passwords, card numbers and API keys are spotted as you copy them and
@@ -223,11 +227,46 @@ permission to paste.
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> | Paste item 1 to 9 |
 | <kbd>⌘</kbd><kbd>F</kbd> / <kbd>Ctrl</kbd><kbd>F</kbd> | Search |
 | <kbd>⌘</kbd><kbd>P</kbd> / <kbd>Ctrl</kbd><kbd>P</kbd> | Pin or unpin |
+| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>O</kbd> | Paste the picked items one by one |
 | <kbd>⌘</kbd><kbd>S</kbd> / <kbd>Ctrl</kbd><kbd>S</kbd> | Save to Secrets |
 | <kbd>⌘</kbd><kbd>T</kbd> / <kbd>Ctrl</kbd><kbd>T</kbd> | Make temporary, or keep |
 | <kbd>⌘</kbd><kbd>⌫</kbd> / <kbd>Ctrl</kbd><kbd>Backspace</kbd> | Delete (<kbd>⌘</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Z</kbd> undoes it) |
 | <kbd>⌘</kbd><kbd>,</kbd> / <kbd>Ctrl</kbd><kbd>,</kbd> | Settings |
 | <kbd>⌘</kbd><kbd>?</kbd> / <kbd>F1</kbd> | Help and tours (<kbd>F1</kbd> works on macOS too) |
+
+### Paste one by one
+
+Pick two or more History items (<kbd>Shift</kbd>-click, <kbd>⌘</kbd>-click or
+<kbd>Ctrl</kbd>-click, or <kbd>⇧</kbd><kbd>↑</kbd> <kbd>↓</kbd>), then press
+<kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>O</kbd>) or choose
+**Paste one by one**, in History or in the pop-up. The first item goes on the clipboard and a small
+indicator ("2 of 5") stays on top of your screen. Each item goes alone, in the order you picked
+them, and none of them is saved as a new History item.
+
+ClipCraft can't see a paste you do yourself (<kbd>⌘</kbd><kbd>V</kbd>): no system reports it,
+and a global listener on <kbd>⌘</kbd><kbd>V</kbd> would swallow the key everywhere. So the queue
+moves on only when ClipCraft knows, with its own key, **Paste next, one by one** (Settings →
+Shortcuts, <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Space</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd>
+by default; it is registered only while a queue runs, so the keys stay free the rest of the time):
+
+- With "Paste automatically" on, that key pastes the current item into the app in front, then
+  puts the next one on the clipboard. Use it instead of <kbd>⌘</kbd><kbd>V</kbd>. Pasting needs
+  the same permission as "Paste automatically" (Accessibility on macOS).
+- With it off, press <kbd>⌘</kbd><kbd>V</kbd> yourself, then the key (or **Next** in the
+  indicator) to load the next item.
+
+**Esc** (with ClipCraft in front or on its indicator) or **Stop** ends the queue, and so does the
+last item. Then the clipboard is cleared if it still holds the queue's item; anything you copied
+meanwhile is never touched. A saved secret in the queue goes alone, marked private, and is wiped
+after its temporary time; a hidden item is marked private too; a picture goes alone. Snippets
+can't be queued yet. Where the system limits it:
+
+| System | Limit |
+| --- | --- |
+| macOS | Pasting for you needs the Accessibility permission. The indicator is a small always-on-top window and doesn't take the keyboard focus. |
+| Windows | The indicator is always on top. Pasting uses Ctrl+V, so it doesn't reach windows of apps running as administrator. |
+| Linux (X11) | As on Windows. |
+| Linux (Wayland) | Global shortcuts, always-on-top windows and key presses into other apps are limited by the compositor: if the shortcut doesn't fire, use **Next** in the indicator and paste with <kbd>Ctrl</kbd><kbd>V</kbd> yourself. |
 
 Every global shortcut can be changed, and Secrets, Clear history and Settings can get one
 too, in Settings → Shortcuts. That page also lists every key on every screen. Hold

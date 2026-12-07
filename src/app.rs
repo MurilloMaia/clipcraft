@@ -211,6 +211,8 @@ pub struct ShelfApp {
     pub(crate) media: crate::views::Media,
     pub(crate) queries: crate::search::Queries,
     pub(crate) clipboard: ClipboardState,
+    /// "Paste one by one" (#257): the running queue.
+    pub(crate) queue: crate::queue::QueueState,
 
     // The system around the window.
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
@@ -347,6 +349,7 @@ impl ShelfApp {
                     .and_then(|_| crate::hooks::var("CLIPCRAFT_TOAST")),
             ),
             clipboard: Default::default(),
+            queue: Default::default(),
             tours: Default::default(),
             practice: None,
         };
@@ -473,6 +476,8 @@ impl ShelfApp {
         if self.practising() {
             return;
         }
+        // A paste queue's item does not stay on the clipboard after ClipCraft quits.
+        self.clear_queue_clipboard();
         let hashes = self.store.lock_or_recover().quit_wipes();
         if hashes.is_empty() {
             return;
@@ -908,19 +913,26 @@ impl ShelfApp {
     /// Put a history item back on the clipboard, and optionally paste it.
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         self.history.flash = Some((id, ctx.input(|i| i.time)));
+        if self.put_clip(ctx, id) {
+            self.after_use(ctx, paste, 0);
+        }
+    }
+
+    /// Put a history item on the clipboard, without pasting it or saying anything: the part of
+    /// `use_clip` the paste queue (#257) shares. A saved secret goes the way `put_secret` says.
+    /// False when the item is gone or the clipboard refused it (a toast says so, if the
+    /// clipboard did).
+    pub(crate) fn put_clip(&mut self, ctx: &egui::Context, id: u64) -> bool {
         let (data, img, sensitive) = {
             let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
-                return;
+                return false;
             };
             let img = if c.is_image() { s.image(id) } else { None };
             (c.data, img, c.sensitive.is_some())
         };
-        if let ClipData::Secret { secret_id } = data {
-            self.use_secret(ctx, secret_id, paste);
-            return;
-        }
         let ok = match &data {
+            ClipData::Secret { secret_id } => return self.put_secret(ctx, *secret_id),
             ClipData::Text(t) => {
                 let ok = self.set_clipboard_text(t, sensitive);
                 self.store.lock_or_recover().mark_used(id);
@@ -934,18 +946,24 @@ impl ShelfApp {
                 }
                 None => self.screenshot.is_some(),
             },
-            ClipData::Secret { .. } => false,
         };
         if !ok {
             self.toasts.clipboard_error(ctx);
-            return;
         }
-        self.after_use(ctx, paste);
+        ok
     }
 
     /// Copy a saved secret (and paste it if asked). The clipboard is wiped again after the
     /// temporary time, and the copy never enters the history.
     pub(crate) fn use_secret(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
+        if self.put_secret(ctx, id) {
+            self.after_use(ctx, paste, 0);
+        }
+    }
+
+    /// Put a saved secret on the clipboard, marked private, and schedule the wipe. The copy
+    /// never enters the history. False (with a toast) when the vault or the clipboard failed.
+    pub(crate) fn put_secret(&mut self, ctx: &egui::Context, id: u64) -> bool {
         let value = crate::store::use_secret_in(&self.store, id);
         match value {
             Ok(v) => {
@@ -955,17 +973,20 @@ impl ShelfApp {
                         let at = now_secs() + s.settings.sensitive_ttl_secs as u64;
                         s.clipboard_wipes.push((hash_text(&v), at));
                     }
-                    drop(s);
-                    self.after_use(ctx, paste);
+                    true
                 } else {
                     self.toasts.clipboard_error(ctx);
+                    false
                 }
             }
-            Err(e) => self.toasts.error(
-                ctx,
-                crate::i18n::t("Couldn't read this secret from the system vault."),
-                Some(e.to_string()),
-            ),
+            Err(e) => {
+                self.toasts.error(
+                    ctx,
+                    crate::i18n::t("Couldn't read this secret from the system vault."),
+                    Some(e.to_string()),
+                );
+                false
+            }
         }
     }
 
@@ -984,6 +1005,11 @@ impl ShelfApp {
             Pick::Clip(id) => self.use_clip(ctx, id, paste),
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
+        }
+        // A snippet that asks for something (`{ask:...}`) waits for its answers: the pop-up
+        // stays as it is under the sheet, and the sheet finishes the job (`ask_ui`).
+        if self.dialogs.ask.is_some() {
+            return;
         }
         // From the pop-up (a row, a key or its detail panel): make sure it is out of the way
         // (pasting already stepped aside, so it lands in the app you were using), then put the
@@ -1025,12 +1051,12 @@ impl ShelfApp {
         match image {
             Some((true, img)) => {
                 if self.set_clipboard_image(&img) {
-                    self.after_use(ctx, paste);
+                    self.after_use(ctx, paste, 0);
                 } else {
                     self.toasts.clipboard_error(ctx);
                 }
             }
-            Some((false, _)) => self.use_snippet(ctx, &content, paste),
+            Some((false, _)) => self.use_snippet(ctx, &content, paste, None),
             None => self.toasts.error(
                 ctx,
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
@@ -1140,7 +1166,7 @@ impl ShelfApp {
             return;
         }
         if paste {
-            self.after_use(ctx, true);
+            self.after_use(ctx, true, 0);
         } else {
             self.toasts
                 .success(ctx, crate::i18n::tf("Copied as {}", &[&fmt.label()]));
@@ -1161,17 +1187,20 @@ impl ShelfApp {
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
     /// marked as seen, so it is never saved as a History item, as for one snippet.
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
-        self.use_snippets_joined_as(ctx, ids, how, None);
+        self.use_snippets_joined_as(ctx, ids, how, None, None);
     }
 
-    /// `use_snippets_joined`, with the joined text changed by a "Paste as" transform (#224).
-    /// The snippets stay as they are; the placeholders are filled first.
+    /// `use_snippets_joined`, with the joined text changed by a "Paste as" transform (#224)
+    /// and with what was typed for the snippets' `{ask:...}` fields (#225). The snippets stay as
+    /// they are; the placeholders are filled first. Without answers, snippets that ask open the
+    /// sheet first (once for the whole paste, a label asked once).
     pub(crate) fn use_snippets_joined_as(
         &mut self,
         ctx: &egui::Context,
         ids: &[u64],
         how: How,
         transform: Option<crate::transform::Transform>,
+        answers: Option<&[(String, String)]>,
     ) {
         if self.practising() {
             if let Some(first) = ids.first() {
@@ -1189,9 +1218,42 @@ impl ShelfApp {
             .system
             .as_mut()
             .and_then(|c| c.get_text().ok());
-        let (parts, skipped, sep) = {
+        let now = store::local_datetime(store::now_secs());
+        let (parts, skipped, sep, cursor_on) = {
             let mut s = self.store.lock_or_recover();
             let sep = s.settings.join_separator;
+            let cursor_on = s.settings.snippet_cursor;
+            if answers.is_none() {
+                let mut labels: Vec<String> = Vec::new();
+                for id in ids {
+                    let Some((_, sn)) = s.snippet(*id).filter(|(_, sn)| sn.image.is_none()) else {
+                        continue;
+                    };
+                    for l in crate::placeholders::asks(&sn.content) {
+                        if !labels.contains(&l) {
+                            labels.push(l);
+                        }
+                    }
+                }
+                if !labels.is_empty() {
+                    drop(s);
+                    self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
+                        labels,
+                        crate::ask_ui::AskJob::Joined {
+                            ids: ids.to_vec(),
+                            how,
+                            transform,
+                        },
+                        paste,
+                    ));
+                    return;
+                }
+            }
+            let env = |clipboard| crate::placeholders::Env {
+                clipboard,
+                now,
+                answers: answers.unwrap_or(&[]),
+            };
             let (mut parts, mut skipped) = (Vec::new(), 0usize);
             for id in ids {
                 let Some((_, sn)) = s.snippet(*id) else {
@@ -1201,7 +1263,10 @@ impl ShelfApp {
                     skipped += 1;
                     continue;
                 }
-                parts.push(store::expand_placeholders(&sn.content, current.as_deref()));
+                parts.push(crate::placeholders::expand(
+                    &sn.content,
+                    &env(current.as_deref()),
+                ));
                 for f in &mut s.folders {
                     if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == *id) {
                         sn.uses += 1;
@@ -1209,7 +1274,7 @@ impl ShelfApp {
                 }
             }
             s.dirty = true;
-            (parts, skipped, sep)
+            (parts, skipped, sep, cursor_on)
         };
         if parts.is_empty() {
             self.toasts.info(
@@ -1218,7 +1283,19 @@ impl ShelfApp {
             );
             return;
         }
-        let mut text = crate::selection::join(&parts, sep);
+        let texts: Vec<String> = parts.iter().map(|p| p.text.clone()).collect();
+        let mut text = crate::selection::join(&texts, sep);
+        // The caret goes back to the first `{cursor}`, over what follows it in the joined text.
+        let back = match parts.iter().position(|p| p.back.is_some()) {
+            Some(i) if paste && cursor_on && transform.is_none() => {
+                crate::placeholders::usable_back(
+                    parts[i]
+                        .back
+                        .map(|b| crate::placeholders::back_in_joined(&texts, sep.text(), i, b)),
+                )
+            }
+            _ => 0,
+        };
         if let Some(t) = transform {
             text = t.apply(&text);
             let mut s = self.store.lock_or_recover();
@@ -1226,7 +1303,7 @@ impl ShelfApp {
             s.touch();
         }
         if self.set_clipboard_text(&text, false) {
-            self.after_use(ctx, paste);
+            self.after_use(ctx, paste, back);
             if skipped > 0 {
                 self.toasts.info(
                     ctx,
@@ -1247,21 +1324,54 @@ impl ShelfApp {
         }
     }
 
-    pub(crate) fn use_snippet(&mut self, ctx: &egui::Context, content: &str, paste: bool) {
+    /// Paste or copy a snippet's text. A snippet with `{ask:...}` fields first opens the sheet
+    /// that asks for them (`answers` is `None`); the sheet calls this again with the answers.
+    pub(crate) fn use_snippet(
+        &mut self,
+        ctx: &egui::Context,
+        content: &str,
+        paste: bool,
+        answers: Option<&[(String, String)]>,
+    ) {
+        if answers.is_none() {
+            let labels = crate::placeholders::asks(content);
+            if !labels.is_empty() {
+                self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
+                    labels,
+                    crate::ask_ui::AskJob::One {
+                        content: content.to_string(),
+                    },
+                    paste,
+                ));
+                return;
+            }
+        }
         let current = self
             .clipboard
             .system
             .as_mut()
             .and_then(|c| c.get_text().ok());
-        let text = store::expand_placeholders(content, current.as_deref());
-        if self.set_clipboard_text(&text, false) {
-            self.after_use(ctx, paste);
+        let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
+        let env = crate::placeholders::Env {
+            clipboard: current.as_deref(),
+            now: store::local_datetime(store::now_secs()),
+            answers: answers.unwrap_or(&[]),
+        };
+        let out = crate::placeholders::expand(content, &env);
+        // The caret moves only when the paste is made for you, and the setting allows it.
+        let back = if paste && cursor_on {
+            crate::placeholders::usable_back(out.back)
+        } else {
+            0
+        };
+        if self.set_clipboard_text(&out.text, false) {
+            self.after_use(ctx, paste, back);
         } else {
             self.toasts.clipboard_error(ctx);
         }
     }
 
-    pub(crate) fn after_use(&mut self, ctx: &egui::Context, paste: bool) {
+    pub(crate) fn after_use(&mut self, ctx: &egui::Context, paste: bool, back: usize) {
         // Never a key press into another app in practice mode (`pick` doesn't get here then).
         if self.practising() {
             return;
@@ -1286,7 +1396,7 @@ impl ShelfApp {
         } else if paste && self.screenshot.is_none() {
             self.clipboard.paste_blocked = false;
             self.hide_window(ctx);
-            crate::monitor::paste_into_front_app();
+            crate::monitor::paste_into_front_app(back);
             self.toasts.success(ctx, crate::i18n::t("Pasted"));
         } else if hide && self.screenshot.is_none() {
             self.toasts.success(ctx, crate::i18n::t("Copied"));
@@ -1522,7 +1632,7 @@ impl eframe::App for ShelfApp {
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
         self.media.icon_budget = 6;
-        crate::theme::set_dialog_open(&ctx, self.dialog_open());
+        crate::theme::set_dialog_open(&ctx, self.dialog_open() || self.ask_open());
         crate::theme::track_hold(&ctx);
         // The badges show while ⌘ (Ctrl) is held on its own: the `shortcuts` tour waits for it.
         let held = crate::theme::hold(&ctx).active();
@@ -1533,15 +1643,18 @@ impl eframe::App for ShelfApp {
         self.capture_recording(&ctx);
         self.undo_keys(&ctx);
         self.transform_keys(&ctx);
+        self.queue_frame(&ctx);
         self.note_tab_change();
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
+        self.ask_keys(&ctx);
         if self.popup.open.is_some() {
             self.shell.content_left = 0.0;
             self.shell.toast_column = None;
             self.popup_ui(ui, &ctx);
             self.draw_toast(&ctx);
             self.draw_undo(&ctx);
+            self.ask_ui(&ctx);
             self.transform_chooser(&ctx);
             self.tour_overlay(&ctx);
             return;
@@ -1584,6 +1697,7 @@ impl eframe::App for ShelfApp {
         self.reset_ui(&ctx);
         self.data_dialog(&ctx);
         self.close_hint_ui(&ctx);
+        self.ask_ui(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
     }
@@ -1598,6 +1712,7 @@ impl ShelfApp {
     /// being edited; from the screen's search box the arrows and Enter still work (#34).
     pub(crate) fn list_keys(&mut self, ctx: &egui::Context) -> ListKeys {
         if self.recorder.key.is_some()
+            || self.ask_open()
             || self.dialogs.confirm_clear
             || self.secrets.dialog.is_some()
             || self.settings.app_picker.is_some()
@@ -1624,7 +1739,7 @@ impl ShelfApp {
 
     /// Shortcuts that work on every screen of the window.
     fn global_keys(&mut self, ctx: &egui::Context) {
-        if self.recorder.key.is_some() || self.dialog_open() {
+        if self.recorder.key.is_some() || self.dialog_open() || self.ask_open() {
             return;
         }
         let am = Modifiers::ALT | Modifiers::COMMAND;

@@ -86,6 +86,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⇧⌘", "M"), t("Copy link as Markdown")),
             (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
             (sc("⇧⌘", "A"), t("Paste as…")),
+            (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌘", "Z"), t("Undo delete")),
             (
@@ -141,6 +142,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⇧⌘", "M"), t("Copy link as Markdown")),
             (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
             (sc("⇧⌘", "A"), t("Paste as…")),
+            (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
             (sc("⌘", "⌫"), t("Delete")),
             (sc("⌃", "Space"), t("Preview panel")),
             (clear_keys_label(), t("Clear history…")),

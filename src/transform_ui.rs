@@ -113,7 +113,9 @@ impl ShelfApp {
     pub(crate) fn use_transformed(&mut self, ctx: &egui::Context, target: &Target, tr: Transform) {
         match target {
             Target::Clips(ids) => self.use_clips_joined_as(ctx, ids, How::Paste, Some(tr)),
-            Target::Snippets(ids) => self.use_snippets_joined_as(ctx, ids, How::Paste, Some(tr)),
+            Target::Snippets(ids) => {
+                self.use_snippets_joined_as(ctx, ids, How::Paste, Some(tr), None);
+            }
         }
     }
 

@@ -2004,6 +2004,14 @@ impl ShelfApp {
             "Hide the window after choosing",
             None,
         );
+        checkbox(
+            ui,
+            &mut st.snippet_cursor,
+            "Move the cursor to {cursor} after pasting a snippet",
+            Some(
+                "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
+            ),
+        );
         row(ui, "Between items pasted together", |ui| {
             let opts: Vec<(crate::selection::JoinSeparator, &str)> =
                 crate::selection::JoinSeparator::ALL
@@ -2369,6 +2377,13 @@ impl ShelfApp {
         for action in HotAction::ALL {
             row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
         }
+        note(
+            ui,
+            th::per_os(
+                "“Paste next, one by one” works only while you paste items one by one (⇧⌘O in History or the pop-up). The rest of the time its keys stay free for other apps.",
+                "“Paste next, one by one” works only while you paste items one by one (Ctrl+Shift+O in History or the pop-up). The rest of the time its keys stay free for other apps.",
+            ),
+        );
         if let Some(e) = &self.hotkeys.error {
             w::status(ui, StatusKind::Danger, e);
         }

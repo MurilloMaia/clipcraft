@@ -361,6 +361,22 @@ impl ShelfApp {
                 _ => {}
             }
         }
+        // Check pictures only: CLIPCRAFT_QUEUE=1 starts "Paste one by one" with the first five
+        // History items and moves to the second ("2 of 5").
+        if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_QUEUE") {
+            let ids: Vec<u64> = self
+                .store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .take(5)
+                .map(|c| c.id)
+                .collect();
+            self.start_queue(ctx, &ids);
+            self.queue_next(ctx, false);
+            // The picture is about the indicator, not the toast that said it started.
+            self.toasts.current = None;
+        }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
         // Accessibility permission (the History banner, Settings → General and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
@@ -490,6 +506,8 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // A snippet's `{ask:...}` fields (#225).
+                Some("ask") => self.open_ask_demo(),
                 // Backup & import (#217): the preview of a backup and of a Maccy history.
                 Some(d @ ("restore" | "import")) => {
                     self.tab = Tab::Settings;

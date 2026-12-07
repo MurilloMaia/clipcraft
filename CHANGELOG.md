@@ -13,6 +13,18 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Paste one by one.** Pick two or more History items and choose "Paste one by one" (⇧⌘O,
+  Ctrl+Shift+O), in History or the pop-up: the first goes on the clipboard, a small always-on-top
+  indicator shows "2 of 5", and each step gives the next item in the order you picked them.
+  ClipCraft can't see a paste you do yourself, so the queue moves on with its own shortcut,
+  "Paste next, one by one" (Settings → Shortcuts; registered only while a queue runs): with
+  "Paste automatically" on it pastes the current item and loads the next, with it off it only
+  loads the next (paste with ⌘V yourself), and Next in the indicator does the same. Esc, Stop or
+  the last item ends it, and the clipboard is cleared if it still holds the queue's item. Each item
+  goes alone: a picture as a picture, a saved secret marked private and wiped after its temporary
+  time, a hidden item marked private. Nothing the queue copies is saved as a History item, and a
+  tour only pretends. Snippets can't be queued yet. Where the limits are (permission to paste,
+  administrator windows, Wayland), the README says.
 - **Folders inside folders, and snippets that are in no folder.** A snippet folder can hold
   sub-folders (one extra level). Make one with "New sub-folder" in a folder's ··· menu, move a
   folder in or out with "Inside folder" there, and drop a snippet on a sub-folder in the sidebar
@@ -132,6 +144,20 @@ build-provenance attestation for every file.
   screenshots, on macOS and Windows. It is off by default, About → "Is everything working?"
   says whether it took effect, and the Privacy tour points at it. Linux can't do this, so the
   option is shown as unavailable there.
+- **More snippet placeholders (#225).** Besides `{date}`, `{time}` and `{clipboard}`:
+  `{date:long}` (25 November 2026, in the language of the app), `{date:short}`, `{date:iso}`
+  and `{time:long}` (14:05:09); offsets such as `{date+7d}`, `{date-1w}`, `{date+1m}`,
+  `{date+1y}`, `{time+2h}` and `{time-30m}`, with a format too (`{date+7d:long}`);
+  `{ask:Label}`, which opens a small sheet before pasting (Enter goes to the next field and
+  pastes from the last, ⌘Enter pastes, Esc cancels and nothing is pasted; the same label is
+  asked once, also across snippets pasted together); and `{cursor}`, which puts the caret back
+  at that point after the paste by pressing the left arrow (it needs the permission that
+  pasting for you already needs, a few apps ignore it, it counts characters the way a caret
+  steps, and it can be turned off in Settings → General). `{{` in front of a placeholder writes
+  it as text (`{{date}` pastes `{date}`). Anything else between braces is pasted as written, so
+  snippets you already have paste exactly as before, including other tools' templates
+  (`{{name}}`, `${{ secrets.TOKEN }}`, `{{> header}}`). The Insert buttons in the snippet editor list the
+  new ones.
 - **Spanish, German and French.** Settings → Appearance → Language lists each language in its
   own words (Español, Deutsch, Français), and "Match system" follows es, de and fr system
   languages. The clipboard words follow Maccy and Clipy (see `i18n/GLOSSARY.md`). A native

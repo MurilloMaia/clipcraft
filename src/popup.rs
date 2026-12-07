@@ -66,6 +66,8 @@ pub(crate) struct PopupKeys {
     pub color: Option<crate::color::Format>,
     /// ⇧⌘A: open "Paste as" (#224).
     pub transform: bool,
+    /// ⇧⌘O: paste the picked items one by one (#257).
+    pub queue: bool,
     pub preview: bool,
     pub clear: bool,
     pub settings: bool,
@@ -203,6 +205,7 @@ pub(crate) fn take_popup_keys_with(
             link: None,
             color: None,
             transform: false,
+            queue: false,
             clear,
             delete,
             find,
@@ -236,6 +239,7 @@ pub(crate) fn take_popup_keys_with(
         k.link = crate::keys::link_key_in(i);
         k.color = crate::keys::color_key_in(i);
         k.transform = crate::transform_ui::transform_key_in(i);
+        k.queue = crate::queue::queue_key_in(i);
         let digits = [
             Key::Num1,
             Key::Num2,
@@ -1023,6 +1027,8 @@ impl ShelfApp {
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
+        // The sheet that asks for a snippet's fields has the keys while it is open (#225).
+        let ask_open = self.ask_open();
         let (tab_now, find_shown) = self
             .popup
             .open
@@ -1033,17 +1039,21 @@ impl ShelfApp {
         } else {
             &st.hotkey_snippets
         };
-        let keys = take_popup_keys_with(
-            ctx,
-            &search_text,
-            PopupNav {
-                nav: crate::keys::Nav {
-                    vim: st.vim_keys,
-                    field_hidden: !(st.popup_show_search || find_shown),
+        let keys = if ask_open {
+            PopupKeys::default()
+        } else {
+            take_popup_keys_with(
+                ctx,
+                &search_text,
+                PopupNav {
+                    nav: crate::keys::Nav {
+                        vim: st.vim_keys,
+                        field_hidden: !(st.popup_show_search || find_shown),
+                    },
+                    back: crate::hotkeys::reverse_combo(open_text),
                 },
-                back: crate::hotkeys::reverse_combo(open_text),
-            },
-        );
+            )
+        };
         // The open shortcut with ⇧ added: one item back (#231).
         if keys.step_back {
             self.step_popup(ctx, -1);
@@ -1562,6 +1572,23 @@ impl ShelfApp {
                     } else {
                         String::new()
                     },
+                );
+            }
+        }
+        if keys.queue {
+            let order = self
+                .popup
+                .open
+                .as_ref()
+                .filter(|p| p.picks.is_multi())
+                .map(|p| p.picks.ids().to_vec())
+                .unwrap_or_default();
+            if tab == PopupTab::History {
+                self.start_queue(ctx, &order);
+            } else {
+                self.toasts.info(
+                    ctx,
+                    crate::i18n::t("Paste one by one works with History items."),
                 );
             }
         }

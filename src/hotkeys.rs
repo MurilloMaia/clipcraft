@@ -19,6 +19,9 @@ pub(crate) struct HotkeysState {
     pub(crate) global: Option<Hotkeys>,
     /// Shortcuts that couldn't be registered: the sentence the banners and Settings show.
     pub(crate) error: Option<String>,
+    /// A paste queue is running (#257): only then is its "Paste next" shortcut registered, so
+    /// the keys stay free for other apps the rest of the time.
+    pub(crate) queue_active: bool,
     /// Ids of shortcuts pressed since the last frame, pushed by the system's callback.
     pub(crate) pending: Arc<Mutex<Vec<u32>>>,
     /// Tests: every `apply`, with the shortcuts it wanted (practice mode must register the
@@ -32,6 +35,7 @@ impl Default for HotkeysState {
         Self {
             global: None,
             error: None,
+            queue_active: false,
             pending: Arc::new(Mutex::new(Vec::new())),
             #[cfg(test)]
             applied: Vec::new(),
@@ -206,6 +210,9 @@ impl HotkeysState {
             target,
         } in keep
         {
+            if target == HotTarget::Action(HotAction::QueueNext) && !self.queue_active {
+                continue;
+            }
             match hk.manager.register(key) {
                 Ok(()) => hk.registered.push((key, target)),
                 Err(e) => {
@@ -226,6 +233,13 @@ impl HotkeysState {
             .as_ref()
             .map(|h| h.registered.len())
             .unwrap_or(0)
+    }
+
+    /// Is this target registered with the system right now?
+    pub(crate) fn registered(&self, target: HotTarget) -> bool {
+        self.global
+            .as_ref()
+            .is_some_and(|h| h.registered.iter().any(|(_, t)| *t == target))
     }
 
     /// Switch every global shortcut off (while a box records one).
@@ -343,15 +357,18 @@ pub enum HotAction {
     Secrets,
     Clear,
     Settings,
+    /// Paste the next item of a paste queue (#257).
+    QueueNext,
 }
 
 impl HotAction {
-    pub const ALL: [HotAction; 5] = [
+    pub const ALL: [HotAction; 6] = [
         HotAction::History,
         HotAction::Snippets,
         HotAction::Secrets,
         HotAction::Clear,
         HotAction::Settings,
+        HotAction::QueueNext,
     ];
 
     pub fn label(self) -> &'static str {
@@ -361,6 +378,7 @@ impl HotAction {
             HotAction::Secrets => crate::i18n::t("Secrets"),
             HotAction::Clear => crate::i18n::t("Clear history"),
             HotAction::Settings => crate::i18n::t("Open settings"),
+            HotAction::QueueNext => crate::i18n::t("Paste next, one by one"),
         }
     }
 
@@ -371,6 +389,7 @@ impl HotAction {
             HotAction::Secrets => &mut st.hotkey_secrets,
             HotAction::Clear => &mut st.hotkey_clear,
             HotAction::Settings => &mut st.hotkey_settings,
+            HotAction::QueueNext => &mut st.hotkey_queue,
         }
     }
 }
@@ -471,6 +490,13 @@ impl ShelfApp {
             Some(HotTarget::Folder(_)) => self.tours.observe(TourEvent::FolderHotkey),
             Some(HotTarget::Snippet(_)) | None => {}
         }
+        if target == Some(HotTarget::Action(HotAction::QueueNext)) {
+            // "Paste next" while pasting one by one (#257): paste this one and move on, or only
+            // move on when pasting isn't automatic.
+            let paste = self.store.lock_or_recover().settings.auto_paste;
+            self.queue_next(ctx, paste);
+            return;
+        }
         let action = match target {
             Some(HotTarget::Action(a)) => Some(a),
             Some(HotTarget::Folder(fid)) => {
@@ -527,7 +553,7 @@ impl ShelfApp {
                 self.request_clear(ctx);
                 return;
             }
-            None => return,
+            Some(HotAction::QueueNext) | None => return,
         }
         self.history.focus_search = true;
         self.show_full_from(ctx, crate::tours::ShownFrom::Hotkey);

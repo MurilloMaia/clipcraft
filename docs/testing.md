@@ -102,6 +102,9 @@ also be listed on this page.
   permission), as after choosing an item without it: the History banner, Settings → General
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
   the banner opened by "Fix…").
+- `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the
+  second, so the indicator reads "2 of 5" (drawn over the window; the real one is a window of its
+  own).
 - `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
   couldn't be created" banner.
 - `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by

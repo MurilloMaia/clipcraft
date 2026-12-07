@@ -629,7 +629,7 @@ static HISTORY_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Choose an item"),
-                t("Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together."),
+                t("Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together, or one by one with ⇧⌘O (Ctrl+Shift+O)."),
             )
             .success(t("That's the detail panel."))
         },
@@ -3130,7 +3130,7 @@ static APPEARANCE_FIELDS: [SettingField; 6] = [
     )),
 ];
 
-static SHORTCUTS_FIELDS: [SettingField; 5] = [
+static SHORTCUTS_FIELDS: [SettingField; 6] = [
     field!(|| HotAction::History.label(), [hotkey_history], |s| {
         shortcut(&s.hotkey_history)
     }),
@@ -3145,6 +3145,9 @@ static SHORTCUTS_FIELDS: [SettingField; 5] = [
     )),
     field!(|| HotAction::Settings.label(), [hotkey_settings], |s| {
         shortcut(&s.hotkey_settings)
+    }),
+    field!(|| HotAction::QueueNext.label(), [hotkey_queue], |s| {
+        shortcut(&s.hotkey_queue)
     }),
 ];
 
