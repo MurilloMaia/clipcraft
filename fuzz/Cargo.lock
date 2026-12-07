@@ -771,7 +771,9 @@ dependencies = [
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-model",
+ "clipcraft-search",
  "clipcraft-selection",
+ "clipcraft-snippets",
  "clipcraft-text",
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
@@ -826,10 +828,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipcraft-search"
+version = "0.10.0"
+dependencies = [
+ "clipcraft-model",
+ "regex",
+]
+
+[[package]]
 name = "clipcraft-selection"
 version = "0.10.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "clipcraft-snippets"
+version = "0.10.0"
+dependencies = [
+ "clipcraft-i18n",
+ "clipcraft-model",
 ]
 
 [[package]]

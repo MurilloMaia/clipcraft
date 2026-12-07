@@ -1,0 +1,21 @@
+[package]
+name = "clipcraft-snippets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "ClipCraft's snippet folders: the folder tree and its repair, with no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The texts a refused move shows.
+clipcraft-i18n.workspace = true
+clipcraft-model.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

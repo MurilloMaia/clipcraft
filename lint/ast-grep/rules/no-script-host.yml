@@ -1,0 +1,19 @@
+id: no-script-host
+language: rust
+severity: error
+message: Do not start a script host (PowerShell, `cmd`, `rundll32`, `osascript`, ...). Call the real program with an argument list.
+note: >-
+  ClipCraft starts other programs directly, with an argument list (AGENTS.md, "Starting other
+  programs"). Windows opens links, folders and files with `platform::shell_open`. A script
+  host turns a path or a string into a command line, which is how injection starts.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        regex: '(^|::)Command::new$'
+    - has:
+        field: arguments
+        has:
+          kind: string_literal
+          regex: '(?i)^"([^"]*[/\\])?(rundll32|cmd|powershell|pwsh|osascript|wscript|cscript|mshta)(\.exe)?"$'

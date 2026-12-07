@@ -52,11 +52,12 @@ mod store {
 /// Each line: the name of the `Language` variant (also what `settings.json` stores, so never
 /// rename one), the language code (`CLIPCRAFT_LANG=<code>`), the file's name in `locales/` (the
 /// language tag, which can carry a region: "pt-BR"), the language in its own words (the picker
-/// shows it), the system language it stands for (the first part of a locale: "es" for es-MX),
+/// shows it), its English name (the picker's search finds a language by it: "German"), the
+/// system language it stands for (the first part of a locale: "es" for es-MX),
 /// and whether a count of 0 takes the singular (French: "0 ligne", "1 ligne", "2 lignes";
 /// English and the others use the singular for 1 only).
 macro_rules! translated_languages {
-    ($($variant:ident, $code:literal, $tag:literal, $native:literal, $locale:literal, $zero_is_singular:literal;)*) => {
+    ($($variant:ident, $code:literal, $tag:literal, $native:literal, $english:literal, $locale:literal, $zero_is_singular:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
         pub enum Language {
             System,
@@ -83,6 +84,16 @@ macro_rules! translated_languages {
                     Language::System => t("Match system"),
                     Language::English => "English",
                     $(Language::$variant => $native,)*
+                }
+            }
+
+            /// The language in English ("German"; "Match system" for `System`), which the
+            /// picker's search also matches.
+            pub fn english_name(self) -> &'static str {
+                match self {
+                    Language::System => "Match system",
+                    Language::English => "English",
+                    $(Language::$variant => $english,)*
                 }
             }
 
@@ -128,16 +139,93 @@ macro_rules! translated_languages {
 }
 
 translated_languages! {
-    Portuguese, "pt", "pt-BR", "Português (Brasil)", "pt", false;
-    Spanish, "es", "es", "Español", "es", false;
-    German, "de", "de", "Deutsch", "de", false;
-    French, "fr", "fr", "Français", "fr", true;
+    Portuguese, "pt", "pt-BR", "Português (Brasil)", "Portuguese (Brazil)", "pt", false;
+    Spanish, "es", "es", "Español", "Spanish", "es", false;
+    German, "de", "de", "Deutsch", "German", "de", false;
+    French, "fr", "fr", "Français", "French", "fr", true;
 }
 
 impl Language {
     /// The language with this code (`CLIPCRAFT_LANG=pt`).
     pub fn from_code(code: &str) -> Option<Language> {
         Self::CHOICES.iter().copied().find(|l| l.code() == code)
+    }
+}
+
+/// Letters with marks and their plain forms, for `fold`: the Latin letters of the languages
+/// ClipCraft is translated into and the ones near them. Lower case (`fold` lowers first).
+const PLAIN_LETTERS: &[(&str, &str)] = &[
+    ("àáâãäåāăąǎ", "a"),
+    ("æǽ", "ae"),
+    ("çćĉċč", "c"),
+    ("ďđð", "d"),
+    ("èéêëēĕėęěǝ", "e"),
+    ("ĝğġģ", "g"),
+    ("ĥħ", "h"),
+    ("ìíîïĩīĭįıǐ", "i"),
+    ("ĵ", "j"),
+    ("ķ", "k"),
+    ("ĺļľŀł", "l"),
+    ("ñńņňŉ", "n"),
+    ("òóôõöøōŏőǒ", "o"),
+    ("œ", "oe"),
+    ("ŕŗř", "r"),
+    ("śŝşšș", "s"),
+    ("ß", "ss"),
+    ("ţťŧț", "t"),
+    ("þ", "th"),
+    ("ùúûüũūŭůűųǔ", "u"),
+    ("ŵ", "w"),
+    ("ýÿŷ", "y"),
+    ("źżž", "z"),
+];
+
+/// `text` for comparing and searching: lower case, with the marks on Latin letters taken off
+/// ("Português" is "portugues", "Ñandú" is "nandu"), so "portugues" finds it and "Éire" sorts
+/// with the Es. Combining marks (U+0300 to U+036F) are dropped; any other character stays.
+pub fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if matches!(u32::from(c), 0x300..=0x36f) {
+            continue;
+        }
+        match PLAIN_LETTERS.iter().find(|(from, _)| from.contains(c)) {
+            Some((_, plain)) => out.push_str(plain),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+impl Language {
+    /// The picker's list: "Match system" first, then every language by its own name, compared
+    /// without case or accents ("Deutsch", "English", "Español", "Français", "Português
+    /// (Brasil)"). Worked out from the list in `translated_languages!`, so a new language lands
+    /// in its place.
+    pub fn picker_order() -> Vec<Language> {
+        let mut rest = Self::CONCRETE.to_vec();
+        rest.sort_by_cached_key(|l| (fold(l.label()), l.label()));
+        let mut all = vec![Language::System];
+        all.extend(rest);
+        all
+    }
+
+    /// The languages of `picker_order` that match what was typed in the picker's search, in the
+    /// same order: the name in its own words, the English name, the language code or the file's
+    /// tag ("deutsch", "german", "de", "pt-br"), without case or accents; the typed text may
+    /// be anywhere in a name or at the start of a code. Blank text matches all of them.
+    pub fn picker_matches(query: &str) -> Vec<Language> {
+        let q = fold(query.trim());
+        Self::picker_order()
+            .into_iter()
+            .filter(|l| {
+                q.is_empty()
+                    || fold(l.label()).contains(&q)
+                    || fold(l.english_name()).contains(&q)
+                    || fold(l.code()).starts_with(&q)
+                    || l.tag().is_some_and(|t| fold(t).starts_with(&q))
+            })
+            .collect()
     }
 }
 
@@ -327,5 +415,99 @@ mod tests {
         assert_eq!(codes.len(), n);
         assert_eq!(Language::from_code("de"), Some(Language::German));
         assert_eq!(Language::from_code("xx"), None);
+    }
+
+    /// #278: the English names are there for the search, and are not the native ones.
+    #[test]
+    fn every_language_has_an_english_name() {
+        for l in Language::CONCRETE {
+            assert!(!l.english_name().is_empty(), "{l:?}");
+        }
+        assert_eq!(Language::German.english_name(), "German");
+        assert_eq!(Language::Portuguese.english_name(), "Portuguese (Brazil)");
+    }
+
+    #[test]
+    fn folding_drops_case_and_accents() {
+        assert_eq!(fold("Português (Brasil)"), "portugues (brasil)");
+        assert_eq!(fold("ÉCOLE"), "ecole");
+        assert_eq!(fold("Ñandú"), "nandu");
+        assert_eq!(fold("Straße"), "strasse");
+        assert_eq!(fold("Łódź"), "lodz");
+        // A letter and its mark apart (the decomposed spelling) fold the same as one piece.
+        assert_eq!(fold("e\u{301}"), fold("é"));
+        // Other scripts stay as they are.
+        assert_eq!(fold("日本語"), "日本語");
+    }
+
+    #[test]
+    fn the_picker_lists_languages_alphabetically_after_match_system() {
+        set_language(Language::English);
+        let order = Language::picker_order();
+        assert_eq!(order[0], Language::System);
+        let names: Vec<&str> = order[1..].iter().map(|l| l.label()).collect();
+        assert_eq!(
+            names,
+            [
+                "Deutsch",
+                "English",
+                "Español",
+                "Français",
+                "Português (Brasil)"
+            ]
+        );
+        // Every language is there once, and the order does not depend on the interface language.
+        assert_eq!(order.len(), Language::CHOICES.len());
+        set_language(Language::German);
+        assert_eq!(Language::picker_order(), order);
+        set_language(Language::English);
+    }
+
+    /// The order is a rule, not a list: accents and case do not move a name.
+    #[test]
+    fn the_picker_order_ignores_case_and_accents() {
+        let mut names = ["Éire", "eesti", "Zulu", "Ábaco", "abc", "Ñandú"];
+        names.sort_by_cached_key(|n| (fold(n), (*n).to_string()));
+        assert_eq!(names, ["Ábaco", "abc", "eesti", "Éire", "Ñandú", "Zulu"]);
+    }
+
+    #[test]
+    fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
+        set_language(Language::English);
+        for q in [
+            "ger",
+            "german",
+            "deutsch",
+            "de",
+            "DEUT",
+            "  German ",
+            "Déutsch",
+        ] {
+            assert_eq!(Language::picker_matches(q), [Language::German], "{q:?}");
+        }
+        for q in [
+            "portugues",
+            "Português",
+            "portuguese",
+            "pt",
+            "pt-br",
+            "brasil",
+            "brazil",
+        ] {
+            assert_eq!(Language::picker_matches(q), [Language::Portuguese], "{q:?}");
+        }
+        assert_eq!(Language::picker_matches("espanol"), [Language::Spanish]);
+        assert_eq!(Language::picker_matches("spanish"), [Language::Spanish]);
+        assert_eq!(Language::picker_matches("fr"), [Language::French]);
+        assert_eq!(Language::picker_matches("Francais"), [Language::French]);
+        assert_eq!(Language::picker_matches("sys"), [Language::System]);
+        // Matches keep the list's order; blank text matches everything.
+        assert_eq!(
+            Language::picker_matches("an"),
+            [Language::German, Language::Spanish, Language::French]
+        );
+        assert_eq!(Language::picker_matches(""), Language::picker_order());
+        assert_eq!(Language::picker_matches("   "), Language::picker_order());
+        assert!(Language::picker_matches("klingon").is_empty());
     }
 }

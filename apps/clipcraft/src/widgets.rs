@@ -624,6 +624,41 @@ pub fn select_named<R>(
     name_control(resp, name)
 }
 
+/// `select_named` with more control, for a menu with a text field in it (the language
+/// drop-down's search, #278): it stays open on a click inside (`close`) and closes itself with
+/// `ui.close()` when something is picked; it may grow to `max_height` before it scrolls (the
+/// menu draws its own scroll area, so the field stays put); `before` runs first with the
+/// drop-down's id and whether its menu is open, and `add_menu` gets the same id.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one drop-down, every knob it has"
+)]
+pub fn select_with<R>(
+    ui: &mut Ui,
+    id_salt: &str,
+    name: Option<&str>,
+    current_text: &str,
+    width: f32,
+    (close, max_height): (egui::PopupCloseBehavior, f32),
+    before: impl FnOnce(&egui::Context, Id, bool),
+    add_menu: impl FnOnce(&mut Ui, Id) -> R,
+) -> Response {
+    let resp = th::field_scope(ui, |ui| {
+        // The salt the combo box itself hashes, so the id is the one it uses.
+        let id = ui.make_persistent_id(egui::IdSalt::new(id_salt));
+        before(ui.ctx(), id, egui::ComboBox::is_open(ui.ctx(), id));
+        egui::ComboBox::from_id_salt(id_salt)
+            .selected_text(current_text)
+            .width(width)
+            .height(max_height)
+            .icon(select_chevron)
+            .close_behavior(close)
+            .show_ui(ui, |ui| add_menu(ui, id))
+            .response
+    });
+    name_control(resp, name)
+}
+
 /// The chevron of a drop-down (§4.7): `ChevronDown` (up while its menu is open), 16 points, in
 /// `text_secondary`. For `egui::ComboBox::icon`.
 pub fn select_chevron(ui: &Ui, rect: Rect, _visuals: &egui::style::WidgetVisuals, open: bool) {
@@ -1998,8 +2033,13 @@ pub fn live_region(ui: &mut Ui) {
     if text.is_empty() {
         return;
     }
-    let id = egui::Id::unique("clipcraft-live-region");
-    ui.ctx().accesskit_node_builder(id, |n| {
+    live_text(ui.ctx(), "clipcraft-live-region", text);
+}
+
+/// A live region of its own (`key` names it) that a screen reader reads out politely whenever
+/// `text` changes: for a menu that says its filtered count while it is open (#278).
+pub fn live_text(ctx: &egui::Context, key: &str, text: String) {
+    ctx.accesskit_node_builder(egui::Id::unique(key), |n| {
         n.set_role(egui::accesskit::Role::Status);
         n.set_label(text);
         n.set_live(egui::accesskit::Live::Polite);

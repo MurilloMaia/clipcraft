@@ -1741,3 +1741,8 @@
 "Show it in your file manager. ClipCraft looks for the file only when you do this.": "Mostra no gerenciador de arquivos. O ClipCraft só procura o arquivo quando você faz isso."
 
 "Your time zone: {}": "Seu fuso horário: {}"
+
+"Search languages": "Buscar idiomas"
+"No language matches": "Nenhum idioma encontrado"
+"{} language": "{} idioma"
+"{} languages": "{} idiomas"

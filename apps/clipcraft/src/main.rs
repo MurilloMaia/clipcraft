@@ -30,7 +30,6 @@ mod data_ui;
 mod db;
 mod detail;
 mod feedback;
-mod folder_tree;
 mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
@@ -61,7 +60,6 @@ mod queue;
 mod reorder;
 mod save;
 mod screenshot;
-mod search;
 mod secrets;
 mod secrets_ui;
 mod settings_ui;
@@ -91,6 +89,10 @@ mod window;
 #[cfg(target_os = "linux")]
 mod x11_front;
 
+// Moved to crates (#293); the modules keep their old paths, so `crate::folder_tree::repair` and
+// `crate::search::Query` still work.
+use clipcraft_search as search;
+use clipcraft_snippets::folder_tree;
 use eframe::egui;
 use std::path::PathBuf;
 

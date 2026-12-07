@@ -1,0 +1,41 @@
+id: no-shell-c
+language: rust
+severity: error
+message: Do not run `sh -c` / `bash -c`. Call the real program with an argument list.
+note: >-
+  `-c` makes the shell parse a string as a command line. The one exception is the update swap
+  helper in `apps/clipcraft/src/update_install.rs` (a script fixed at compile time, with the
+  paths passed as positional arguments); that file is excluded by `ignores` below, while a
+  script host such as `cmd` or `powershell` in it is still reported by `no-script-host`.
+ignores:
+  - apps/clipcraft/src/update_install.rs
+rule:
+  kind: call_expression
+  all:
+    # `<chain containing Command::new("sh")>.arg("-c")` or `.args(["-c", ...])`
+    - has:
+        field: function
+        kind: field_expression
+        all:
+          - has:
+              field: field
+              regex: '^(arg|args)$'
+          - has:
+              field: value
+              stopBy: end
+              kind: call_expression
+              all:
+                - has:
+                    field: function
+                    regex: '(^|::)Command::new$'
+                - has:
+                    field: arguments
+                    has:
+                      kind: string_literal
+                      regex: '^"([^"]*/)?(sh|bash|zsh|dash|ash|ksh)"$'
+    - has:
+        field: arguments
+        has:
+          stopBy: end
+          kind: string_literal
+          regex: '^"-[a-z]*c[a-z]*"$'

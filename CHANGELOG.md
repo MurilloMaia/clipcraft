@@ -30,6 +30,13 @@ build-provenance attestation for every file.
   rows are unchanged. Each kind has a switch under Settings → Types → Recognise.
 
 ### Changed
+- **The language drop-down is alphabetical and searchable.** In Settings → Appearance and in the
+  welcome, "Match system" comes first, then the languages by their own names (Deutsch, English,
+  Español, Français, Português (Brasil)). A search field at the top of the list, focused when it
+  opens, finds a language by its name, its English name or its code, without caring about case
+  or accents ("ger", "german", "deutsch" or "de" for Deutsch; "portugues" for Português); ↑/↓ move,
+  Enter picks (with one match left, that one), Esc closes, and a screen reader hears how many
+  languages are left and which one you are on (#278).
 - Developer-facing: a debug build refuses to open your real data folder. Without
   `CLIPCRAFT_DATA_DIR`, or with it pointing at the real folder, it prints the safe command and
   exits with status 2 before it opens anything (`--screenshot` is unaffected;
