@@ -1,0 +1,221 @@
+//! A history item: what was copied, and what is kept about it.
+
+use crate::{AppRef, Lang};
+use serde::{Deserialize, Serialize};
+
+pub fn default_picture_name(width: usize, height: usize) -> String {
+    clipcraft_i18n::tf("Picture {} × {}", &[&width, &height])
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sensitive {
+    Card,
+    Password,
+    SecretKey,
+    Manual,
+}
+
+impl Sensitive {
+    pub fn label(self) -> &'static str {
+        match self {
+            Sensitive::Card => clipcraft_i18n::t("Card number"),
+            Sensitive::Password => clipcraft_i18n::t("Password"),
+            Sensitive::SecretKey => clipcraft_i18n::t("Secret key"),
+            Sensitive::Manual => clipcraft_i18n::tc("item", "Temporary"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum ClipData {
+    Text(String),
+    Image {
+        width: usize,
+        height: usize,
+    },
+    /// A saved secret, shown by its name only; the value stays in the secure vault.
+    Secret {
+        secret_id: u64,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: u64,
+    pub data: ClipData,
+    pub hash: u64,
+    pub created: u64,
+    #[serde(default)]
+    pub last_used: u64,
+    #[serde(default)]
+    pub uses: u32,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub sensitive: Option<Sensitive>,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
+    /// A name the person gave it (used for pictures).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When it was first copied (`created` is the latest copy).
+    #[serde(default)]
+    pub first_copied: u64,
+    /// How many times it has been copied.
+    #[serde(default)]
+    pub copies: u32,
+    /// The app it was copied from, when known.
+    #[serde(default)]
+    pub source: Option<AppRef>,
+    /// Shown as code in this language (None: plain text).
+    #[serde(default)]
+    pub lang: Option<Lang>,
+    /// Its place among the pinned items once they were put in order by hand (#228): 1 is the
+    /// first; 0 (not saved at all): no place yet, so it goes after the placed ones. Added after
+    /// 0.9: older rows read 0, and a row without a place is written as it always was.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pin_order: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Clip {
+    pub fn text(&self) -> Option<&str> {
+        match &self.data {
+            ClipData::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+    /// What the item is called in lists: its own name, or the default for pictures.
+    pub fn display_name(&self) -> Option<String> {
+        match &self.data {
+            ClipData::Image { width, height } => Some(
+                self.name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| default_picture_name(*width, *height)),
+            ),
+            _ => None,
+        }
+    }
+
+    pub fn is_image(&self) -> bool {
+        matches!(self.data, ClipData::Image { .. })
+    }
+    pub fn secret_id(&self) -> Option<u64> {
+        match self.data {
+            ClipData::Secret { secret_id } => Some(secret_id),
+            _ => None,
+        }
+    }
+}
+
+// Pins you can name and order (#228).
+impl Clip {
+    /// The title the person gave a pinned text item (None: no title, not pinned, not text). A
+    /// title is kept when the item is unpinned, and shows again when it is pinned again.
+    pub fn pin_title(&self) -> Option<&str> {
+        if !self.pinned || self.text().is_none() {
+            return None;
+        }
+        self.name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+    }
+
+    /// Pin or unpin. A pin made now has no place yet (it goes after the ones put in order by
+    /// hand), and an unpinned item forgets its place. Returns whether it changed.
+    pub fn set_pinned(&mut self, on: bool) -> bool {
+        if self.pinned == on {
+            return false;
+        }
+        self.pinned = on;
+        self.pin_order = 0;
+        if on {
+            self.expires_at = None; // pinned items stay
+        }
+        true
+    }
+
+    /// What names a pinned item in a toast or a drag: its title, or the start of its text.
+    pub fn pin_label(&self) -> String {
+        if let Some(t) = self.pin_title() {
+            return t.to_string();
+        }
+        match &self.data {
+            ClipData::Text(t) if self.sensitive.is_none() => t
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(40)
+                .collect(),
+            _ => self.display_name().unwrap_or_default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The oldest rows had only these four fields: the rest read as their defaults, and unknown
+    /// fields (a later build's) are ignored.
+    #[test]
+    fn an_old_row_reads_with_defaults() {
+        let c: Clip = serde_json::from_str(
+            r#"{"id":1,"data":{"Text":"hello"},"hash":42,"created":100,"future":{"a":1}}"#,
+        )
+        .unwrap();
+        assert_eq!((c.text(), c.hash, c.created), (Some("hello"), 42, 100));
+        assert_eq!(
+            (c.last_used, c.uses, c.copies, c.first_copied),
+            (0, 0, 0, 0)
+        );
+        assert!(!c.pinned && c.sensitive.is_none() && c.expires_at.is_none());
+        assert!(c.name.is_none() && c.source.is_none() && c.lang.is_none());
+    }
+
+    /// A pin's place is not written while 0, so a row nobody ordered is written as it always was.
+    #[test]
+    fn a_pin_place_is_written_only_when_set() {
+        let mut c: Clip =
+            serde_json::from_str(r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1}"#).unwrap();
+        assert!(!serde_json::to_string(&c).unwrap().contains("pin_order"));
+        assert!(c.set_pinned(true));
+        c.pin_order = 3;
+        assert!(
+            serde_json::to_string(&c)
+                .unwrap()
+                .contains(r#""pin_order":3"#)
+        );
+        assert!(c.set_pinned(false));
+        assert_eq!(c.pin_order, 0);
+    }
+
+    /// What each kind of item is stored as.
+    #[test]
+    fn the_kinds_of_item_are_stored_by_name() {
+        let w = |d: ClipData| serde_json::to_string(&d).unwrap();
+        assert_eq!(w(ClipData::Text("a".into())), r#"{"Text":"a"}"#);
+        assert_eq!(
+            w(ClipData::Image {
+                width: 2,
+                height: 3
+            }),
+            r#"{"Image":{"width":2,"height":3}}"#
+        );
+        assert_eq!(
+            w(ClipData::Secret { secret_id: 7 }),
+            r#"{"Secret":{"secret_id":7}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Sensitive::SecretKey).unwrap(),
+            r#""SecretKey""#
+        );
+    }
+}

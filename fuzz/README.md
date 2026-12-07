@@ -1,8 +1,14 @@
 # Fuzzing
 
 [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) (libFuzzer) targets for the code that
-reads input from outside ClipCraft. Each target is a thin wrapper around a function in
-[`apps/clipcraft/src/fuzz_api.rs`](../apps/clipcraft/src/fuzz_api.rs), which says what is read and what must hold for any input.
+reads input from outside ClipCraft. Each target is a thin wrapper around a function that says
+what is read and what must hold for any input. The targets of parsers that still need the whole
+app are here in `fuzz/`, with their functions in
+[`apps/clipcraft/src/fuzz_api.rs`](../apps/clipcraft/src/fuzz_api.rs). A parser that lives in a
+crate has its target next to it, in that crate's own `fuzz/` folder (`crates/<name>/fuzz`): its own
+cargo-fuzz crate and lockfile, outside the workspace (the root `Cargo.toml` lists `crates/*/fuzz`
+under `exclude`), with the function in the crate's `fuzz_api` module (built only for `cargo fuzz`
+and for the crate's tests).
 
 | Target            | Reads                                                                        |
 | ----------------- | ---------------------------------------------------------------------------- |
@@ -12,7 +18,12 @@ reads input from outside ClipCraft. Each target is a thin wrapper around a funct
 | `sha256sums`      | a release's `SHA256SUMS.txt`                                               |
 | `minisig`         | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
 | `import_sources`  | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON   |
-| `color`           | any copied text, read as a colour (HEX, RGB, HSL, names) and written back  |
+
+Next to a crate:
+
+| Target  | Folder                      | Reads                                                                       |
+| ------- | --------------------------- | --------------------------------------------------------------------------- |
+| `color` | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
 
 ## Running
 
@@ -30,7 +41,16 @@ mkdir -p /tmp/corpus-import
 cargo +nightly fuzz run import_snippets /tmp/corpus-import corpus/import_snippets -- -max_total_time=120
 ```
 
-On Linux the build needs the same system libraries as the app (see CONTRIBUTING.md). On ARM64
+A target next to a crate is run the same way from that crate's `fuzz/` folder, or from the top with
+`--fuzz-dir`:
+
+```bash
+cargo +nightly fuzz run --fuzz-dir crates/clipcraft-color/fuzz color /tmp/corpus-color \
+  crates/clipcraft-color/fuzz/corpus/color -- -max_total_time=60
+```
+
+On Linux the build here needs the same system libraries as the app (see CONTRIBUTING.md); a
+crate's fuzz crate needs nothing of the kind. On ARM64
 Linux the instrumented binaries are too big for GNU ld ("relocation truncated to fit:
 R_AARCH64_CALL26"): install `lld` and add `RUSTFLAGS=-Clink-arg=-fuse-ld=lld` in front of the
 `cargo` commands. x86_64 Linux (CI) and macOS need nothing more.
@@ -41,9 +61,10 @@ libFuzzer saves the input under `artifacts/<target>/` and prints how to run it a
 (`cargo +nightly fuzz run <target> artifacts/<target>/crash-…`). Then:
 
 1. Fix the bug, with a unit test in the module it is in.
-2. Copy the input (renamed to say what it is) into `corpus/<target>/`. The test
-   `fuzz_api::tests::the_fuzz_corpora_still_pass`, run by `cargo test`, runs every file there,
-   so it stays fixed.
+2. Copy the input (renamed to say what it is) into `corpus/<target>/` of the fuzz folder the
+   target is in. The test `fuzz_api::tests::the_fuzz_corpora_still_pass` (the targets here) or
+   the crate's own `fuzz_api::tests::the_fuzz_corpus_still_passes`, run by `cargo test`, runs
+   every file there, so it stays fixed.
 
 Never put real data (your own snippets, settings or history) in the corpus: it is public.
 
@@ -56,3 +77,10 @@ fuzz crate repeats ClipCraft's dependencies. Keep each dependency's version requ
 features and default-feature setting in sync with `../apps/clipcraft/Cargo.toml`, including target-specific
 entries. `fuzz_api::tests::the_fuzz_crate_matches_the_app` checks both manifests during
 `cargo test`. The app's own build, `cargo deny` and the top-level `Cargo.lock` never see this folder (the crates in `../crates` are path dependencies).
+
+A crate's fuzz crate is simpler: it depends on that crate and `libfuzzer-sys` only, and the crate
+builds its `fuzz_api` module under `cfg(any(fuzzing, test))`. A new one is a `fuzz/` folder in the
+crate (copy `crates/clipcraft-color/fuzz`), one line in the matrix of
+[fuzz.yml](../.github/workflows/fuzz.yml) (`{ target: <name>, dir: crates/<crate>/fuzz }`;
+`fuzz_api::tests::every_fuzz_target_runs_in_the_workflow` fails without it) and its `Cargo.lock`,
+which a release refreshes with the others.

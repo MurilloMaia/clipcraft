@@ -770,6 +770,7 @@ dependencies = [
  "block2 0.6.2",
  "clipcraft-color",
  "clipcraft-i18n",
+ "clipcraft-model",
  "clipcraft-selection",
  "clipcraft-text",
  "core-foundation 0.10.1",
@@ -814,6 +815,14 @@ dependencies = [
  "rust-i18n",
  "serde",
  "sys-locale",
+]
+
+[[package]]
+name = "clipcraft-model"
+version = "0.10.0"
+dependencies = [
+ "clipcraft-i18n",
+ "serde",
 ]
 
 [[package]]

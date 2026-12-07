@@ -15,6 +15,7 @@ workspace = true
 # The parts of ClipCraft that need no window (crates/).
 clipcraft-color.workspace = true
 clipcraft-i18n.workspace = true
+clipcraft-model.workspace = true
 clipcraft-selection.workspace = true
 clipcraft-text.workspace = true
 
