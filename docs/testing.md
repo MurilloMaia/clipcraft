@@ -18,6 +18,17 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
   fresh temporary folder for test runs, so your own history, snippets and settings are never
   read or changed. The tests do this already. Unlike the variables below, this one also works
   without `--screenshot`.
+- A debug build refuses to start without `CLIPCRAFT_DATA_DIR`, or with it naming the real data
+  folder (symlinks and, on macOS and Windows, letter case are resolved): it prints
+  `CLIPCRAFT_DATA_DIR=$(mktemp -d) cargo run -p clipcraft` to stderr and exits with status 2
+  before it opens a file, the keychain, the clipboard or a window (#288). A `--screenshot` run
+  needs no data folder (it never opens one), but still may not name the real one.
+  `CLIPCRAFT_ALLOW_REAL_DATA=1` lifts the guard for the owner's own debug build; agents and
+  contributors never set it. A release build is not guarded. `clipcraft --version` (or `-V`)
+  prints `ClipCraft <version>` and exits in every build, starting nothing.
+  `apps/clipcraft/tests/data_guard.rs` runs the debug binary with `HOME`, `APPDATA`,
+  `LOCALAPPDATA` and `XDG_*` set to a fresh folder and checks both cases create nothing; a test
+  that starts the binary does the same.
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
   in the system keychain) and never checks for updates.
 
@@ -43,7 +54,7 @@ is ignored, so one left in your environment can't change a normal session (#129)
 read through `apps/clipcraft/src/hooks.rs`, and the test
 `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans the
 source to keep it that way: a `CLIPCRAFT_*` variable read anywhere else fails it, unless it is
-a real option listed in `hooks::OPTIONS` (today only `CLIPCRAFT_DATA_DIR`). Every variable must
+a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR` and `CLIPCRAFT_ALLOW_REAL_DATA`). Every variable must
 also be listed on this page.
 
 ## Window and look
