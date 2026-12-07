@@ -1,0 +1,43 @@
+id: no-shell-c
+valid:
+  - |
+    fn run(script: &Path) {
+        Command::new("sh").arg(script).spawn().ok();
+    }
+  - |
+    fn sign() {
+        Command::new("/usr/bin/codesign").arg("-c").spawn().ok();
+    }
+  - |
+    fn open(p: &Path) {
+        Command::new("xdg-open").arg(p).spawn().ok();
+    }
+  - |
+    fn dynamic(program: &str) {
+        Command::new(program).arg("-c").spawn().ok();
+    }
+  - |
+    fn quiet() {
+        Command::new("sh").arg("--version").output().ok();
+    }
+invalid:
+  - |
+    fn a(script: &str) {
+        std::process::Command::new("/bin/sh").arg("-c").arg(script).spawn().ok();
+    }
+  - |
+    fn b() {
+        Command::new("sh").args(["-c", "exit 0"]).spawn().ok();
+    }
+  - |
+    fn c(cmd: &str) {
+        Command::new("bash").arg("-c").arg(cmd).output().ok();
+    }
+  - |
+    fn d(cmd: &str) {
+        Command::new("bash").arg("-x").arg("-lc").arg(cmd).output().ok();
+    }
+  - |
+    fn e(cmd: &str) {
+        Command::new("/usr/bin/zsh").arg("-c").arg(cmd).output().ok();
+    }

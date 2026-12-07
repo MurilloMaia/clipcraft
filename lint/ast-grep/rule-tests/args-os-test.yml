@@ -1,0 +1,32 @@
+id: args-os
+valid:
+  - |
+    fn main() {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    }
+  - |
+    use std::env;
+    fn main() {
+        let first = env::args_os().nth(1);
+    }
+  - |
+    // A comment may mention std::env::args() without calling it.
+    fn main() {}
+  - |
+    fn main() {
+        let args = parse_args(&["--screenshot".to_string()]);
+    }
+invalid:
+  - |
+    fn main() {
+        let args: Vec<String> = std::env::args().collect();
+    }
+  - |
+    use std::env;
+    fn main() {
+        let step = env::args().nth(1).unwrap_or_default();
+    }
+  - |
+    fn count() -> usize {
+        std::env::args().count()
+    }

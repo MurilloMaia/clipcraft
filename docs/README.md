@@ -56,6 +56,7 @@ Installing, the shortcuts, the data folder, backup and import are in the
 | Document | What it is |
 | --- | --- |
 | [dev/testing.md](dev/testing.md) | `--screenshot` and every `CLIPCRAFT_*` hook: render any screen, dialog or state to a PNG without touching real data (a test checks this list is complete) |
+| [dev/lint.md](dev/lint.md) | ClipCraft's own ast-grep source rules (`args-os`, `string-error`, `no-script-host`, `no-shell-c`): run them locally, add a rule |
 | [specs/slate.md](specs/slate.md) | The "Slate" interface: tokens, components, layout and accessibility rules (built in 0.6) |
 | [specs/tours.md](specs/tours.md) | In-app tours and practice mode (built in 0.7) |
 | [specs/splash/](specs/splash/README.md) | The splash screen (#294): direction A chosen, window, timing, motion and platform notes (not built yet) |

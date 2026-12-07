@@ -1,0 +1,61 @@
+id: no-script-host
+valid:
+  - |
+    fn open(p: &Path) {
+        std::process::Command::new("xdg-open").arg(p).spawn().ok();
+    }
+  - |
+    fn sign() {
+        std::process::Command::new("/usr/bin/codesign").arg("--verify").output().ok();
+    }
+  - |
+    fn run(program: &str) {
+        Command::new(program).arg("--version").output().ok();
+    }
+  - |
+    fn me() {
+        let exe = std::env::current_exe().unwrap();
+        Command::new(exe).spawn().ok();
+    }
+  - |
+    // A string that only mentions a host is not a call.
+    const NOTE: &str = "do not run cmd or powershell";
+invalid:
+  - |
+    fn a() {
+        Command::new("cmd").arg("/c").arg("start").spawn().ok();
+    }
+  - |
+    fn b() {
+        std::process::Command::new("cmd.exe").spawn().ok();
+    }
+  - |
+    fn c() {
+        std::process::Command::new("powershell").args(["-NoProfile", "-Command", "x"]).spawn().ok();
+    }
+  - |
+    fn d() {
+        Command::new("PowerShell.exe").spawn().ok();
+    }
+  - |
+    fn e() {
+        Command::new("pwsh").spawn().ok();
+    }
+  - |
+    fn f() {
+        Command::new("rundll32").arg("url.dll,FileProtocolHandler").spawn().ok();
+    }
+  - |
+    fn g() {
+        Command::new("/usr/bin/osascript").arg("-e").arg("beep").spawn().ok();
+    }
+  - |
+    fn h() {
+        Command::new("wscript").spawn().ok();
+        Command::new("cscript").spawn().ok();
+        Command::new("mshta").spawn().ok();
+    }
+  - |
+    fn i() {
+        Command::new("C:\\Windows\\System32\\cmd.exe").spawn().ok();
+    }

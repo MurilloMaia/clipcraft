@@ -1,0 +1,15 @@
+id: string-error
+language: rust
+severity: warning
+message: Return a typed error (a `thiserror` enum) instead of `Result<_, String>`.
+note: >-
+  A `String` error loses the cause, so a caller cannot match on it and messages get built in
+  several places (#128, #281). Advisory until the remaining sites are converted.
+rule:
+  any:
+    - pattern:
+        context: "fn f() -> Result<$T, String> {}"
+        selector: generic_type
+    - pattern:
+        context: "fn f() -> std::result::Result<$T, String> {}"
+        selector: generic_type
