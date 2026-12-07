@@ -27,8 +27,12 @@ Next to a crate:
 
 ## Running
 
-cargo-fuzz needs a nightly toolchain (for the sanitizer flags). The version is the one
-[fuzz.yml](../.github/workflows/fuzz.yml) installs:
+cargo-fuzz needs a nightly toolchain (for the sanitizer flags); any recent one works locally.
+[fuzz.yml](../.github/workflows/fuzz.yml) uses a dated one, `nightly-2026-12-05`
+(`FUZZ_TOOLCHAIN`), so that a broken nightly cannot fail a pull request and its build cache
+keeps hitting. To move it, change the date there and here in one pull request; the run on
+that pull request shows whether the new nightly builds every target. The cargo-fuzz version
+is the one fuzz.yml installs:
 
 ```bash
 rustup toolchain install nightly

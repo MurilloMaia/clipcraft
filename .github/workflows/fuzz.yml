@@ -1,7 +1,12 @@
 # Runs every cargo-fuzz target (see fuzz/README.md): those in fuzz/, which build the whole app,
-# and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on
-# pull requests that change a parser they reach, and every week from main. A crash fails the
-# run, and the input that caused it is kept as a workflow artifact (14 days).
+# and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on pull
+# requests and pushes to main that change a parser they reach, and every week from main. A
+# crash fails the run, and the input that caused it is kept as a workflow artifact (14 days).
+#
+# The `build` job compiles every target once and hands the programs to the `fuzz` jobs, one
+# per target, which only run them. Each target's job used to compile the whole app with the
+# sanitizer from nothing (about nine minutes, seven times over, with a build cache that never
+# hit, because an undated nightly is a new compiler every day).
 name: Fuzz
 
 on:
@@ -20,30 +25,116 @@ on:
       - Cargo.toml
       - crates/**
       - .github/workflows/fuzz.yml
+  # The same changes on main (keep the two lists the same), so the build cache below is
+  # written there (only runs on main save it) and stays warm for the pull requests that read it.
+  push:
+    branches: [main]
+    paths:
+      - fuzz/**
+      - apps/clipcraft/src/main.rs
+      - apps/clipcraft/src/fuzz_api.rs
+      - apps/clipcraft/src/importer.rs
+      - apps/clipcraft/src/store.rs
+      - apps/clipcraft/src/update.rs
+      - apps/clipcraft/src/update_install.rs
+      - apps/clipcraft/Cargo.toml
+      - Cargo.toml
+      - crates/**
+      - .github/workflows/fuzz.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; runs on main and the weekly run finish.
 concurrency:
   group: fuzz-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   # As in ci.yml: the libraries eframe/winit, arboard and the tray need to build on Ubuntu.
   LINUX_BUILD_LIBS: pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev
+  # cargo-fuzz needs nightly (-Z sanitizer=address). A dated one (#204): a broken nightly
+  # cannot fail a pull request, and the build cache is keyed by the compiler, so it only hits
+  # while the compiler stays the same. To move it, change the date here and in fuzz/README.md.
+  FUZZ_TOOLCHAIN: nightly-2026-12-05
   # Keep in step with fuzz/README.md.
   CARGO_FUZZ_VERSION: "0.13.2"
   FUZZ_SECONDS: "90"
+  # Where cargo-fuzz puts the programs, under each fuzz crate.
+  FUZZ_OUT: target/x86_64-unknown-linux-gnu/release
 
 jobs:
+  build:
+    name: Build the fuzz targets
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      # Every folder that holds a cargo-fuzz crate (the `dir` values of the matrix below).
+      FUZZ_CRATES: fuzz crates/clipcraft-color/fuzz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            fuzz
+            crates/clipcraft-color/fuzz
+          # Only runs on main write the cache: a pull request never writes the cache it reads.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Linux libraries
+        # For the app's own fuzz crate, which builds eframe and the tray.
+        run: |
+          # shellcheck disable=SC2086 # a list of package names, split on purpose
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
+      - name: Install cargo-fuzz
+        # Comes back with the cache (~/.cargo/bin); then this only checks the version.
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+      - name: Build every target
+        # `--locked`: each fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
+        # flag; once everything is fetched against the lock, its build changes nothing).
+        # `cargo fuzz build` without a name builds every target of the crate, and they share
+        # one build of the app and its dependencies.
+        run: |
+          out="$RUNNER_TEMP/fuzz-programs"
+          for crate in $FUZZ_CRATES; do
+            (
+              cd "$crate"
+              cargo fetch --locked
+              cargo fuzz build
+              mkdir -p "$out/$crate"
+              for target in $(cargo fuzz list); do
+                cp "$FUZZ_OUT/$target" "$out/$crate/$target"
+              done
+            )
+          done
+          # One file, so the programs keep their mode, and small: they share most of their code.
+          tar -C "$out" -cf - . | zstd -T0 -3 -o "$RUNNER_TEMP/fuzz-programs.tar.zst"
+          find "$out" -type f -exec ls -l {} +
+          ls -l "$RUNNER_TEMP/fuzz-programs.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-programs
+          path: ${{ runner.temp }}/fuzz-programs.tar.zst
+          if-no-files-found: error
+          # Only the jobs below read it.
+          retention-days: 1
+          # Already compressed.
+          compression-level: 0
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        # `dir` is the fuzz crate the target is in. A new crate's target is one more line here.
+        # `dir` is the fuzz crate the target is in. A new crate's target is one more line here
+        # (and its folder in FUZZ_CRATES and in the cache's `workspaces` above).
         include:
           - { target: import_snippets, dir: fuzz }
           - { target: settings_file, dir: fuzz }
@@ -53,45 +144,38 @@ jobs:
           - { target: color, dir: crates/clipcraft-color/fuzz }
           - { target: import_sources, dir: fuzz }
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     env:
       # From the matrix, through the environment (never into the script text).
       TARGET: ${{ matrix.target }}
+      FUZZ_DIR: ${{ matrix.dir }}
     steps:
+      # For the committed seeds (corpus/<target>); nothing is compiled in this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # cargo-fuzz needs nightly (-Z sanitizer=address).
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          toolchain: nightly
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: ${{ matrix.dir }}
-          # Only from main (the weekly run): a pull request never writes the cache it reads.
-          save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Linux libraries
-        # Only the app's own fuzz crate builds eframe and the tray; a crate's is plain Rust.
-        if: matrix.dir == 'fuzz'
-        run: |
-          # shellcheck disable=SC2086 # a list of package names, split on purpose
-          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
-      - name: Build
-        working-directory: ${{ matrix.dir }}
-        # `--locked`: the fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
-        # flag; once everything is fetched against the lock, its build changes nothing).
-        run: |
-          cargo +nightly fetch --locked
-          cargo +nightly fuzz build "$TARGET"
+          name: fuzz-programs
+          path: ${{ runner.temp }}
       - name: Fuzz for ${{ env.FUZZ_SECONDS }} seconds
         working-directory: ${{ matrix.dir }}
-        # The committed seeds are read only; what the run finds goes to a scratch corpus.
+        # What `cargo fuzz run` does after building: the program, with ASAN_OPTIONS as
+        # cargo-fuzz sets them, crashes saved under artifacts/<target>/. The committed seeds
+        # are read only; what the run finds goes to a scratch corpus.
+        env:
+          ASAN_OPTIONS: detect_odr_violation=0
         run: |
-          mkdir -p "$RUNNER_TEMP/corpus"
-          cargo +nightly fuzz run "$TARGET" "$RUNNER_TEMP/corpus" "corpus/$TARGET" -- \
-            -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=4096 -timeout=30
+          mkdir -p "$RUNNER_TEMP/fuzz-programs" "$RUNNER_TEMP/corpus" "artifacts/$TARGET"
+          zstd -dc "$RUNNER_TEMP/fuzz-programs.tar.zst" |
+            tar -C "$RUNNER_TEMP/fuzz-programs" -xf - "./$FUZZ_DIR/$TARGET"
+          program="$RUNNER_TEMP/fuzz-programs/$FUZZ_DIR/$TARGET"
+          if ! "$program" -artifact_prefix="artifacts/$TARGET/" \
+            -max_total_time="$FUZZ_SECONDS" -rss_limit_mb=4096 -timeout=30 \
+            "$RUNNER_TEMP/corpus" "corpus/$TARGET"; then
+            echo "::error::$TARGET failed. The input is in the artifact fuzz-crash-$TARGET; to run it again: cargo +nightly fuzz run --fuzz-dir $FUZZ_DIR $TARGET <that file>"
+            exit 1
+          fi
       - name: Keep the crash input
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
