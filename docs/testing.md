@@ -57,7 +57,8 @@ also be listed on this page.
 - `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
-- `CLIPCRAFT_LANG=pt` shows the interface in Portuguese.
+- `CLIPCRAFT_LANG=pt|es|de|fr|en` shows the interface in that language (the codes of
+  `translated_languages!` in `src/i18n.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.
 
@@ -117,12 +118,14 @@ also be listed on this page.
 
 ## Dialogs, pop-overs, the pop-up and the welcome
 
-- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside`
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside|restore|import`
   opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
   saved value?" question, "Set the old history aside and start fresh?", which needs
-  `CLIPCRAFT_HISTORY` too).
+  `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & import's preview of a
+  made-up backup and of a made-up Maccy history; `CLIPCRAFT_START_TAB=settings:data` shows the
+  section.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.

@@ -77,6 +77,8 @@ plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# The translation files in locales/ (#235): read when the program is built and compiled in.
+rust-i18n = "4.2.4"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -110,7 +112,7 @@ wl-clipboard-rs = "0.9.5"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }

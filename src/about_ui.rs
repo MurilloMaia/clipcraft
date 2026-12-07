@@ -942,7 +942,7 @@ impl ShelfApp {
                         "Shortcuts for everything: hold Ctrl to see them",
                     ),
                     "Themes, accent colors, density and interface size",
-                    "The same app on macOS, Windows and Linux, in English and Portuguese",
+                    "The same app on macOS, Windows and Linux, in several languages",
                 ] {
                     small(ui, &format!("•  {}", t(line)));
                 }
@@ -1152,7 +1152,7 @@ mod tests {
             super::MAC_RESIGN_NOTE,
             super::MAC_KEEP_NOTE,
         ] {
-            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+            assert!(crate::i18n::translated_in_every_language(en), "{en}");
         }
     }
 
@@ -1163,7 +1163,7 @@ mod tests {
             "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.",
             "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.",
         ] {
-            assert!(crate::i18n_pt::PT.iter().any(|(e, _)| *e == en), "{en}");
+            assert!(crate::i18n::translated_in_every_language(en), "{en}");
         }
     }
 
@@ -1195,9 +1195,8 @@ mod tests {
         // The credits name the Slate design, in both languages.
         let en = "Inspired by the open-source clipboard managers Clipy and Maccy. Built with Rust and egui. The look is the “Slate” design.";
         assert!(
-            crate::i18n_pt::PT
-                .iter()
-                .any(|(e, p)| *e == en && p.contains("“Slate”"))
+            crate::i18n::translation_in(crate::i18n::Language::Portuguese, en)
+                .is_some_and(|p| p.contains("“Slate”"))
         );
     }
 }

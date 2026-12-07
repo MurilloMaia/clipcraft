@@ -75,13 +75,19 @@ def type_step(size, wt, mono):
 
 # ---------------------------------------------------------------- language and keys
 _pt = {}
-_src = os.path.join(os.path.dirname(__file__), "..", "..", "..", "src", "i18n_pt.rs")
+_src = os.path.join(os.path.dirname(__file__), "..", "..", "..", "locales", "pt-BR.yml")
 if os.path.exists(_src):
-    for a, b in re.findall(r'\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,?\s*\)', open(_src, encoding="utf8").read()):
-        _pt[a.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")] = b.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
+    # One entry per line: "English": "Português", both JSON-style strings (see locales/pt-BR.yml).
+    import json
+    _dec = json.JSONDecoder()
+    for _line in open(_src, encoding="utf8").read().splitlines():
+        if _line.startswith('"'):
+            _k, _end = _dec.raw_decode(_line)
+            _v, _ = _dec.raw_decode(_line[_end + 2:])
+            _pt[_k] = _v
 NB = " "
-# Words the new design adds or rewrites (not in src/i18n_pt.rs yet), and the sample content of the
-# Portuguese frames. The glossary of src/i18n_pt.rs is kept: "Secrets" / "o secret" stay in English
+# Words the new design adds or rewrites (not in locales/pt-BR.yml yet), and the sample content of the
+# Portuguese frames. The glossary of locales/pt-BR.yml is kept: "Secrets" / "o secret" stay in English
 # (#23), the exclude feature is "apps ignorados" (#22), pausing is "Pausado" / "o salvamento" (#20).
 _pt.update({
     "Color theme": "Tema de cores", "Default": "Padrão", "Midnight": "Meia-noite", "Sepia": "Sépia", "Forest": "Floresta",

@@ -64,7 +64,11 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
-| `importer.rs` | Clipy import (settings and exported snippets) and backups. |
+| `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
+| `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
+| `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
+| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
+| `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
 | `search.rs` | Search modes (exact, fuzzy, pattern, mixed), match ranges for highlighting, and the searches in use (`Queries`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code. |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
@@ -101,8 +105,8 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | Module | What it does |
 | --- | --- |
 | `i18n.rs` | `t("…")`, `tf`, `tn`: English source text, swapped for the current language. |
-| `i18n_pt.rs` | The Portuguese (Brazil) table. |
-| `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has a Portuguese entry, and every entry is still used. |
+| `locales/*.yml` | One translation file per language: the English text is the key. |
+| `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has an entry in every language file, and every entry is still used. |
 
 **Operating system**
 
@@ -432,6 +436,15 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
   before anything is decoded) and each at most `MAX_PICTURE_PIXELS` (50 million). No shortcut
   from the file is set by `merge_folders`: usable ones are offered, and `ShelfApp::import_from`
   asks once (a system dialog listing them) before `turn_on_shortcuts` sets them.
+- **Restore and import** (`backup.rs`, `sources.rs`, `transfer.rs`) only add. `Store::import_text`
+  judges each history text with the rules copied text has (ignore patterns, a saved secret's
+  value, `detect_sensitive` with `sensitive_action`, duplicates), never moves or removes an
+  existing item and never lets `trim` run, so a full history leaves items out instead of
+  dropping others. `transfer::preview` and `apply` share the judging, so the dialog's counts
+  are what happens. `backup::restore` and `backup::import` save a `clipcraft-before-…` backup
+  first and stop if it can't be written. A source's file is size-capped (`MAX_IMPORT_BYTES`; a
+  database `MAX_DB_BYTES`, read from a copy in a folder of its own with SQLite's defensive mode
+  on), and at most `MAX_ITEMS` entries of at most `MAX_TEXT_BYTES` each are taken.
 - **Which shortcuts may be global** is decided in one place, `hotkeys::check_shortcut`: it
   needs ⌘, ⌃ or ⌥ (a function key may be alone) and must not be one the system relies on
   (⌘/Ctrl + C, V, X, Z, A, Q, W, Tab, ⌘Space, and a few more; launcher keys such as ⌥Space
@@ -654,7 +667,7 @@ also refuse it while `self.tours.acting` is on, and extend
    (`batch_b_is_new_for_0_6_5_…`, `batch_c_is_new_for_0_6_5_…`) pin today's value, so a bump
    updates them on purpose. Today `CATALOGUE_REV` is 2: the welcome tour shipped alone at 1
    in 0.6.5, and every other tour is 2, for the next release.
-6. **Portuguese.** Add every new string to `i18n_pt.rs`; `i18n_check` fails on one without
+6. **Translations.** Add every new string to every file in `locales/`; `i18n_check` fails on one without
    an entry, or an entry left unused.
 7. **Tests**, in `tour_catalogue.rs` next to the others:
    - add its keys to `tour_keys_are_stable` and its key to `every_flow_has_a_tour` (and the
@@ -687,12 +700,15 @@ installing is planned in #75.
 ## Languages (i18n)
 
 The source text is English. Any visible string goes through `t("…")` (or `tf` with arguments,
-`tn` for counts), which looks it up in `i18n_pt::PT` for Portuguese and falls back to English.
-The app's own widgets call `t` for you. "Match system" reads the OS language with
+`tn` for counts), which looks it up in the current language's file in `locales/` and falls back to
+English. The `rust-i18n` crate reads those files when the program is built (`build.rs` makes a
+change to one rebuild it); the files are flat, one `"English text": "translation"` line each, so
+the dots in the sentences never nest. English has no file. The list of languages is one macro,
+`translated_languages!` in `i18n.rs`. The app's own widgets call `t` for you. "Match system" reads the OS language with
 `sys-locale`. The current language is a global atomic; in tests it is thread-local, so parallel
 tests don't affect each other. `i18n_check.rs` fails the build's tests if a visible English
-literal has no Portuguese entry, or if an entry is no longer used. Details:
-[CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-portuguese).
+literal has no entry in a language file, or if an entry is no longer used. Details, and how to add a
+language: [CONTRIBUTING.md](CONTRIBUTING.md#translations-every-visible-string-needs-every-language).
 
 ## Theme and design system
 
@@ -757,11 +773,11 @@ not tests.)
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a Portuguese entry in `i18n_pt.rs`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a line in each `locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
-| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the Portuguese to `i18n_pt.rs`. `cargo test` tells you what's missing. |
+| Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `locales/*.yml`. `cargo test` tells you what's missing. |
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/testing.md](docs/testing.md). |

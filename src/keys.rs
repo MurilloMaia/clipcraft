@@ -51,7 +51,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
     } else {
         t("Copy item 1–9")
     };
-    match screen {
+    let mut out = match screen {
         KeyScreen::Window => vec![
             (sc("⌥⌘", "← →"), t("Previous / next tab")),
             (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
@@ -148,7 +148,27 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (help_keys_label(), t("Help and tours")),
             ("esc".to_string(), t("Close")),
         ],
+    };
+    // Moving with the keys beside the arrows (#231): right after the search line.
+    let mut extra = Vec::new();
+    if screen == KeyScreen::Popup {
+        extra.push((
+            t("The open shortcut").to_string(),
+            t("Next item, with ⇧ the one before"),
+        ));
     }
+    if ctrl_np_moves()
+        && matches!(
+            screen,
+            KeyScreen::History | KeyScreen::Snippets | KeyScreen::Secrets | KeyScreen::Popup
+        )
+    {
+        extra.push((sc("⌃", "N P"), t("Move down / up")));
+    }
+    for (n, line) in extra.into_iter().enumerate() {
+        out.insert((1 + n).min(out.len()), line);
+    }
+    out
 }
 
 /// The lines for the strip: the screen's own first, then the ones that work everywhere.
@@ -428,10 +448,116 @@ impl egui::Plugin for TextFocus {
     }
 }
 
+/// How the lists read the extra ways to move (#231): the setting that switches them on, and the
+/// pop-up's search box when it is hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Nav {
+    /// Settings → Shortcuts → "Vim keys in lists": j k h l.
+    pub vim: bool,
+    /// The pop-up's search box is not shown (typing still filters, in a chip).
+    pub field_hidden: bool,
+}
+
+/// What the extra movement keys asked for this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NavKeys {
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+/// Do ⌃N / ⌃P move in the lists? Only on a Mac: elsewhere Ctrl is the command key, and Ctrl+N
+/// (new snippet) and Ctrl+P (pin) already have their jobs. On a Mac they are the Emacs keys of
+/// every text field too, but a one-line search box has no line to go down to, so the list takes
+/// them there, while any other field being edited keeps them.
+pub fn ctrl_np_moves() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// May a bare letter (j k h l) move the list rather than type? Never while a text field has the
+/// keys. The pop-up's search box when it is hidden is no field: typing still goes to the filter
+/// chip, so a letter moves only while that chip is empty (the first letters typed are the
+/// search, and j k stop being keys the moment there is something to filter by).
+pub fn vim_may_take(text_focused: bool, field_hidden: bool, search: &str) -> bool {
+    if text_focused {
+        return false;
+    }
+    !field_hidden || search.is_empty()
+}
+
+/// Take a key press that has exactly `want` held (ctrl, alt, shift, ⌘ on a Mac) and nothing
+/// more, so ⇧J or ⌘J is not J. Returns whether it was there; the press leaves the frame's
+/// events, so nothing else sees it.
+fn take_exact(i: &mut egui::InputState, key: Key, want: Modifiers) -> bool {
+    let at = i.events.iter().position(|e| {
+        matches!(
+            e,
+            egui::Event::Key { key: k, pressed: true, modifiers, .. }
+                if *k == key && *modifiers == want
+        )
+    });
+    at.map(|n| i.events.remove(n)).is_some()
+}
+
+/// Take the letter `key` typed with no modifier, and the text it would type.
+fn take_letter(i: &mut egui::InputState, key: Key, text: &str) -> bool {
+    let found = take_exact(i, key, Modifiers::NONE);
+    if found
+        && let Some(n) = i
+            .events
+            .iter()
+            .position(|e| matches!(e, egui::Event::Text(t) if t == text))
+    {
+        i.events.remove(n);
+    }
+    found
+}
+
+/// The extra ways to move (#231): ⌃N ⌃P on a Mac, and j k h l when the setting is on and the
+/// keys are not for a text field. Call before the search box is drawn, as the other list keys.
+/// `search` is the text of the screen's search box.
+pub fn take_nav_keys(ctx: &egui::Context, nav: Nav, search: &str) -> NavKeys {
+    let text_focused = ctx.text_edit_focused();
+    let vim = nav.vim && vim_may_take(text_focused, nav.field_hidden, search);
+    let ctrl_np = ctrl_np_moves();
+    ctx.input_mut(|i| {
+        let mut k = NavKeys::default();
+        if ctrl_np {
+            k.down = take_exact(i, Key::N, Modifiers::CTRL);
+            k.up = take_exact(i, Key::P, Modifiers::CTRL);
+        }
+        if vim {
+            k.down |= take_letter(i, Key::J, "j");
+            k.up |= take_letter(i, Key::K, "k");
+            k.left = take_letter(i, Key::H, "h");
+            k.right = take_letter(i, Key::L, "l");
+        }
+        k
+    })
+}
+
+/// Take the press of `key` with exactly the modifiers `mods` (the open shortcut with ⇧ added,
+/// #231): it leaves the frame with the text it may have typed (⌥V types a letter on a Mac).
+pub fn take_combo(ctx: &egui::Context, key: Key, mods: Modifiers) -> bool {
+    ctx.input_mut(|i| {
+        let found = take_exact(i, key, mods);
+        if found {
+            i.events.retain(|e| !matches!(e, egui::Event::Text(_)));
+        }
+        found
+    })
+}
+
 /// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
 /// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
 /// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
-pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: &str) -> ListKeys {
+pub fn take_list_keys(
+    ctx: &egui::Context,
+    search_id: Option<egui::Id>,
+    search: &str,
+    nav: Nav,
+) -> ListKeys {
     // ⌘F first, also while another field is being edited (#247).
     if let Some(id) = search_id {
         take_find(ctx, id, search);
@@ -445,6 +571,7 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
     let enter = enter_for_list(ctx);
     // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held too.
     let pick = take_pick_keys(ctx, None);
+    let extra = take_nav_keys(ctx, nav, search);
     let keys = ctx.input_mut(|i| {
         let mut k = ListKeys {
             reorder_up: pick.reorder_up,
@@ -454,10 +581,10 @@ pub fn take_list_keys(ctx: &egui::Context, search_id: Option<egui::Id>, search: 
             step_up: pick.step_up,
             step_down: pick.step_down,
             toggle: pick.toggle,
-            up: i.consume_key(Modifiers::NONE, Key::ArrowUp),
-            down: i.consume_key(Modifiers::NONE, Key::ArrowDown),
-            left: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft),
-            right: !text_focused && i.consume_key(Modifiers::NONE, Key::ArrowRight),
+            up: i.consume_key(Modifiers::NONE, Key::ArrowUp) | extra.up,
+            down: i.consume_key(Modifiers::NONE, Key::ArrowDown) | extra.down,
+            left: (!text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft)) | extra.left,
+            right: (!text_focused && i.consume_key(Modifiers::NONE, Key::ArrowRight)) | extra.right,
             enter: enter && i.consume_key(Modifiers::NONE, Key::Enter),
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
             quick: None,
@@ -757,6 +884,157 @@ pub fn list_may_take_edit_keys(text_focused: bool, search_focused: bool, search:
 }
 #[cfg(test)]
 mod tests {
+    /// One frame that reads the extra movement keys with `text` in a search box, focused or not.
+    fn nav_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        nav: Nav,
+        text: &mut String,
+        focus: bool,
+    ) -> NavKeys {
+        let mut keys = NavKeys::default();
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            keys = take_nav_keys(ui.ctx(), nav, text);
+            let r = ui.add(egui::TextEdit::singleline(text).id(egui::Id::unique("nav-search")));
+            if focus {
+                r.request_focus();
+            }
+        });
+        out.textures_delta.clear();
+        keys
+    }
+
+    fn key_event(key: Key, modifiers: Modifiers, text: Option<&str>) -> Vec<egui::Event> {
+        let mut v = vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }];
+        if let Some(t) = text {
+            v.push(egui::Event::Text(t.into()));
+        }
+        v
+    }
+
+    /// #231: j k h l are keys only with the setting on and no text field having the keys, never
+    /// with a modifier, and the letter is taken so a hidden filter chip does not also read it.
+    #[test]
+    fn vim_letters_move_only_when_nothing_is_being_typed() {
+        let ctx = egui::Context::default();
+        let on = Nav {
+            vim: true,
+            field_hidden: false,
+        };
+        let mut text = String::new();
+        nav_frame(&ctx, vec![], on, &mut text, false);
+        let pressed = |k, t: &str, nav, text: &mut String, focus| {
+            nav_frame(
+                &ctx,
+                key_event(k, Modifiers::NONE, Some(t)),
+                nav,
+                text,
+                focus,
+            )
+        };
+        let k = pressed(Key::J, "j", on, &mut text, false);
+        assert_eq!((k.down, k.up, k.left, k.right), (true, false, false, false));
+        assert!(pressed(Key::K, "k", on, &mut text, false).up);
+        assert!(pressed(Key::H, "h", on, &mut text, false).left);
+        assert!(pressed(Key::L, "l", on, &mut text, false).right);
+        // Setting off: nothing.
+        let off = Nav::default();
+        assert_eq!(
+            pressed(Key::J, "j", off, &mut text, false),
+            NavKeys::default()
+        );
+        // With ⇧, ⌘ or ⌥ it is another shortcut, not a letter to move with.
+        for m in [Modifiers::SHIFT, Modifiers::COMMAND, Modifiers::ALT] {
+            let ev = key_event(Key::J, m, None);
+            assert!(!nav_frame(&ctx, ev, on, &mut text, false).down, "{m:?}");
+        }
+        // The search box has the keys: j types.
+        nav_frame(&ctx, vec![], on, &mut text, true);
+        assert_eq!(
+            pressed(Key::J, "j", on, &mut text, true),
+            NavKeys::default()
+        );
+    }
+
+    /// The conflict table of #231 as a plain function.
+    #[test]
+    fn vim_letters_and_a_hidden_search_chip() {
+        // A field has the keys: never.
+        assert!(!vim_may_take(true, false, ""));
+        assert!(!vim_may_take(true, true, ""));
+        // The pop-up's field hidden: only while the chip is empty.
+        assert!(vim_may_take(false, true, ""));
+        assert!(!vim_may_take(false, true, "a"));
+        // The field shown but not focused: the keys are the list's.
+        assert!(vim_may_take(false, false, "abc"));
+    }
+
+    /// #231: ⌃N / ⌃P are the list's on a Mac, also from the search box; ⌘N and ⌘P (new, pin)
+    /// and ⌃⌘N are not, and elsewhere Ctrl+N / Ctrl+P keep their jobs.
+    #[test]
+    fn ctrl_n_and_p_follow_the_platform() {
+        let ctx = egui::Context::default();
+        let mut text = "gh".to_string();
+        nav_frame(&ctx, vec![], Nav::default(), &mut text, true);
+        let mac = cfg!(target_os = "macos");
+        let n = nav_frame(
+            &ctx,
+            key_event(Key::N, Modifiers::CTRL, None),
+            Nav::default(),
+            &mut text,
+            true,
+        );
+        let p = nav_frame(
+            &ctx,
+            key_event(Key::P, Modifiers::CTRL, None),
+            Nav::default(),
+            &mut text,
+            true,
+        );
+        assert_eq!((n.down, p.up), (mac, mac));
+        for m in [
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::MAC_CMD,
+            Modifiers::CTRL | Modifiers::MAC_CMD,
+        ] {
+            let ev = key_event(Key::N, m, None);
+            let k = nav_frame(&ctx, ev, Nav::default(), &mut text, true);
+            assert_eq!(k, NavKeys::default(), "{m:?}");
+        }
+        // The text field's other Emacs keys (⌃A ⌃E ⌃B ⌃F ⌃K) are never taken.
+        for key in [Key::A, Key::E, Key::B, Key::F, Key::K, Key::D, Key::H] {
+            let ev = key_event(key, Modifiers::CTRL, None);
+            let k = nav_frame(&ctx, ev, Nav::default(), &mut text, true);
+            assert_eq!(k, NavKeys::default(), "{key:?}");
+        }
+    }
+
+    /// Every list keeps its own keys: no key of the screens' lists is also a movement key.
+    #[test]
+    fn movement_keys_do_not_clash_with_the_screens_own_keys() {
+        // The letters j k h l and ⌃N ⌃P never appear among the ⌘ keys in the reference.
+        for screen in KeyScreen::ALL {
+            let mut seen = std::collections::HashSet::new();
+            for (keys, _) in lines(screen, true) {
+                assert!(
+                    seen.insert(keys.clone()),
+                    "{screen:?}: {keys} is listed twice"
+                );
+            }
+        }
+    }
+
     use super::*;
 
     fn press(key: Key, modifiers: Modifiers) -> egui::RawInput {
@@ -784,7 +1062,7 @@ mod tests {
         let id = egui::Id::unique("test-list-search");
         let mut keys = ListKeys::default();
         let mut out = ctx.run_ui(input, |ui| {
-            keys = take_list_keys(ui.ctx(), Some(id), search);
+            keys = take_list_keys(ui.ctx(), Some(id), search, Nav::default());
             let s = ui.add(egui::TextEdit::singleline(search).id(id));
             let o = ui.add(egui::TextEdit::singleline(other));
             if focus_search {
@@ -1046,7 +1324,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut k = ListKeys::default();
         let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| {
-            k = take_list_keys(ui.ctx(), None, "");
+            k = take_list_keys(ui.ctx(), None, "", Nav::default());
         });
         out.textures_delta.clear();
         assert!(k.left);

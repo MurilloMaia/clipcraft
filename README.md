@@ -56,6 +56,9 @@ account and no server.
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
   where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
+- **Backup, restore and import.** Settings → Backup & import saves a backup to a folder you
+  choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
+  CSV or JSON files. See [Backup, restore and import](#backup-restore-and-import).
 - **Secrets.** Save any item under a name. The value goes to the macOS Keychain, Windows
   Credential Manager or Linux Secret Service; History shows only 🔒 and the name.
 - **Temporary items.** Passwords, card numbers and API keys are spotted as you copy them and
@@ -74,7 +77,9 @@ account and no server.
 - **Built-in tours.** A short, skippable tour for each feature, in Settings → Help
   (<kbd>F1</kbd>). Tours about your items practise on sample items, so your own data is never
   touched. See [Help and tours](#help-and-tours).
-- **English and Portuguese (Brazil).** It follows your system language, or you can pick one.
+- **English, Portuguese (Brazil), Spanish, German and French.** It follows your system language,
+  or you can pick one. More languages are welcome: see "Add a language" in
+  [CONTRIBUTING.md](CONTRIBUTING.md#add-a-language).
 
 <table>
   <tr>
@@ -173,7 +178,7 @@ chmod +x ClipCraft_<version>_x86_64.AppImage && ./ClipCraft_<version>_x86_64.App
 
 ClipCraft runs on X11 and Wayland. On Wayland, apps cannot see which window is in front, so
 excluding apps and showing where a copy came from work only in an X11 session, and the
-global shortcuts, which go through X11, may not work in every Wayland desktop. The tray icon
+global shortcuts, which go through X11, may not work in every Wayland desktop. Where they don't work, the pop-up opens from the tray icon, and "Paste when I let go of the shortcut keys" needs X11 too, because Wayland doesn't say which keys are down. The tray icon
 uses StatusNotifierItem, which KDE shows out of the box. GNOME needs the AppIndicator
 extension.
 
@@ -212,6 +217,8 @@ permission to paste.
 | --- | --- |
 | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the pop-up, from any app |
 | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd> | Open the pop-up on Snippets, from any app |
+| The open shortcut again, with the pop-up showing | Move to the next item (add <kbd>⇧</kbd>, or <kbd>⌥</kbd> if it has <kbd>⇧</kbd>, to go back). Settings → Shortcuts can paste the item when you let go of the keys |
+| <kbd>⌃</kbd><kbd>N</kbd> / <kbd>⌃</kbd><kbd>P</kbd> (macOS) | Move down or up in a list. An optional setting adds <kbd>j</kbd> <kbd>k</kbd> <kbd>h</kbd> <kbd>l</kbd> for lists, never while you type |
 | <kbd>Enter</kbd> or double-click | Paste the selected item (or copy only, if "Paste automatically" is off) |
 | <kbd>⌘</kbd><kbd>Enter</kbd> / <kbd>Ctrl</kbd><kbd>Enter</kbd> | Copy without pasting |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> | Paste item 1 to 9 |
@@ -275,6 +282,42 @@ Privacy & secrets shows the folder and can export or clear the history; Settings
 
 `CLIPCRAFT_DATA_DIR=<folder>` makes ClipCraft use another folder. It is meant for testing and
 development.
+
+### Backup, restore and import
+
+Settings → **Backup & import** has three parts.
+
+- **Back up.** *Back up now* writes `clipcraft-backup-<date>.json` to the folder shown there
+  (by default `backups` in the data folder; *Choose folder…* picks another, such as one your
+  cloud drive syncs) and shows when the last one was made. A backup holds your settings, snippets
+  with their pictures, the text of your history and the *names* of your secrets. Secret values
+  stay in the system keychain and are never in a file. ClipCraft never deletes a backup and
+  never reuses a name. It does not back up by itself yet.
+- **Restore.** *Restore from a backup…* reads the file and shows what it will do: snippets and
+  history to add, how many are already here, which settings differ, and which secrets this
+  computer doesn't have. A restore only **adds**. Nothing you have is replaced or removed, and
+  before anything changes ClipCraft saves a `clipcraft-before-restore-<date>.json` in the same
+  folder (if it can't, nothing is restored). Settings from the backup are used only if you leave
+  the box ticked; your backup folder, start-at-login choice, window position and tour progress
+  are never replaced, and a lower history limit in the backup never removes items you have.
+  Snippet shortcuts that come along stay off until you turn them on in the dialog. Backups
+  from every earlier version restore.
+- **Import from another app.** Pick a source, then its file. The same safety applies: a preview,
+  a backup first, additions only.
+
+| Source | File | What comes over |
+| --- | --- | --- |
+| Clipy | the XML from Edit Snippets → Export | folders and snippets (Clipy's history is in a database that can't be read) |
+| Maccy | `Storage.sqlite` from `~/Library/Application Support/Maccy` | the text history with its dates, pins stay pinned (pictures and files are left out). Quit Maccy first; ClipCraft reads a copy and never changes the original |
+| Text file | any `.txt` | one history item per line |
+| CSV file | `.csv` or `.tsv` | a header row with `title` and `content` columns (and optionally `folder`) gives snippets; without a header two columns are title and text, one column is history |
+| JSON file | any `.json` | a list of texts; a list of objects (`title` + `text`/`content` and optionally `folder`: snippets; with `copied` or `pinned`: history); ClipCraft's *Export history* file |
+
+Imported history follows the rules copied text follows: *Don't save text like this*, the value of
+a saved secret, text that looks like a password or key (kept hidden and temporary, or left out,
+as Settings says) and the history limit. An item already in the history is never added again, so
+reading the same file twice adds nothing. A file larger than 256 MB (a Maccy database, 1 GB) is
+refused. History is never synced between computers; to move it, back up and restore.
 
 ### If your history can't be read
 
@@ -394,7 +437,8 @@ ClipCraft stands on [egui and eframe](https://github.com/emilk/egui),
 [arboard](https://github.com/1Password/arboard), [global-hotkey and tray-icon](https://github.com/tauri-apps),
 [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) and the other crates in
 [Cargo.toml](Cargo.toml). Thanks also to [Clipy](https://github.com/Clipy/Clipy), the macOS
-clipboard manager whose settings and snippets ClipCraft can import.
+clipboard manager whose settings and snippets ClipCraft can import, and
+[Maccy](https://github.com/p0deje/Maccy), whose history it can read.
 
 ### Bundled fonts
 

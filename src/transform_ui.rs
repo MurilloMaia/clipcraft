@@ -151,7 +151,14 @@ impl ShelfApp {
             if i.consume_key(Modifiers::NONE, Key::Enter) {
                 chosen = transform::ordered(last).first().copied();
             }
-            (chosen, i.consume_key(Modifiers::NONE, Key::Escape))
+            let esc = i.consume_key(Modifiers::NONE, Key::Escape);
+            // The chooser is modal: no other plain key (j k h l with "Vim keys", ⌃N, arrows)
+            // moves the list behind it (#231).
+            i.events.retain(|e| {
+                !matches!(e, egui::Event::Key { pressed: true, modifiers, .. }
+                    if !modifiers.command && !modifiers.alt)
+            });
+            (chosen, esc)
         });
         if esc {
             self.dialogs.transform = None;

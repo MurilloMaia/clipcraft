@@ -1,0 +1,718 @@
+//! Backing up and restoring (#217).
+//!
+//! A backup is the JSON `importer::backup_json` has always written: settings, snippets (with
+//! their pictures), the saved history text and the names of secrets (never their values, which
+//! stay in the system vault). Backups from every older version read the same way.
+//!
+//! Safety, in order:
+//! * A backup is written under a name that is never reused, to a `.part` file, read back and
+//!   compared, and only then given its name. A backup that can't be read back is removed and
+//!   reported, not kept.
+//! * Restoring only ever adds (snippets, history) and, if asked, replaces the settings. Before
+//!   it changes anything it saves a backup of the current state (`clipcraft-before-restore-…`),
+//!   and if that can't be written it stops with nothing changed. ClipCraft never deletes backups.
+//! * The shortcuts that come with snippets stay off until the person says yes, as for any import.
+
+use crate::importer::{self, ImportError, Imported, SnippetsFile};
+use crate::sources::Parsed;
+use crate::store::{ImportText, Settings, Store};
+use crate::transfer::{self, HistoryPlan};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// A backup file, read.
+#[derive(Debug, Default)]
+pub struct Backup {
+    /// Its snippets (with pictures) and its history texts.
+    pub parsed: Parsed,
+    /// Its settings, as saved (None: the file has none).
+    pub settings: Option<Value>,
+    /// The names of the secrets it lists (the values are not in a backup).
+    pub secret_names: Vec<String>,
+    /// The ClipCraft version that wrote it.
+    pub app_version: Option<String>,
+}
+
+/// Read a backup. Fails for anything that isn't one: a list of folders (a snippets export), a
+/// Clipy file, or JSON that isn't ClipCraft's. Never panics.
+pub fn parse_backup(text: &str) -> Result<Backup, ImportError> {
+    let mut v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    let Some(o) = v.as_object_mut() else {
+        return Err(ImportError::NotFormat("ClipCraft backup"));
+    };
+    let ours = match o.get("app") {
+        Some(a) => a.as_str() == Some("ClipCraft"),
+        None => true,
+    };
+    if !ours
+        || !["settings", "snippets", "history"]
+            .iter()
+            .any(|k| o.contains_key(*k))
+    {
+        return Err(ImportError::NotFormat("ClipCraft backup"));
+    }
+    let mut out = Backup {
+        app_version: o.get("version").and_then(Value::as_str).map(str::to_string),
+        settings: o.remove("settings").filter(Value::is_object),
+        ..Default::default()
+    };
+    if let Some(Value::Array(list)) = o.remove("snippets") {
+        out.parsed.folders = importer::folders_from_json(list).or_else(|e| match e {
+            ImportError::Empty => Ok(SnippetsFile::default()),
+            e => Err(e),
+        })?;
+    }
+    if let Some(Value::Array(list)) = o.remove("history") {
+        for item in list {
+            match history_item(&item) {
+                Some(i) => out.parsed.history.push(i),
+                None => out.parsed.unusable += 1,
+            }
+        }
+    }
+    if let Some(Value::Array(names)) = o.remove("secret_names") {
+        out.secret_names = names
+            .into_iter()
+            .filter_map(|n| n.as_str().map(str::to_string))
+            .collect();
+    }
+    Ok(out)
+}
+
+/// One entry of a backup's history: `text`, `copied` (local time), `pinned`, and since pins can
+/// be named, `title`.
+fn history_item(v: &Value) -> Option<ImportText> {
+    let o = v.as_object()?;
+    let text = o.get("text")?.as_str()?;
+    if text.len() > crate::sources::MAX_TEXT_BYTES {
+        return None;
+    }
+    Some(ImportText {
+        text: text.to_string(),
+        copied: o
+            .get("copied")
+            .and_then(Value::as_str)
+            .and_then(crate::store::parse_local_time),
+        copies: 1,
+        pinned: o.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+        title: o.get("title").and_then(Value::as_str).map(str::to_string),
+        pin_order: o
+            .get("pin_order")
+            .and_then(Value::as_u64)
+            .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32),
+        ..Default::default()
+    })
+}
+
+// ------------------------------------------------------------------ writing
+
+/// Why a backup couldn't be made.
+#[derive(Debug, thiserror::Error)]
+pub enum BackupError {
+    #[error(transparent)]
+    Write(#[from] std::io::Error),
+    /// What was written didn't read back the same: it was removed.
+    #[error(
+        "{}",
+        crate::i18n::t("The backup was written but couldn't be read back, so it was removed.")
+    )]
+    Unreadable,
+    /// There is nowhere to put it (ClipCraft is running on sample data only).
+    #[error("{}", crate::i18n::t("There is no folder to save the backup in."))]
+    NoFolder,
+}
+
+/// The folder backups go to: the one chosen in Settings, else `backups` in the data folder
+/// (None while running on sample data).
+pub fn backup_dir(store: &Store) -> Option<PathBuf> {
+    dir_for(store, &store.settings.backup_folder)
+}
+
+/// [`backup_dir`] for a `backup_folder` setting (empty: the default).
+pub fn dir_for(store: &Store, chosen: &str) -> Option<PathBuf> {
+    let chosen = chosen.trim();
+    if !chosen.is_empty() {
+        return Some(PathBuf::from(chosen));
+    }
+    store.data_dir.as_ref().map(|d| d.join("backups"))
+}
+
+/// Save a backup of how things are now, before something changes them
+/// (`clipcraft-before-…-<date>.json`, in the backup folder). If it can't be written, the caller
+/// must not go on.
+pub fn safety_backup(store: &Store, what: &str, now: u64) -> Result<PathBuf, BackupError> {
+    let dir = backup_dir(store).ok_or(BackupError::NoFolder)?;
+    save_backup_text(
+        &importer::backup_json(store),
+        &dir,
+        &format!("clipcraft-before-{what}"),
+        now,
+    )
+}
+
+/// "clipcraft-backup-2026-12-06-2037" from local time: sorts by date, the same in every language.
+fn stamp(prefix: &str, secs: u64) -> String {
+    let t = crate::store::local_time(secs).replace([' ', ':'], "-");
+    format!("{prefix}-{t}")
+}
+
+/// Save `text` (a backup's JSON) as `<prefix>-<date>.json` in `dir`, never over an existing
+/// file. Written to `.part`, read back and compared, then renamed. Returns the final path.
+pub fn save_backup_text(
+    text: &str,
+    dir: &Path,
+    prefix: &str,
+    now: u64,
+) -> Result<PathBuf, BackupError> {
+    // What is about to be written must itself be a backup that reads.
+    parse_backup(text).map_err(|_| BackupError::Unreadable)?;
+    std::fs::create_dir_all(dir)?;
+    let base = stamp(prefix, now);
+    let mut n = 1;
+    let (part, last) = loop {
+        let name = if n == 1 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        };
+        let last = dir.join(format!("{name}.json"));
+        let part = dir.join(format!("{name}.json.part"));
+        if !last.exists() && !part.exists() {
+            break (part, last);
+        }
+        n += 1;
+    };
+    let written = crate::private::write(&part, text).and_then(|()| std::fs::read(&part));
+    match written {
+        Ok(back) if back == text.as_bytes() => {
+            if let Err(e) = std::fs::rename(&part, &last) {
+                let _ = std::fs::remove_file(&part);
+                return Err(e.into());
+            }
+            Ok(last)
+        }
+        Ok(_) => {
+            let _ = std::fs::remove_file(&part);
+            Err(BackupError::Unreadable)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e.into())
+        }
+    }
+}
+
+/// Back up `store` to `dir` (see [`save_backup_text`]).
+#[cfg(test)]
+pub fn back_up(store: &Store, dir: &Path, now: u64) -> Result<PathBuf, BackupError> {
+    save_backup_text(&importer::backup_json(store), dir, "clipcraft-backup", now)
+}
+
+/// Read the backup at `path` (at most `MAX_IMPORT_BYTES`).
+pub fn read_backup(path: &Path) -> Result<Backup, ImportError> {
+    parse_backup(&importer::read_capped(path, importer::MAX_IMPORT_BYTES)?)
+}
+
+// ------------------------------------------------------------------ restoring
+
+/// Settings that belong to this computer or this install, never carried over by a restore.
+const KEEP_HERE: &[&str] = &[
+    "backup_folder",
+    "last_backup",
+    "tours",
+    "launch_at_login",
+    "popup_last_pos",
+    "settings_rev",
+];
+
+/// The settings a restore would use: the backup's, read as a settings file is read, with this
+/// computer's own kept (`KEEP_HERE`), a shortcut the rules refuse kept as it is here, and the
+/// history limits never set below what is already saved (so nothing is trimmed or aged out by
+/// the restore itself). `kept_limit` says whether the history limits were kept.
+pub fn restored_settings(
+    current: &Settings,
+    backup: &Value,
+    unpinned: usize,
+    oldest_days: impl Fn(u32) -> usize,
+) -> Option<(Settings, bool)> {
+    // The backup's settings laid over this computer's: a setting an older backup doesn't have
+    // (it was added later) stays as it is here instead of going back to its default.
+    let now = serde_json::to_value(current).ok()?;
+    let mut merged = now.clone();
+    if let (Some(m), Some(b)) = (merged.as_object_mut(), backup.as_object()) {
+        for (k, v) in b {
+            m.insert(k.clone(), v.clone());
+        }
+    }
+    let mut new = Settings::from_file(&serde_json::to_vec(&merged).ok()?)?;
+    let mut incoming = serde_json::to_value(&new).ok()?;
+    if let (Some(n), Some(c)) = (incoming.as_object_mut(), now.as_object()) {
+        for k in KEEP_HERE {
+            if let Some(v) = c.get(*k) {
+                n.insert((*k).into(), v.clone());
+            }
+        }
+        for (k, v) in c {
+            let is_key = k.starts_with("hotkey_");
+            let refused = n
+                .get(k)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty() && crate::hotkeys::check_shortcut(s).is_err());
+            if is_key && refused {
+                n.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    new = serde_json::from_value(incoming).ok()?;
+    let mut kept_limit = false;
+    if new.max_history < unpinned {
+        new.max_history = current.max_history.max(unpinned);
+        kept_limit = true;
+    }
+    if new.max_age_days != 0 && oldest_days(new.max_age_days) > 0 {
+        new.max_age_days = current.max_age_days;
+        kept_limit = true;
+    }
+    Some((new, kept_limit))
+}
+
+/// The names of the settings the backup would change, as a person can read them ("max history").
+pub fn settings_changes(current: &Settings, restored: &Settings) -> Vec<String> {
+    let (Ok(Value::Object(a)), Ok(Value::Object(b))) = (
+        serde_json::to_value(current),
+        serde_json::to_value(restored),
+    ) else {
+        return Vec::new();
+    };
+    b.iter()
+        .filter(|(k, v)| a.get(*k) != Some(*v))
+        .map(|(k, _)| k.replace('_', " "))
+        .collect()
+}
+
+/// What restoring a backup would do. Changes nothing.
+#[derive(Clone, Debug, Default)]
+pub struct RestorePlan {
+    pub plan: transfer::Plan,
+    /// Names of the settings that would change (empty: none, or the backup has none).
+    pub settings_changed: Vec<String>,
+    pub has_settings: bool,
+    /// The history limits were kept so nothing is removed.
+    pub kept_limit: bool,
+    /// Secrets the backup lists that this computer doesn't have: their values can't come back.
+    pub secrets_missing: Vec<String>,
+}
+
+pub fn plan_restore(store: &mut Store, b: &Backup) -> RestorePlan {
+    let plan = transfer::preview(store, &b.parsed);
+    let (changed, kept) = match &b.settings {
+        Some(raw) => {
+            let unpinned = store.clips.iter().filter(|c| !c.pinned).count() + plan.history.add;
+            let now = crate::store::now_secs();
+            restored_settings(&store.settings, raw, unpinned, |d| store.age_count(d, now))
+                .map(|(s, kept)| (settings_changes(&store.settings, &s), kept))
+                .unwrap_or_default()
+        }
+        None => Default::default(),
+    };
+    let secrets_missing = b
+        .secret_names
+        .iter()
+        .filter(|n| !store.secrets.iter().any(|s| &s.name == *n))
+        .cloned()
+        .collect();
+    RestorePlan {
+        plan,
+        settings_changed: changed,
+        has_settings: b.settings.is_some(),
+        kept_limit: kept,
+        secrets_missing,
+    }
+}
+
+/// What a restore did.
+#[derive(Debug)]
+pub struct Restored {
+    pub snippets: Imported,
+    pub history: HistoryPlan,
+    pub settings_changed: usize,
+    /// The backup of how things were just before.
+    pub safety: PathBuf,
+}
+
+/// Restore `b` into `store`. First a backup of the current state is saved in the backup folder;
+/// if that fails nothing is changed. Then the snippets and history are added, and with
+/// `with_settings` the settings are replaced (see [`restored_settings`]).
+pub fn restore(
+    store: &mut Store,
+    b: Backup,
+    with_settings: bool,
+    now: u64,
+) -> Result<Restored, BackupError> {
+    let safety = safety_backup(store, "restore", now)?;
+    let Backup {
+        parsed, settings, ..
+    } = b;
+    let done = transfer::apply(store, parsed);
+    let mut changed = 0;
+    if with_settings && let Some(raw) = settings {
+        let unpinned = store.clips.iter().filter(|c| !c.pinned).count();
+        let t = crate::store::now_secs();
+        if let Some((new, _)) =
+            restored_settings(&store.settings, &raw, unpinned, |d| store.age_count(d, t))
+        {
+            changed = settings_changes(&store.settings, &new).len();
+            store.settings = new;
+        }
+    }
+    store.touch();
+    Ok(Restored {
+        snippets: done.snippets,
+        history: done.history,
+        settings_changed: changed,
+        safety,
+    })
+}
+
+/// Add what another tool's file brought (see [`transfer::apply`]), after a backup of how things
+/// are now. Nothing is replaced or removed.
+pub fn import(
+    store: &mut Store,
+    parsed: Parsed,
+    now: u64,
+) -> Result<(transfer::Done, PathBuf), BackupError> {
+    let safety = safety_backup(store, "import", now)?;
+    Ok((transfer::apply(store, parsed), safety))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Folder, Snippet};
+
+    fn dir(name: &str) -> PathBuf {
+        let d = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("backup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn sample() -> Store {
+        let mut s = Store::empty(None);
+        s.folders.push(Folder {
+            id: 5,
+            name: "Replies".into(),
+            enabled: true,
+            snippets: vec![Snippet {
+                id: 6,
+                title: "Thanks".into(),
+                content: "Thank you!".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        s.next_id = 20;
+        s.add_text("alpha".into());
+        s.add_text("beta".into());
+        s.clips[0].pinned = true;
+        s.settings.max_history = 321;
+        s.settings.hotkey_clear = "CmdOrCtrl+Alt+K".into();
+        s
+    }
+
+    /// A backup as 0.8 wrote it (no title, no pin order, no last_backup in its settings).
+    const OLD_BACKUP: &str = r#"{
+      "app": "ClipCraft", "version": "0.8.2",
+      "settings": {"max_history": 77, "title_length": 30},
+      "snippets": [{"id": 1, "name": "Old", "enabled": true, "snippets": [
+          {"id": 1, "title": "t", "content": "c"}]}],
+      "history": [{"text": "from the past", "copied": "2026-11-24 20:37", "pinned": true},
+                  {"text": "second", "copied": "2026-11-24 20:30", "pinned": false}],
+      "secret_names": ["GitHub token"]
+    }"#;
+
+    #[test]
+    fn a_backup_from_an_older_version_still_reads() {
+        let b = parse_backup(OLD_BACKUP).unwrap();
+        assert_eq!(b.app_version.as_deref(), Some("0.8.2"));
+        assert_eq!(b.parsed.snippet_count(), 1);
+        assert_eq!(b.parsed.history.len(), 2);
+        assert!(b.parsed.history[0].pinned && b.parsed.history[0].copied.is_some());
+        assert_eq!(b.secret_names, ["GitHub token"]);
+        assert_eq!(b.settings.as_ref().unwrap()["max_history"], 77);
+        // A title and a place from a newer one are read too, and unknown keys are fine.
+        let newer = r#"{"app":"ClipCraft","history":[{"text":"x","copied":"","pinned":true,"title":"Name","pin_order":2,"future":1}],"future":{}}"#;
+        let b = parse_backup(newer).unwrap();
+        assert_eq!(b.parsed.history[0].title.as_deref(), Some("Name"));
+        assert!(b.parsed.history[0].copied.is_none());
+    }
+
+    #[test]
+    fn what_is_not_a_backup_is_refused() {
+        for text in [
+            "[]",
+            r#"[{"id":1,"name":"F","snippets":[]}]"#,
+            "<folders/>",
+            "{}",
+            r#"{"app":"Other","settings":{}}"#,
+            "null",
+            "",
+            "{",
+        ] {
+            assert!(parse_backup(text).is_err(), "{text}");
+        }
+        // Empty but a backup: fine.
+        assert!(parse_backup(r#"{"app":"ClipCraft","history":[],"snippets":[]}"#).is_ok());
+    }
+
+    #[test]
+    fn a_backup_is_saved_read_back_and_never_overwritten() {
+        let d = dir("save");
+        let s = sample();
+        let a = back_up(&s, &d, 1_700_000_000).unwrap();
+        let b = back_up(&s, &d, 1_700_000_000).unwrap();
+        assert_ne!(a, b, "the same minute never reuses a name");
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("clipcraft-backup-20")
+        );
+        assert!(b.to_string_lossy().ends_with("-2.json"));
+        let read = read_backup(&a).unwrap();
+        assert_eq!(read.parsed.snippet_count(), 1);
+        assert_eq!(read.parsed.history.len(), 2);
+        assert!(
+            std::fs::read_dir(&d)
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().ends_with(".part")),
+            "no half-written file is left"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&a).unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+        // A folder that can't be made is an error, not a panic.
+        let blocker = d.join("file");
+        std::fs::write(&blocker, "x").unwrap();
+        assert!(back_up(&s, &blocker.join("sub"), 1).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restoring_saves_a_backup_first_and_only_adds() {
+        let d = dir("restore");
+        let mut s = sample();
+        s.settings.backup_folder = d.to_string_lossy().into_owned();
+        s.settings.last_backup = 123;
+        let before_clips: Vec<String> = s
+            .clips
+            .iter()
+            .filter_map(|c| c.text().map(str::to_string))
+            .collect();
+        let b = parse_backup(OLD_BACKUP).unwrap();
+        let mut plan_store = Store::empty(None);
+        plan_store.settings = s.settings.clone();
+        plan_store.folders = s.folders.clone();
+        plan_store.clips = s.clips.clone();
+        let plan = plan_restore(&mut plan_store, &b);
+        assert_eq!(plan.plan.snippets.snippets, 1);
+        assert_eq!(plan.plan.history.add, 2);
+        assert!(plan.settings_changed.iter().any(|n| n == "max history"));
+        assert_eq!(plan.secrets_missing, ["GitHub token"]);
+
+        let r = restore(&mut s, b, true, 1_700_000_000).unwrap();
+        // The safety backup holds how things were, and reads.
+        let safety = read_backup(&r.safety).unwrap();
+        assert!(
+            r.safety
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("clipcraft-before-restore-")
+        );
+        assert_eq!(
+            safety
+                .parsed
+                .history
+                .iter()
+                .map(|h| h.text.clone())
+                .collect::<Vec<_>>(),
+            before_clips
+        );
+        assert_eq!(safety.settings.unwrap()["max_history"], 321);
+        // Everything that was here is still here, and the file's things came in.
+        let texts: Vec<_> = s.clips.iter().filter_map(|c| c.text()).collect();
+        for t in ["alpha", "beta", "from the past", "second"] {
+            assert!(texts.contains(&t), "{t}");
+        }
+        assert_eq!(s.folders.len(), 2);
+        assert_eq!(r.snippets.snippets, 1);
+        // Settings: the backup's, but this computer's own are kept, and the folder stays.
+        assert_eq!(s.settings.max_history, 77);
+        assert_eq!(s.settings.title_length, 30);
+        assert_eq!(s.settings.backup_folder, d.to_string_lossy());
+        assert_eq!(s.settings.last_backup, 123);
+        assert_eq!(r.settings_changed, plan.settings_changed.len());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restoring_without_the_settings_leaves_them_alone() {
+        let d = dir("nosettings");
+        let mut s = sample();
+        s.settings.backup_folder = d.to_string_lossy().into_owned();
+        let r = restore(&mut s, parse_backup(OLD_BACKUP).unwrap(), false, 1).unwrap();
+        assert_eq!(s.settings.max_history, 321);
+        assert_eq!(r.settings_changed, 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// If the backup of the current state can't be written, nothing changes.
+    #[test]
+    fn no_safety_backup_means_no_restore() {
+        let d = dir("blocked");
+        let blocker = d.join("file");
+        std::fs::write(&blocker, "x").unwrap();
+        let mut s = sample();
+        s.settings.backup_folder = blocker.join("sub").to_string_lossy().into_owned();
+        let clips = s.clips.len();
+        assert!(restore(&mut s, parse_backup(OLD_BACKUP).unwrap(), true, 1).is_err());
+        assert_eq!(
+            (s.clips.len(), s.folders.len(), s.settings.max_history),
+            (clips, 1, 321)
+        );
+        // No place at all (sample data only).
+        let mut mem = sample();
+        assert!(matches!(
+            restore(&mut mem, parse_backup(OLD_BACKUP).unwrap(), true, 1),
+            Err(BackupError::NoFolder)
+        ));
+        assert_eq!(mem.folders.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A backup with a lower history limit never trims what is saved.
+    #[test]
+    fn a_lower_history_limit_in_the_backup_does_not_trim() {
+        let d = dir("limit");
+        let mut s = Store::empty(None);
+        s.settings.backup_folder = d.to_string_lossy().into_owned();
+        for i in 0..10 {
+            s.add_text(format!("item {i}"));
+        }
+        let b =
+            parse_backup(r#"{"app":"ClipCraft","settings":{"max_history":3,"max_age_days":1}}"#)
+                .unwrap();
+        let p = plan_restore(&mut s, &b);
+        assert!(p.kept_limit);
+        restore(&mut s, b, true, 1).unwrap();
+        assert!(
+            s.settings.max_history >= 10,
+            "the limit was kept, not lowered to 3"
+        );
+        s.trim();
+        assert_eq!(s.clips.len(), 10);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_refused_shortcut_in_a_backup_is_not_set() {
+        let mut s = Store::empty(None);
+        let before = s.settings.hotkey_history.clone();
+        let b =
+            parse_backup(r#"{"app":"ClipCraft","settings":{"hotkey_history":"Space"}}"#).unwrap();
+        let (new, _) =
+            restored_settings(&s.settings, b.settings.as_ref().unwrap(), 0, |_| 0).unwrap();
+        assert_eq!(new.hotkey_history, before);
+        s.settings = new;
+    }
+
+    /// Pins keep their title and order through a backup and a restore, and restored pins go
+    /// after the pins that are already there, which keep their order (#228).
+    #[test]
+    fn pin_titles_and_order_survive_a_backup_and_restore() {
+        let d = dir("pins");
+        let mut a = Store::empty(None);
+        a.settings.backup_folder = d.to_string_lossy().into_owned();
+        for t in ["one", "two", "three", "plain"] {
+            a.add_text(t.into());
+        }
+        let id = |s: &Store, t: &str| s.clips.iter().find(|c| c.text() == Some(t)).unwrap().id;
+        let (one, two, three) = (id(&a, "one"), id(&a, "two"), id(&a, "three"));
+        for (i, t) in [one, two, three].into_iter().enumerate() {
+            let c = a.clips.iter_mut().find(|c| c.id == t).unwrap();
+            c.set_pinned(true);
+            c.name = Some(format!("Title {i}"));
+        }
+        // Put them in a hand-made order: one, three, two (newest copies are shown first).
+        a.move_pins(&[one], crate::reorder::MoveTo::Top).unwrap();
+        let shown = |s: &Store| -> Vec<String> {
+            s.pin_ids()
+                .iter()
+                .map(|i| {
+                    s.clips
+                        .iter()
+                        .find(|c| c.id == *i)
+                        .unwrap()
+                        .text()
+                        .unwrap()
+                        .to_string()
+                })
+                .collect()
+        };
+        assert_eq!(shown(&a), ["one", "three", "two"]);
+        let path = back_up(&a, &d, 1_700_000_000).unwrap();
+        let b = read_backup(&path).unwrap();
+        let pins: Vec<_> = b.parsed.history.iter().filter(|h| h.pinned).collect();
+        assert_eq!(pins.len(), 3);
+        assert!(pins.iter().all(|h| h.title.is_some() && h.pin_order > 0));
+
+        // Into an empty store: the same pins, titles and order.
+        let mut fresh = Store::empty(None);
+        fresh.settings.backup_folder = d.to_string_lossy().into_owned();
+        let b = read_backup(&path).unwrap();
+        restore(&mut fresh, b, false, 1_700_000_001).unwrap();
+        assert_eq!(shown(&fresh), ["one", "three", "two"]);
+        let titled = |s: &Store, t: &str| {
+            s.clips
+                .iter()
+                .find(|c| c.text() == Some(t))
+                .unwrap()
+                .pin_title()
+                .map(str::to_string)
+        };
+        assert_eq!(titled(&fresh, "three").as_deref(), Some("Title 2"));
+        assert_eq!(titled(&fresh, "one").as_deref(), Some("Title 0"));
+        assert!(
+            fresh
+                .clips
+                .iter()
+                .any(|c| c.text() == Some("plain") && !c.pinned)
+        );
+
+        // Into a store that has a pin of its own: that one stays first.
+        let mut mine = Store::empty(None);
+        mine.settings.backup_folder = d.to_string_lossy().into_owned();
+        mine.add_text("mine".into());
+        mine.clips[0].set_pinned(true);
+        restore(&mut mine, read_backup(&path).unwrap(), false, 1_700_000_002).unwrap();
+        assert_eq!(shown(&mine), ["mine", "one", "three", "two"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dates_in_backups_read_back() {
+        let t = crate::store::parse_local_time("2026-11-24 20:37").unwrap();
+        assert_eq!(crate::store::local_time(t), "2026-11-24 20:37");
+        assert!(crate::store::parse_local_time("2026-13-40 99:99").is_none());
+        assert!(crate::store::parse_local_time("hello").is_none());
+        assert!(crate::store::parse_local_time("").is_none());
+    }
+}

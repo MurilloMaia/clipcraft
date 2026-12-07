@@ -577,7 +577,9 @@ fn open_popup_copy(c: &Ctx) -> StepCopy {
         t("Press the shortcut in any app. The pop-up opens where your pointer is."),
     )
     .try_it(t("Try it: press"), &c.hotkey)
-    .success(t("Here it is."))
+    .success(t(
+        "Here it is. Press the shortcut again to move to the next item.",
+    ))
 }
 
 /// P4's words: what ⏎ and Copy only do, and what the pick was.
@@ -2293,7 +2295,7 @@ static APPEARANCE_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Your language"),
-                t("English, Português, or match your system."),
+                t("Pick a language, or match your system."),
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Appearance),
@@ -3645,7 +3647,7 @@ pub(crate) mod tests {
         let mut bad = Vec::new();
         let mut checked = 0;
         for i in 0..tour.steps.len() {
-            for lang in [Language::English, Language::Portuguese] {
+            for lang in Language::CONCRETE.iter().copied() {
                 for scale in [1.0, 1.3] {
                     // Every phase at the interface's own size; waiting at 1.3 as well.
                     let phases: &[Option<&str>] = if scale == 1.0 {

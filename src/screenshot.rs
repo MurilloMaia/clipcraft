@@ -492,6 +492,12 @@ impl ShelfApp {
                 Some("still-running") => self.dialogs.close_hint = true,
                 // A snippet's `{ask:...}` fields (#225).
                 Some("ask") => self.open_ask_demo(),
+                // Backup & import (#217): the preview of a backup and of a Maccy history.
+                Some(d @ ("restore" | "import")) => {
+                    self.tab = Tab::Settings;
+                    self.settings.section = crate::settings_ui::Section::Data;
+                    self.open_data_demo(d == "import");
+                }
                 // "Edit text…" for the selected item (#228).
                 Some("edit-text") => {
                     self.tab = Tab::History;

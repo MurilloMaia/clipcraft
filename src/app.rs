@@ -339,8 +339,10 @@ impl ShelfApp {
         app.start_offers();
         app.screen_hooks();
         crate::i18n::set_language(store.lock_or_recover().settings.language);
-        if crate::hooks::var("CLIPCRAFT_LANG").as_deref() == Some("pt") {
-            crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        if let Some(lang) = crate::hooks::var("CLIPCRAFT_LANG")
+            .and_then(|code| crate::i18n::Language::from_code(&code))
+        {
+            crate::i18n::set_language(lang);
         }
         if (screenshot.is_none() && store.lock_or_recover().first_run)
             || crate::hooks::is_set("CLIPCRAFT_OPEN_WELCOME")
@@ -1657,6 +1659,7 @@ impl eframe::App for ShelfApp {
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
+        self.data_dialog(&ctx);
         self.close_hint_ui(&ctx);
         self.ask_ui(&ctx);
         self.tour_overlay(&ctx);
@@ -1691,7 +1694,11 @@ impl ShelfApp {
             ),
             _ => (None, ""),
         };
-        crate::keys::take_list_keys(ctx, id, search)
+        let nav = crate::keys::Nav {
+            vim: self.store.lock_or_recover().settings.vim_keys,
+            field_hidden: false,
+        };
+        crate::keys::take_list_keys(ctx, id, search, nav)
     }
 
     /// Shortcuts that work on every screen of the window.
@@ -1773,6 +1780,7 @@ impl ShelfApp {
             || self.settings.app_picker.is_some()
             || self.dialogs.welcome.is_some()
             || self.dialogs.reset.is_some()
+            || self.dialogs.data.is_some()
             || self.dialogs.close_hint
             || self.history.edit.is_some()
             || self.dialogs.transform.is_some()
@@ -2121,10 +2129,7 @@ pub(crate) mod tests {
         screens.extend(Section::ALL.iter().map(|s| (Tab::Settings, Some(*s))));
         let mut bad = Vec::new();
         let mut checked = 0;
-        for lang in [
-            crate::i18n::Language::English,
-            crate::i18n::Language::Portuguese,
-        ] {
+        for lang in crate::i18n::Language::CONCRETE.iter().copied() {
             for zoom in [1.0f32, 1.15, 1.3] {
                 for (w, h) in [
                     (760.0, 480.0),
