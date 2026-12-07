@@ -6,22 +6,22 @@
 //! a long history doesn't build them again for every item (#131). [`QueryCache`] keeps the
 //! last few, so the screens can ask for "the query for this text" every frame.
 
-use crate::store::SearchMode;
+use clipcraft_model::SearchMode;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
 /// The searches in use: the mode from Settings, and each search text compiled once.
-pub(crate) struct Queries {
+pub struct Queries {
     /// Search mode from Settings, copied here each frame (so searching never waits on a lock).
-    pub(crate) mode: SearchMode,
+    pub mode: SearchMode,
     /// The searches compiled for the search texts in use, by (mode, text) (#131).
-    pub(crate) cache: QueryCache,
+    pub cache: QueryCache,
 }
 
 impl Queries {
     /// The query for `text` in the mode from Settings, compiled only the first time.
-    pub(crate) fn get(&self, text: &str) -> Rc<Query> {
+    pub fn get(&self, text: &str) -> Rc<Query> {
         self.cache.get(text, self.mode)
     }
 }
@@ -247,7 +247,7 @@ mod tests {
 
     /// The search as it was before `Query` (0.6.1), kept to check the new one against.
     mod before {
-        use crate::store::SearchMode;
+        use clipcraft_model::SearchMode;
         use std::ops::Range;
 
         pub fn find(text: &str, query: &str, mode: SearchMode) -> Option<Vec<Range<usize>>> {

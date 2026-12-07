@@ -22,7 +22,9 @@ authors = ["Murillo Maia"]
 clipcraft-color = { path = "crates/clipcraft-color" }
 clipcraft-i18n = { path = "crates/clipcraft-i18n" }
 clipcraft-model = { path = "crates/clipcraft-model" }
+clipcraft-search = { path = "crates/clipcraft-search" }
 clipcraft-selection = { path = "crates/clipcraft-selection" }
+clipcraft-snippets = { path = "crates/clipcraft-snippets" }
 clipcraft-text = { path = "crates/clipcraft-text" }
 
 serde = { version = "1.0.229", features = ["derive"] }

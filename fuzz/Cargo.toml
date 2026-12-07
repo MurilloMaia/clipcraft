@@ -36,7 +36,9 @@ libfuzzer-sys = "0.4.13"
 clipcraft-color = { path = "../crates/clipcraft-color" }
 clipcraft-i18n = { path = "../crates/clipcraft-i18n" }
 clipcraft-model = { path = "../crates/clipcraft-model" }
+clipcraft-search = { path = "../crates/clipcraft-search" }
 clipcraft-selection = { path = "../crates/clipcraft-selection" }
+clipcraft-snippets = { path = "../crates/clipcraft-snippets" }
 clipcraft-text = { path = "../crates/clipcraft-text" }
 arboard = "3.7.0"
 auto-launch = "0.6.0"

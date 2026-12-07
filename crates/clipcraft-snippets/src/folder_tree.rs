@@ -26,12 +26,12 @@
 //! These are plain functions on a `Vec<Folder>`: a snippet is in exactly one folder before and
 //! after each of them.
 
-use crate::i18n::t;
-use crate::store::Folder;
+use clipcraft_i18n::t;
+use clipcraft_model::Folder;
 
 /// Folders nest this deep: a top-level folder and one level of sub-folders under it. Kept at 2 so
 /// the menu-bar and tray menus stay short.
-pub const MAX_DEPTH: usize = 2;
+const MAX_DEPTH: usize = 2;
 
 /// Why a folder can't go where it was asked to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub fn repair(folders: &mut Vec<Folder>) {
 }
 
 /// The folder, or None.
-pub fn find(folders: &[Folder], id: u64) -> Option<&Folder> {
+fn find(folders: &[Folder], id: u64) -> Option<&Folder> {
     folders.iter().find(|f| f.id == id)
 }
 
@@ -173,7 +173,7 @@ pub fn ensure_loose(folders: &mut Vec<Folder>, new_id: impl FnOnce() -> u64) -> 
 }
 
 /// Whether `f` is the holder with nothing in it: it need not be written to disk or an export.
-pub fn is_pristine_loose(f: &Folder) -> bool {
+fn is_pristine_loose(f: &Folder) -> bool {
     f.loose && f.snippets.is_empty() && f.hotkey.trim().is_empty() && !f.collapsed
 }
 
@@ -252,7 +252,6 @@ pub fn visible(folders: &[Folder]) -> Vec<&Folder> {
 }
 
 /// Every snippet in the tree (what must stay the same through any move).
-#[cfg(test)]
 pub fn snippet_count(folders: &[Folder]) -> usize {
     folders.iter().map(|f| f.snippets.len()).sum()
 }
@@ -271,7 +270,7 @@ pub fn parent_choices(folders: &[Folder], id: u64) -> Vec<u64> {
 }
 
 /// Whether `id` may go under `parent` (None: to the top level).
-pub fn can_move(folders: &[Folder], id: u64, parent: Option<u64>) -> Result<(), MoveError> {
+fn can_move(folders: &[Folder], id: u64, parent: Option<u64>) -> Result<(), MoveError> {
     let f = find(folders, id).ok_or(MoveError::Missing)?;
     if f.loose {
         return Err(MoveError::Loose);
@@ -344,7 +343,7 @@ pub fn remove_tree(folders: &mut Vec<Folder>, id: u64) -> Vec<Folder> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Snippet;
+    use clipcraft_model::Snippet;
 
     fn sn(id: u64) -> Snippet {
         Snippet {
