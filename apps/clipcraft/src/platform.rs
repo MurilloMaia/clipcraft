@@ -25,6 +25,62 @@ pub fn open_folder(path: &std::path::Path) -> bool {
         .is_ok();
 }
 
+/// What `reveal` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reveal {
+    /// The file manager was asked to show it.
+    Shown,
+    /// There is no file or folder there.
+    Missing,
+    /// It is there, but the file manager could not be started.
+    Failed,
+}
+
+/// Show a file or folder in the system's file manager, selected on macOS and inside its folder
+/// elsewhere. Never opens or runs it: this is the one place a copied path is looked at, and only
+/// when the person asks (#226). A link at the end of the path is not followed to check it.
+pub fn reveal(path: &std::path::Path) -> Reveal {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Reveal::Missing;
+    };
+    #[cfg(target_os = "macos")]
+    let shown = {
+        let _ = &meta;
+        objc2::rc::autoreleasepool(|_| {
+            let Some(url) = path
+                .to_str()
+                .map(objc2_foundation::NSString::from_str)
+                .map(|s| objc2_foundation::NSURL::fileURLWithPath(&s))
+            else {
+                return false;
+            };
+            let urls = objc2_foundation::NSArray::from_slice(&[&*url]);
+            objc2_app_kit::NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&urls);
+            true
+        })
+    };
+    // The folder that holds it (or the folder itself): a file is shown by its place, never run.
+    #[cfg(not(target_os = "macos"))]
+    let shown = {
+        let folder = if meta.is_dir() {
+            Some(path)
+        } else {
+            path.parent()
+        };
+        match folder {
+            None => false,
+            #[cfg(target_os = "windows")]
+            Some(f) => shell_open(f.as_os_str()),
+            #[cfg(not(target_os = "windows"))]
+            Some(f) => std::process::Command::new("xdg-open")
+                .arg(f)
+                .spawn()
+                .is_ok(),
+        }
+    };
+    if shown { Reveal::Shown } else { Reveal::Failed }
+}
+
 /// An existing directory that the file manager shows rather than runs.
 fn is_plain_folder(path: &std::path::Path) -> bool {
     path.is_dir() && !is_package(path)

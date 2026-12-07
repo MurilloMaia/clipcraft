@@ -1635,6 +1635,27 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         "Also read color names (like red or tan)",
         Some("Off by default: a single word like “tan” is mostly just a word."),
     );
+
+    // Smart details (#226): what else a text can be, read only when the whole text is it.
+    group(ui, "Recognise");
+    note(
+        ui,
+        "A text that is only a date, a number, an email address or a file path gets its parts in the details, each with a Copy. Nothing is opened, and ClipCraft doesn't look at the file.",
+    );
+    checkbox(
+        ui,
+        &mut st.smart_time,
+        "Dates and times (Unix time, ISO 8601)",
+        Some("Shows the time in your zone and in UTC, and how long ago it is."),
+    );
+    checkbox(
+        ui,
+        &mut st.smart_number,
+        "Numbers",
+        Some("Shows the number grouped for your language, and whole numbers as hex and binary."),
+    );
+    checkbox(ui, &mut st.smart_email, "Email addresses", None);
+    checkbox(ui, &mut st.smart_path, "File paths", None);
 }
 
 /// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).

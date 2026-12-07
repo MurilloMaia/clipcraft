@@ -692,13 +692,20 @@ impl ShelfApp {
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
             None => text_tile(c, st),
         };
+        // A date, number, email address or file path (#226): its parts under the actions. The
+        // row in the list stays as it was; the header says what it is.
+        let smart = crate::smart_ui::read(c, st)
+            .filter(|_| !matches!(tile, Tile::Swatch(_) | Tile::Icon(Icon::Link, _)));
         let title = match (&c.data, c.sensitive, &tile) {
             (ClipData::Image { .. }, _, _) => t("Picture"),
             (_, Some(k), _) => t(k.label()),
             _ if c.lang.is_some() => t("Code"),
             (_, _, Tile::Swatch(_)) => t("Color"),
             (_, _, Tile::Icon(Icon::Link, _)) => t("Link"),
-            _ => t("Text"),
+            _ => match &smart {
+                Some(s) => s.title.as_str(),
+                None => t("Text"),
+            },
         };
         let badge = if c.expires_at.is_some() {
             Some((crate::i18n::tc("item", "Temporary"), BadgeKind::Temporary))
@@ -756,6 +763,15 @@ impl ShelfApp {
             && let Some(fmt) = color_actions(ui, col)
         {
             self.use_color(ctx, c.id, fmt, false);
+        }
+
+        // Smart details (#226): one line per part with its Copy, and Reveal for a path.
+        if let Some(sm) = &smart {
+            match crate::smart_ui::show(ui, sm) {
+                Some(crate::smart_ui::Press::Copy(text)) => self.copy_smart(ctx, &text),
+                Some(crate::smart_ui::Press::Reveal) => self.reveal_path(ctx, c.id),
+                None => {}
+            }
         }
 
         // Code: its language and Format, only for an item already shown as code.
@@ -823,6 +839,19 @@ impl ShelfApp {
             if format {
                 self.format_clip(ctx, c.id);
             }
+            // JSON also copies without the blanks between its tokens (#226).
+            if lang == crate::code::Lang::Json
+                && c.text()
+                    .and_then(clipcraft_text::smart::json::minify)
+                    .is_some()
+                && widgets::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy minified")
+                    .on_hover_text(t(
+                        "Copy it without the spaces and line breaks between its parts",
+                    ))
+                    .clicked()
+            {
+                self.copy_minified(ctx, c.id);
+            }
         }
 
         // The content; it scrolls, and leaves room for the details.
@@ -846,7 +875,8 @@ impl ShelfApp {
                 3.0 * (tok::CONTROL_H + GAP)
             } else {
                 0.0
-            };
+            }
+            + smart.as_ref().map_or(0.0, crate::smart_ui::height);
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
             ClipData::Text(text) => {
