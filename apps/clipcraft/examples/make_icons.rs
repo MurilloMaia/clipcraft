@@ -19,7 +19,7 @@ fn write(path: &Path, bytes: &[u8]) {
 }
 
 fn main() {
-    let out = std::env::args()
+    let out = std::env::args_os()
         .nth(1)
         .unwrap_or_else(|| "assets/icons".into());
     let out = Path::new(&out);
