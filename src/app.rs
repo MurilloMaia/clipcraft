@@ -270,6 +270,20 @@ pub(crate) fn unreadable_note(
     Some((msg.join(" "), detail?))
 }
 
+/// The start-up note for snippet files that couldn't be read (#273): which ones, and that the
+/// other folders loaded. None when all were read.
+pub(crate) fn snippet_files_note(aside: &[(String, String)]) -> Option<(String, String)> {
+    let (_, first) = aside.first()?;
+    let files: Vec<&str> = aside.iter().map(|(f, _)| f.as_str()).collect();
+    Some((
+        crate::i18n::tf(
+            "Couldn't read these snippet files: {}. Each is kept as it is, next to the others, and its folder isn't shown. The other folders are fine.",
+            &[&files.join(", ")],
+        ),
+        first.clone(),
+    ))
+}
+
 impl ShelfApp {
     /// Starts the thread that fails a real `--screenshot` run instead of letting it hang if no
     /// frame is left to notice the deadline (#150). Only `main` calls it, so the apps unit
@@ -1452,6 +1466,11 @@ impl eframe::App for ShelfApp {
                 unreadable_note(&s.unreadable, s.newer_history.as_deref())
             };
             if let Some((msg, detail)) = note {
+                self.toasts.error(&ctx, msg, Some(detail));
+            }
+            // Folder files of the snippets that weren't read (#273).
+            let aside = self.real_store().lock_or_recover().snippet_aside.clone();
+            if let Some((msg, detail)) = snippet_files_note(&aside) {
                 self.toasts.error(&ctx, msg, Some(detail));
             }
         }

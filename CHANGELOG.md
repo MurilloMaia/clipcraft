@@ -142,6 +142,30 @@ build-provenance attestation for every file.
   overflow (#235).
 
 ### Changed
+- **Snippets are one file per folder (#273).** Instead of one `snippets.json`, each snippet folder
+  is a file in a `snippets` folder of your data folder, named like the folder in the app
+  (`Respostas rápidas.json`, accents and spaces kept), with a sub-folder's file inside a folder
+  named after its parent (`Python/Django.json`) and the snippets that are in no folder in
+  `_top-level.json`. You can send one file to a teammate, keep them in git and read the diffs,
+  or restore one folder from a backup of your own. Characters a file system can't hold
+  (`/ \ : * ? " < > |`), Windows reserved names (`CON`, `NUL`, `COM1` …) and leading or trailing
+  dots and spaces become `_`; two folders with the same name (in any case) get ` (2)`; a name
+  that starts with `_` gets ` (folder)` added. The `id` inside a file is what identifies the
+  folder, so a renamed or copied file still works (a second file with the same `id` is kept as a
+  folder of its own). Only the files that changed are written, each through a temporary file and
+  a rename; renaming or moving a folder renames or moves its file in one step; a deleted
+  folder's file is removed only after the save that deleted it worked; a file that can't be read
+  is set aside as `<name>.unreadable-<time>` and named in a notice, and only its own folder is
+  missing. Backups, exports and imports keep their format (a backup still holds all snippets in
+  one file), and restoring one writes folder files. Snippet pictures stay in `images`.
+  **Moving over, once:** the first time this version starts, it writes a file per folder, reads
+  them back and compares them with what it had, then renames `snippets.json` to
+  `snippets.json.migrated` (it is kept, never deleted). If anything goes wrong it keeps using
+  `snippets.json`, says so in About → "Is everything working?" and tries again at the next start.
+  **Going back to 0.9.0:** it doesn't know the `snippets` folder, so it shows no snippets (they
+  are still on disk). Quit ClipCraft, rename `snippets.json.migrated` back to `snippets.json`
+  and start 0.9.0; snippets changed since the move are only in the `snippets` folder.
+  Changes made to the files while ClipCraft is running are not picked up until it starts again.
 - The language choice is a drop-down (six choices no longer fit one row), in Settings and in the
   welcome. `CLIPCRAFT_LANG` takes `en`, `pt`, `es`, `de` or `fr`.
 - The two sentences that listed the languages ("English, Português, or match your system." and

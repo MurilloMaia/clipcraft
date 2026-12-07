@@ -64,6 +64,7 @@ module of `i18n`). There are no subfolders on purpose: the source scans in `hook
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
+| `snippet_files.rs` | Snippets on disk (#273): one JSON file per folder under `snippets/` (`file_stem`, `load`, `assemble`, `save`, `migrate`), with the tests for names, moves, deletes, broken files and the move from `snippets.json`. |
 | `folder_tree.rs` | Snippet folders as a tree (#229): folders inside folders (one level) and the "No folder" holder, as plain functions on `Vec<Folder>` (`repair`, `move_folder`, `remove_tree`, labels), with the tests that no move loses or duplicates a snippet. |
 | `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
 | `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
@@ -383,7 +384,34 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   and the rows that changed rewritten. A picture keeps its saved hash,
   since its pixels aren't loaded. The table layout itself didn't change. Tests pin the hash
   values, and load a data folder written in the 0.6.0 format.
-- **`snippets.json`, `settings.json`, `secrets.json`.** Pretty JSON, written to a `.tmp` file
+- **`snippets/`: one file per snippet folder (#273).** `snippets/<Folder name>.json`, a
+  sub-folder in a directory named after its parent (`snippets/Python/Django.json`), and the
+  "No folder" holder in `_top-level.json` while it holds anything. The file is the `Folder`
+  as it always was plus `position` (its place among its siblings, kept while the order holds
+  so a delete doesn't rewrite the others). The `id` inside is the identity, never the name.
+  `snippet_files::file_stem` makes the name (accents kept; `/ \ : * ? " < > |`, control
+  characters, edge dots and spaces and Windows reserved names become `_`; 120 characters at
+  most; a leading `_` gets ` (folder)`), and `plan` gives ` (2)`, ` (3)` to a name taken in any
+  case or by a file ClipCraft doesn't know, keeping the name a folder already has while it fits.
+  *Loading* reads `snippets/**/*.json` (three levels, hidden files skipped), sorts by
+  `position` then name, gives a second folder or snippet with a used id a new one (copying its
+  picture), and `folder_tree::repair` runs on the whole list afterwards. A file that isn't a
+  folder goes through `read_or_set_aside` and is named in `Store::snippet_aside`
+  (`app::snippet_files_note`). *Saving* is `SaveJob::run` -> `snippet_files::save` under the disk
+  lock: `Disk::snippet_files` knows which file each folder id has and the hash of its bytes, so
+  only changed folders are written (`write_atomic`); a changed name or parent is one `rename`
+  of the file (never copy-then-delete, so no crash leaves two files); a folder gone from the
+  snapshot has its file removed last, only when every write of that save worked and only if the
+  file still holds that id; nothing ClipCraft didn't load or write is ever touched or
+  overwritten. *Migration* (`snippet_files::migrate`, from `Store::load_from`): if `snippets/`
+  is missing and `snippets.json` is there, the files are written into `snippets.migrating`, read
+  back and compared, the folder is renamed to `snippets`, and `snippets.json` to
+  `snippets.json.migrated`. Any failure removes the staging folder and the session keeps using
+  `snippets.json` (`Store::snippets_in_files` is false, `Store::snippet_problem` is said in
+  About). An unreadable `snippets.json` is never replaced by a `snippets/` folder, which would
+  hide it from the next start. 0.9.0 doesn't know `snippets/`, so after a downgrade it shows no
+  snippets until `snippets.json.migrated` is renamed back (see the CHANGELOG).
+- **`settings.json`, `secrets.json`.** Pretty JSON, written to a `.tmp` file
   and then renamed over the old one. A file that is present but can't be parsed is kept aside
   as `<name>.unreadable-<time>`, so it isn't replaced by defaults on the next save. A file that
   is present but can't be read at all (no permission, an I/O error: anything but NotFound) is
@@ -393,17 +421,16 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   changes aren't saved until ClipCraft restarts (only permissions or the disk make them
   unreadable); for `history.db`, which a restart doesn't fix, it points to "Start fresh…". While `secrets.json` is unreadable, no secret can be added,
   because a new id could be one the vault already uses.
-- **Folders in folders (#229).** `snippets.json` is still a flat list of folders. A `Folder`
+- **Folders in folders (#229).** The folders are a flat list (one file each, see above). A `Folder`
   may carry `parent` (the top-level folder it is in), `loose` (the one holder of snippets that
   are in no folder) and `collapsed`; none is written at its default, so a file that uses no tree
   is byte for byte what 0.9.0 wrote, and nothing is written at all until something changes. The
   holder always exists in memory once there is a folder, and is left out of the file, an export
   and a backup while it is empty. `folder_tree::repair` runs on every load and import: it puts
   the list in tree order and fixes a parent that is missing, loops or is too deep by moving that
-  folder to the top level, so nothing is dropped. ClipCraft 0.9.0 reads a file with a tree (serde
-  ignores the fields it doesn't know) and shows every sub-folder as a folder of its own and the
-  loose snippets in a folder named "No folder": nothing is lost, but the flat file it saves
-  after that has forgotten the nesting.
+  folder to the top level, so nothing is dropped. (ClipCraft 0.9.0 reads a `snippets.json` with a
+  tree, and shows every sub-folder as a folder of its own, but it can't read the `snippets`
+  folder.)
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
   read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently

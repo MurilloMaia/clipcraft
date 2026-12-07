@@ -49,6 +49,15 @@ pub enum SetAsideError {
     Write(#[from] rusqlite::Error),
 }
 
+/// What is not as it should be after the move of the snippets to one file per folder (#273).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SnippetProblem {
+    /// They couldn't be moved (the system's words): they stay in `snippets.json`.
+    Stayed(String),
+    /// They are in files, but `snippets.json` couldn't be renamed (the system's words).
+    NotRenamed(String),
+}
+
 /// One thing a save couldn't write.
 #[derive(Debug, thiserror::Error)]
 pub enum SaveFailure {
@@ -57,6 +66,12 @@ pub enum SaveFailure {
     #[error("{file}: {source}")]
     File {
         file: &'static str,
+        source: std::io::Error,
+    },
+    /// One folder's file under `snippets/` (#273).
+    #[error("{path}: {source}")]
+    Snippet {
+        path: String,
         source: std::io::Error,
     },
     #[error("images/{id}.png: {source}")]
@@ -934,6 +949,15 @@ pub struct Store {
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
     pub unreadable: Vec<(&'static str, String)>,
+    /// Snippets are kept as one file per folder in `snippets/` (#273). False while they are
+    /// still in `snippets.json`: it couldn't be read, or moving them to files failed.
+    pub snippets_in_files: bool,
+    /// Folder files that couldn't be read as a folder at start (file, why). Each was set aside
+    /// (or left alone, if it couldn't be read at all); the other folders loaded.
+    pub snippet_aside: Vec<(String, String)>,
+    /// Why the snippets are still in `snippets.json`, or what is left to do after moving them:
+    /// said in About -> "Is everything working?".
+    pub snippet_problem: Option<SnippetProblem>,
     /// history.db was saved by a newer ClipCraft (the reason, in the system's words): this
     /// session keeps history in memory and never writes it (said in the start-up toast).
     pub newer_history: Option<String>,
@@ -994,6 +1018,9 @@ impl Store {
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
             unreadable: Vec::new(),
+            snippets_in_files: true,
+            snippet_aside: Vec::new(),
+            snippet_problem: None,
             newer_history: None,
             image_ops: std::collections::BTreeMap::new(),
             image_change: 0,
@@ -1037,6 +1064,9 @@ impl Store {
     /// by the next save.
     pub fn load_from(dir: Option<PathBuf>) -> Self {
         let mut s = Self::empty(dir.clone());
+        // The folder files read (#273), and whether `snippets.json` is to move to files.
+        let mut entries = None;
+        let mut migrate = false;
         s.vault = crate::secrets::Vault::System;
         if let Some(dir) = &dir {
             match read_or_set_aside(dir, "secrets.json", |b| serde_json::from_slice(b).ok()) {
@@ -1069,15 +1099,37 @@ impl Store {
             s.load_history(dir);
             // Starter snippets come in the computer's language.
             crate::i18n::set_language(s.settings.language);
-            match read_or_set_aside(dir, "snippets.json", |b| serde_json::from_slice(b).ok()) {
-                Ok(Some(v)) => s.folders = v,
-                Ok(None) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    s.folders = starter_folders(&mut s.next_id);
+            match crate::snippet_files::load(dir) {
+                Ok(Some(l)) => {
+                    s.snippet_aside = l.aside;
+                    entries = Some(l.entries);
                 }
+                // No `snippets` folder yet: the snippets are in `snippets.json` (0.9.0), or this
+                // is a new install.
+                Ok(None) => match read_or_set_aside(dir, crate::snippet_files::LEGACY, |b| {
+                    serde_json::from_slice(b).ok()
+                }) {
+                    Ok(Some(v)) => {
+                        s.folders = v;
+                        s.snippets_in_files = false;
+                        migrate = true;
+                    }
+                    Ok(None) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        s.folders = starter_folders(&mut s.next_id);
+                    }
+                    Err(e) => {
+                        // As if it were missing for this session, but never saved over, and
+                        // never moved to files: `snippets/` would hide it from the next start.
+                        s.note_unreadable("snippets.json", &e);
+                        s.snippets_in_files = false;
+                        s.folders = starter_folders(&mut s.next_id);
+                    }
+                },
                 Err(e) => {
-                    // As if it were missing for this session, but never saved over.
-                    s.note_unreadable("snippets.json", &e);
+                    // The `snippets` folder is there but can't be read: nothing is written
+                    // into it this session.
+                    s.note_unreadable("snippets/", &e);
                     s.folders = starter_folders(&mut s.next_id);
                 }
             }
@@ -1096,14 +1148,50 @@ impl Store {
                 s.next_id = s.next_id.max(sn.id + 1);
             }
         }
+        if let Some(entries) = entries {
+            let a = crate::snippet_files::assemble(entries, &mut s.next_id);
+            if let Some(dir) = &dir {
+                crate::snippet_files::copy_pictures(dir, &a.new_snippet_ids);
+            }
+            s.folders = a.folders;
+            s.disk.lock_or_recover().snippet_files.known = a.known;
+            // A copied file got new ids: they are saved with the next save.
+            if a.reassigned {
+                s.touch();
+            }
+        }
         // Folders in folders and loose snippets (#229): a file from 0.9.0 has neither, and a
         // hand-edited one may have a tree that doesn't hold together. Nothing is written until
         // something changes, and a "No folder" holder nobody used is never written.
         crate::folder_tree::repair(&mut s.folders);
+        if migrate && let Some(dir) = &dir {
+            s.move_snippets_to_files(dir);
+        }
         if !s.folders.is_empty() {
             s.ensure_loose();
         }
         s
+    }
+
+    /// Move the snippets from `snippets.json` to one file per folder (#273), once: see
+    /// [`crate::snippet_files::migrate`]. If that can't be done, the snippets stay in
+    /// `snippets.json`, which keeps being saved, and About says why.
+    fn move_snippets_to_files(&mut self, dir: &std::path::Path) {
+        let folders = crate::folder_tree::for_disk(&self.folders);
+        match crate::snippet_files::migrate(dir, &folders) {
+            Ok(m) => {
+                self.snippets_in_files = true;
+                self.disk.lock_or_recover().snippet_files.known = m.known;
+                if let Some(w) = m.warning {
+                    eprintln!("snippets.json couldn't be renamed after the move: {w}");
+                    self.snippet_problem = Some(SnippetProblem::NotRenamed(w));
+                }
+            }
+            Err(why) => {
+                eprintln!("snippets couldn't move to files ({why}); staying with snippets.json");
+                self.snippet_problem = Some(SnippetProblem::Stayed(why));
+            }
+        }
     }
 
     /// The folder that holds the snippets that are in no folder, made if it isn't there yet.
@@ -1391,7 +1479,13 @@ impl Store {
         self.dirty = false;
         self.save_seq += 1;
         let mut files = Vec::new();
-        if self.may_write("snippets.json") {
+        if self.snippets_in_files {
+            if self.may_write("snippets/") {
+                files.push(JsonFile::SnippetFiles(crate::folder_tree::for_disk(
+                    &self.folders,
+                )));
+            }
+        } else if self.may_write("snippets.json") {
             files.push(JsonFile::Snippets(crate::folder_tree::for_disk(
                 &self.folders,
             )));
@@ -2647,7 +2741,7 @@ pub fn delete_secret_in(store: &std::sync::Mutex<Store>, id: u64) -> Result<(), 
 /// Read `dir/name` and `parse` it. Err: the file couldn't be read (usually: it isn't there).
 /// Ok(None): it was read but isn't valid; it is renamed to `name.unreadable-<seconds>` and
 /// left in the folder, so the next save can't overwrite what may still be recovered from it.
-fn read_or_set_aside<T>(
+pub(crate) fn read_or_set_aside<T>(
     dir: &std::path::Path,
     name: &str,
     parse: impl FnOnce(&[u8]) -> Option<T>,
@@ -3517,10 +3611,11 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #229: a snippets.json from before folders in folders loads as it was, nothing is written
-    /// until something changes, and a change that doesn't use the tree writes it as before.
+    /// #229, #273: a snippets.json from before folders in folders loads as it was and moves to
+    /// one file per folder (kept as snippets.json.migrated); a change that doesn't use the tree
+    /// writes the files without any of the tree's fields.
     #[test]
-    fn an_old_snippets_file_loads_unchanged_and_is_saved_in_the_old_shape() {
+    fn an_old_snippets_file_loads_unchanged_and_is_saved_without_the_tree() {
         let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
             .join(format!("nested-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3543,15 +3638,20 @@ pub(crate) mod tests {
         assert_eq!(real[1].snippets[0].content, "println!()");
         assert!(real.iter().all(|f| f.parent.is_none() && !f.collapsed));
         assert!(s.folders[0].loose && s.folders[0].snippets.is_empty());
+        // Moved to one file per folder; the old file is kept as it was.
+        assert!(!dir.join("snippets.json").exists());
         assert_eq!(
-            std::fs::read(dir.join("snippets.json")).unwrap(),
+            std::fs::read(dir.join("snippets.json.migrated")).unwrap(),
             old.as_bytes()
         );
+        assert!(dir.join("snippets/Replies.json").is_file());
+        assert!(dir.join("snippets/Code.json").is_file());
+        assert!(!dir.join("snippets/_top-level.json").exists());
         // Something changes that has nothing to do with the tree: the file is written, with the
         // same folders and none of the new fields.
         let added = s.add_text_snippet(Some(3), "Another", "text");
         s.save().unwrap();
-        let text = std::fs::read_to_string(dir.join("snippets.json")).unwrap();
+        let text = std::fs::read_to_string(dir.join("snippets/Code.json")).unwrap();
         for key in ["parent", "loose", "collapsed", "No folder"] {
             assert!(!text.contains(key), "{key} in {text}");
         }
@@ -3972,9 +4072,17 @@ pub(crate) mod tests {
             // The other files are saved as usual.
             for other in ["snippets.json", "secrets.json", "settings.json"] {
                 if other != file {
-                    assert!(dir.join(other).exists(), "{other} saved");
+                    // The snippets are one file per folder in `snippets/` (#273).
+                    let saved = if other == "snippets.json" {
+                        dir.join("snippets").is_dir()
+                    } else {
+                        dir.join(other).exists()
+                    };
+                    assert!(saved, "{other} saved");
                 }
             }
+            // An unreadable snippets.json is never hidden by a `snippets` folder.
+            assert_eq!(dir.join("snippets").exists(), file != "snippets.json");
             // Readable again: the next start loads it.
             let s = Store::load_from(Some(dir.clone()));
             assert!(s.unreadable.is_empty());
@@ -4568,8 +4676,26 @@ pub(crate) mod tests {
         s.unreadable
             .push(("secrets.json", "Permission denied".into()));
         let settings_before = std::fs::read(dir.join("settings.json")).unwrap();
-        let snippets_before = std::fs::read(dir.join("snippets.json")).unwrap();
-        if !make_read_only(&dir) {
+        // One file per folder (#273): the folder of files can't be written either.
+        let snippets_dir = dir.join("snippets");
+        let snippet_files = |d: &std::path::Path| -> Vec<(String, Vec<u8>)> {
+            let mut v: Vec<(String, Vec<u8>)> = std::fs::read_dir(d)
+                .unwrap()
+                .flatten()
+                .map(|e| {
+                    (
+                        e.file_name().to_string_lossy().into_owned(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        let snippets_before = snippet_files(&snippets_dir);
+        assert!(!snippets_before.is_empty());
+        if !make_read_only(&dir) || !make_read_only(&snippets_dir) {
+            make_writable(&dir);
             std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o644)).unwrap();
             let _ = std::fs::remove_dir_all(&dir);
             return;
@@ -4578,21 +4704,27 @@ pub(crate) mod tests {
         s.settings.max_history = 321;
         s.add_text_snippet(None, "New", "a new snippet");
         let e = s.save().unwrap_err();
-        let failed: Vec<&str> =
+        let failed: Vec<String> =
             e.0.iter()
                 .filter_map(|f| match f {
                     SaveFailure::File { file, source } => {
                         assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
-                        Some(*file)
+                        Some((*file).to_string())
+                    }
+                    SaveFailure::Snippet { path, source } => {
+                        assert_eq!(source.kind(), std::io::ErrorKind::PermissionDenied);
+                        Some(path.clone())
                     }
                     _ => None,
                 })
                 .collect();
-        assert_eq!(failed, ["snippets.json", "settings.json"], "{e}");
+        assert_eq!(failed.len(), 2, "{e}");
+        assert!(failed.iter().any(|f| f.starts_with("snippets/")), "{e}");
+        assert!(failed.iter().any(|f| f == "settings.json"), "{e}");
         assert!(s.dirty, "still to be saved");
         let said = s.save_error.clone().unwrap();
         assert!(
-            said.contains("settings.json") && said.contains("snippets.json"),
+            said.contains("settings.json") && said.contains("snippets/"),
             "{said}"
         );
         assert!(!s.save_due(now_secs()), "not again at once");
@@ -4601,16 +4733,19 @@ pub(crate) mod tests {
             std::fs::read(dir.join("settings.json")).unwrap(),
             settings_before
         );
-        assert_eq!(
-            std::fs::read(dir.join("snippets.json")).unwrap(),
-            snippets_before
-        );
+        assert_eq!(snippet_files(&snippets_dir), snippets_before);
 
         make_writable(&dir);
+        make_writable(&snippets_dir);
         s.save().unwrap();
         assert!(!s.dirty);
         assert_eq!(s.save_error, None);
-        assert!(!dir.join("settings.tmp").exists() && !dir.join("snippets.tmp").exists());
+        assert!(!dir.join("settings.tmp").exists());
+        assert!(
+            snippet_files(&snippets_dir)
+                .iter()
+                .all(|(n, _)| !n.ends_with(".tmp"))
+        );
         let again = Store::load_from(Some(dir.clone()));
         assert_eq!(again.settings.max_history, 321);
         assert!(
@@ -6032,11 +6167,20 @@ pub(crate) mod tests {
             "history.db-wal".to_string(),
             "history.db-shm".to_string(),
             "settings.json".to_string(),
-            "snippets.json".to_string(),
             "secrets.json".to_string(),
             format!("images/{img}.png"),
         ] {
             assert_eq!(mode(&dir.join(&f)), 0o600, "{f}");
+        }
+        // One file per folder (#273): the folder and each file in it are the owner's alone.
+        assert_eq!(mode(&dir.join("snippets")), 0o700);
+        let in_snippets: Vec<_> = std::fs::read_dir(dir.join("snippets"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(!in_snippets.is_empty());
+        for e in in_snippets {
+            assert_eq!(mode(&e.path()), 0o600, "{:?}", e.path());
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -270,7 +270,7 @@ system's data directory:
 | --- | --- |
 | `history.db` | The history (SQLite) |
 | `images/` | Pictures from the history |
-| `snippets.json` | Snippet folders and snippets |
+| `snippets/` | Snippets, one file per folder: `Python.json`, `Python/Django.json` for a sub-folder, `_top-level.json` for snippets in no folder |
 | `settings.json` | Your settings |
 | `secrets.json` | Secret names, dates and fingerprints only, never the values |
 | `fingerprint.key` | The random key for those fingerprints, readable only by you |

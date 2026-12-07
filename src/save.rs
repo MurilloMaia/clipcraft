@@ -53,6 +53,9 @@ pub struct Disk {
     /// Picture id → change number written by a job whose result the store hasn't taken yet,
     /// so the next job (which still lists it) doesn't write it again.
     images_done: HashMap<u64, u64>,
+    /// The folder files in `snippets/` (#273): which file each folder has, to write only what
+    /// changed and to move or remove files without touching any other.
+    pub(crate) snippet_files: crate::snippet_files::State,
     /// Tests only: runs while a job holds the disk lock, before it writes anything.
     #[cfg(test)]
     pub hook: Option<Box<dyn FnMut() + Send>>,
@@ -68,6 +71,8 @@ impl Disk {
 /// One of the three JSON files, as it was when the snapshot was taken.
 pub(crate) enum JsonFile {
     Snippets(Vec<Folder>),
+    /// The folders, written as one file each under `snippets/` (#273).
+    SnippetFiles(Vec<Folder>),
     Settings(Box<Settings>),
     Secrets(Vec<crate::secrets::SecretMeta>),
 }
@@ -76,6 +81,7 @@ impl JsonFile {
     pub(crate) fn name(&self) -> &'static str {
         match self {
             JsonFile::Snippets(_) => "snippets.json",
+            JsonFile::SnippetFiles(_) => "snippets/",
             JsonFile::Settings(_) => "settings.json",
             JsonFile::Secrets(_) => "secrets.json",
         }
@@ -83,7 +89,7 @@ impl JsonFile {
 
     fn bytes(&self) -> serde_json::Result<Vec<u8>> {
         match self {
-            JsonFile::Snippets(v) => serde_json::to_vec_pretty(v),
+            JsonFile::Snippets(v) | JsonFile::SnippetFiles(v) => serde_json::to_vec_pretty(v),
             JsonFile::Settings(v) => serde_json::to_vec_pretty(v),
             JsonFile::Secrets(v) => serde_json::to_vec_pretty(v),
         }
@@ -217,6 +223,15 @@ impl SaveJob {
         }
         for f in files {
             let file = f.name();
+            if let JsonFile::SnippetFiles(folders) = &f {
+                let root = dir.join(crate::snippet_files::DIR);
+                for (path, source) in
+                    crate::snippet_files::save(&root, folders, &mut disk.snippet_files)
+                {
+                    out.failed.push(SaveFailure::Snippet { path, source });
+                }
+                continue;
+            }
             let r = f.bytes().map_err(std::io::Error::from).and_then(|bytes| {
                 let h = content_hash(&bytes);
                 if disk.written.get(file) == Some(&h) {
@@ -241,7 +256,7 @@ impl SaveJob {
     }
 }
 
-fn content_hash(bytes: &[u8]) -> u64 {
+pub(crate) fn content_hash(bytes: &[u8]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
@@ -626,19 +641,40 @@ mod tests {
         let (dir, store) = store_in("save-skip-unchanged");
         let mut s = store.lock_or_recover();
         s.save().unwrap();
-        // Mark the files on disk, to see which ones a save rewrites.
-        for f in ["snippets.json", "settings.json", "secrets.json"] {
+        // Mark the files on disk, to see which ones a save rewrites: the settings, the secrets
+        // and each folder's file under snippets/ (#273).
+        let folder_files: Vec<String> = std::fs::read_dir(dir.join("snippets"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(folder_files.len() >= 2, "{folder_files:?}");
+        for f in ["settings.json", "secrets.json"] {
             std::fs::write(dir.join(f), b"marker").unwrap();
         }
-        let marked = |f: &str| std::fs::read(dir.join(f)).unwrap() == b"marker";
+        for f in &folder_files {
+            std::fs::write(dir.join("snippets").join(f), b"marker").unwrap();
+        }
+        // (A file that moved is no longer where it was: not marked.)
+        let marked = |f: &str| std::fs::read(dir.join(f)).is_ok_and(|b| b == b"marker");
         s.add_text("history only".into());
         s.save().unwrap();
-        assert!(marked("snippets.json") && marked("settings.json") && marked("secrets.json"));
+        assert!(marked("settings.json") && marked("secrets.json"));
+        assert!(
+            folder_files
+                .iter()
+                .all(|f| marked(&format!("snippets/{f}")))
+        );
         // (The first folder is "No folder", which isn't written while nothing is in it.)
         let first = s.folders.iter().position(|f| !f.loose).unwrap();
         s.folders[first].name = "Renamed".into();
         s.save().unwrap();
-        assert!(!marked("snippets.json"), "the snippets changed");
+        assert!(!marked("snippets/Renamed.json"), "the snippets changed");
+        let untouched = folder_files
+            .iter()
+            .filter(|f| marked(&format!("snippets/{f}")))
+            .count();
+        assert_eq!(untouched, folder_files.len() - 1, "only that folder's file");
         assert!(marked("settings.json") && marked("secrets.json"));
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);

@@ -1628,3 +1628,6 @@
 "A folder can't go inside itself.": "Ein Ordner kann nicht in sich selbst liegen."
 "Folders go one level deep: pick a top-level folder.": "Ordner haben nur eine Ebene: wähle einen Ordner der obersten Ebene."
 "This folder has sub-folders: move or delete them first (folders go one level deep).": "Dieser Ordner hat Unterordner: verschiebe oder lösche sie zuerst (Ordner haben nur eine Ebene)."
+"Snippets couldn't be moved to one file per folder, so they stay in snippets.json. Nothing is lost; ClipCraft tries again next time it starts. {}": "Die Snippets konnten nicht in eine Datei pro Ordner verschoben werden und bleiben deshalb in snippets.json. Nichts geht verloren; ClipCraft versucht es beim nächsten Start erneut. {}"
+"Snippets are saved as one file per folder, but the old snippets.json couldn't be renamed to snippets.json.migrated. It isn't used any more. {}": "Die Snippets werden in einer Datei pro Ordner gespeichert, aber die alte snippets.json konnte nicht in snippets.json.migrated umbenannt werden. Sie wird nicht mehr verwendet. {}"
+"Couldn't read these snippet files: {}. Each is kept as it is, next to the others, and its folder isn't shown. The other folders are fine.": "Diese Snippet-Dateien ließen sich nicht lesen: {}. Jede bleibt, wie sie ist, neben den anderen, und ihr Ordner wird nicht angezeigt. Die übrigen Ordner sind in Ordnung."

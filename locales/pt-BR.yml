@@ -1633,3 +1633,6 @@
 "A folder can't go inside itself.": "Uma pasta não pode ficar dentro dela mesma."
 "Folders go one level deep: pick a top-level folder.": "As pastas têm um nível só: escolha uma pasta do nível principal."
 "This folder has sub-folders: move or delete them first (folders go one level deep).": "Esta pasta tem subpastas: mova ou apague as subpastas antes (as pastas têm um nível só)."
+"Snippets couldn't be moved to one file per folder, so they stay in snippets.json. Nothing is lost; ClipCraft tries again next time it starts. {}": "Não deu para mover os snippets para um arquivo por pasta, então eles continuam em snippets.json. Nada se perde; o ClipCraft tenta de novo na próxima vez que abrir. {}"
+"Snippets are saved as one file per folder, but the old snippets.json couldn't be renamed to snippets.json.migrated. It isn't used any more. {}": "Os snippets são salvos em um arquivo por pasta, mas não deu para renomear o snippets.json antigo para snippets.json.migrated. Ele não é mais usado. {}"
+"Couldn't read these snippet files: {}. Each is kept as it is, next to the others, and its folder isn't shown. The other folders are fine.": "Não deu para ler estes arquivos de snippets: {}. Cada um fica como está, ao lado dos outros, e a pasta dele não aparece. As outras pastas estão bem."

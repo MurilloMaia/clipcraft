@@ -1625,3 +1625,6 @@
 "A folder can't go inside itself.": ""
 "Folders go one level deep: pick a top-level folder.": ""
 "This folder has sub-folders: move or delete them first (folders go one level deep).": ""
+"Snippets couldn't be moved to one file per folder, so they stay in snippets.json. Nothing is lost; ClipCraft tries again next time it starts. {}": ""
+"Snippets are saved as one file per folder, but the old snippets.json couldn't be renamed to snippets.json.migrated. It isn't used any more. {}": ""
+"Couldn't read these snippet files: {}. Each is kept as it is, next to the others, and its folder isn't shown. The other folders are fine.": ""
