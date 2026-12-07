@@ -15,18 +15,14 @@ pub fn open_folder(path: &std::path::Path) -> bool {
         objc2_foundation::NSURL::from_directory_path(path)
             .is_some_and(|url| objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url))
     });
-    #[cfg(not(target_os = "macos"))]
-    {
-        let program = if cfg!(target_os = "windows") {
-            "explorer"
-        } else {
-            "xdg-open"
-        };
-        std::process::Command::new(program)
-            .arg(path)
-            .spawn()
-            .is_ok()
-    }
+    // ShellExecuteW opens a directory in Explorer without starting `explorer` from the PATH.
+    #[cfg(target_os = "windows")]
+    return shell_open(path.as_os_str());
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return std::process::Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .is_ok();
 }
 
 /// An existing directory that the file manager shows rather than runs.
@@ -108,17 +104,57 @@ pub fn open_link(url: &str) -> bool {
 fn launch(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     return mac_open_url(url);
-    // Not `cmd /C start`, which would read the & in a link as a second command.
+    // The shell API takes the link as one string: no `cmd /C start` (which would read the & in
+    // a link as a second command), no `rundll32`, no script host.
     #[cfg(target_os = "windows")]
-    return std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn()
-        .is_ok();
+    return shell_open(std::ffi::OsStr::new(url));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return std::process::Command::new("xdg-open")
         .arg(url)
         .spawn()
         .is_ok();
+}
+
+/// The UTF-16 form Win32 wants: the text followed by one NUL. `None` when the text holds a NUL
+/// of its own, which the call would read as the end of the string and so act on a shorter one.
+#[cfg_attr(
+    not(target_os = "windows"),
+    allow(
+        dead_code,
+        reason = "used on Windows only; the tests run it everywhere"
+    )
+)]
+fn wide_nul(text: &str) -> Option<Vec<u16>> {
+    (!text.contains('\0')).then(|| text.encode_utf16().chain(Some(0)).collect())
+}
+
+/// Windows: open a link, folder or file with its default handler through `ShellExecuteW`, the
+/// call behind Explorer's own "open". The caller has already restricted what may be opened.
+/// False when it fails (a return value of 32 or less is an error code).
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code, reason = "ShellExecuteW (windows-sys)")]
+pub fn shell_open(target: &std::ffi::OsStr) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let target: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
+    if target[..target.len() - 1].contains(&0) {
+        return false;
+    }
+    let verb = wide_nul("open").unwrap_or_default();
+    // SAFETY: `verb` and `target` are NUL-terminated UTF-16 buffers that outlive the call; the
+    // owner window, parameters and directory are null, which the API allows.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    result as usize > 32
 }
 
 /// Run a program with no window and no output, and wait for it on its own thread so it never
@@ -632,6 +668,34 @@ mod open_tests {
             "x-apple.systempreferences:com.apple.preference.security"
         ));
         assert!(!super::is_web_link(" https://example.com"));
+    }
+
+    #[test]
+    fn wide_string_ends_with_one_nul() {
+        let w = super::wide_nul("open").expect("plain text");
+        assert_eq!(w, [0x6f, 0x70, 0x65, 0x6e, 0]);
+        assert_eq!(super::wide_nul(""), Some(vec![0]));
+        // Outside the BMP: a surrogate pair, still one NUL at the end.
+        let w = super::wide_nul("a\u{1F600}").expect("plain text");
+        assert_eq!(w, [0x61, 0xD83D, 0xDE00, 0]);
+        assert_eq!(w.iter().filter(|&&u| u == 0).count(), 1);
+    }
+
+    #[test]
+    fn wide_string_refuses_an_embedded_nul() {
+        assert_eq!(super::wide_nul("https://a.example/\0evil"), None);
+    }
+
+    #[test]
+    fn links_that_are_not_web_links_are_refused_before_any_launch() {
+        assert!(!super::open_url("http://example.com"));
+        assert!(!super::open_url("file:///etc/passwd"));
+        assert!(!super::open_link("file:///etc/passwd"));
+        assert!(!super::open_link("javascript:alert(1)"));
+        assert!(!super::open_link("https://user:pw@example.com/"));
+        assert!(!super::open_link("https://example.com/a b"));
+        assert!(!super::open_link(" https://example.com"));
+        assert!(!super::open_link("https://example.com/\0"));
     }
 
     #[test]

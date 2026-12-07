@@ -25,6 +25,8 @@ build-provenance attestation for every file.
 - Starting ClipCraft with a command-line argument that is not valid Unicode (for example a file
   name with odd bytes) no longer crashes at startup: unknown arguments are ignored, and a
   `--screenshot` path is used exactly as given (#283).
+- **Windows opens links through the system shell API.** Links, folders and the downloaded update
+  are opened with `ShellExecuteW` instead of `rundll32` or a bare `explorer` from the `PATH`.
 
 ## [0.10.0] - 2026-12-07
 

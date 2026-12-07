@@ -1436,6 +1436,9 @@ fn stage_appimage(file: &Path, current: &Path) -> Result<PathBuf, Error> {
 fn start_helper(current: &Path, staged: &Path, app_bundle: bool) -> Result<(), Error> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
+    // `sh -c` runs a script fixed at compile time (`helper_script`); the process id and the
+    // paths are passed as positional arguments ($1..), never interpolated into the script, so
+    // a path cannot add a command.
     std::process::Command::new("/bin/sh")
         .arg("-c")
         .arg(helper_script(launch_line(app_bundle)))
@@ -1523,17 +1526,21 @@ impl Installer for System {
         if !file.is_file() {
             return false;
         }
-        let program = if cfg!(target_os = "macos") {
-            "/usr/bin/open"
-        } else if cfg!(target_os = "windows") {
-            "explorer"
-        } else {
-            "xdg-open"
-        };
-        std::process::Command::new(program)
-            .arg(file)
-            .spawn()
-            .is_ok()
+        // Windows: the shell API, not `explorer` from the PATH.
+        #[cfg(target_os = "windows")]
+        return crate::platform::shell_open(file.as_os_str());
+        #[cfg(not(target_os = "windows"))]
+        {
+            let program = if cfg!(target_os = "macos") {
+                "/usr/bin/open"
+            } else {
+                "xdg-open"
+            };
+            std::process::Command::new(program)
+                .arg(file)
+                .spawn()
+                .is_ok()
+        }
     }
 
     fn discard(&self, prepared: &Prepared) {
