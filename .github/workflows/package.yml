@@ -18,7 +18,9 @@ on:
         type: boolean
         default: false
       # ci.yml leaves macOS to macos.yml; macos.yml builds only macOS. The three default to true
-      # (and to true for workflow_dispatch, where they are not set), and release.yml builds all.
+      # (a hand-started run, where they are not set, builds all three). A missing input reads as an
+      # empty string, and `'' != false` is false in Actions expressions, so the jobs compare the
+      # input as text: only an explicit false turns a platform off. release.yml builds all.
       macos:
         description: Build the macOS .dmg
         type: boolean
@@ -69,7 +71,7 @@ jobs:
     name: macOS (.dmg)
     runs-on: macos-26
     timeout-minutes: 60
-    if: ${{ inputs.macos != false }}
+    if: ${{ format('{0}', inputs.macos) != 'false' }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
     # policy allows `v*` tags only. An empty name (ci.yml, workflow_dispatch) is no environment.
     environment: ${{ inputs.release && 'release' || '' }}
@@ -184,7 +186,7 @@ jobs:
 
   windows:
     name: Windows (installer .exe)
-    if: ${{ inputs.windows != false }}
+    if: ${{ format('{0}', inputs.windows) != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -229,7 +231,7 @@ jobs:
 
   linux:
     name: Linux (.deb, AppImage)
-    if: ${{ inputs.linux != false }}
+    if: ${{ format('{0}', inputs.linux) != 'false' }}
     # Deliberately NOT ubuntu-26.04 (#82): a binary links against the build machine's glibc,
     # so packages built on 26.04 would not start on Debian 12 or Ubuntu 22.04/24.04. This is
     # the oldest Ubuntu image GitHub still offers (glibc 2.35); the check below keeps it so.
