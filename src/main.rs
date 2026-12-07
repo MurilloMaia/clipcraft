@@ -65,6 +65,7 @@ mod selection;
 mod settings_ui;
 mod shell;
 mod shortcuts;
+mod snippet_files;
 mod snippets_ui;
 mod sources;
 mod store;

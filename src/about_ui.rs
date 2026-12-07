@@ -763,6 +763,33 @@ impl ShelfApp {
                 });
             }
         }
+        // Snippets that couldn't move to one file per folder (#273).
+        let snippet_problem = self.store.lock_or_recover().snippet_problem.clone();
+        match snippet_problem {
+            Some(crate::store::SnippetProblem::Stayed(why)) => {
+                status(
+                    ui,
+                    StatusKind::Warning,
+                    &tf(
+                        "Snippets couldn't be moved to one file per folder, so they stay in snippets.json. Nothing is lost; ClipCraft tries again next time it starts. {}",
+                        &[&why],
+                    ),
+                    None,
+                );
+            }
+            Some(crate::store::SnippetProblem::NotRenamed(why)) => {
+                status(
+                    ui,
+                    StatusKind::Warning,
+                    &tf(
+                        "Snippets are saved as one file per folder, but the old snippets.json couldn't be renamed to snippets.json.migrated. It isn't used any more. {}",
+                        &[&why],
+                    ),
+                    None,
+                );
+            }
+            None => {}
+        }
         if st.hide_from_capture {
             let (kind, text) = match (
                 crate::platform::capture_hiding_available(),

@@ -2372,6 +2372,24 @@ mod tests {
             "the update download's own temporary folder and staged copy (#75): only from `download_update`, `restart_to_update` and quitting, which refuse in practice mode and from a tour",
         ),
         (
+            "snippet_files.rs",
+            "copy_pictures",
+            1,
+            "loading the real data folder; a practice store is never loaded from one",
+        ),
+        (
+            "snippet_files.rs",
+            "migrate",
+            4,
+            "moving the real data folder's snippets.json at start; a practice store has no data folder",
+        ),
+        (
+            "snippet_files.rs",
+            "save",
+            4,
+            "the save thread writes a store's data folder; a practice store has none",
+        ),
+        (
             "store.rs",
             "load_history",
             1,

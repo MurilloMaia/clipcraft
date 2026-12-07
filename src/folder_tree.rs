@@ -3,9 +3,9 @@
 //!
 //! # How it is stored
 //!
-//! `snippets.json` stays a flat list of folders, as in 0.9.0. Three optional fields on a
-//! [`Folder`] carry the tree, and none is written while it has its default value, so a file that
-//! uses no tree is byte for byte what 0.9.0 wrote:
+//! The folders are a flat list, one file each (see `snippet_files`), as in 0.9.0's
+//! `snippets.json`. Three optional fields on a [`Folder`] carry the tree, and none is written
+//! while it has its default value:
 //!
 //! * `parent`: the id of the top-level folder this one is inside.
 //! * `loose`: the one folder that holds the snippets that are in no folder ("No folder").

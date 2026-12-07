@@ -1649,6 +1649,9 @@
 "A folder can't go inside itself.": "Un dossier ne peut pas être dans lui-même."
 "Folders go one level deep: pick a top-level folder.": "Les dossiers n'ont qu'un niveau : choisissez un dossier du niveau principal."
 "This folder has sub-folders: move or delete them first (folders go one level deep).": "Ce dossier a des sous-dossiers : déplacez-les ou supprimez-les d'abord (les dossiers n'ont qu'un niveau)."
+"Snippets couldn't be moved to one file per folder, so they stay in snippets.json. Nothing is lost; ClipCraft tries again next time it starts. {}": "Les snippets n'ont pas pu passer à un fichier par dossier : ils restent dans snippets.json. Rien n'est perdu ; ClipCraft réessaie au prochain démarrage. {}"
+"Snippets are saved as one file per folder, but the old snippets.json couldn't be renamed to snippets.json.migrated. It isn't used any more. {}": "Les snippets sont enregistrés à raison d'un fichier par dossier, mais l'ancien snippets.json n'a pas pu être renommé en snippets.json.migrated. Il n'est plus utilisé. {}"
+"Couldn't read these snippet files: {}. Each is kept as it is, next to the others, and its folder isn't shown. The other folders are fine.": "Impossible de lire ces fichiers de snippets : {}. Chacun reste tel quel, à côté des autres, et son dossier n'est pas affiché. Les autres dossiers sont intacts."
 
 # Paste one by one (#257)
 "Paste next, one by one": "Coller le suivant, un par un"
