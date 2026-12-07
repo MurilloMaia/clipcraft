@@ -1,0 +1,23 @@
+ClipCraft
+Copyright (c) 2026 Murillo Maia and the ClipCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+Third-party material
+
+This product bundles third-party material under its own licenses, listed below. The per-file
+list (author, source, license) is in ATTRIBUTION.md.
+
+Inter font (assets/fonts/inter-*.otf, subsets of Inter 3.019) — SIL Open Font License 1.1, Copyright (c) 2016-2020 The Inter Project Authors ("Inter" is a trademark of Rasmus Andersson). See assets/fonts/LICENSE-Inter.txt.
+DejaVu Sans symbol subset (assets/fonts/symbols-dejavu.ttf) — Bitstream Vera Fonts Copyright (c) 2003 Bitstream, Inc.; glyphs from Arev fonts, Tavmjong Bah; DejaVu changes are in the public domain. See assets/fonts/LICENSE-DejaVu.txt.
+Noto Sans Symbols 2 and Noto Sans Math subsets (assets/fonts/symbols-noto2.ttf, symbols-notomath.ttf) and Noto Emoji subset (assets/fonts/symbols-notoemoji.ttf) — SIL Open Font License 1.1, Copyright Google Inc. and Google LLC. See assets/fonts/LICENSE-Noto.txt.
+egui default fonts compiled in through eframe (crate epaint_default_fonts 0.37.0) — Hack, Copyright (c) 2018 Source Foundry Authors (MIT; on DejaVu, public domain, and Bitstream Vera Sans Mono, Copyright (c) 2003 Bitstream, Inc.); Ubuntu Light (Ubuntu Font Licence 1.0); Noto Emoji (SIL Open Font License 1.1); the egui icon subset of emoji-icon-font, Copyright (c) 2014 John Slegers (MIT). The licence texts are in the crate's fonts/ folder.
+
+Interface translations (locales/es.yml, de.yml, fr.yml) — the single words and short stock phrases follow the localizations of two MIT-licensed clipboard managers; no sentence was copied. Their copyright notices, as their licences ask:
+  Maccy, https://github.com/p0deje/Maccy — Copyright (c) 2025 Alex Rodionov. MIT License.
+  Clipy, https://github.com/Clipy/Clipy — Copyright (c) 2015-2018 Clipy Project. MIT License.
+The MIT permission notice is the same as in LICENSE-MIT and is reproduced in i18n/README.md.
+
+The website film (site/media/clipcraft-film.mp4) is rendered with HyperFrames by HeyGen (Apache-2.0, https://github.com/heygen-com/hyperframes); no HyperFrames code is part of ClipCraft or the website.
+
+The Rust crates ClipCraft is built with keep their own licenses (see Cargo.lock; every one is checked by cargo-deny against deny.toml).

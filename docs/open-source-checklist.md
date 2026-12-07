@@ -81,7 +81,7 @@ git log --all --format='%an <%ae> | %cn <%ce>' | sort | uniq -c
       the dependency graph (free for public repositories). Renovate stays the update bot, so
       Dependabot version updates can stay off.
 - [x] **Project board:** the roadmap project (`users/MurilloMaia/projects/3`), linked from
-      [design/roadmap.md](../design/roadmap.md), is public since 2026-12-02.
+      [ROADMAP.md](../ROADMAP.md), is public since 2026-12-02.
 
 ### Done on 2026-12-02
 
@@ -202,7 +202,7 @@ Low on purpose, or fixes itself:
 
 - **Design and wireframes.** [docs/wireframes/](wireframes/README.md) (the Slate design, its
   FigCraft file, 104 PNG frames, contrast tables and the scripts that build them),
-  [docs/specs/](specs/slate.md) and [design/](../design/roadmap.md) (the brief, the earlier
+  [docs/specs/](specs/slate.md) and [design/](../design/brief.md) (the brief, the earlier
   "Cryo Console" spec, the UX review, the roadmap and the privacy logic) contain no personal
   data, credentials or local paths. They show how the app was designed and reviewed, which is
   a good thing to have in a portfolio. `design/brief.md` is written as a prompt for a design

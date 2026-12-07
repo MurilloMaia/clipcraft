@@ -24,7 +24,7 @@ logs before you post them.
 
 ## I want a feature
 
-Check the [roadmap](design/roadmap.md) and the
+Check the [roadmap](ROADMAP.md) and the
 [open issues](https://github.com/MurilloMaia/clipcraft/issues), then use the feature request
 form on the same page as the bug report.
 

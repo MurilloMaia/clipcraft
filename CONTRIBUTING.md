@@ -16,8 +16,11 @@ problems go through [SECURITY.md](SECURITY.md), not public issues.
   clipboard manager shows what you copied.
 - **Features and larger changes:** open an issue (or comment on an existing one) before you
   write a lot of code, so we can agree on the approach. The plan is in
-  [design/roadmap.md](design/roadmap.md).
+  [ROADMAP.md](ROADMAP.md).
 - **Small fixes** (typos, wording, an obvious bug) can go straight to a pull request.
+- **Working with an AI coding agent?** [AGENTS.md](AGENTS.md) has the rules it follows (how to
+  work, this repository's layout and checks, and how it differs from the Craft standards);
+  `CLAUDE.md` points to it. People can read it as the short version of this page.
 - **New to the code?** [ARCHITECTURE.md](ARCHITECTURE.md) maps the modules, the data flow and where to start.
 
 ## Development setup
