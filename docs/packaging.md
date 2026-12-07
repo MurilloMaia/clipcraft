@@ -1,7 +1,7 @@
 # Packaging and releases
 
 Installers are made with [cargo-packager](https://github.com/crabnebula-dev/cargo-packager)
-(`cargo install cargo-packager --locked`). Its settings are in `Cargo.toml` under
+(`cargo install cargo-packager --locked`). Its settings are in `apps/clipcraft/Cargo.toml` under
 `[package.metadata.packager]`.
 
 ## macOS
@@ -67,7 +67,7 @@ in `.github/workflows/ci.yml`).
   effort)") does the same for macOS on `main`, weekly and by hand: hosted macOS runners are
   often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`. GitHub Actions is switched off for this
   repository at the moment, so these workflows do not run until it is turned back on.
-- The version lives only in `Cargo.toml`. To release, move the notes under "Unreleased" in
+- The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and the crates inherit). To release, move the notes under "Unreleased" in
   [CHANGELOG.md](../CHANGELOG.md) to a new version heading, set the same version in
   `Cargo.toml`, and push a tag `v<version>`. `.github/workflows/release.yml` checks that the
   tag, `Cargo.toml` and the changelog agree, builds every installer, and **publishes** the
@@ -108,7 +108,7 @@ writes:
 | `clipcraft.ico` | 16, 20, 24, 32, 40, 48, 64, 256 | Windows: the NSIS installer. A tight crop of the master (no margin or shadow), BMP images below 256 px |
 | `clipcraft.icns` | 16 to 1024 (7 pixel sizes) | macOS: the .app |
 
-`src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
+`apps/clipcraft/src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
 no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
 
 To check a build: `iconutil --convert iconset --output x.iconset ClipCraft.app/Contents/Resources/clipcraft.icns`

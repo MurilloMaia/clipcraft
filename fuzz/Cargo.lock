@@ -757,6 +757,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipcraft-color"
+version = "0.10.0"
+
+[[package]]
 name = "clipcraft-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -764,6 +768,9 @@ dependencies = [
  "auto-launch",
  "base64",
  "block2 0.6.2",
+ "clipcraft-color",
+ "clipcraft-selection",
+ "clipcraft-text",
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "dirs 7.0.0",
@@ -799,6 +806,20 @@ dependencies = [
  "winit",
  "wl-clipboard-rs",
  "x11rb 0.14.0",
+]
+
+[[package]]
+name = "clipcraft-selection"
+version = "0.10.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "clipcraft-text"
+version = "0.10.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

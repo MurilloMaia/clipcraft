@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerate the Inter subsets in assets/fonts/: the interface font of the Slate look
-# (docs/specs/slate.md §2.2), built into the app on every system, macOS included (src/fonts.rs).
+# (docs/specs/slate.md §2.2), built into the app on every system, macOS included (apps/clipcraft/src/fonts.rs).
 #
 # Needs Docker. The fonts come from Debian bookworm's fonts-inter package (4.0~beta7+ds-1), whose
 # font files are Inter 3.019 (git-0a5106e0b, https://github.com/rsms/inter), SIL Open Font License

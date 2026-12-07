@@ -1,0 +1,141 @@
+//! ClipCraft: a clipboard manager with history, snippets and secrets, built on eframe/egui.
+//!
+//! `main` reads the command line and starts [`app::ShelfApp`]:
+//! * `--screenshot <file.png>` draws the window with sample data (never the person's own),
+//!   saves one picture after a few frames and quits. The `CLIPCRAFT_*` variables (read through
+//!   [`hooks`], and only in such a run) choose what the picture shows.
+//! * `--hidden` starts with the window hidden (used by "Open at login").
+//!
+//! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
+//! values in the system's secure store through [`secrets`]); [`monitor`] watches the clipboard
+//! on its own thread; [`platform`] has the per-system calls.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// The fuzz crate (`fuzz/`) builds this file as a library to reach the parsers through
+// `fuzz_api`; there `main` and everything only it uses are unused.
+#![cfg_attr(fuzzing, allow(dead_code, unused_imports))]
+
+mod about_ui;
+mod app;
+mod app_icon;
+mod app_picker;
+mod ask_ui;
+mod backup;
+mod code;
+mod data_ui;
+mod db;
+mod detail;
+mod feedback;
+mod folder_tree;
+mod fonts;
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
+mod help_ui;
+mod history_pick;
+mod history_ui;
+mod hooks;
+mod hotkeys;
+mod i18n;
+#[cfg(test)]
+mod icon_render;
+mod icons;
+mod importer;
+mod keys;
+#[cfg(target_os = "linux")]
+mod linux_clip;
+mod marks;
+mod monitor;
+mod onboarding;
+mod pins;
+mod placeholders;
+mod platform;
+mod popup;
+mod practice;
+mod private;
+mod queue;
+mod reorder;
+mod save;
+mod screenshot;
+mod search;
+mod secrets;
+mod secrets_ui;
+mod settings_ui;
+mod shell;
+mod shortcuts;
+mod snippet_files;
+mod snippets_ui;
+mod sources;
+mod store;
+mod sync;
+mod theme;
+mod toast;
+mod tour_catalogue;
+mod tour_offer;
+mod tour_ui;
+mod tours;
+mod transfer;
+mod transform_ui;
+mod tray;
+mod undo;
+mod update;
+mod update_install;
+mod views;
+mod widgets;
+mod window;
+#[cfg(target_os = "linux")]
+mod x11_front;
+
+use eframe::egui;
+use std::path::PathBuf;
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().collect();
+    let screenshot: Option<PathBuf> = args
+        .iter()
+        .position(|a| a == "--screenshot")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
+    let start_hidden = args.iter().any(|a| a == "--hidden");
+    // The CLIPCRAFT_* review hooks are read only in a --screenshot run (#129).
+    hooks::enable(screenshot.is_some());
+
+    // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH).
+    let size = hooks::var("CLIPCRAFT_SIZE")
+        .and_then(|v| window::parse_size(&v))
+        .unwrap_or([900.0, 600.0]);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("ClipCraft")
+        .with_inner_size(size)
+        .with_min_inner_size(window::MIN_SIZE)
+        .with_icon(std::sync::Arc::new(views::window_icon()));
+
+    let mut options = eframe::NativeOptions::default();
+    // (The shortcut-capture self-test, CLIPCRAFT_TEST_RECORD, is a --screenshot run too.)
+    if screenshot.is_some() {
+        // Never steal focus from the person while a check takes a picture.
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            options.event_loop_builder = Some(Box::new(|builder| {
+                use winit::platform::macos::EventLoopBuilderExtMacOS;
+                builder.with_activate_ignoring_other_apps(false);
+            }));
+        }
+    }
+    options.viewport = viewport;
+
+    eframe::run_native(
+        "ClipCraft",
+        options,
+        Box::new(move |cc| {
+            let mut app = app::ShelfApp::new(cc, screenshot, start_hidden);
+            // A real --screenshot run fails instead of hanging (#150); tests never arm it (#166).
+            app.arm_watchdog();
+            Ok(Box::new(app))
+        }),
+    )
+}

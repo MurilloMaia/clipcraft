@@ -1,4 +1,4 @@
-/target/
+target/
 /shots/
 /dist/
 # The built website (site/build.sh)

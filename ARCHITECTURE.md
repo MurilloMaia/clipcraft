@@ -6,9 +6,36 @@ describes the shape of the code, not every detail; the module comments (`//!` at
 each file) go deeper. If something here no longer matches the code, the code wins, and a fix
 to this page is welcome.
 
-ClipCraft is one binary crate (Rust 2024, MSRV 1.95) built on
+ClipCraft is a Cargo workspace (Rust 2024, MSRV 1.95) with one binary, built on
 [eframe/egui](https://github.com/emilk/egui) 0.37. There is no web view, no server and no
 async runtime: one UI thread, a few plain background threads, and one shared `Store`.
+
+## Workspace layout
+
+The root `Cargo.toml` is a virtual workspace (`members = ["apps/*", "crates/*"]`): it holds the
+shared version, edition, `rust-version` and licence (`[workspace.package]`), the lint set
+(`[workspace.lints]`, which every member inherits with `[lints] workspace = true`) and the
+release profile. `cargo build`, `cargo test` and `cargo clippy` from the root cover every member.
+
+| Member | What it is |
+| --- | --- |
+| `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `build.rs`, `examples/` and the installer settings (`[package.metadata.packager]`). |
+| `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
+| `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown) and the text transforms (`transform`). |
+| `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
+
+The crates are plain text and list logic. None depends on egui, eframe, the system or
+`crate::i18n`: where a value needs a window or a translation (a `Color32`, a label passed through
+`t(…)`), the app converts it. A module moves into `crates/` only when it compiles without those;
+the others stay in the app until what they use is moved too (the history data model in `store.rs`
+is what `search`, `importer`, `sources`, `snippet_files`, `folder_tree` and `placeholders` still
+need). A crate's public API is only what the app uses.
+
+Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
+`apps/clipcraft/src/main.rs`, plus path dependencies on the three crates) and
+`tests/keyring-compat/`. Shared files stay at the repository root: `assets/`, `locales/` and
+`i18n/` (the `rust-i18n` macro and the tests reach them as `../../locales`), `packaging/`,
+`scripts/`, `docs/`.
 
 ## Bird's-eye view
 
@@ -37,16 +64,18 @@ async runtime: one UI thread, a few plain background threads, and one shared `St
 
 ## Module map
 
-All modules sit directly under `src/` (see `main.rs` for the list; `i18n_check.rs` is a test
-module of `i18n`). There are no subfolders on purpose: the source scans in `hooks.rs` and
-`i18n_check.rs` read `src/*.rs`, so a module in a subfolder would escape them.
+All modules of the app sit directly under `apps/clipcraft/src/` (see `main.rs` for the list;
+`i18n_check.rs` is a test module of `i18n`). There are no subfolders on purpose: the source
+scans in `hooks.rs` and `i18n_check.rs` read `apps/clipcraft/src/*.rs` (and `i18n_check.rs` and
+the glyph test in `fonts.rs` also `crates/*/src/*.rs`), so a module in a subfolder would escape
+them. `color`, `link`, `selection` and `transform` are not in this map: they are the crates above.
 
 **Start-up and the frame loop**
 
 | Module | What it does |
 | --- | --- |
 | `main.rs` | Reads `--screenshot <file.png>` and `--hidden`, opens the screenshot-hook gate for `--screenshot` runs, builds the window and starts `ShelfApp`. |
-| `hooks.rs` | The `CLIPCRAFT_*` screenshot hooks: `hooks::var` / `hooks::is_set` return nothing unless the run is a `--screenshot` run, and a test scans `src/` so no hook bypasses them (#129). |
+| `hooks.rs` | The `CLIPCRAFT_*` screenshot hooks: `hooks::var` / `hooks::is_set` return nothing unless the run is a `--screenshot` run, and a test scans `apps/clipcraft/src/` so no hook bypasses them (#129). |
 | `app.rs` | `ShelfApp`, the `eframe::App`: the store and one state struct per screen (see "State and screens"), `ShelfApp::new`, the frame loop (`logic` and `ui`), and the glue several screens share: using an item (`pick`), deleting with "Undo", clearing the history, the keys that work on every screen, saving on quit. |
 | `screenshot.rs` | `--screenshot` runs: the sample store, the `CLIPCRAFT_*` hooks that pick the screen, state, selection and dialog (read through `hooks.rs`), the demo toasts, and taking the picture (`CheckRun`). |
 | `window.rs` | The window and the tray (`WindowState`): the smallest window size, hiding the window, "keep running" when it is closed, the title bar following the theme, the tray icon and its menu. |
@@ -765,9 +794,9 @@ tables are in [docs/wireframes/](docs/wireframes/README.md).
 
 ## Testing strategy
 
-`cargo test --locked` runs everything. There are no dev-dependencies and no `tests/` folder:
-tests are `#[cfg(test)]` modules next to the code. (`examples/` holds two developer tools,
-not tests.)
+`cargo test --locked` runs everything, in every workspace member. There is no `tests/` folder
+in a member: tests are `#[cfg(test)]` modules next to the code. (`apps/clipcraft/examples/` holds
+two developer tools, not tests.)
 
 - **Unit tests** for the store (adding, expiring, duplicates, loading broken or old files,
   migration to SQLite), search, the sensitive-text detector, shortcuts, the update logic and
@@ -790,7 +819,7 @@ not tests.)
   nothing unless `main` opened the gate for a `--screenshot` run. Outside such a run the hooks
   do nothing (#129). The test
   `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans
-  `src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
+  `apps/clipcraft/src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
   (`hooks::OPTIONS`, only `CLIPCRAFT_DATA_DIR`). It also fails on any variable not listed in
   docs/testing.md.
 - **Tours.** The state machine, placement and offer rules are pure and tested directly

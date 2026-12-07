@@ -1,0 +1,18 @@
+[package]
+name = "clipcraft-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Links and text transforms for ClipCraft: plain text work, no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

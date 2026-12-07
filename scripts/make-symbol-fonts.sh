@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Regenerate assets/fonts/: small subsets of free fonts with the symbols the app draws as text
 # (⌘ ⌥ ⇧ ⌃ ⏎ ⌫ ↑ ↓ ✓ ✕ ⚠ ▾ … and the emoji in "Icons: emoji" mode). egui's own fonts don't
-# have them, and on Linux the system may have no font with them either (src/fonts.rs).
+# have them, and on Linux the system may have no font with them either (apps/clipcraft/src/fonts.rs).
 #
 # Needs Docker. The fonts come from Debian bookworm's packages (fonts-dejavu-core,
 # fonts-noto-core) and from egui's own Noto Emoji (epaint_default_fonts in the cargo registry).
-# When the test in src/fonts.rs names a missing character, add it to SYMBOLS and run this again.
+# When the test in apps/clipcraft/src/fonts.rs names a missing character, add it to SYMBOLS and run this again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
