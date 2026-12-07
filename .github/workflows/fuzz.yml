@@ -1,7 +1,12 @@
-# Runs every cargo-fuzz target (see fuzz/README.md): those in fuzz/, which build the whole app,
-# and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on pull
-# requests and pushes to main that change a parser they reach, and every week from main. A
-# crash fails the run, and the input that caused it is kept as a workflow artifact (14 days).
+# Builds and runs every cargo-fuzz target (see fuzz/README.md): those in fuzz/, which build the
+# whole app, and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on
+# pull requests and pushes to main that change any code (apps/, crates/, fuzz/, the manifests;
+# not docs), and every week from main. The fuzz crate compiles the whole app under cfg(fuzzing),
+# so a change anywhere in it can break the build, and a pull request must not find out only in
+# the weekly run (#203). A crash or a build error fails the run, and the input that caused a
+# crash is kept as a workflow artifact (14 days). The runs are cheap (about 105 seconds, in
+# parallel, after a build of about 3 minutes with a warm cache), so pull requests run them all
+# instead of picking the parsers a change reaches.
 #
 # The `build` job compiles every target once and hands the programs to the `fuzz` jobs, one
 # per target, which only run them. Each target's job used to compile the whole app with the
@@ -14,32 +19,24 @@ on:
     - cron: "41 5 * * 3" # Wednesdays, 05:41 UTC
   pull_request:
     paths:
-      - fuzz/**
-      - apps/clipcraft/src/main.rs
-      - apps/clipcraft/src/fuzz_api.rs
-      - apps/clipcraft/src/importer.rs
-      - apps/clipcraft/src/store.rs
-      - apps/clipcraft/src/update.rs
-      - apps/clipcraft/src/update_install.rs
-      - apps/clipcraft/Cargo.toml
-      - Cargo.toml
+      - apps/**
       - crates/**
+      - fuzz/**
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/fuzz.yml
   # The same changes on main (keep the two lists the same), so the build cache below is
   # written there (only runs on main save it) and stays warm for the pull requests that read it.
+  # Changes outside these paths (docs/, site/, top-level Markdown) start no run; nothing
+  # requires this workflow, so a skipped run blocks no merge.
   push:
     branches: [main]
     paths:
-      - fuzz/**
-      - apps/clipcraft/src/main.rs
-      - apps/clipcraft/src/fuzz_api.rs
-      - apps/clipcraft/src/importer.rs
-      - apps/clipcraft/src/store.rs
-      - apps/clipcraft/src/update.rs
-      - apps/clipcraft/src/update_install.rs
-      - apps/clipcraft/Cargo.toml
-      - Cargo.toml
+      - apps/**
       - crates/**
+      - fuzz/**
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/fuzz.yml
   workflow_dispatch:
 

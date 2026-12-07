@@ -60,6 +60,22 @@ Linux the instrumented binaries are too big for GNU ld ("relocation truncated to
 R_AARCH64_CALL26"): install `lld` and add `RUSTFLAGS=-Clink-arg=-fuse-ld=lld` in front of the
 `cargo` commands. x86_64 Linux (CI) and macOS need nothing more.
 
+## What CI runs
+
+[fuzz.yml](../.github/workflows/fuzz.yml), in this order:
+
+- **Pull requests that change code** (anything under `apps/`, `crates/` or `fuzz/`, `Cargo.toml`,
+  `Cargo.lock`, or the workflow): the job "Build the fuzz targets" compiles every target of every
+  fuzz crate, then one "Fuzz (<target>)" job per target runs it for 90 seconds on the committed
+  seeds. The whole app is compiled under `cfg(fuzzing)`, so a change anywhere in it can break the
+  build; a red build job is that. All of it runs, not only the targets near the change: with a
+  warm cache the build takes about 3 minutes and the runs about 105 seconds, side by side, so a
+  pull request pays about 5 minutes and nothing has to guess which parser a change reaches.
+  A new push cancels the older run. Documentation-only pull requests start no run.
+- **Pushes to `main`** with the same changes: the same jobs, and the only runs that save the
+  build cache the pull requests read.
+- **Every Wednesday** (and by hand): the same jobs on `main`.
+
 ## A crash
 
 libFuzzer saves the input under `artifacts/<target>/` and prints how to run it again
