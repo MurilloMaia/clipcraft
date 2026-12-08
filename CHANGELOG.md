@@ -15,6 +15,12 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-08
+
+0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux
+`.deb` package, which was correct. Release tags cannot be moved, so everything listed under
+0.13.0 below reaches you with 0.13.1.
+
 ### Changed
 - **The default menu-bar / tray icon is now the colour ClipCraft icon, on every system.** On
   macOS it was the monochrome clipboard until now; the colour icon is a 44 px (22 pt on a Retina
@@ -25,6 +31,11 @@ build-provenance attestation for every file.
   "ClipCraft icon" is now first. Everyone who never chose a mark gets the colour icon; a chosen
   page stack or bookmark stays, and the lined clipboard is saved as a choice. Older releases
   still read the settings file, and see the clipboard style.
+
+### Added
+- **Choose the menu-bar or tray mark visually (#344).** Settings → Menu bar shows the
+  marks with their names, and the tray uses the chosen mark on all three systems.
+  New choices keep the setting readable to older releases.
 
 ## [0.13.0] - 2026-12-08
 
@@ -161,9 +172,6 @@ build-provenance attestation for every file.
   after a review by a native speaker (#260).
 - **Clearer macOS menu-bar icon.** The clipboard mark uses a stronger silhouette and short lines
   so it reads as one clipboard at menu-bar size.
-- **Choose the menu-bar or tray mark visually.** Settings shows seven SVG Repo marks and the
-  existing bookmark with their names, and the tray uses the chosen mark on all three systems.
-  New choices keep the setting readable to older releases.
 
 ## [0.12.1] - 2026-12-08
 
