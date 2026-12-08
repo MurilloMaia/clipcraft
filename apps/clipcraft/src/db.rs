@@ -6,6 +6,7 @@
 //! top rewrites just that item. Temporary and hidden items are never written.
 
 use crate::store::Clip;
+use crate::sync::LockExt;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, Transaction, params};
 use std::collections::hash_map::DefaultHasher;
@@ -13,7 +14,6 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use crate::sync::LockExt;
 
 pub struct HistoryDb {
     conn: Connection,
@@ -21,6 +21,10 @@ pub struct HistoryDb {
     path: std::path::PathBuf,
     /// What the full-text index holds, shared with [`crate::text_index::TextIndex`] (#234).
     index: Arc<Mutex<crate::text_index::Shared>>,
+    /// The index was checked (and made again if it didn't match) since the history was known to
+    /// read: done by the first `load` or `sync`, never by `open`, so a database that can't be
+    /// read is left byte for byte.
+    index_checked: bool,
     /// Closing must not checkpoint a write-ahead log that was already there when it was opened
     /// (left by a crash) until the history has been read to the end: if it can't be, the file
     /// is left byte for byte. Set by `open` when there was such a log; cleared by the first
@@ -90,12 +94,15 @@ fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
 /// text" asks the index instead of reading every item. Triggers keep the table in step with
 /// `clips`, whatever writes to it.
 ///
+/// Only rows whose `text` column holds text are indexed. An item kind that keeps its words
+/// elsewhere (a copied file's paths, #221) has a NULL `text`, is left out of the index, and is
+/// found by the search as it always was: `text_hits` covers text items only.
+///
 /// The index is a help and never the source of truth: `clips` has everything, [`ensure_index`]
 /// rebuilds the index whenever it is missing or does not match the rows, and a build that can't
 /// make it (no FTS5) goes on without it. So no row is changed here except the new column, and the
 /// step can be renumbered: it only has to run after step 1.
 fn text_index(tx: &Transaction) -> rusqlite::Result<()> {
-    tx.execute_batch("ALTER TABLE clips ADD COLUMN text_lc TEXT")?;
     if let Err(e) = rebuild_index(tx) {
         eprintln!("the search index couldn't be made ({e}); search reads every item instead");
     }
@@ -141,6 +148,12 @@ const CREATE_INDEX: &str = "CREATE VIRTUAL TABLE clips_fts USING fts5(
 /// Make the index again from `clips.text`: fold every text, then make the table and fill it.
 /// Everything the index needs comes from the rows, so nothing is lost by doing this at any time.
 fn rebuild_index(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('clips') WHERE name = 'text_lc'")?
+        .exists([])?;
+    if !has_column {
+        conn.execute_batch("ALTER TABLE clips ADD COLUMN text_lc TEXT")?;
+    }
     // Without the triggers, so the table isn't kept in step with rows it is about to be rebuilt
     // from.
     conn.execute_batch(DROP_INDEX)?;
@@ -195,9 +208,8 @@ fn index_matches(conn: &Connection) -> rusqlite::Result<bool> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let in_index: i64 = conn.query_row("SELECT COUNT(*) FROM clips_fts_docsize", [], |r| {
-        r.get(0)
-    })?;
+    let in_index: i64 =
+        conn.query_row("SELECT COUNT(*) FROM clips_fts_docsize", [], |r| r.get(0))?;
     let both: i64 = conn.query_row(
         "SELECT COUNT(*) FROM clips c JOIN clips_fts_docsize d ON d.id = c.id
          WHERE c.text_lc IS NOT NULL",
@@ -442,7 +454,6 @@ impl HistoryDb {
             conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         }
         migrate(&mut conn, migrations)?;
-        let usable = ensure_index(&mut conn);
         // Only after the schema is known to be good, so a refused or failed open changes
         // nothing. The journal mode is kept in the file, outside any transaction.
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -462,7 +473,8 @@ impl HistoryDb {
         Ok(Self {
             conn,
             path: path.to_path_buf(),
-            index: Arc::new(Mutex::new(crate::text_index::Shared::new(usable))),
+            index: Arc::new(Mutex::new(crate::text_index::Shared::new(false))),
+            index_checked: false,
             guard_wal,
             saved: HashMap::new(),
             ranks: HashMap::new(),
@@ -477,6 +489,11 @@ impl HistoryDb {
             self.conn
                 .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
             self.guard_wal = false;
+        }
+        if !self.index_checked {
+            self.index_checked = true;
+            let usable = ensure_index(&mut self.conn);
+            self.index.lock_or_recover().usable = usable;
         }
         Ok(())
     }
@@ -682,12 +699,6 @@ impl HistoryDb {
 }
 
 impl HistoryDb {
-    /// Tests only: run SQL on the connection (a benchmark changes the schema before it writes).
-    #[cfg(test)]
-    pub fn exec_for_test(&self, sql: &str) {
-        self.conn.execute_batch(sql).unwrap();
-    }
-
     /// Tests only: make every write to the history fail (as a full disk would), or work again.
     #[cfg(test)]
     pub fn fail_writes(&self, on: bool) {
@@ -1489,7 +1500,6 @@ mod tests {
     fn the_index_follows_inserts_edits_and_deletes() {
         let path = fresh_db("index-sync");
         let mut db = HistoryDb::open(&path).unwrap();
-        assert!(db.index_usable());
         let mut s = Store::empty(None);
         s.settings.max_history = 1000;
         for t in ["Meeting NOTES for Thursday", "shopping list", "notebook"] {
@@ -1527,7 +1537,8 @@ mod tests {
         db.sync(&s.clips, s.next_id).unwrap();
         assert_eq!(indexed_ids(&path, "note"), vec![book]);
         drop(db);
-        let db = HistoryDb::open(&path).unwrap();
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
         assert!(db.index_usable());
         assert_eq!(indexed_ids(&path, "note"), vec![book]);
     }
@@ -1539,6 +1550,7 @@ mod tests {
         let path = older_db("index-migrate", 3, None);
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
         assert!(db.index_usable());
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(indexed_ids(&path, "note"), vec![6, 7]);
@@ -1568,7 +1580,8 @@ mod tests {
             (path, s)
         };
         let check = |path: &Path, s: &Store, what: &str| {
-            let db = HistoryDb::open(path).unwrap();
+            let mut db = HistoryDb::open(path).unwrap();
+            db.load().unwrap();
             assert!(db.index_usable(), "{what}");
             assert_eq!(
                 indexed_ids(path, "epsilon"),
@@ -1609,12 +1622,15 @@ mod tests {
                 "DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au; DROP TRIGGER clips_fts_ad;
                  UPDATE clips SET text_lc = NULL WHERE text = 'zeta';
                  INSERT INTO clips (id, rank, data, text, text_lc)
-                     VALUES (900, 900, '{}', 'unseen words', 'unseen words');",
+                     VALUES (900, 900,
+                         '{\"id\":900,\"data\":{\"Text\":\"unseen words\"},\"hash\":1,\"created\":1}',
+                         'unseen words', 'unseen words');",
             )
             .unwrap();
         }
         assert!(indexed_ids(&path, "unseen").is_empty());
-        let db = HistoryDb::open(&path).unwrap();
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
         assert!(db.index_usable());
         assert_eq!(indexed_ids(&path, "unseen"), vec![900]);
         assert_eq!(indexed_ids(&path, "zeta"), vec![id_of(&s, "zeta")]);

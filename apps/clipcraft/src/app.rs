@@ -1795,6 +1795,7 @@ impl eframe::App for ShelfApp {
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);
         self.data_dialog(&ctx);
+        self.storage_dialog(&ctx);
         self.close_hint_ui(&ctx);
         self.ask_ui(&ctx);
         self.tour_overlay(&ctx);

@@ -227,6 +227,8 @@ pub struct Store {
     pub(crate) disk: Arc<std::sync::Mutex<crate::save::Disk>>,
     /// `disk` has a history database open (kept here so drawing never waits for a save).
     history_open: bool,
+    /// Asks history.db's full-text index (#234); None without a history database.
+    pub(crate) text_index: Option<Arc<crate::text_index::TextIndex>>,
     /// Compiled "ignore text matching" patterns, and the settings text they were built from.
     ignore_rx: Vec<regex::Regex>,
     ignore_rx_src: String,
@@ -299,6 +301,7 @@ impl Store {
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
             disk: Arc::default(),
+            text_index: None,
             history_open: false,
             ignore_rx: Vec::new(),
             ignore_rx_src: String::new(),
@@ -571,6 +574,7 @@ impl Store {
                 Err(e) => return self.note_unreadable("history.db", &e),
             }
         }
+        self.text_index = Some(Arc::new(db.text_index()));
         self.disk.lock_or_recover().db = Some(db);
         self.history_open = true;
     }
@@ -612,6 +616,7 @@ impl Store {
         // No snapshot taken before now may write into the new database afterwards.
         disk.skip_up_to(self.save_seq);
         disk.db = None;
+        self.text_index = None;
         self.history_open = false;
         let name = Self::history_aside_name(secs);
         let path = dir.join("history.db");
@@ -656,6 +661,7 @@ impl Store {
         // A new database, with this session's items in it.
         let mut db = crate::db::HistoryDb::open(&path)?;
         db.sync(&self.clips, self.next_id)?;
+        self.text_index = Some(Arc::new(db.text_index()));
         disk.db = Some(db);
         self.history_open = true;
         self.touch();

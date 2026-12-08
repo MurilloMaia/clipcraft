@@ -346,6 +346,19 @@ Run them alone with `cargo test --locked practice` or `cargo test --locked tour`
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
+## Large histories (#234)
+
+`apps/clipcraft/src/synthetic.rs` makes a repeatable history of any size. The benchmark (`CLIPCRAFT_BENCH_ITEMS` sets the number of items, default 100,000) times
+saving, opening, loading and searching it (every mode, with the full-text index and without):
+
+```sh
+CLIPCRAFT_BENCH_ITEMS=100000 cargo test --release -p clipcraft --bin clipcraft \
+  large_history_benchmark -- --ignored --nocapture
+```
+
+It writes only under `apps/clipcraft/target/test-tmp`. Run it on an otherwise idle machine:
+the timings are wall-clock.
+
 ## Read only by `cargo test`
 
 These are read by test code alone (`#[cfg(test)]`), never by the app:

@@ -18,8 +18,10 @@
 //!
 //! Hidden and temporary items are never saved, so their text is never in the index.
 
+use crate::search::Query;
 use crate::store::Clip;
 use crate::sync::LockExt;
+use clipcraft_model::SearchMode;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -31,6 +33,10 @@ pub const MIN_CHARS: usize = 3;
 /// How many distinct trigrams of the search text are asked of the index. More would only make
 /// the question longer: every candidate is checked again anyway.
 const MAX_TERMS: usize = 24;
+
+/// More candidates than this and the index isn't worth it (a search for "the" finds most of the
+/// history): reading every item is no slower, so it says it can't help.
+const MAX_CANDIDATES: usize = 20_000;
 
 /// What the index is known to hold, shared by the writer ([`crate::db::HistoryDb`], which
 /// updates it with each commit) and the readers ([`TextIndex`]).
@@ -89,24 +95,124 @@ impl TextIndex {
         }
         let conn = reader.as_ref()?;
         let asked: rusqlite::Result<HashSet<u64>> = conn
-            .prepare_cached("SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?1")
+            .prepare_cached("SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?1 LIMIT ?2")
             .and_then(|mut q| {
-                q.query_map([&expr], |r| r.get::<_, i64>(0).map(|id| id as u64))?
-                    .collect()
+                q.query_map(rusqlite::params![&expr, MAX_CANDIDATES as i64 + 1], |r| {
+                    r.get::<_, i64>(0).map(|id| id as u64)
+                })?
+                .collect()
             });
         let Ok(mut ids) = asked else {
             // Start over with a new connection next time.
             *reader = None;
             return None;
         };
+        if ids.len() > MAX_CANDIDATES {
+            return None;
+        }
         for c in clips {
-            if c.sensitive.is_none() && c.text().is_some() && shared.indexed.get(&c.id) != Some(&c.hash)
+            if c.sensitive.is_none()
+                && c.text().is_some()
+                && shared.indexed.get(&c.id) != Some(&c.hash)
             {
                 ids.insert(c.id);
             }
         }
         Some(ids)
     }
+}
+
+/// From this many items on, the History list works out which texts match a search once (when the
+/// search or the history changes) instead of testing every item every frame.
+pub const BIG_HISTORY: usize = 2_000;
+
+/// Which text items matched a search, kept while the search and the history stay as they are.
+#[derive(Default)]
+pub struct HitsCache {
+    /// (store version, search text as typed, mode) the hits were made for.
+    key: Option<(u64, String, SearchMode)>,
+    hits: Option<Arc<HashSet<u64>>>,
+}
+
+impl HitsCache {
+    /// Make (or keep) the hits for `query` in `mode` among `clips` (the history at `version`).
+    /// Nothing for a short history or an empty search: each item is tested as it is shown.
+    pub fn refresh(
+        &mut self,
+        index: Option<&TextIndex>,
+        clips: &[Clip],
+        version: u64,
+        query: &str,
+        mode: SearchMode,
+    ) {
+        if query.is_empty() || clips.len() < BIG_HISTORY {
+            self.key = None;
+            self.hits = None;
+            return;
+        }
+        let key = (version, query.to_string(), mode);
+        if self.key.as_ref() != Some(&key) {
+            self.hits = Some(Arc::new(text_hits(
+                index,
+                clips,
+                &Query::new(query, mode),
+                mode,
+            )));
+            self.key = Some(key);
+        }
+    }
+
+    /// The kept hits, if they are for exactly this search.
+    pub fn for_query(&self, query: &str, mode: SearchMode) -> Option<&HashSet<u64>> {
+        match &self.key {
+            Some((_, q, m)) if q == query && *m == mode => self.hits.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// The ids of the visible text items (not hidden) whose text matches `query`: what testing each
+/// one with [`Query::matches`] gives. Exact search asks the index first; everything else, and an
+/// index that can't answer, tests every item, on as many threads as the machine has.
+pub fn text_hits(
+    index: Option<&TextIndex>,
+    clips: &[Clip],
+    query: &Query,
+    mode: SearchMode,
+) -> HashSet<u64> {
+    let test =
+        |c: &Clip| -> bool { c.sensitive.is_none() && c.text().is_some_and(|t| query.matches(t)) };
+    if mode == SearchMode::Exact
+        && let Some(cands) =
+            index.and_then(|i| i.candidates(clips, &query.raw().trim().to_lowercase()))
+    {
+        return clips
+            .iter()
+            .filter(|c| cands.contains(&c.id) && test(c))
+            .map(|c| c.id)
+            .collect();
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    let size = clips.len().div_ceil(threads).max(1);
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = clips
+            .chunks(size)
+            .map(|part| {
+                let test = &test;
+                s.spawn(move || {
+                    part.iter()
+                        .filter(|c| test(c))
+                        .map(|c| c.id)
+                        .collect::<Vec<u64>>()
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .flat_map(|j| j.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 /// The FTS5 query for items whose folded text contains `needle`: every distinct trigram of it,
@@ -305,6 +411,47 @@ mod tests {
         assert_eq!(by_index(&index, &clips, "zorblax").unwrap().len(), 1);
     }
 
+    /// The hits the History list keeps are what testing every item gives, in every mode, with or
+    /// without the index, and hidden items are never among them.
+    #[test]
+    fn kept_hits_equal_testing_every_item() {
+        let mut clips = crate::synthetic::history(2500, 21);
+        clips.push(text_clip(20_000, "Meeting notes, KAPİ and straße"));
+        let mut hidden = text_clip(20_001, "meeting hidden notes");
+        hidden.sensitive = Some(crate::store::Sensitive::Manual);
+        clips.push(hidden);
+        let (_path, _db, index) = saved("index-hits", &clips);
+        for mode in [
+            SearchMode::Exact,
+            SearchMode::Fuzzy,
+            SearchMode::Regex,
+            SearchMode::Mixed,
+        ] {
+            for needle in [
+                "meeting", "kotenmu", "mtng nts", "k.ten", "api", "zzqx", "(", "ten",
+            ] {
+                let want: HashSet<u64> = by_scan(&clips, needle, mode)
+                    .into_iter()
+                    .filter(|id| *id != 20_001)
+                    .collect();
+                for with in [Some(&index), None] {
+                    let got = text_hits(with, &clips, &Query::new(needle, mode), mode);
+                    assert_eq!(got, want, "{mode:?} {needle:?} index={}", with.is_some());
+                }
+            }
+        }
+        let mut cache = HitsCache::default();
+        assert!(cache.for_query("meeting", SearchMode::Exact).is_none());
+        cache.refresh(Some(&index), &clips, 1, "meeting", SearchMode::Exact);
+        assert!(cache.for_query("meeting", SearchMode::Exact).is_some());
+        assert!(cache.for_query("meeting", SearchMode::Fuzzy).is_none());
+        cache.refresh(Some(&index), &clips[..10], 1, "meeting", SearchMode::Exact);
+        assert!(
+            cache.for_query("meeting", SearchMode::Exact).is_none(),
+            "a short history is tested item by item"
+        );
+    }
+
     #[test]
     fn the_question_has_every_trigram_once() {
         assert_eq!(match_expr("ab"), None);
@@ -360,29 +507,6 @@ mod tests {
         t.elapsed().as_secs_f64() * 1000.0
     }
 
-
-    #[test]
-    #[ignore = "scratch"]
-    fn scratch_variants() {
-        let n = 30_000;
-        let clips = crate::synthetic::history(n, 1);
-        for variant in ["plain", "no-triggers", "no-secure-delete", "no-fts-at-all"] {
-            let path = fresh_db(&format!("scratch-{variant}"));
-            let mut db = HistoryDb::open(&path).unwrap();
-            match variant {
-                "no-triggers" => db.exec_for_test("DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au; DROP TRIGGER clips_fts_ad;"),
-                "no-secure-delete" => db.exec_for_test("INSERT INTO clips_fts(clips_fts, rank) VALUES ('secure-delete', 0);"),
-                "no-fts-at-all" => db.exec_for_test("DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au; DROP TRIGGER clips_fts_ad; DROP TABLE clips_fts;"),
-                _ => {}
-            }
-            let t = Instant::now();
-            db.sync(&clips, n as u64 + 1).unwrap();
-            eprintln!("{variant}: sync {:.0} ms", ms(t));
-            db.scrub(Scrub::Checkpoint).unwrap();
-            eprintln!("{variant}: file {} MB", size(&path) / 1_000_000);
-        }
-    }
-
     /// The benchmark of large histories (#234): `CLIPCRAFT_BENCH_ITEMS` (default 100,000)
     /// synthetic items, timed. Run in release mode:
     /// `cargo test --release -p clipcraft --bin clipcraft large_history_benchmark -- --ignored --nocapture`
@@ -423,13 +547,42 @@ mod tests {
             // The index opens its connection on the first question: ask once before timing.
             let _ = index.candidates(&loaded, &needle.to_lowercase());
             let t = Instant::now();
-            let got = by_index(&index, &loaded, needle).unwrap();
+            let got = by_index(&index, &loaded, needle);
             let via = ms(t);
-            assert_eq!(got.len(), want.len());
-            eprintln!(
-                "Exact {needle:?}: {} hits; every item {scan:.1} ms, index {via:.1} ms",
-                want.len()
-            );
+            match got {
+                Some(got) => {
+                    assert_eq!(got.len(), want.len());
+                    eprintln!(
+                        "Exact {needle:?}: {} hits; every item {scan:.1} ms, index {via:.1} ms",
+                        want.len()
+                    );
+                }
+                None => eprintln!(
+                    "Exact {needle:?}: {} hits; index too broad, every item {scan:.1} ms",
+                    want.len()
+                ),
+            }
+        }
+
+        for mode in [
+            SearchMode::Exact,
+            SearchMode::Fuzzy,
+            SearchMode::Regex,
+            SearchMode::Mixed,
+        ] {
+            for needle in ["banerul", "kotenmu solpra", "zzqx", "example", "ten"] {
+                let q = Query::new(needle, mode);
+                let t = Instant::now();
+                let one = by_scan(&loaded, needle, mode).len();
+                let single = ms(t);
+                let t = Instant::now();
+                let all = text_hits(Some(&index), &loaded, &q, mode);
+                let kept = ms(t);
+                assert_eq!(all.len(), one);
+                eprintln!(
+                    "{mode:?} {needle:?}: {one} hits; one thread {single:.0} ms, kept hits (index/threads) {kept:.0} ms"
+                );
+            }
         }
 
         // Making the index again from the rows (what a missing index costs once).
@@ -442,8 +595,12 @@ mod tests {
             )
             .unwrap();
         let t = Instant::now();
-        let db = HistoryDb::open(&path).unwrap();
-        eprintln!("open with the index missing (made again): {:.0} ms", ms(t));
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        eprintln!(
+            "open and load with the index missing (made again): {:.0} ms",
+            ms(t)
+        );
         drop(db);
     }
 }

@@ -68,11 +68,12 @@ mod smart_ui;
 mod snippet_files;
 mod snippets_ui;
 mod sources;
+mod storage;
 mod store;
+mod sync;
 #[cfg(test)]
 mod synthetic;
 mod text_index;
-mod sync;
 mod theme;
 mod toast;
 mod tour_catalogue;

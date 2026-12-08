@@ -15,6 +15,19 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Large histories (#234).** `history.db` (schema 4) keeps a full-text index of the saved texts
+  (SQLite FTS5, three-letter pieces), made again from the rows whenever it is missing or does
+  not match them, kept in step with every save, and never holding hidden or temporary text;
+  deleted text is removed from it too. With "Exact" search a long History asks the index
+  instead of reading every item, and a search in any mode is worked out once per change (on
+  several threads) instead of item by item every frame; results are the same as before. The
+  History limit can go up to 100,000 items. Settings → Backup & import → **Storage** shows
+  what the history database (and its search index), the pictures and the snippets take on disk,
+  and **Free up space…** removes pictures or texts older than N days or larger than a size,
+  showing what goes first. Pinned items, secrets and hidden items are never removed, and a
+  clean-up can be undone unless it is very large.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

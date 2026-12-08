@@ -41,6 +41,11 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// Which texts matched the search, kept while it and the history stay as they are (#234).
+    pub(crate) hits: std::cell::RefCell<crate::text_index::HitsCache>,
+    /// The history as the list shows it, kept while the history and its order stay as they are,
+    /// so a frame doesn't copy every item (#234): (store version, sort order, items).
+    pub(crate) snapshot: Option<(u64, crate::store::SortBy, std::sync::Arc<Vec<Clip>>)>,
 }
 
 impl Default for HistoryState {
@@ -59,6 +64,8 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            hits: std::cell::RefCell::default(),
+            snapshot: None,
         }
     }
 }
@@ -387,11 +394,18 @@ fn row_icon_button(
 
 impl ShelfApp {
     fn matching(&self, c: &Clip, query: &str) -> bool {
-        self.history.filter.matches(c) && self.query_match(c, query)
+        self.history.filter.matches(c) && self.query_match_in(c, query, true)
     }
 
     /// Does the item match the search text? (Private items match only by kind, secrets by name.)
     pub(crate) fn query_match(&self, c: &Clip, query: &str) -> bool {
+        self.query_match_in(c, query, false)
+    }
+
+    /// [`Self::query_match`]; `kept_hits`: the History list's kept hits (see
+    /// [`crate::text_index::HitsCache`]) may answer for the text, which only the list's own
+    /// frame, that made them for this history, may ask.
+    fn query_match_in(&self, c: &Clip, query: &str, kept_hits: bool) -> bool {
         if query.is_empty() {
             return true;
         }
@@ -406,9 +420,19 @@ impl ShelfApp {
             // Private items can only be found by their kind, never by their content.
             (ClipData::Text(_), Some(k)) => m(k.label()),
             (ClipData::Text(t), None) => {
-                m(t) || c
-                    .lang
-                    .is_some_and(|l| l.name().to_lowercase() == ql || l.tag() == ql || ql == "code")
+                // Worked out once for a long history (`HitsCache`), else tested here.
+                let found = match kept_hits
+                    .then(|| self.history.hits.borrow())
+                    .as_ref()
+                    .and_then(|h| h.for_query(query, self.queries.mode))
+                {
+                    Some(hits) => hits.contains(&c.id),
+                    None => m(t),
+                };
+                found
+                    || c.lang.is_some_and(|l| {
+                        l.name().to_lowercase() == ql || l.tag() == ql || ql == "code"
+                    })
             }
             (ClipData::Image { .. }, _) => {
                 c.display_name().is_some_and(|n| m(&n))
@@ -777,13 +801,28 @@ impl ShelfApp {
         if !self.dialog_open() {
             self.history_keys(ctx);
         }
-        let (clips, settings, paused) = {
+        let (clips, settings, paused, version, index) = {
             let s = self.store.lock_or_recover();
             self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            let sort = s.settings.sort_by;
+            let kept = self
+                .history
+                .snapshot
+                .as_ref()
+                .filter(|(v, o, _)| *v == s.version && *o == sort)
+                .map(|(_, _, c)| c.clone());
+            let clips = kept.unwrap_or_else(|| {
+                let all =
+                    std::sync::Arc::new(s.ordered().into_iter().cloned().collect::<Vec<Clip>>());
+                self.history.snapshot = Some((s.version, sort, all.clone()));
+                all
+            });
             (
-                s.ordered().into_iter().cloned().collect::<Vec<Clip>>(),
+                clips,
                 s.settings.clone(),
                 s.paused,
+                s.version,
+                s.text_index.clone(),
             )
         };
         if let Some(sel) = self.history.selected
@@ -793,6 +832,13 @@ impl ShelfApp {
         }
         // What the list shows, pinned items first (as `visible`, which the keys walk).
         let query = self.history.search.trim().to_string();
+        self.history.hits.borrow_mut().refresh(
+            index.as_deref(),
+            &clips,
+            version,
+            &query,
+            self.queries.mode,
+        );
         let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
         let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
         let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();

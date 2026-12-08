@@ -87,6 +87,8 @@ mod tests {
         "CLIPCRAFT_TEST_PRINT",
         // x11_front.rs: the X11 front-window test, run by CI under Xvfb.
         "CLIPCRAFT_TEST_X11_FRONT",
+        // text_index.rs: how many items the large-history benchmark makes (#234).
+        "CLIPCRAFT_BENCH_ITEMS",
     ];
 
     /// Environment reads whose name isn't a literal, outside this file: (file, argument).

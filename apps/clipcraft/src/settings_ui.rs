@@ -2239,7 +2239,8 @@ impl ShelfApp {
         group(ui, "History");
         row(ui, "History limit", |ui| {
             ui.horizontal(|ui| {
-                if let Some(v) = committed_number(ui, "max-history", st.max_history, 5..=10_000, "")
+                if let Some(v) =
+                    committed_number(ui, "max-history", st.max_history, 5..=100_000, "")
                 {
                     self.lower_or_ask(ui.ctx(), st, Lowering::Limit(v));
                 }
