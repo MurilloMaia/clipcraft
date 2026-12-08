@@ -1000,7 +1000,7 @@ impl ShelfApp {
         if tour.id != TourId::Demo {
             let now = crate::store::now_secs();
             let mut s = self.real_store().lock_or_recover();
-            if s.settings.tours.record_effect(tour, input, effect, now) {
+            if crate::tours::record_effect(&mut s.settings.tours, tour, input, effect, now) {
                 s.touch();
             }
         }
