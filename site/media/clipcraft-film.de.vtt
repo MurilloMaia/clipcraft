@@ -1,0 +1,32 @@
+WEBVTT
+
+NOTE
+Textbeschreibungen des ClipCraft-Films (site/media/clipcraft-film.mp4), auf Deutsch. Der Film
+hat keinen Ton, und der Text im Bild ist englisch: Diese Zeilen sagen, was zu sehen ist, für
+Hilfstechnik, die Beschreibungsspuren vorliest. Derselbe Text steht auf der Seite unter
+„Lesen, was der Film zeigt“. Keep the times in step with clipcraft-film.en.vtt
+(site/check.py compares them).
+
+00:00:00.000 --> 00:00:03.200
+Einmal kopieren. Jederzeit einfügen. Das ClipCraft-Symbol, ein handgezeichnetes Klemmbrett auf einer korallenroten Kachel.
+
+00:00:03.200 --> 00:00:09.000
+Erfassen: Alles, was du kopierst, bleibt erhalten. In einer Notizen-App werden ein Satz, ein Link und ein Shell-Befehl mit Command C kopiert. Jeder landet ganz oben in der Liste Verlauf von ClipCraft.
+
+00:00:09.000 --> 00:00:13.500
+Finden: ein Tastenkürzel, ein paar Buchstaben. Shift Command V öffnet das Schnell-Popup. Beim Tippen von „launch“ schrumpft die Liste auf den einen Eintrag, der das Wort enthält.
+
+00:00:13.500 --> 00:00:17.000
+Einfügen: Enter, und es landet dort, wo du warst. Das Popup schließt sich und der Satz erscheint an der Einfügemarke in der Notiz.
+
+00:00:17.000 --> 00:00:22.500
+Snippets: Text, den du wiederverwendest, mit eigenem Tastenkürzel. Option Command S schreibt das Snippet Thanks in eine E-Mail, das Datum ist schon eingesetzt.
+
+00:00:22.500 --> 00:00:29.500
+Secrets: Sensible Kopien verschwinden von selbst. Eine kopierte Kartennummer wird maskiert, zählt von 60 Sekunden herunter und verschwindet. Ein gespeichertes Secret zeigt nur ein Schloss und einen Namen; sein Wert liegt im Tresor deines Systems.
+
+00:00:29.500 --> 00:00:32.200
+Kein Konto. Keine Synchronisierung. Keine Telemetrie.
+
+00:00:32.200 --> 00:00:35.000
+ClipCraft. Einmal kopieren. Jederzeit einfügen. Kostenlos und Open Source, für macOS, Windows und Linux.
