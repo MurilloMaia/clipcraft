@@ -69,6 +69,9 @@ mod snippet_files;
 mod snippets_ui;
 mod sources;
 mod store;
+#[cfg(test)]
+mod synthetic;
+mod text_index;
 mod sync;
 mod theme;
 mod toast;

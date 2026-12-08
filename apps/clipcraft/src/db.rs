@@ -12,9 +12,15 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use crate::sync::LockExt;
 
 pub struct HistoryDb {
     conn: Connection,
+    /// Where the file is (the search index opens its own read-only connection to it).
+    path: std::path::PathBuf,
+    /// What the full-text index holds, shared with [`crate::text_index::TextIndex`] (#234).
+    index: Arc<Mutex<crate::text_index::Shared>>,
     /// Closing must not checkpoint a write-ahead log that was already there when it was opened
     /// (left by a crash) until the history has been read to the end: if it can't be, the file
     /// is left byte for byte. Set by `open` when there was such a log; cleared by the first
@@ -43,7 +49,12 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
+pub const MIGRATIONS: &[Migration] = &[
+    (1, create_tables),
+    (2, rehash_rows),
+    (3, pin_places),
+    (4, text_index),
+];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -71,6 +82,149 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
 /// opening it and writing the rows back without the titles and the order.
 fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
+}
+
+/// 4 (#234): the full-text index. A column `text_lc` holds each text row's text lowercased the
+/// way search lowercases it ([`fold`]), and `clips_fts`, an FTS5 table over that column with the
+/// trigram tokenizer, indexes it, so a search for "any three letters or more, anywhere in the
+/// text" asks the index instead of reading every item. Triggers keep the table in step with
+/// `clips`, whatever writes to it.
+///
+/// The index is a help and never the source of truth: `clips` has everything, [`ensure_index`]
+/// rebuilds the index whenever it is missing or does not match the rows, and a build that can't
+/// make it (no FTS5) goes on without it. So no row is changed here except the new column, and the
+/// step can be renumbered: it only has to run after step 1.
+fn text_index(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE clips ADD COLUMN text_lc TEXT")?;
+    if let Err(e) = rebuild_index(tx) {
+        eprintln!("the search index couldn't be made ({e}); search reads every item instead");
+    }
+    Ok(())
+}
+
+/// What the index holds is made the way this version makes it. Changing how text is folded or
+/// tokenized changes this, so every index is made again.
+const INDEX_SCHEME: &str = "1";
+
+/// The text as the index (and exact search) sees it: lowercase.
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+}
+
+/// Drop the index's table and triggers (never `clips`).
+const DROP_INDEX: &str = "DROP TRIGGER IF EXISTS clips_fts_ai;
+     DROP TRIGGER IF EXISTS clips_fts_ad;
+     DROP TRIGGER IF EXISTS clips_fts_au;
+     DROP TABLE IF EXISTS clips_fts;";
+
+/// The index's table and triggers. `secure-delete` makes a deleted row's entries be removed from
+/// the index's own pages (and zeroed, with `PRAGMA secure_delete`), not just marked, so removed
+/// text doesn't stay readable there (see [`HistoryDb::scrub`]).
+const CREATE_INDEX: &str = "CREATE VIRTUAL TABLE clips_fts USING fts5(
+         text_lc, content = 'clips', content_rowid = 'id',
+         tokenize = 'trigram case_sensitive 1', detail = column);
+     INSERT INTO clips_fts(clips_fts, rank) VALUES ('secure-delete', 1);
+     CREATE TRIGGER clips_fts_ai AFTER INSERT ON clips WHEN new.text_lc IS NOT NULL BEGIN
+         INSERT INTO clips_fts(rowid, text_lc) VALUES (new.id, new.text_lc);
+     END;
+     CREATE TRIGGER clips_fts_ad AFTER DELETE ON clips WHEN old.text_lc IS NOT NULL BEGIN
+         INSERT INTO clips_fts(clips_fts, rowid, text_lc) VALUES ('delete', old.id, old.text_lc);
+     END;
+     CREATE TRIGGER clips_fts_au AFTER UPDATE OF text_lc ON clips
+     WHEN old.text_lc IS NOT new.text_lc BEGIN
+         INSERT INTO clips_fts(clips_fts, rowid, text_lc)
+             SELECT 'delete', old.id, old.text_lc WHERE old.text_lc IS NOT NULL;
+         INSERT INTO clips_fts(rowid, text_lc)
+             SELECT new.id, new.text_lc WHERE new.text_lc IS NOT NULL;
+     END;";
+
+/// Make the index again from `clips.text`: fold every text, then make the table and fill it.
+/// Everything the index needs comes from the rows, so nothing is lost by doing this at any time.
+fn rebuild_index(conn: &Connection) -> rusqlite::Result<()> {
+    // Without the triggers, so the table isn't kept in step with rows it is about to be rebuilt
+    // from.
+    conn.execute_batch(DROP_INDEX)?;
+    let rows: Vec<(i64, String)> = {
+        let mut q = conn.prepare("SELECT id, text FROM clips WHERE text IS NOT NULL")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut up = conn.prepare("UPDATE clips SET text_lc = ?2 WHERE id = ?1")?;
+    for (id, text) in rows {
+        up.execute(params![id, fold(&text)])?;
+    }
+    // Rows without text (pictures, secrets) have no folded text either.
+    conn.execute("UPDATE clips SET text_lc = NULL WHERE text IS NULL", [])?;
+    conn.execute_batch(CREATE_INDEX)?;
+    // Just the rows with text, as the triggers would have (a row without keeps no entry).
+    conn.execute(
+        "INSERT INTO clips_fts(rowid, text_lc) SELECT id, text_lc FROM clips WHERE text_lc IS NOT NULL",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('text_index', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![INDEX_SCHEME],
+    )?;
+    Ok(())
+}
+
+/// Is the index there, made by this version, and does it hold exactly the rows with text? (A
+/// count and a join of integers: milliseconds for 100,000 rows.)
+fn index_matches(conn: &Connection) -> rusqlite::Result<bool> {
+    let objects: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name IN
+             ('clips_fts', 'clips_fts_ai', 'clips_fts_ad', 'clips_fts_au')",
+        [],
+        |r| r.get(0),
+    )?;
+    if objects != 4 {
+        return Ok(false);
+    }
+    let scheme: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'text_index'", [], |r| {
+            r.get(0)
+        })
+        .ok();
+    if scheme.as_deref() != Some(INDEX_SCHEME) {
+        return Ok(false);
+    }
+    // (rows with text, of them folded, rows in the index, rows in both)
+    let (with_text, folded): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COUNT(text_lc) FROM clips WHERE text IS NOT NULL",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let in_index: i64 = conn.query_row("SELECT COUNT(*) FROM clips_fts_docsize", [], |r| {
+        r.get(0)
+    })?;
+    let both: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM clips c JOIN clips_fts_docsize d ON d.id = c.id
+         WHERE c.text_lc IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(with_text == folded && folded == in_index && in_index == both)
+}
+
+/// Make sure the search index is there and matches the rows, rebuilding it if it is missing or
+/// not (dropped, made by another version, rows written by something that doesn't keep it).
+/// Returns whether search can use it; an index that can't be made is only logged.
+fn ensure_index(conn: &mut Connection) -> bool {
+    if index_matches(conn).unwrap_or(false) {
+        return true;
+    }
+    let made = conn.transaction().and_then(|tx| {
+        rebuild_index(&tx)?;
+        tx.commit()
+    });
+    match made {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("the search index couldn't be made ({e}); search reads every item instead");
+            false
+        }
+    }
 }
 
 /// 2 (#127): every text and secret item's saved hash in the fixed scheme
@@ -288,6 +442,7 @@ impl HistoryDb {
             conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         }
         migrate(&mut conn, migrations)?;
+        let usable = ensure_index(&mut conn);
         // Only after the schema is known to be good, so a refused or failed open changes
         // nothing. The journal mode is kept in the file, outside any transaction.
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -306,6 +461,8 @@ impl HistoryDb {
         }
         Ok(Self {
             conn,
+            path: path.to_path_buf(),
+            index: Arc::new(Mutex::new(crate::text_index::Shared::new(usable))),
             guard_wal,
             saved: HashMap::new(),
             ranks: HashMap::new(),
@@ -339,12 +496,17 @@ impl HistoryDb {
     /// this database (see `Store::load_history`).
     pub fn load(&mut self) -> rusqlite::Result<(Vec<Clip>, u64)> {
         let mut clips = Vec::new();
+        let mut indexed = HashMap::new();
         for (id, rank, data, c) in read_rows(&self.conn)? {
             self.saved.insert(id as u64, row_hash(&data, rank));
             self.ranks.insert(id as u64, rank);
             self.next_rank = self.next_rank.max(rank + 1);
+            if c.text().is_some() {
+                indexed.insert(id as u64, c.hash);
+            }
             clips.push(c);
         }
+        self.index.lock_or_recover().indexed = indexed;
         let next_id: u64 = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| {
@@ -393,19 +555,28 @@ impl HistoryDb {
         let tx = self.conn.transaction()?;
         let mut changes = 0;
         let mut written: Vec<(u64, u64)> = Vec::new();
+        // (id, the item's `hash`) of the texts written, for what the index is known to hold.
+        let mut text_written: Vec<(u64, u64)> = Vec::new();
         let mut removed: Vec<u64> = Vec::new();
         {
+            // `text_lc` is what the search index is made from; its triggers keep the index in
+            // step with it (only when it changed, so a moved or used item costs no re-indexing).
             let mut upsert = tx.prepare_cached(
-                "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(id) DO UPDATE SET rank = excluded.rank, data = excluded.data, text = excluded.text",
+                "INSERT INTO clips (id, rank, data, text, text_lc) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET rank = excluded.rank, data = excluded.data,
+                     text = excluded.text, text_lc = excluded.text_lc",
             )?;
             for c in &keep {
                 let rank = self.ranks[&c.id];
                 let data = serde_json::to_string(c).unwrap_or_default();
                 let h = row_hash(&data, rank);
                 if self.saved.get(&c.id) != Some(&h) {
-                    upsert.execute(params![c.id as i64, rank, data, c.text()])?;
+                    let folded = c.text().map(fold);
+                    upsert.execute(params![c.id as i64, rank, data, c.text(), folded])?;
                     written.push((c.id, h));
+                    if c.text().is_some() {
+                        text_written.push((c.id, c.hash));
+                    }
                     changes += 1;
                 }
             }
@@ -430,7 +601,16 @@ impl HistoryDb {
                 )?;
             }
         }
+        // The index's lock is held across the commit, so a search never sees the rows and
+        // `indexed` disagree (see `TextIndex::candidates`).
+        let index = self.index.clone();
+        let mut known = index.lock_or_recover();
         tx.commit()?;
+        known.indexed.extend(text_written);
+        for id in &removed {
+            known.indexed.remove(id);
+        }
+        drop(known);
         self.saved.extend(written);
         for id in removed {
             self.saved.remove(&id);
@@ -477,6 +657,37 @@ impl HistoryDb {
 }
 
 impl HistoryDb {
+    /// A way to ask the full-text index (see [`crate::text_index`]), with a connection of its
+    /// own.
+    pub fn text_index(&self) -> crate::text_index::TextIndex {
+        crate::text_index::TextIndex::new(self.path.clone(), self.index.clone())
+    }
+
+    /// Whether the full-text index exists and matches the rows (false: search reads every item).
+    #[cfg(test)]
+    pub fn index_usable(&self) -> bool {
+        self.index.lock_or_recover().usable
+    }
+
+    /// How many bytes of the database file the full-text index takes, 0 if that can't be told.
+    pub fn index_bytes(&self) -> u64 {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(SUM(pgsize), 0) FROM dbstat WHERE name LIKE 'clips_fts%'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_or(0, |n| n.max(0) as u64)
+    }
+}
+
+impl HistoryDb {
+    /// Tests only: run SQL on the connection (a benchmark changes the schema before it writes).
+    #[cfg(test)]
+    pub fn exec_for_test(&self, sql: &str) {
+        self.conn.execute_batch(sql).unwrap();
+    }
+
     /// Tests only: make every write to the history fail (as a full disk would), or work again.
     #[cfg(test)]
     pub fn fail_writes(&self, on: bool) {
@@ -900,7 +1111,7 @@ mod tests {
         }
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let (mut clips, next_id) = db.load().unwrap();
         assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
@@ -1251,5 +1462,260 @@ mod tests {
             Ok(_) => panic!("opened"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    // ---- The full-text index (#234) ----
+
+    /// The ids the index finds for `needle` (folded), read beside the writer, in ascending order.
+    fn indexed_ids(path: &Path, needle: &str) -> Vec<i64> {
+        let conn = Connection::open(path).unwrap();
+        let expr = crate::text_index::match_expr(needle).unwrap();
+        let mut q = conn
+            .prepare("SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?1 ORDER BY rowid")
+            .unwrap();
+        q.query_map([expr], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn id_of(s: &Store, text: &str) -> i64 {
+        s.clips.iter().find(|c| c.text() == Some(text)).unwrap().id as i64
+    }
+
+    /// The index follows every write: a new item, a changed text, a moved item (no re-index), and
+    /// a removed one; and it is the same after reopening.
+    #[test]
+    fn the_index_follows_inserts_edits_and_deletes() {
+        let path = fresh_db("index-sync");
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert!(db.index_usable());
+        let mut s = Store::empty(None);
+        s.settings.max_history = 1000;
+        for t in ["Meeting NOTES for Thursday", "shopping list", "notebook"] {
+            s.add_text(t.into());
+        }
+        db.sync(&s.clips, s.next_id).unwrap();
+        let (notes, list, book) = (
+            id_of(&s, "Meeting NOTES for Thursday"),
+            id_of(&s, "shopping list"),
+            id_of(&s, "notebook"),
+        );
+        assert_eq!(
+            indexed_ids(&path, "notes"),
+            vec![notes],
+            "folded, so any case"
+        );
+        assert_eq!(indexed_ids(&path, "note"), vec![notes, book]);
+        assert_eq!(indexed_ids(&path, "ing l"), vec![list], "across a space");
+
+        // Edited text: the old words go, the new ones come.
+        let c = s.clips.iter_mut().find(|c| c.id as i64 == list).unwrap();
+        c.data = crate::store::ClipData::Text("grocery list".into());
+        c.hash = crate::store::hash_text("grocery list");
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "shopping").is_empty());
+        assert_eq!(indexed_ids(&path, "grocery"), vec![list]);
+
+        // Moved to the top (only its rank changes): still found, once.
+        s.add_text("notebook".into());
+        assert_eq!(db.sync(&s.clips, s.next_id).unwrap(), 1);
+        assert_eq!(indexed_ids(&path, "notebook"), vec![book]);
+
+        // Deleted.
+        s.remove(notes as u64);
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert_eq!(indexed_ids(&path, "note"), vec![book]);
+        drop(db);
+        let db = HistoryDb::open(&path).unwrap();
+        assert!(db.index_usable());
+        assert_eq!(indexed_ids(&path, "note"), vec![book]);
+    }
+
+    /// A database from before the index (schema 3) gets it, with every text found, and keeps
+    /// every row as it was.
+    #[test]
+    fn an_older_database_is_indexed_when_it_opens() {
+        let path = older_db("index-migrate", 3, None);
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert!(db.index_usable());
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(indexed_ids(&path, "note"), vec![6, 7]);
+        assert_eq!(indexed_ids(&path, "meeting"), vec![7]);
+        assert_eq!(
+            rows(&path),
+            before,
+            "every row (data, rank and text) is as it was"
+        );
+        let (loaded, _) = db.load().unwrap();
+        assert_eq!(loaded.len(), 3, "the picture has no text and is kept");
+    }
+
+    /// The index is rebuilt from the rows when it is missing, made by another version, or does not
+    /// match them, and the rows are never touched.
+    #[test]
+    fn the_index_is_rebuilt_when_missing_or_out_of_date() {
+        let make = |name: &str| {
+            let path = fresh_db(name);
+            let mut db = HistoryDb::open(&path).unwrap();
+            let mut s = Store::empty(None);
+            s.settings.max_history = 1000;
+            for t in ["alpha beta gamma", "delta epsilon", "zeta"] {
+                s.add_text(t.into());
+            }
+            db.sync(&s.clips, s.next_id).unwrap();
+            (path, s)
+        };
+        let check = |path: &Path, s: &Store, what: &str| {
+            let db = HistoryDb::open(path).unwrap();
+            assert!(db.index_usable(), "{what}");
+            assert_eq!(
+                indexed_ids(path, "epsilon"),
+                vec![id_of(s, "delta epsilon")],
+                "{what}"
+            );
+            assert_eq!(
+                indexed_ids(path, "gamma"),
+                vec![id_of(s, "alpha beta gamma")]
+            );
+            assert!(db.index_bytes() > 0, "{what}: the index has a size to show");
+        };
+
+        // Dropped, with its triggers.
+        let (path, s) = make("index-dropped");
+        let before = rows(&path);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(DROP_INDEX)
+            .unwrap();
+        check(&path, &s, "dropped");
+        assert_eq!(rows(&path), before);
+
+        // Only the table gone: the triggers would fail every write, so it is made again whole.
+        let (path, s) = make("index-table-gone");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE clips_fts;")
+            .unwrap();
+        check(&path, &s, "table gone");
+
+        // Rows written by something that doesn't keep the index: text without folded text, and
+        // folded text the index never saw.
+        let (path, s) = make("index-stale");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au; DROP TRIGGER clips_fts_ad;
+                 UPDATE clips SET text_lc = NULL WHERE text = 'zeta';
+                 INSERT INTO clips (id, rank, data, text, text_lc)
+                     VALUES (900, 900, '{}', 'unseen words', 'unseen words');",
+            )
+            .unwrap();
+        }
+        assert!(indexed_ids(&path, "unseen").is_empty());
+        let db = HistoryDb::open(&path).unwrap();
+        assert!(db.index_usable());
+        assert_eq!(indexed_ids(&path, "unseen"), vec![900]);
+        assert_eq!(indexed_ids(&path, "zeta"), vec![id_of(&s, "zeta")]);
+
+        // Made by another version of the index.
+        let (path, s) = make("index-scheme");
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE meta SET value = '0' WHERE key = 'text_index'", [])
+            .unwrap();
+        check(&path, &s, "other scheme");
+        let scheme: String = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT value FROM meta WHERE key = 'text_index'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(scheme, INDEX_SCHEME);
+    }
+
+    /// Hidden and temporary items are never written, so their text can't be in the index, in the
+    /// table or anywhere in the file.
+    #[test]
+    fn hidden_text_never_enters_the_index() {
+        let path = fresh_db("index-hidden");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut s = Store::empty(None);
+        s.settings.max_history = 1000;
+        s.add_text("an ordinary xylophone note".into());
+        let card = "4111 1111 1111 1111";
+        s.add_text(card.into());
+        s.add_text("quixotic by hand".into());
+        s.clips[0].sensitive = Some(crate::store::Sensitive::Manual);
+        assert!(
+            s.clips
+                .iter()
+                .any(|c| c.text() == Some(card) && c.sensitive.is_some()),
+            "the card number is hidden"
+        );
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "quixotic").is_empty());
+        assert!(indexed_ids(&path, "4111 1111").is_empty());
+        assert_eq!(indexed_ids(&path, "xylophone").len(), 1);
+        db.scrub(Scrub::Vacuum).unwrap();
+        drop(db);
+        for ext in ["", "-wal"] {
+            let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
+            assert!(
+                !bytes.windows(7).any(|w| w == b"quixoti"),
+                "hidden text isn't in the file{ext}"
+            );
+        }
+
+        // An item that turns hidden after it was saved (Save to Secrets, Make temporary) leaves
+        // the index with its row.
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        let id = id_of(&s, "an ordinary xylophone note");
+        s.clips
+            .iter_mut()
+            .find(|c| c.id as i64 == id)
+            .unwrap()
+            .sensitive = Some(crate::store::Sensitive::Password);
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "xylophone").is_empty());
+    }
+
+    /// Deleted text doesn't stay readable in the index: after the delete (and the checkpoint a
+    /// scrub makes) the file and its log hold none of the words, not even their pieces.
+    #[test]
+    fn deleted_text_is_overwritten_in_the_index_too() {
+        let path = fresh_db("index-scrub");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut s = Store::empty(None);
+        s.settings.max_history = 5000;
+        // Many neighbours, so the index is not one tiny page.
+        for t in crate::synthetic::history(600, 3) {
+            if let Some(x) = t.text() {
+                s.add_text(x.to_string());
+            }
+        }
+        s.add_text("an unmistakable zqxjvk phrase".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        let has = |ext: &str, needle: &[u8]| {
+            let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
+            bytes.windows(needle.len()).any(|w| w == needle)
+        };
+        assert!(has("", b"zqxjvk"), "the word is in the file");
+        assert!(has("", b"qxj"), "and so is its trigram, in the index");
+        let id = id_of(&s, "an unmistakable zqxjvk phrase") as u64;
+        s.remove(id);
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        drop(db);
+        for needle in [&b"zqxjvk"[..], b"qxj", b"xjv", b"jvk", b"unmistakable"] {
+            assert!(
+                !has("", needle) && !has("-wal", needle),
+                "{} is gone from the file and its log",
+                String::from_utf8_lossy(needle)
+            );
+        }
     }
 }
