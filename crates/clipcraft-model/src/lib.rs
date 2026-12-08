@@ -17,6 +17,7 @@
 //! and the update notice (`update`). `Store` (loading, saving, the lists and their rules) stays
 //! in the app.
 
+pub mod ai_tools;
 mod app_ref;
 mod clip;
 pub mod dates;

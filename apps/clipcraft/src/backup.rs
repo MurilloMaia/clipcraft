@@ -142,6 +142,10 @@ const KEEP_HERE: &[&str] = &[
     "launch_at_login",
     "popup_last_pos",
     "settings_rev",
+    // Who may use AI tools is decided on this computer (#314): a backup never switches them on
+    // or pairs a tool. (A file with no such key leaves this install's as it is, and the default
+    // is not written at all, so the key may be missing here.)
+    "ai_tools",
 ];
 
 /// The settings a restore would use: the backup's, read as a settings file is read, with this
@@ -167,8 +171,14 @@ pub fn restored_settings(
     let mut incoming = serde_json::to_value(&new).ok()?;
     if let (Some(n), Some(c)) = (incoming.as_object_mut(), now.as_object()) {
         for k in KEEP_HERE {
-            if let Some(v) = c.get(*k) {
-                n.insert((*k).into(), v.clone());
+            match c.get(*k) {
+                Some(v) => {
+                    n.insert((*k).into(), v.clone());
+                }
+                // Not written while it is the default (`ai_tools`): the backup's is dropped.
+                None => {
+                    n.remove(*k);
+                }
             }
         }
         for (k, v) in c {
@@ -667,6 +677,31 @@ mod tests {
         s.trim();
         assert_eq!(s.clips.len(), 10);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A backup never pairs a tool or switches AI tools on (#314), and never takes away what
+    /// this install has.
+    #[test]
+    fn a_restore_leaves_ai_tools_as_they_are_here() {
+        let backup = parse_backup(
+            r#"{"app":"ClipCraft","settings":{"max_history":99,"ai_tools":{"enabled":true,
+            "clients":[{"id":"c1","name":"X","paired_at":1,"grants":{"history:read":"always"}}]}}}"#,
+        )
+        .unwrap();
+        let raw = backup.settings.as_ref().unwrap();
+        // Here: off, nobody paired (the key is not even in this install's file).
+        let s = Store::empty(None);
+        let (new, _) = restored_settings(&s.settings, raw, 0, |_| 0).unwrap();
+        assert_eq!(new.max_history, 99, "the other settings do come over");
+        assert!(new.ai_tools.is_default());
+        // Here: on, with its own client.
+        let mut s = Store::empty(None);
+        s.settings.ai_tools.enabled = true;
+        s.settings
+            .ai_tools
+            .add_client("Mine", &[], jiff::Timestamp::UNIX_EPOCH);
+        let (new, _) = restored_settings(&s.settings, raw, 0, |_| 0).unwrap();
+        assert_eq!(new.ai_tools, s.settings.ai_tools);
     }
 
     #[test]

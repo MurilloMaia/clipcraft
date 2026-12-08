@@ -95,6 +95,10 @@ impl Watcher {
             if s.auto_clear_due(now_secs()) {
                 ctx.request_repaint();
             }
+            // AI tools (#314): the 7-day cleanup of the activity log, and requests nobody answered.
+            if s.ai_housekeeping(now_secs()) {
+                ctx.request_repaint();
+            }
             (
                 s.paused,
                 s.settings.save_images,

@@ -21,6 +21,8 @@
 #![cfg_attr(fuzzing, allow(dead_code, unused_imports))]
 
 mod about_ui;
+mod ai_activity;
+mod ai_tools_ui;
 mod app;
 mod app_icon;
 mod app_picker;

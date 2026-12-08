@@ -87,6 +87,18 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 - **Excluded apps.** A picture copied from an app on the Exclude list is not saved, so it is never read; one saved before you excluded the app is not read either.
 - "Copy text" puts the text on the clipboard without adding it to the history, and hides it from clipboard watchers (as passwords are) when it looks like a secret.
 
+## 6. AI tools (MCP)
+
+AI tools are programs such as an assistant in a chat app or a code editor. ClipCraft will let them use it through MCP (the Model Context Protocol). **The connection itself is not built yet**: this version only has the settings and the places that will hold pairing, grants and the activity log, so no tool can connect today. What is described here is what ClipCraft enforces from the start.
+
+- **Off until you turn it on.** Settings → AI tools has one switch. Off, nothing is allowed to anyone, whatever else is set. Turning it off also drops the pairing requests that wait.
+- **You approve every tool.** A tool that wants to connect appears in the app with the name it gave itself and the access it asked for. You choose, scope by scope, what it gets, then approve or deny. Requests nobody answers are dropped after 10 minutes, and only a few can wait at once.
+- **A grant for each tool and each thing it can do.** The scopes are: status and pause, read snippets, save snippets, read history, and put text on the clipboard. Each one is **Always**, **Never** or **for a limited time** (1 hour, 1 day or 1 week; the time left is shown, and when it runs out the answer is Never). Anything with no grant is Never. Removing a tool ends its pairing.
+- **Secrets: names only.** A tool can see how your secrets are called. Their values never leave ClipCraft through this path; if a tool needs one, it can only ask ClipCraft to open the vault in the app, where you act yourself.
+- **Excluded apps still apply.** A copy from an app in Settings → Exclude apps is never saved, so a tool can never be given it.
+- **An activity log you can read and delete.** For each call ClipCraft writes down the tool called, which client, when, how many items and their ids, and the text the tool searched for. It never writes the content of an item. Entries older than 7 days are deleted when ClipCraft starts and about once an hour; "Clear activity" deletes everything at once, and so does Restore factory settings → Everything. The log is the file `ai_activity.jsonl` in the data folder. It is not part of the history database, and it is not in backups or exports. Pairings and grants stay with this computer's settings: restoring a backup never switches AI tools on or pairs a tool.
+- **What ClipCraft is responsible for, and what it is not.** ClipCraft decides and enforces what it hands out and to whom: off by default, per-tool grants, no secret values, no excluded copies. Once you let a tool have something, what that tool and the company behind it do with it (send it to a model provider, keep it, learn from it) is outside ClipCraft's control. Grant history access only to tools you trust, and prefer a limited time.
+
 ## Where it lives in the code
 
 | Part | File | What it does |
@@ -101,3 +113,6 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 | Secrets | `apps/clipcraft/src/secrets.rs` | Vault access and fingerprints |
 | Secret entries in the history | `apps/clipcraft/src/store.rs` | `add_secret`, `read_secret`, `absorb_plain_copies` |
 | Secret screens | `apps/clipcraft/src/secrets_ui.rs` | Secrets screens and the save dialog |
+| AI tools: the rules | `crates/clipcraft-model/src/ai_tools.rs` and `ai_tools/` | Scopes, grants (`allowed`/`decide`), pairing queue, activity entries |
+| AI tools: the log file | `apps/clipcraft/src/ai_activity.rs` | `ai_activity.jsonl`: record, 7-day cleanup, clear |
+| AI tools: the page | `apps/clipcraft/src/ai_tools_ui.rs` | Settings → AI tools |

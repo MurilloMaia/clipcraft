@@ -124,6 +124,18 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
   unavailable.
+- **AI tools only if you invite them.** Settings → AI tools is off until you turn it
+  on, and even then a tool has to ask to be paired and you approve it in the app. For each
+  paired tool you set what it may do, one by one (read snippets, save snippets, read history,
+  and so on), to **Always**, **Never** or **a limited time** (1 hour, 1 day or 1 week). A tool
+  can see the *names* of your secrets, never their values, and copies from the apps in
+  Exclude apps are never saved, so a tool never gets them. What each tool asked for is
+  listed in the app for 7 days (which tool, when, how many items, the text it searched for,
+  never the content of an item) and you can delete it. ClipCraft answers for its own
+  boundaries: what it hands out, and to whom. Once you let a tool have something, what that
+  tool and its provider do with it is outside ClipCraft's control. The settings are in this
+  version; the connection itself (the MCP server) arrives in later versions, so no tool can
+  connect yet. See [docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp).
 - **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as

@@ -1870,7 +1870,7 @@ mod tests {
             s.iter()
                 .filter(|e| matches!(e.target, NavTarget::Section(_)))
                 .count(),
-            12
+            13
         );
         assert!(
             !s.iter()
