@@ -274,7 +274,6 @@ def privacy():
 
 def advanced():
     return settings(8, "Advanced",
-        group(L("Bring over from Clipy"), F(btn(L("Import settings and snippets…"), icon="import"), d="h", name="Controls")),
         group(L("Start over"), F(btn(L("Restore factory settings…"), icon="undo"), d="h", name="Controls"), note_text(L("Choose how much to reset; you can save a backup first."))),
         group(L("Clearing the history"), check(L("Also clear the system clipboard"), False)),
         group(L("Skip one copy"), note_text(L("Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.") if lib.OS == "mac" else

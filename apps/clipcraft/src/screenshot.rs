@@ -666,6 +666,19 @@ impl ShelfApp {
                     self.settings.section = crate::settings_ui::Section::Data;
                     self.open_data_demo(d == "import");
                 }
+                // #342: "ClipCraft couldn't recognise this file", and Clipy's settings picker
+                // (reads Clipy's preferences file from HOME, so point HOME at a made-up one).
+                Some(d @ ("unrecognized" | "clipy-settings")) => {
+                    self.tab = Tab::Settings;
+                    self.settings.section = crate::settings_ui::Section::Data;
+                    if d == "unrecognized" {
+                        self.dialogs.data = Some(crate::data_ui::DataDialog::NotRecognized(
+                            "holiday-photo.png".into(),
+                        ));
+                    } else {
+                        self.open_clipy_settings(ctx);
+                    }
+                }
                 // "Edit text…" for the selected item (#228).
                 Some("edit-text") => {
                     self.tab = Tab::History;

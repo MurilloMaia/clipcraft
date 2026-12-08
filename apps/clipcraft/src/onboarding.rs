@@ -504,41 +504,7 @@ impl ShelfApp {
     /// them), importing its exported snippets, and why its history can't come along.
     fn clipy_block(&mut self, ui: &mut egui::Ui, wl: &mut Welcome, c: &ClipyPrefs) {
         ui.spacing_mut().item_spacing.y = 8.0;
-        let found = c.describe();
-        if found.is_empty() {
-            w::status(
-                ui,
-                StatusKind::Info,
-                t("Clipy's settings file was found, but none of its settings matched ours."),
-            );
-        } else {
-            w::checkbox(
-                ui,
-                &mut wl.import_settings,
-                &tf("Use these {} settings from Clipy", &[&found.len()]),
-                None,
-            );
-            egui::ScrollArea::vertical()
-                .id_salt("clipy-found-scroll")
-                .max_height(120.0)
-                .show(ui, |ui| {
-                    egui::Grid::new("clipy-found")
-                        .num_columns(2)
-                        .spacing([16.0, 4.0])
-                        .show(ui, |ui| {
-                            for (i, (what, value)) in found.iter().enumerate() {
-                                w::status(
-                                    ui,
-                                    StatusKind::Success,
-                                    &format!("{}: {value}", t(what)),
-                                );
-                                if i % 2 == 1 {
-                                    ui.end_row();
-                                }
-                            }
-                        });
-                });
-        }
+        clipy_settings_picker(ui, c, &mut wl.import_settings);
         if w::button_icon(
             ui,
             Kind::Secondary,
@@ -827,6 +793,43 @@ impl ShelfApp {
             self.dialogs.open_welcome();
         }
     }
+}
+
+/// Clipy's settings as a picker: the tick box (off until the person ticks it) and the list of
+/// what would come over. The welcome's Clipy block and Settings → Backup & import share it.
+pub(crate) fn clipy_settings_picker(ui: &mut egui::Ui, c: &ClipyPrefs, tick: &mut bool) {
+    let found = c.describe();
+    if found.is_empty() {
+        w::status(
+            ui,
+            StatusKind::Info,
+            t("Clipy's settings file was found, but none of its settings matched ours."),
+        );
+        return;
+    }
+    w::checkbox(
+        ui,
+        tick,
+        &tf("Use these {} settings from Clipy", &[&found.len()]),
+        None,
+    );
+    egui::ScrollArea::vertical()
+        .id_salt("clipy-found-scroll")
+        .max_height(120.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for (what, value) in &found {
+                w::status(ui, StatusKind::Success, &format!("{}: {value}", t(what)));
+            }
+        });
+}
+
+/// Bring Clipy's settings over to `st` and tidy up (what "Use these settings" does).
+pub(crate) fn apply_clipy_settings(c: &ClipyPrefs, st: &mut store::Store) {
+    c.apply(&mut st.settings);
+    st.trim();
+    st.touch();
 }
 
 impl Dialogs {

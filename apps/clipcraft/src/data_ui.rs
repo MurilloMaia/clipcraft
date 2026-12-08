@@ -20,6 +20,16 @@ use eframe::egui::{self, RichText};
 pub(crate) enum DataDialog {
     Restore(Box<RestoreState>),
     Import(Box<ImportState>),
+    /// Clipy's settings, to tick and bring over (#342).
+    ClipySettings(Box<ClipySettingsState>),
+    /// A file nothing here reads: its name.
+    NotRecognized(String),
+}
+
+pub(crate) struct ClipySettingsState {
+    prefs: crate::importer::ClipyPrefs,
+    /// Off until the person ticks it.
+    tick: bool,
 }
 
 pub(crate) struct RestoreState {
@@ -33,6 +43,9 @@ pub(crate) struct RestoreState {
 
 pub(crate) struct ImportState {
     source: &'static dyn ImportSource,
+    /// Other sources that could read the same file ("Read it as…").
+    also: Vec<&'static dyn ImportSource>,
+    path: std::path::PathBuf,
     name: String,
     parsed: Parsed,
     plan: Plan,
@@ -238,25 +251,35 @@ impl ShelfApp {
         group(ui, "Import from another app");
         note(
             ui,
-            "Pick where your things are now. ClipCraft only reads the file, shows what it will add, and adds it without replacing or removing anything. Text that looks like a password or key follows your sensitive-text settings.",
+            "Pick a file from another clipboard manager, or a plain file. ClipCraft sees what kind it is, only reads it, shows what it will add, and adds it without replacing or removing anything. Text that looks like a password or key follows your sensitive-text settings.",
         );
-        for src in sources::SOURCES {
+        let names = sources::SOURCES
+            .iter()
+            .map(|s| t(s.name()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        note(ui, &tf("Reads files from: {}.", &[&names]));
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(Icon::Import),
+            "Import from another app…",
+        )
+        .clicked()
+        {
+            self.pick_import(&ctx);
+        }
+        // Clipy keeps its settings in a file of its own, found on a Mac only: nothing to pick.
+        if crate::importer::clipy_prefs_path().is_some() {
             ui.add_space(8.0);
-            ui.push_id(src.id(), |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width(ui.available_width() - 150.0);
-                        line(ui, t(src.name()), true);
-                        line(ui, t(src.brings()), false);
-                        note(ui, src.how());
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                        if w::button(ui, Kind::Secondary, "Choose file…").clicked() {
-                            self.pick_import(&ctx, *src);
-                        }
-                    });
-                })
-            });
+            line(ui, t("Clipy's settings"), true);
+            note(
+                ui,
+                "Clipy is on this Mac. You choose which of its settings come over.",
+            );
+            if w::button(ui, Kind::Secondary, "Bring Clipy's settings over…").clicked() {
+                self.open_clipy_settings(&ctx);
+            }
         }
 
         group(ui, "Export");
@@ -349,21 +372,62 @@ impl ShelfApp {
         }
     }
 
-    /// "Choose file…" of a source: read it and open the dialog that previews it.
-    fn pick_import(&mut self, ctx: &egui::Context, src: &'static dyn ImportSource) {
+    /// "Bring settings over…" of the Clipy row: open the picker of Clipy's settings (the same one
+    /// the welcome has). Nothing is ticked, and nothing changes until it is and "Bring over" is
+    /// pressed.
+    pub(crate) fn open_clipy_settings(&mut self, ctx: &egui::Context) {
+        if self.practising() || self.tours.acting {
+            return;
+        }
+        match crate::importer::clipy_prefs_path()
+            .and_then(|p| crate::importer::read_clipy_prefs(&p))
+        {
+            Some(prefs) => {
+                self.dialogs.data = Some(DataDialog::ClipySettings(Box::new(ClipySettingsState {
+                    prefs,
+                    tick: false,
+                })));
+            }
+            None => self
+                .toasts
+                .error(ctx, t("Couldn't read Clipy's settings file."), None),
+        }
+    }
+
+    /// "Import from another app…": pick a file, then see what it is.
+    fn pick_import(&mut self, ctx: &egui::Context) {
         if self.practising() || self.tours.acting {
             return;
         }
         if crate::snippets_ui::no_file_dialog_in_tests() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(src.name(), src.extensions())
-            .pick_file()
-        else {
+        let Some(path) = rfd::FileDialog::new().pick_file() else {
             return;
         };
-        self.open_import(ctx, src, &path);
+        self.open_picked(ctx, &path);
+    }
+
+    /// A file the person picked: decide from its content what it is (`sources::detect`), then
+    /// open its preview, hand a ClipCraft backup to Restore, or say it isn't recognised.
+    pub(crate) fn open_picked(&mut self, ctx: &egui::Context, path: &std::path::Path) {
+        let name = file_name(path);
+        let bytes = match read_for_detection(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.toasts
+                    .error(ctx, t("Couldn't import that file."), Some(e.to_string()));
+                return;
+            }
+        };
+        let found = sources::detect(&name, &bytes);
+        match found.found {
+            sources::Detected::Backup => self.open_restore(ctx, path),
+            sources::Detected::Source(src) => self.open_import(ctx, src, path, found.also),
+            sources::Detected::Unrecognized => {
+                self.dialogs.data = Some(DataDialog::NotRecognized(name));
+            }
+        }
     }
 
     pub(crate) fn open_import(
@@ -371,6 +435,7 @@ impl ShelfApp {
         ctx: &egui::Context,
         src: &'static dyn ImportSource,
         path: &std::path::Path,
+        also: Vec<&'static dyn ImportSource>,
     ) {
         match src.parse_file(path, &crate::sources::AppHost) {
             Ok(parsed) => {
@@ -384,6 +449,8 @@ impl ShelfApp {
                 };
                 self.dialogs.data = Some(DataDialog::Import(Box::new(ImportState {
                     source: src,
+                    also,
+                    path: path.to_path_buf(),
                     name: file_name(path),
                     turn_on_shortcuts: false,
                     folder,
@@ -392,22 +459,8 @@ impl ShelfApp {
                 })));
             }
             Err(e) => {
-                // A file that is another source's: say which.
-                let mut head = vec![0u8; 512];
-                let n = std::fs::File::open(path)
-                    .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
-                    .unwrap_or(0);
-                let mut why = e.to_string();
-                if let Some(other) = sources::detect(&file_name(path), &head[..n])
-                    && other.id() != src.id()
-                {
-                    why = tf(
-                        "{} It looks like a {} file: choose it under {}.",
-                        &[&why, &t(other.name()), &t(other.name())],
-                    );
-                }
                 self.toasts
-                    .error(ctx, t("Couldn't import that file."), Some(why));
+                    .error(ctx, t("Couldn't import that file."), Some(e.to_string()));
             }
         }
     }
@@ -424,6 +477,7 @@ impl ShelfApp {
             return;
         }
         let (mut cancel, mut confirm) = (false, false);
+        let mut reread = None;
         let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(th::tok::DIALOG_W_FORM + 120.0);
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -432,10 +486,24 @@ impl ShelfApp {
                     restore_body(ui, r);
                     ("Restore", true)
                 }
+                DataDialog::NotRecognized(name) => {
+                    not_recognized_body(ui, name);
+                    ("OK", false)
+                }
                 DataDialog::Import(i) => {
-                    import_body(ui, i);
+                    reread = import_body(ui, i);
                     if i.plan.adds_anything() {
                         ("Import", true)
+                    } else {
+                        ("OK", false)
+                    }
+                }
+                DataDialog::ClipySettings(c) => {
+                    th::dialog_title(ui, t("Bring Clipy's settings over"));
+                    crate::onboarding::clipy_settings_picker(ui, &c.prefs, &mut c.tick);
+                    // Unticked, there is nothing to bring: the button only closes.
+                    if c.tick {
+                        ("Bring over", true)
                     } else {
                         ("OK", false)
                     }
@@ -458,6 +526,20 @@ impl ShelfApp {
             crate::views::forget_focus(ctx, modal_id);
             return;
         }
+        // "Read it as…": the same file, read by the other source.
+        if let (Some(src), DataDialog::Import(i)) = (reread, &d) {
+            let mut also: Vec<_> = i
+                .also
+                .iter()
+                .copied()
+                .filter(|s| s.id() != src.id())
+                .collect();
+            also.push(i.source);
+            let path = i.path.clone();
+            self.dialogs.data = Some(d);
+            self.open_import(ctx, src, &path, also);
+            return;
+        }
         if !confirm {
             self.dialogs.data = Some(d);
             return;
@@ -466,6 +548,16 @@ impl ShelfApp {
         match d {
             DataDialog::Restore(r) => self.do_restore(ctx, *r),
             DataDialog::Import(i) => self.do_import(ctx, *i),
+            DataDialog::NotRecognized(_) => {}
+            DataDialog::ClipySettings(c) => {
+                {
+                    let mut s = self.store.lock_or_recover();
+                    crate::onboarding::apply_clipy_settings(&c.prefs, &mut s);
+                }
+                self.after_data_change(ctx, true);
+                self.toasts
+                    .success(ctx, t("Settings brought over from Clipy"));
+            }
         }
     }
 
@@ -596,6 +688,8 @@ impl ShelfApp {
             let plan = transfer::preview(&mut s, &parsed);
             self.dialogs.data = Some(DataDialog::Import(Box::new(ImportState {
                 source: &sources::Maccy,
+                also: Vec::new(),
+                path: std::path::PathBuf::new(),
                 name: "Storage.sqlite".into(),
                 parsed,
                 plan,
@@ -709,9 +803,22 @@ fn restore_body(ui: &mut egui::Ui, r: &mut RestoreState) {
     safety_note(ui, &r.folder);
 }
 
-fn import_body(ui: &mut egui::Ui, i: &mut ImportState) {
+/// The preview of an import. Returns the source the person chose under "Read it as…".
+fn import_body(ui: &mut egui::Ui, i: &mut ImportState) -> Option<&'static dyn ImportSource> {
+    let mut reread = None;
     th::dialog_title(ui, &tf("Import from {}", &[&t(i.source.name())]));
     line(ui, &i.name, true);
+    note(ui, &tf("Reading this as {}.", &[&t(i.source.name())]));
+    if !i.also.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            line(ui, t("Read it as…"), false);
+            for src in &i.also {
+                if w::text_button(ui, src.name(), None).clicked() {
+                    reread = Some(*src);
+                }
+            }
+        });
+    }
     ui.add_space(4.0);
     if !i.plan.adds_anything() {
         line(
@@ -758,6 +865,41 @@ fn import_body(ui: &mut egui::Ui, i: &mut ImportState) {
         );
     }
     safety_note(ui, &i.folder);
+    reread
+}
+
+/// "ClipCraft couldn't recognise this file", and what it can read and how to get each.
+fn not_recognized_body(ui: &mut egui::Ui, name: &str) {
+    th::dialog_title(ui, t("ClipCraft couldn't recognise this file"));
+    line(ui, name, true);
+    line(ui, t("It can read these:"), false);
+    for src in sources::SOURCES {
+        line(ui, t(src.name()), true);
+        note(ui, src.how());
+    }
+    line(
+        ui,
+        t("A ClipCraft backup is restored with “Restore from a backup…”."),
+        false,
+    );
+}
+
+/// What `sources::detect` looks at: the whole file, or for a database only its first 64 KB.
+/// A file over the import limit is refused, as everywhere else.
+fn read_for_detection(path: &std::path::Path) -> Result<Vec<u8>, crate::importer::ImportError> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let size = f.metadata()?.len();
+    let mut head = Vec::new();
+    f.by_ref().take(64 * 1024).read_to_end(&mut head)?;
+    if head.starts_with(b"SQLite format 3\0") {
+        return Ok(head);
+    }
+    if size > crate::importer::MAX_IMPORT_BYTES {
+        return Err(crate::importer::ImportError::TooLarge(size));
+    }
+    f.read_to_end(&mut head)?;
+    Ok(head)
 }
 
 fn safety_note(ui: &mut egui::Ui, folder: &str) {
@@ -781,6 +923,52 @@ fn safety_note(ui: &mut egui::Ui, folder: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #342: the one "Import from another app…" button opens the right dialog for a file, by its
+    /// content: a preview for a source (naming it, and offering the other reader of the same
+    /// file), Restore for a ClipCraft backup, and "not recognised" for anything else.
+    #[test]
+    fn a_picked_file_opens_the_dialog_its_content_calls_for() {
+        let dir = std::env::temp_dir().join(format!("clipcraft-test-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = crate::app::tests::test_app(&ctx);
+
+        let csv = write("a.csv", b"title,text\nHi,Hello there\n");
+        app.open_picked(&ctx, &csv);
+        match &app.dialogs.data {
+            Some(DataDialog::Import(i)) => {
+                assert_eq!(i.source.id(), "csv");
+                assert_eq!(i.also.iter().map(|s| s.id()).collect::<Vec<_>>(), ["text"]);
+            }
+            _ => panic!("a CSV file opens an import preview"),
+        }
+        // "Read it as…" reads the same file with the other source, and offers the first back.
+        app.dialogs.data = None;
+        app.open_import(&ctx, &sources::TextLines, &csv, vec![&sources::Csv]);
+        assert!(
+            matches!(&app.dialogs.data, Some(DataDialog::Import(i)) if i.source.id() == "text")
+        );
+
+        let backup = write(
+            "b.txt",
+            br#"{"app":"ClipCraft","settings":{"max_history":9}}"#,
+        );
+        app.dialogs.data = None;
+        app.open_picked(&ctx, &backup);
+        assert!(matches!(&app.dialogs.data, Some(DataDialog::Restore(_))));
+
+        let junk = write("c.bin", b"\x00\x01\x02\xff");
+        app.dialogs.data = None;
+        app.open_picked(&ctx, &junk);
+        assert!(matches!(&app.dialogs.data, Some(DataDialog::NotRecognized(n)) if n == "c.bin"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The history lines say what `transfer::preview` found, in the future tense.
     #[test]

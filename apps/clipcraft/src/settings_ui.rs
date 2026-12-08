@@ -3009,18 +3009,6 @@ impl ShelfApp {
 
     fn advanced(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         use crate::icons::Icon;
-        group(ui, "Bring over from Clipy");
-        if w::button_icon(
-            ui,
-            Kind::Secondary,
-            Some(Icon::Import),
-            "Import settings and snippets…",
-        )
-        .clicked()
-        {
-            self.dialogs.open_welcome();
-        }
-        note(ui, "Snippets and backups are in Backup & import.");
         group(ui, "Start over");
         if w::button_icon(
             ui,
