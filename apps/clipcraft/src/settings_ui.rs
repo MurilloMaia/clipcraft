@@ -1528,7 +1528,7 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
 }
 
 /// Settings → Types.
-fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
+fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&crate::ocr::State>) {
     anchored(ui, crate::tours::SettingKey::SaveText, |ui| {
         group(ui, "Save to history");
         checkbox(
@@ -1579,11 +1579,15 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
             ui,
             "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.",
         );
-    } else {
-        note(
-            ui,
-            "This computer has no way to read text from pictures. On Linux, install tesseract.",
-        );
+    }
+    // Whether it works, or why not (#325).
+    if let Some(s) = ocr {
+        let kind = if s.ok {
+            StatusKind::Success
+        } else {
+            StatusKind::Warning
+        };
+        w::status(ui, kind, &s.text);
     }
 
     group(ui, "Confidential copies");
@@ -2153,7 +2157,10 @@ impl ShelfApp {
                                     Section::Menu => {
                                         menu(ui, &mut st, self.window.tray_error.as_deref());
                                     }
-                                    Section::Types => types(ui, &mut st),
+                                    Section::Types => {
+                                        let ocr = self.store.lock_or_recover().ocr_state();
+                                        types(ui, &mut st, ocr.as_ref());
+                                    }
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
                                     Section::Privacy => self.privacy(ui, &mut st),
@@ -3959,7 +3966,7 @@ mod tests {
             ),
             (
                 "types",
-                Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| types(ui, st)),
+                Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| types(ui, st, None)),
             ),
             (
                 "search",
@@ -4160,7 +4167,7 @@ mod tests {
                 popup_settings(ui, st);
             }),
             ("menu", &|ui, st| menu(ui, st, None)),
-            ("types", &|ui, st| types(ui, st)),
+            ("types", &|ui, st| types(ui, st, None)),
             ("search", &|ui, st| search_mode(ui, st)),
             ("appearance", &|ui, st| appearance(ui, st)),
         ];
@@ -4266,7 +4273,7 @@ mod tests {
             shown(&nodes, &crate::i18n::tf("{} s", &[&4])),
             "4 s is shown"
         );
-        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| types(ui, st));
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| types(ui, st, None));
         assert!(
             shown(&nodes, &crate::i18n::tf("{} spaces", &[&3])),
             "3 spaces is shown"

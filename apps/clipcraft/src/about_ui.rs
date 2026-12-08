@@ -739,6 +739,16 @@ impl ShelfApp {
         if status(ui, kind, text, paused.then_some("Resume")) {
             self.store.lock_or_recover().paused = false;
         }
+        // Reading text from pictures (#325): only when it is on, or can't work.
+        let ocr = self.store.lock_or_recover().ocr_state();
+        if let Some(s) = ocr {
+            let kind = if s.ok {
+                StatusKind::Success
+            } else {
+                StatusKind::Warning
+            };
+            status(ui, kind, &s.text, None);
+        }
         if cfg!(target_os = "macos") {
             let ok = crate::platform::can_paste();
             let who = crate::platform::permission_app_name();
