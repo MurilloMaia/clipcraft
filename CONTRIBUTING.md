@@ -121,21 +121,27 @@ source rules with ast-grep: `ast-grep scan --config lint/ast-grep/sgconfig.yml a
 ([docs/dev/lint.md](docs/dev/lint.md)). Run them too if you have the tools.
 
 [CI](.github/workflows/ci.yml) runs the same checks on Windows and Linux for every pull
-request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`) (pull requests from first-time contributors wait for a maintainer to approve the run).
+request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`, weekly and on pull requests that change macOS code) (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
 A draft pull request runs no workflow jobs at all: CI starts when you mark it "Ready for
 review" and then runs on every push, so open a draft while the work is unfinished
 ([details](docs/dev/testing.md#draft-pull-requests)).
 A docs-only pull request (Markdown, `docs/`, `site/`, issue templates; the list is in
 [scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.
+Each tree is tested once, in its pull request: after the merge, `main` builds the installers
+but does not run the tests again when the pull request was up to date with `main`
+([what CI runs, and when](docs/dev/testing.md#what-ci-runs-and-when)). So merge `main` into
+your branch before it is merged, and expect the fuzz, keyring and macOS jobs only on pull
+requests that change their files.
 
 If you change a parser of outside input (the snippets importer, `settings.json`, the update
 check or `SHA256SUMS.txt`, a message of the control channel, the arguments of an MCP tool), also
 run its fuzz target for a minute or two: see
 [fuzz/README.md](fuzz/README.md) (the targets are in `fuzz/` and next to the crate they fuzz,
-`crates/*/fuzz` and `apps/clipcraft-cli/fuzz`). [fuzz.yml](.github/workflows/fuzz.yml) builds every target on any pull request that changes
-code (`apps/`, `crates/`, `fuzz/`, `Cargo.toml`, `Cargo.lock`), so a refactor cannot break them
-unnoticed, runs each for 90 seconds, and runs them again every week.
+`crates/*/fuzz` and `apps/clipcraft-cli/fuzz`). [fuzz.yml](.github/workflows/fuzz.yml) builds the fuzz crates a pull request's changes reach
+(a change to the app, or to a crate it uses, builds the app's own; `Cargo.toml` or `Cargo.lock`
+builds all), so a refactor cannot break them unnoticed, runs each of their targets for 90
+seconds, and runs every target every week.
 
 ### Linux check in Docker
 
