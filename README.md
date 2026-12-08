@@ -277,8 +277,27 @@ a form. If saving is paused, or Settings leave such text out, the text still goe
 and the command says it was not kept. Exit status: 0 done, 1 refused or failed, 2 ClipCraft is
 not running, 64 wrong usage. Its messages are in English, because scripts read them.
 
-`clipcraft-cli` is not in the downloads yet: build it with `cargo build --release -p
-clipcraft-cli` (it is `target/release/clipcraft-cli`; put it on your `PATH`).
+`clipcraft-cli` comes with every download, next to the app, and is not on your `PATH` by default
+(the installers do not change it). Where it is:
+
+| System | Path |
+| --- | --- |
+| macOS | `/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli` (a universal binary, signed like the app) |
+| Windows | `clipcraft-cli.exe` in the folder ClipCraft was installed to, next to `clipcraft.exe` (by default `%LOCALAPPDATA%\ClipCraft`) |
+| Linux, .deb | `/usr/bin/clipcraft-cli`, already on your `PATH` |
+| Linux, AppImage | inside the AppImage: run `./ClipCraft_<version>_x86_64.AppImage --appimage-extract 'usr/bin/clipcraft-cli'` and use `squashfs-root/usr/bin/clipcraft-cli` |
+
+To call it as `clipcraft-cli` on macOS, link it into a folder on your `PATH` (with `sudo` if
+that folder is not yours; `/usr/local/bin` may not exist yet on a new Mac):
+
+```sh
+ln -s /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli /usr/local/bin/clipcraft-cli
+```
+
+On Windows, add the install folder to your user `PATH`, or call it by its full path. Whatever
+program you give the full path to (for example an MCP client later on) uses the same file.
+Building from source also makes it: `cargo build --release -p clipcraft-cli` gives
+`target/release/clipcraft-cli`.
 
 ### Paste one by one
 
