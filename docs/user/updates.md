@@ -168,6 +168,9 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
   settings live outside the app, so they are untouched.
 - **Windows:** the NSIS installer starts (per-user, no administrator rights) and ClipCraft
   quits so it can replace the files; the installer offers to start ClipCraft at its end.
+- The command line, `clipcraft-cli`, is inside each package (in the `.app`, in the AppImage,
+  in the Windows install folder, in the `.deb`), so an update replaces it together with the
+  app. Nothing updates it on its own.
 - If the helper or installer can't start, About says why and ClipCraft keeps running as it
   is. Quitting ClipCraft without restarting removes the staged copy.
 

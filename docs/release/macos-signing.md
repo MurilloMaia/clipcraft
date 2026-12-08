@@ -36,7 +36,7 @@ script prints a WARNING with the commands.
 | Public certificate | [`packaging/macos/clipcraft-release-signing.crt`](../../packaging/macos/clipcraft-release-signing.crt) |
 | Designated requirement | `identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"` |
 
-Releases from this one on are signed with it, so you can check that a copy of ClipCraft is
+Releases from 0.8.2 on are signed with it, so you can check that a copy of ClipCraft is
 one the project published:
 
 ```bash
@@ -225,8 +225,8 @@ export APPLE_API_KEY=<key id> APPLE_API_ISSUER=<issuer id> APPLE_API_KEY_PATH=~/
 UNIVERSAL=1 scripts/package-macos.sh
 ```
 
-The script signs the binary and the app with the hardened runtime and
-`packaging/macos/entitlements.plist`, submits the app to the notary service, staples the
+The script signs the command line (`clipcraft-cli`, hardened runtime, no entitlements), then
+the binary and the app with the hardened runtime and `packaging/macos/entitlements.plist`, submits the app to the notary service, staples the
 ticket, builds the `.dmg`, signs, notarizes and staples the `.dmg`, and ends with a
 Gatekeeper check (`spctl`).
 
@@ -243,7 +243,8 @@ and pass them through `release.yml`; they take precedence over the project ident
 `APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` (the text of the `.p8` file).
 
-CI builds from main (`ci.yml`) are always ad-hoc, and say so in the job log.
+CI builds from main (`macos.yml`, which calls `package.yml`) are always ad-hoc, and say so in
+the job log.
 
 ## Checking a build
 
