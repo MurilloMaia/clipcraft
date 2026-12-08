@@ -15,7 +15,8 @@ It is not part of the app and not a member of the workspace: it has its own `Car
   so the check tests what the app ships.
 
 **Do not run it on your own computer.** It writes to the system's real secure store.
-`.github/workflows/keyring-compat.yml` runs it on runners that each use a throw-away store.
+`.github/workflows/keyring-compat.yml` runs it on runners that each use a throw-away store:
+on pull requests that change the vault, this helper or the locked keyring crates, and weekly.
 
 An internal crate of [ClipCraft](../../../README.md) (`publish = false`).
 [ARCHITECTURE.md](../../../ARCHITECTURE.md#workspace-layout) says where it sits.
