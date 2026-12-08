@@ -650,6 +650,98 @@ fn an_update_that_changes_nothing_is_done_and_asks_no_one() {
     assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
 }
 
+/// Review of #316: a tool that may save but not read snippets learns nothing of the ones it did
+/// not make. A change that changes nothing is done with no question, so it would otherwise
+/// confirm a guessed title, or tell the snippet's folder.
+#[test]
+fn a_tool_that_may_not_read_snippets_sees_only_the_ones_it_made() {
+    let rig = Rig::new(&[(Scope::SnippetsWrite, Grant::Always)]);
+    for id in [100, 102, 9_999] {
+        let e = rig.error(Command::SnippetUpdate(SnippetUpdate {
+            title: Some(rig.snippet(id).map_or("x".into(), |(_, sn)| sn.title)),
+            ..update(id)
+        }));
+        assert_eq!(e.code, ErrorCode::NotFound, "{id}");
+        assert_eq!(e.message, not_found("snippet").message, "{id}: one answer");
+    }
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    // Its own it may still change.
+    rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        title: Some("Mine to change".into()),
+        ..update(101)
+    }));
+    assert_eq!(rig.snippet(101).unwrap().1.title, "Mine to change");
+}
+
+/// Review of #316: a snippet whose `origin` names this tool's id but is older than its pairing
+/// (an id used again after `settings.json` was lost) is not its own: changing it asks.
+#[test]
+fn a_snippet_older_than_the_tools_pairing_is_not_its_own() {
+    let rig = Rig::new(&write_grants());
+    if let Some(o) = rig
+        .store
+        .lock_or_recover()
+        .snippet_mut(101)
+        .and_then(|sn| sn.origin.as_mut())
+    {
+        o.at = 999; // c1 was paired at 1 000.
+    }
+    let e = rig.error(Command::SnippetUpdate(SnippetUpdate {
+        content: Some("overwrite".into()),
+        ..update(101)
+    }));
+    assert!(e.message.contains("did not answer"), "{}", e.message);
+    assert_eq!(rig.snippet(101).unwrap().1.content, "made by the tool");
+}
+
+/// Review of #316: the change is checked again where it is made, and one that needs the
+/// person's yes is never written without it (the snippet was edited between the two steps).
+#[test]
+fn a_change_that_needs_a_yes_is_not_written_without_one() {
+    let rig = Rig::new(&write_grants());
+    let who = Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 0,
+    };
+    let cmd = Command::SnippetUpdate(SnippetUpdate {
+        content: Some("overwrite".into()),
+        ..update(100)
+    });
+    let e = apply_write(&rig.store, &who, &cmd, false).err().unwrap();
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert_eq!(rig.snippet(100).unwrap().1.content, "written by the person");
+    assert!(apply_write(&rig.store, &who, &cmd, true).is_ok());
+    assert_eq!(rig.snippet(100).unwrap().1.content, "overwrite");
+}
+
+/// Review of #316: while a practice tour runs (the window shows sample data, with its own Undo)
+/// a tool's writes wait: busy, nothing asked, nothing written.
+#[test]
+fn writes_wait_while_a_practice_tour_runs() {
+    let rig = Rig::new(&write_grants());
+    rig.store.lock_or_recover().ai_confirm.held = true;
+    let count = |rig: &Rig| rig.store.lock_or_recover().snippet_count_for_tests();
+    let before = count(&rig);
+    for cmd in [
+        create("T", "c", None),
+        Command::SnippetUpdate(SnippetUpdate {
+            content: Some("x".into()),
+            ..update(100)
+        }),
+        Command::SnippetUpdate(SnippetUpdate {
+            content: Some("x".into()),
+            ..update(101)
+        }),
+    ] {
+        assert_eq!(rig.error(cmd).code, ErrorCode::Busy);
+    }
+    assert_eq!(count(&rig), before);
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    rig.store.lock_or_recover().ai_confirm.held = false;
+    rig.saved(create("T", "c", None));
+}
+
 #[test]
 fn a_snippet_can_be_moved_to_a_folder_that_is_made_for_it() {
     let rig = Rig::new(&write_grants());
@@ -822,9 +914,10 @@ fn undo_takes_a_made_snippet_and_its_folders_back() {
         let who = Who {
             id: "c1".into(),
             name: "Tool 1".into(),
+            paired_at: 0,
         };
         let cmd = create("T", "c", Some("New/Sub"));
-        apply_write(&rig.store, &who, &cmd).unwrap()
+        apply_write(&rig.store, &who, &cmd, false).unwrap()
     };
     let Reply::Saved(saved) = reply else { panic!() };
     let change = change.unwrap();
@@ -841,6 +934,7 @@ fn undo_puts_a_changed_snippet_back_in_its_folder_at_its_place() {
     let who = Who {
         id: "c2".into(),
         name: "Tool 2".into(),
+        paired_at: 0,
     };
     let original = rig.snippet(102).unwrap().1;
     let cmd = Command::SnippetUpdate(SnippetUpdate {
@@ -849,7 +943,7 @@ fn undo_puts_a_changed_snippet_back_in_its_folder_at_its_place() {
         folder: Some("Brand/New".into()),
         ..update(102)
     });
-    let (_, change) = apply_write(&rig.store, &who, &cmd).unwrap();
+    let (_, change) = apply_write(&rig.store, &who, &cmd, false).unwrap();
     assert_eq!(rig.snippet(102).unwrap().0, "New");
     let mut s = rig.store.lock_or_recover();
     let named = |s: &Store| s.folders.iter().filter(|f| !f.loose).count();
@@ -880,8 +974,9 @@ fn undo_after_the_person_deleted_it_does_nothing() {
     let who = Who {
         id: "c1".into(),
         name: "Tool 1".into(),
+        paired_at: 0,
     };
-    let (_, change) = apply_write(&rig.store, &who, &create("T", "c", None)).unwrap();
+    let (_, change) = apply_write(&rig.store, &who, &create("T", "c", None), false).unwrap();
     let id = match &change {
         Some(AiChange::Created { id, .. }) => *id,
         _ => panic!(),

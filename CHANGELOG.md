@@ -51,7 +51,9 @@ build-provenance attestation for every file.
   snippets you made have no `origin`, so older files load and are written back unchanged. Saving
   asks nothing; **changing a snippet the tool did not make, or one you edited since, asks you in
   ClipCraft first**, with Deny selected, Esc to deny, and no answer in 30 seconds counting as no.
-  Undo takes back what a tool saved or changed for a few seconds. Text with hidden characters and a
+  Undo takes back what a tool saved or changed for a few seconds, never in place of an Undo of
+  your own, and nothing is saved for a tool while you take a practice tour. A tool without "Read
+  snippets" can change only the snippets it made. Text with hidden characters and a
   saved secret's value are refused, a tool may save 30 snippets in 10 minutes, and every call is in
   the activity log (ids only).
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft

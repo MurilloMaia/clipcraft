@@ -401,7 +401,7 @@ pub fn catalog() -> Vec<Spec> {
         spec::<SnippetUpdateInput, SnippetSavedOutput>(
             "snippet_update",
             "Change a snippet",
-            "Change a snippet: the fields you give replace what is there (a new `content` replaces all of the text). Changing a snippet you made yourself, that nobody has edited since, goes through. Any other snippet waits for the person to allow it in ClipCraft's window (they see what changes, and no answer in about 30 seconds is a no), so expect this call to take a while and to be refused.",
+            "Change a snippet: the fields you give replace what is there (a new `content` replaces all of the text). Changing a snippet you made yourself, that nobody has edited since, goes through. Any other snippet waits for the person to allow it in ClipCraft's window (they see what changes, and no answer in about 30 seconds is a no), so expect this call to take a while and to be refused. Without the Read snippets grant, only the snippets you made can be changed.",
             Scope::SnippetsWrite,
             hints(false, true, true),
         ),

@@ -7,6 +7,9 @@
 //!
 //! * **Deny has the focus** when it opens, so Enter and Space deny; Esc denies. Tab reaches
 //!   "Allow change" next. Nothing the tool sends can answer for the person.
+//! * **Not by accident.** The window comes forward on its own, maybe while the person is typing
+//!   elsewhere: for [`ARM_SECS`] after a question shows, the focus is kept on Deny and "Allow
+//!   change" does nothing, so a Tab and an Enter typed for another app cannot allow it.
 //! * It says who asks, which snippet, and what would change, field by field: the text as it is
 //!   now and as it would become, cleaned of hidden characters.
 //! * No answer within the time shown counts as Deny; the tool is told so.
@@ -24,6 +27,9 @@ use crate::theme::{self as th, Hint as _, Step, Weight, tok};
 use crate::widgets::{self as w, Kind};
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 use std::time::{Duration, Instant};
+
+/// How long after a question shows "Allow change" starts to work (seconds).
+pub(crate) const ARM_SECS: f64 = 1.0;
 
 /// A block of text in a quiet box: what a field is now, or would become.
 fn text_box(ui: &mut egui::Ui, text: &str) {
@@ -93,8 +99,10 @@ impl ShelfApp {
             // Another question: Deny gets the focus again.
             crate::views::forget_focus(ctx, modal_id);
             self.dialogs.ai_confirm = Some(id);
+            self.dialogs.ai_confirm_since = ctx.input(|i| i.time);
             crate::widgets::announce(ctx, heading(&draft));
         }
+        let armed = ctx.input(|i| i.time) - self.dialogs.ai_confirm_since >= ARM_SECS;
         let left = until.saturating_duration_since(Instant::now());
         ctx.request_repaint_after(Duration::from_millis(250));
         let mut answer: Option<bool> = None;
@@ -143,13 +151,14 @@ impl ShelfApp {
             crate::views::focus_once(ui, modal_id, &deny);
             // A change of the dialog's size can drop the focus (a line that says more questions
             // wait comes in): with nothing focused, Deny is, so Enter never means yes.
-            if ui.memory(|m| m.focused().is_none()) {
+            // Until it is armed, Deny keeps the focus whatever was typed.
+            if !armed || ui.memory(|m| m.focused().is_none()) {
                 deny.request_focus();
             }
             if deny.clicked() {
                 answer = Some(false);
             }
-            if b.confirm.clicked() {
+            if b.confirm.clicked() && armed {
                 answer = Some(true);
             }
         });
@@ -294,10 +303,28 @@ mod tests {
         let (ctx, mut app, waiter) = asked(Duration::from_secs(20));
         let (t, nodes) = open(&ctx, &mut app);
         let allow = named(&nodes, "Allow change");
+        let t = t + ARM_SECS;
         frame(&ctx, &mut app, t + 0.1, vec![click(allow)], draw);
         frame(&ctx, &mut app, t + 0.2, vec![], draw);
         assert!(waiter.join().unwrap().is_ok());
         assert!(!app.ai_confirm_open());
+    }
+
+    /// The window comes forward on its own: keys typed for another app right then (a Tab, an
+    /// Enter) and a click on Allow in the first moment never allow the change.
+    #[test]
+    fn keys_and_clicks_in_the_first_moment_cannot_allow() {
+        let (ctx, mut app, waiter) = asked(Duration::from_secs(20));
+        let (t, nodes) = open(&ctx, &mut app);
+        let allow = named(&nodes, "Allow change");
+        frame(&ctx, &mut app, t + 0.05, vec![click(allow)], draw);
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Tab)], draw);
+        frame(&ctx, &mut app, t + 0.15, vec![], draw);
+        assert!(app.ai_confirm_open(), "nothing was answered yet");
+        frame(&ctx, &mut app, t + 0.2, vec![key(egui::Key::Enter)], draw);
+        frame(&ctx, &mut app, t + 0.25, vec![], draw);
+        let e = waiter.join().unwrap().unwrap_err();
+        assert!(e.message.contains("said no"), "{}", e.message);
     }
 
     #[test]

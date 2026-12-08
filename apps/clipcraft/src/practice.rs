@@ -467,7 +467,11 @@ impl ShelfApp {
         // The pop-up is put back on the store it was opened on.
         self.restore_full_layout(ctx);
         let (practice, samples, seen) = {
-            let real = self.store.lock_or_recover();
+            let mut real = self.store.lock_or_recover();
+            // An AI tool's writes wait while the tour runs (#316): they would change the real
+            // snippets out of sight, with no Undo. A question that waits is a no.
+            real.ai_confirm.held = true;
+            real.ai_confirm.answer_all(false);
             let (practice, samples) = tour_store(&real);
             (practice, samples, CopyMark::of(&real))
         };
@@ -512,6 +516,7 @@ impl ShelfApp {
         let Some(sandbox) = self.practice.take() else {
             return;
         };
+        sandbox.real.lock_or_recover().ai_confirm.held = false;
         self.store = sandbox.real;
         self.reset_item_state(&ctx);
         CopyGuard::set(&ctx, false);

@@ -36,7 +36,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// How long the person has to answer "may this tool change your snippet?"; after it the answer
-/// is no. Shorter than what the CLI waits for a reply (`connect.rs`, 40 s).
+/// is no. Shorter than what the CLI waits for a reply (`connect::ASKING_WAIT_SECS`, 45 s).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(30);
 /// How many questions wait at once; the next change is refused as busy.
 const MAX_WAITING: usize = 5;
@@ -53,11 +53,37 @@ const SHOWN_LINES: usize = 10;
 
 // ---------------------------------------------------------------------------- who
 
-/// The paired tool that is asking: its id (what `origin` and the log keep) and its name.
+/// The paired tool that is asking: its id (what `origin` and the log keep), its name, and when
+/// the person paired it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Who {
     pub(crate) id: String,
     pub(crate) name: String,
+    /// When it was paired (seconds since 1970): a snippet older than that was not made by it,
+    /// whatever id its `origin` names (an id used again after `settings.json` was lost).
+    pub(crate) paired_at: u64,
+}
+
+impl Who {
+    /// Did this tool make `sn`? By the id ClipCraft gave it, never its name, and not before it
+    /// was paired.
+    fn made(&self, sn: &Snippet) -> bool {
+        sn.origin.as_ref().is_some_and(|o| {
+            o.is_ai() && !self.id.is_empty() && o.client_id == self.id && o.at >= self.paired_at
+        })
+    }
+
+    /// May it read snippets (`snippets:read`)? A tool without it only sees the snippets it made.
+    fn reads_snippets(&self, s: &Store) -> bool {
+        s.settings
+            .ai_tools
+            .decide(
+                &self.id,
+                clipcraft_model::ai_tools::Scope::SnippetsRead,
+                jiff::Timestamp::now(),
+            )
+            .is_allowed()
+    }
 }
 
 /// Who `caller` is, from the grants: None for a caller with no credentials, or a client that is
@@ -69,7 +95,20 @@ pub(crate) fn who_of(store: &Mutex<Store>, caller: &Caller<'_>) -> Option<Who> {
     Some(Who {
         id: c.id.clone(),
         name: c.name.clone(),
+        paired_at: c.paired_at,
     })
+}
+
+/// While a practice tour runs, the window shows sample data and its Undo belongs to it: a tool's
+/// write would change the real snippets out of sight with no Undo, so it waits (`busy`).
+fn check_not_held(s: &Store) -> Result<(), ErrorBody> {
+    if s.ai_confirm.held {
+        return Err(ErrorBody::new(
+            ErrorCode::Busy,
+            "The person is taking a practice tour in ClipCraft, so nothing is saved for AI tools until it ends. Try again in a few minutes.",
+        ));
+    }
+    Ok(())
 }
 
 fn refuse(message: &str) -> ErrorBody {
@@ -120,6 +159,9 @@ pub(crate) struct ConfirmQueue {
     waiting: Vec<Confirm>,
     /// How long a question waits for the person ([`CONFIRM_WAIT`]; the tests shorten it).
     pub(crate) wait: Duration,
+    /// A practice tour runs (`practice.rs` sets it on the real store): writes are refused as busy
+    /// and nothing is asked.
+    pub(crate) held: bool,
 }
 
 impl Default for ConfirmQueue {
@@ -128,6 +170,7 @@ impl Default for ConfirmQueue {
             next: 0,
             waiting: Vec::new(),
             wait: CONFIRM_WAIT,
+            held: false,
         }
     }
 }
@@ -682,8 +725,19 @@ impl UpdatePlan {
     }
 }
 
-/// The text a question shows for `text`: no hidden characters, at most [`SHOWN_LINES`] lines and
-/// [`SHOWN_CHARS`] characters.
+/// What a field would become, as the question shows it: all of it (the person allows what they
+/// see, so nothing the tool sends is cut off), with no hidden characters. The tool's fields are
+/// limited (`clipcraft_bridge::write`), and the dialog scrolls.
+fn shown_whole(text: &str) -> String {
+    text.chars()
+        .filter(|c| !is_hidden(*c))
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// What a field is now, as the question shows it: no hidden characters, at most [`SHOWN_LINES`]
+/// lines and [`SHOWN_CHARS`] characters (the person's own text may be long).
 fn shown(text: &str) -> String {
     let visible: String = text.chars().filter(|c| !is_hidden(*c)).collect();
     let mut out = String::new();
@@ -705,7 +759,12 @@ fn shown(text: &str) -> String {
 }
 
 fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, ErrorBody> {
-    let (folder, sn) = offered(s, p.id).ok_or_else(|| not_found("snippet"))?;
+    // A tool that may not read snippets learns nothing of the ones it did not make: the same
+    // answer as for no such snippet (else a change that changes nothing, done with no question,
+    // would tell it a snippet's folder, or confirm a guess of its title).
+    let (folder, sn) = offered(s, p.id)
+        .filter(|(_, sn)| who.made(sn) || who.reads_snippets(s))
+        .ok_or_else(|| not_found("snippet"))?;
     let mut lines = Vec::new();
     let mut plan = UpdatePlan {
         id: sn.id,
@@ -714,10 +773,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
         description: None,
         lang: None,
         target: None,
-        own: sn
-            .origin
-            .as_ref()
-            .is_some_and(|o| o.is_ai() && !o.edited && !who.id.is_empty() && o.client_id == who.id),
+        own: who.made(sn) && sn.origin.as_ref().is_some_and(|o| !o.edited),
         draft: Draft {
             client: clean(&who.name, TITLE_CHARS),
             title: clean(&sn.title, TITLE_CHARS),
@@ -732,7 +788,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
             lines.push(ChangeLine {
                 what: "Title",
                 before: shown(&sn.title),
-                after: shown(&t),
+                after: shown_whole(&t),
                 block: false,
             });
             plan.title = Some(t);
@@ -744,7 +800,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
             lines.push(ChangeLine {
                 what: "Text",
                 before: shown(&sn.content),
-                after: shown(c),
+                after: shown_whole(c),
                 block: true,
             });
             plan.content = Some(c.clone());
@@ -757,7 +813,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
             lines.push(ChangeLine {
                 what: "Description",
                 before: shown(&sn.description),
-                after: shown(&d),
+                after: shown_whole(&d),
                 block: d.contains('\n') || sn.description.contains('\n'),
             });
             plan.description = Some(d);
@@ -881,6 +937,7 @@ pub(crate) fn prepare(
     let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
     let s = store.lock_or_recover();
+    check_not_held(&s)?;
     let now = now_secs();
     match command {
         Command::SnippetCreate(p) => plan_create(&s, &who, p, now).map(|_| None),
@@ -895,12 +952,16 @@ pub(crate) fn prepare(
 
 /// Step two, where the data is changed (the window's thread, so that it can offer Undo; a
 /// `--headless` run's connection): check again under the lock, then write through the store.
+/// `asked`: the person allowed this request in the question. A change that needs their yes and
+/// did not get it (the snippet was edited between the two steps) is refused, never written.
 pub(crate) fn apply(
     store: &Mutex<Store>,
     who: &Who,
     command: &Command,
+    asked: bool,
 ) -> Result<(Reply, Option<AiChange>), ErrorBody> {
     let mut s = store.lock_or_recover();
+    check_not_held(&s)?;
     let now = now_secs();
     match command {
         Command::SnippetCreate(p) => {
@@ -926,6 +987,11 @@ pub(crate) fn apply(
                 });
                 return Ok((reply, None));
             }
+            if !plan.own && !asked {
+                return Err(refuse(
+                    "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
+                ));
+            }
             let (reply, change) = commit_update(&mut s, plan)?;
             Ok((reply, Some(change)))
         }
@@ -942,10 +1008,14 @@ pub(crate) fn run_without_window(
 ) -> Result<Reply, ErrorBody> {
     let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
-    if let Some(draft) = prepare(store, caller, command)? {
-        ask_person(store, draft, || {})?;
-    }
-    apply(store, &who, command).map(|(reply, _)| reply)
+    let asked = match prepare(store, caller, command)? {
+        Some(draft) => {
+            ask_person(store, draft, || {})?;
+            true
+        }
+        None => false,
+    };
+    apply(store, &who, command, asked).map(|(reply, _)| reply)
 }
 
 /// Answer every waiting question (`test_confirm`, headless runs only): how many there were.
