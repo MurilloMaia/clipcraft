@@ -9,16 +9,21 @@
 //! `dates` holds the forms of a date and a time (`2026-11-24`, `20:37`, the month names of the
 //! language in use): pure functions of a civil date, used by the app and by the placeholders.
 //!
-//! `Store` (loading, saving, the lists and their rules) and `Settings` itself stay in the app: the
-//! settings hold the colour theme, the tours' progress and the update notice, which are still
-//! tied to the window.
+//! `Settings` (every preference, its defaults and `from_file`, the reader of `settings.json`) is
+//! here with what it is made of: the appearance choices (`theme`), the tours' progress (`tours`)
+//! and the update notice (`update`). `Store` (loading, saving, the lists and their rules) stays
+//! in the app.
 
 mod app_ref;
 mod clip;
 pub mod dates;
 mod lang;
 mod settings;
+mod settings_file;
 mod snippet;
+pub mod theme;
+pub mod tours;
+pub mod update;
 
 pub use app_ref::AppRef;
 pub use clip::{Clip, ClipData, Sensitive, default_picture_name};
@@ -27,4 +32,5 @@ pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
     SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,
 };
+pub use settings_file::Settings;
 pub use snippet::{Folder, Snippet};

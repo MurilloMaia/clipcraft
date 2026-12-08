@@ -22,7 +22,7 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
-| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …), and the date forms (`dates`: `ymd`, `hm`, the month names). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), and the date forms (`dates`: `ymd`, `hm`, the month names). What the data files contain is written from these, so a change here is a file-format change. |
 | `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); and the placeholders of a snippet's text (`placeholders`, #225). |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
@@ -33,10 +33,14 @@ system: where a value needs a window (a `Color32`), the app converts it. A crate
 calls `clipcraft_i18n::t(…)` itself; the app's `i18n.rs` re-exports it, so `crate::i18n::t` keeps working. A module moves into `crates/` only when it compiles without those;
 the others stay in the app until what they use is moved too. The plain types of the data model
 are in `clipcraft-model`, and `store.rs` re-exports them (`store::Clip`, `store::Folder`, …), so
-call sites did not change. `Settings` and `Store` are still in `store.rs`: `Settings` holds the
-colour theme (`theme.rs`, egui), the tours' progress (`tours.rs`) and the update notice
-(`update.rs`), and `Store` the files, the save thread and the platform calls. Those have to be split
-along their own lines before the importers can follow.
+call sites did not change. `Settings` is in `clipcraft-model` too, with the appearance choices,
+the tours' progress and the update notice it holds (`store::Settings`, `theme::ColorTheme`,
+`tours::ToursState` and `update::Release` are re-exports); what needs the window or the system stays
+in the app and reaches them through small seams: `theme::AccentColors` turns `Accent::rgb` into egui
+colours, `tours::Tour` implements `TourMeta` (what `ToursState` asks of a tour), and
+`store::first_install_settings` asks the system for Reduce motion and hands it to
+`Settings::first_install`. `Store` (the files, the save thread, the vault and the platform calls) is
+still in `store.rs`.
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
@@ -101,7 +105,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 
 | Module | What it does |
 | --- | --- |
-| `store.rs` | The data model (`Store`, `Settings`; `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
+| `store.rs` | The data model (`Store`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
 | `save.rs` | Writing a save with the store unlocked: the snapshot (`SaveJob`), the files on disk behind their own lock (`Disk`), the `store-save` thread (`Saver`) and `save_now` for the final save. |
 | `sync.rs` | `LockExt::lock_or_recover`, the one way every `Mutex` is locked: it survives a thread that panicked while holding it. |
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
@@ -114,7 +118,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
 | `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
-| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
+| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, `TourId`, `Progress`, read leniently record by record, are in `clipcraft-model` and re-exported here with `CATALOGUE_REV`; `Tour` implements `TourMeta` for it, and `record_effect` writes a run's outcome into it; `RETIRED` stays). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
 | `practice.rs` | Practice mode (`Sandbox`): `enter_practice` swaps a memory-only store of samples into `ShelfApp::store`, `real_store()` is what still acts on the world outside the window, `leave_practice` swaps back; `reset_item_state`, the simulated `practice_pick`, the copy mirror (`CopyMark`), the practice store's own expiry, the egui copy guard (`CopyGuard`), the banner and Sample badges, and the `guarded_calls_stay_guarded` source scan. |
 | `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`), the snapshot and put-back of a settings tour (`ToursUi::before`, `put_settings_back`), and `ToursUi::acting`. |
 | `tour_catalogue.rs` | The 24 tours themselves (`TOURS`, one per flow of docs/specs/tours.md §2): each tour's steps, anchors, waits, setup and Show me, its words per system and state (§7), and each settings tour's put-back fields (`put_back_fields`). Most of its tests live here: anchors drawn, steps completed, whole tours leaving real data alone, stable keys. |
