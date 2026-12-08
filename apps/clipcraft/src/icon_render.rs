@@ -11,6 +11,8 @@
 //!   macOS grid: 824 px body, 100 px margin, drop shadow). Windows uses a tight crop of it
 //!   (no shadow, the body almost to the edge), as Windows icons fill their square; its 64 px
 //!   image is the 32 px artwork at exactly 2x.
+//! - The macOS menu-bar icon (`assets/icons/tray/clipcraft-mac-44.png`) is the 48 px artwork
+//!   scaled to a 36 px tile on a 44 px canvas ([`tray_mac`]).
 
 #![allow(
     clippy::expect_used,
@@ -109,6 +111,37 @@ pub fn render(svg: &str, n: u32) -> Vec<u8> {
     let size = tree.size();
     let transform =
         resvg::tiny_skia::Transform::from_scale(n as f32 / size.width(), n as f32 / size.height());
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect()
+}
+
+/// The macOS menu-bar icon's canvas: 44 px, shown at 22 pt on a Retina bar.
+pub const TRAY_MAC: u32 = 44;
+
+/// How many pixels of the 44 the coloured tile fills across (18 pt, like the other menu-bar
+/// icons); the rest is clear margin. There is no Dock margin or shadow.
+pub const TRAY_MAC_TILE: f32 = 36.0;
+
+/// The colour menu-bar icon for macOS: the hand-tuned 48 px artwork (its tile spans 1 to 47)
+/// scaled down so the tile fills [`TRAY_MAC_TILE`] px, centred in a [`TRAY_MAC`] px canvas.
+/// Straight RGBA.
+pub fn tray_mac() -> Vec<u8> {
+    let svg = small(48).expect("48 px artwork");
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
+        .expect("icon SVG parses");
+    let n = TRAY_MAC;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).expect("icon size");
+    let scale = TRAY_MAC_TILE / 46.0;
+    let centre = n as f32 / 2.0 - 24.0 * scale;
+    let transform =
+        resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(centre, centre);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     pixmap
         .pixels()
@@ -570,6 +603,16 @@ mod tests {
                 "clipcraft.ico ({n} px) is out of date: run scripts/make-icons.sh"
             );
         }
+        let path = format!(
+            "{}/../../assets/icons/tray/clipcraft-mac-44.png",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let (size, px) = decode(&std::fs::read(&path).expect(&path));
+        assert_eq!(size, TRAY_MAC, "{path}");
+        assert!(
+            max_diff(&px, &tray_mac()) <= 3,
+            "{path} is out of date: run scripts/make-icons.sh"
+        );
         let icns = std::fs::read(format!(
             "{}/../../assets/icons/clipcraft.icns",
             env!("CARGO_MANIFEST_DIR")
