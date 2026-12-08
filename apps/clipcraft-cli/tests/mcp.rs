@@ -63,7 +63,15 @@ impl Sandbox {
         let root = std::env::temp_dir().join(format!("cc-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for sub in [
-            "data", "home", "appdata", "local", "cfg", "share", "cache", "state", "roots/read",
+            "data",
+            "home",
+            "appdata",
+            "local",
+            "cfg",
+            "share",
+            "cache",
+            "state",
+            "roots/read",
             "roots/write",
         ] {
             std::fs::create_dir_all(root.join(sub)).expect("make the sandbox");
@@ -173,7 +181,7 @@ impl Sandbox {
         });
         Mcp {
             child,
-            stdin,
+            stdin: Some(stdin),
             lines: rx,
             next: 1,
             seen: Vec::new(),
@@ -231,7 +239,7 @@ impl Drop for App {
 /// `clipcraft-cli mcp` with JSON-RPC lines in and out.
 struct Mcp {
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next: u64,
     /// Every line read from standard output: all of them must be JSON-RPC.
@@ -249,8 +257,13 @@ impl Mcp {
             "io.modelcontextprotocol/clientCapabilities": {}
         });
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        writeln!(self.stdin, "{line}").expect("write to the MCP server");
+        self.write(&line.to_string());
         id
+    }
+
+    fn write(&mut self, line: &str) {
+        let stdin = self.stdin.as_mut().expect("standard input is still open");
+        writeln!(stdin, "{line}").expect("write to the MCP server");
     }
 
     fn read(&mut self, id: u64) -> Value {
@@ -260,8 +273,9 @@ impl Mcp {
                 .recv_timeout(Duration::from_secs(60))
                 .expect("an answer from the MCP server");
             self.seen.push(line.clone());
-            let v: Value = serde_json::from_str(&line)
-                .unwrap_or_else(|_| panic!("standard output holds a line that is not JSON: {line}"));
+            let v: Value = serde_json::from_str(&line).unwrap_or_else(|_| {
+                panic!("standard output holds a line that is not JSON: {line}")
+            });
             assert_eq!(v["jsonrpc"], "2.0", "{line}");
             if v["id"] == json!(id) {
                 return v;
@@ -278,21 +292,9 @@ impl Mcp {
         self.request("tools/call", json!({"name": tool, "arguments": args}))
     }
 
+    /// The MCP client goes away: standard input is closed, and the server ends.
     fn finish(mut self) -> Output {
-        drop(std::mem::replace(
-            &mut self.stdin,
-            // A closed pipe: the MCP client went away.
-            Process::new(CLI)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .arg("--version")
-                .spawn()
-                .expect("a spare child")
-                .stdin
-                .take()
-                .expect("its stdin"),
-        ));
+        drop(self.stdin.take());
         self.child.wait_with_output().expect("wait for the server")
     }
 }
@@ -311,15 +313,27 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
     // No app yet: the server starts, discovers, and says what to do.
     let mut closed = sandbox.start_mcp();
     let r = closed.request("server/discover", json!({}));
-    assert_eq!(r["result"]["supportedVersions"], json!(["2026-07-28"]), "{r}");
+    assert_eq!(
+        r["result"]["supportedVersions"],
+        json!(["2026-07-28"]),
+        "{r}"
+    );
     let r = closed.request("tools/list", json!({}));
     assert!(
-        r["error"]["message"].as_str().unwrap_or("").starts_with("Open ClipCraft"),
+        r["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("Open ClipCraft"),
         "{r}"
     );
     let r = closed.call_tool("status", json!({}));
     assert_eq!(r["result"]["isError"], true, "{r}");
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().starts_with("Open ClipCraft"));
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Open ClipCraft")
+    );
     drop(closed.finish());
 
     let _app = sandbox.start_app();
@@ -337,24 +351,44 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
         .collect();
     assert_eq!(
         names,
-        ["status", "snippets_list", "snippet_get", "snippet_render", "capture_control"]
+        [
+            "status",
+            "snippets_list",
+            "snippet_get",
+            "snippet_render",
+            "capture_control"
+        ]
     );
 
     // The token is in a file of the tool's own, in the data folder, for its owner only.
     let file = sandbox.data().join("mcp-clients.json");
-    let stored: Value = serde_json::from_slice(&std::fs::read(&file).expect("the token file")).unwrap();
+    let stored: Value =
+        serde_json::from_slice(&std::fs::read(&file).expect("the token file")).unwrap();
     assert_eq!(stored["clients"]["Test Agent"]["client_id"], "c1");
-    assert_eq!(stored["clients"]["Test Agent"]["token"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        stored["clients"]["Test Agent"]["token"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     // Status, with what this tool may do.
     let r = mcp.call_tool("status", json!({}));
     let st = &r["result"]["structuredContent"];
-    assert_eq!(st["granted_scopes"], json!(["control", "snippets:read"]), "{r}");
+    assert_eq!(
+        st["granted_scopes"],
+        json!(["control", "snippets:read"]),
+        "{r}"
+    );
     assert_eq!(st["snippets"], 2);
     assert_eq!(st["saving"], true);
 
@@ -363,19 +397,39 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
     let list = &r["result"]["structuredContent"];
     assert_eq!(list["total"], 1, "{r}");
     assert_eq!(list["snippets"][0]["id"], 10);
-    assert_eq!(list["snippets"][0]["placeholders"], json!(["Name", "Order"]));
-    assert_eq!(r["result"]["_meta"]["io.github.murillomaia.clipcraft/untrusted-content"], true);
+    assert_eq!(
+        list["snippets"][0]["placeholders"],
+        json!(["Name", "Order"])
+    );
+    assert_eq!(
+        r["result"]["_meta"]["io.github.murillomaia.clipcraft/untrusted-content"],
+        true
+    );
     let r = mcp.call_tool("snippet_get", json!({"id": 10}));
-    assert!(r["result"]["structuredContent"]["snippet"]["content"].as_str().unwrap().contains("{clipboard}"));
+    assert!(
+        r["result"]["structuredContent"]["snippet"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("{clipboard}")
+    );
     let r = mcp.call_tool(
         "snippet_render",
         json!({"id": 10, "answers": {"Name": "Ana", "Order": "4411"}}),
     );
     let out = &r["result"]["structuredContent"];
-    assert_eq!(out["text"], "Hi Ana, order 4411 is refunded. Clip: {clipboard}", "{r}");
+    assert_eq!(
+        out["text"], "Hi Ana, order 4411 is refunded. Clip: {clipboard}",
+        "{r}"
+    );
     assert_eq!(out["unfilled"], json!(["clipboard"]), "{r}");
-    let r = mcp.call_tool("snippet_render", json!({"id": 10, "answers": {"Name": "Ana"}}));
-    assert_eq!(r["result"]["structuredContent"]["unfilled"], json!(["Order", "clipboard"]));
+    let r = mcp.call_tool(
+        "snippet_render",
+        json!({"id": 10, "answers": {"Name": "Ana"}}),
+    );
+    assert_eq!(
+        r["result"]["structuredContent"]["unfilled"],
+        json!(["Order", "clipboard"])
+    );
     let r = mcp.call_tool("snippet_get", json!({"id": 999}));
     assert_eq!(r["result"]["isError"], true);
 
@@ -388,11 +442,26 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
 
     // What the tool asked for is in the activity log, and what it got is not.
     let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
-    for tool in ["status", "snippets_list", "snippet_get", "snippet_render", "capture_control"] {
-        assert!(log.contains(&format!("\"tool\":\"{tool}\"")), "{tool} missing: {log}");
+    for tool in [
+        "status",
+        "snippets_list",
+        "snippet_get",
+        "snippet_render",
+        "capture_control",
+    ] {
+        assert!(
+            log.contains(&format!("\"tool\":\"{tool}\"")),
+            "{tool} missing: {log}"
+        );
     }
     assert!(log.contains("\"search\":\"refund\""));
-    for content in ["Thank you", "is refunded", "Tell the customer", "Ana", "4411"] {
+    for content in [
+        "Thank you",
+        "is refunded",
+        "Tell the customer",
+        "Ana",
+        "4411",
+    ] {
         assert!(!log.contains(content), "{content} is in the log: {log}");
     }
 
@@ -401,12 +470,19 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
     let mut stored = stored;
     stored["clients"]["Test Agent"]["token"] = json!("f".repeat(64));
     std::fs::write(&file, serde_json::to_vec(&stored).unwrap()).unwrap();
-    let id = mcp.send("tools/call", json!({"name": "status", "arguments": {}}), "Test Agent");
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "status", "arguments": {}}),
+        "Test Agent",
+    );
     assert_eq!(sandbox.approve_when_asked(&ASKED), 1);
     let r = mcp.read(id);
     assert_eq!(r["result"]["isError"], false, "{r}");
     let renewed: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_ne!(renewed["clients"]["Test Agent"]["token"], json!("f".repeat(64)));
+    assert_ne!(
+        renewed["clients"]["Test Agent"]["token"],
+        json!("f".repeat(64))
+    );
 
     // Standard output was the protocol and nothing else (every line parsed above), and a closed
     // input ends the server cleanly.
@@ -435,26 +511,34 @@ fn a_tool_with_no_grant_for_a_scope_is_refused_and_logged_and_an_old_revision_is
     let r = mcp.call_tool("snippets_list", json!({}));
     assert_eq!(r["result"]["isError"], true, "{r}");
     let message = r["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(message.contains("snippets:read") && message.contains("Settings → AI tools"), "{message}");
+    assert!(
+        message.contains("snippets:read") && message.contains("Settings → AI tools"),
+        "{message}"
+    );
     let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
-    assert!(log.contains("\"tool\":\"snippets_list\"") && log.contains("\"refused\":true"), "{log}");
+    assert!(
+        log.contains("\"tool\":\"snippets_list\"") && log.contains("\"refused\":true"),
+        "{log}"
+    );
     drop(mcp.finish());
 
     // A client that opens with `initialize` (any revision before 2026-07-28) is told so and the
     // server ends.
     let mut old = sandbox.start_mcp();
-    writeln!(
-        old.stdin,
-        "{}",
-        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+    old.write(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "old", "version": "1"}}})
-    )
-    .unwrap();
+        .to_string(),
+    );
     let r = old.read(1);
     assert!(r["error"].is_object(), "{r}");
     let out = old.finish();
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).contains("2026-07-28"), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("2026-07-28"),
+        "{}",
+        text(&out.stderr)
+    );
 }
 
 #[test]
@@ -485,9 +569,21 @@ fn the_roots_are_required_and_must_stay_out_of_the_data_folder() {
                 "--automation-write-root",
                 write,
             ]);
-            assert_eq!(out.status.code(), Some(1), "{read} {write}: {}", text(&out.stderr));
-            assert!(text(&out.stderr).contains("overlaps ClipCraft's data folder"), "{}", text(&out.stderr));
-            assert!(out.stdout.is_empty(), "nothing but the protocol on standard output");
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{read} {write}: {}",
+                text(&out.stderr)
+            );
+            assert!(
+                text(&out.stderr).contains("overlaps ClipCraft's data folder"),
+                "{}",
+                text(&out.stderr)
+            );
+            assert!(
+                out.stdout.is_empty(),
+                "nothing but the protocol on standard output"
+            );
         }
     }
 }

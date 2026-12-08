@@ -1838,11 +1838,11 @@
 # Settings → AI tools (MCP) (#314)
 "AI tools": "Outils d’IA"
 "Let an AI tool you trust, such as an assistant in a chat app or a code editor, use ClipCraft through MCP, the Model Context Protocol. Nothing is shared until you turn this on, pair a tool and give it access.": "Laissez un outil d’IA de confiance, comme un assistant dans une application de discussion ou un éditeur de code, utiliser ClipCraft via MCP, le Model Context Protocol. Rien n’est partagé tant que vous n’avez pas activé ceci, associé un outil et lui avoir donné accès."
-"To connect a tool, add `clipcraft-cli mcp` to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Pour connecter un outil, ajoutez `clipcraft-cli mcp` à ses réglages MCP (le README explique comment). Quand il demande à se connecter, il apparaît ci-dessous et vous l’approuvez ici."
+"To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Pour connecter un outil, ajoutez la commande clipcraft-cli mcp à ses réglages MCP (le README explique comment). Quand il demande à se connecter, il apparaît ci-dessous et vous l’approuvez ici."
 "Allow AI tools": "Autoriser les outils d’IA"
 "Off: no tool can connect or ask for anything, whatever is set below.": "Désactivé : aucun outil ne peut se connecter ni rien demander, quels que soient les réglages ci-dessous."
 "What stays private": "Ce qui reste privé"
-"Secrets: a tool can see their names, never their values.": "Secrets : un outil en voit les noms, jamais les valeurs."
+"Secrets: a tool never gets their values, or even their names.": "Secrets : un outil n’en reçoit jamais les valeurs, pas même les noms."
 "Copies from the apps in Exclude apps are never saved, so a tool never gets them.": "Ce que vous copiez dans les apps listées sous Apps ignorées n’est jamais enregistré ; aucun outil ne le reçoit donc."
 "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.": "Ce qu’un outil fait de ce que vous autorisez dépend de lui et de son fournisseur. ClipCraft décide seulement de ce qu’il transmet, et à qui."
 "Waiting for your answer": "En attente de votre réponse"

@@ -91,7 +91,10 @@ pub struct ClipCraftMcp<A: App> {
     app: Arc<A>,
     clients: Clients,
     /// Required and checked at start; they gate the file tools a later version adds.
-    #[allow(dead_code, reason = "the file tools of a later version are scoped to these folders")]
+    #[allow(
+        dead_code,
+        reason = "the file tools of a later version are scoped to these folders"
+    )]
     roots: Roots,
     catalog: Arc<Vec<Spec>>,
     /// One pairing at a time: two calls that both find no token must not ask twice.
@@ -168,7 +171,9 @@ impl<A: App> ClipCraftMcp<A> {
             )
             .await?;
         let Reply::PairRequested { request } = reply else {
-            return Err(Failure::Other("ClipCraft's answer to the pairing request was not one this version reads".into()));
+            return Err(Failure::Other(
+                "ClipCraft's answer to the pairing request was not one this version reads".into(),
+            ));
         };
         let _ = self.clients.set_pending(
             &who.name,
@@ -190,15 +195,26 @@ impl<A: App> ClipCraftMcp<A> {
         let mut asked_again = false;
         loop {
             let reply = self
-                .send(who, None, Command::AiPairStatus { request, claim: claim.clone() })
+                .send(
+                    who,
+                    None,
+                    Command::AiPairStatus {
+                        request,
+                        claim: claim.clone(),
+                    },
+                )
                 .await?;
             let Reply::Pairing(status) = reply else {
-                return Err(Failure::Other("ClipCraft's answer about the pairing was not one this version reads".into()));
+                return Err(Failure::Other(
+                    "ClipCraft's answer about the pairing was not one this version reads".into(),
+                ));
             };
             match status.state {
                 PairState::Approved => {
                     let (Some(client_id), Some(token)) = (status.client_id, status.token) else {
-                        return Err(Failure::Other("ClipCraft approved the pairing without a token".into()));
+                        return Err(Failure::Other(
+                            "ClipCraft approved the pairing without a token".into(),
+                        ));
                     };
                     let creds = Credentials { client_id, token };
                     self.clients
@@ -221,7 +237,9 @@ impl<A: App> ClipCraftMcp<A> {
                     continue;
                 }
                 PairState::Expired | PairState::Unknown => {
-                    return Err(Failure::Other("The pairing request is gone. Try again.".into()));
+                    return Err(Failure::Other(
+                        "The pairing request is gone. Try again.".into(),
+                    ));
                 }
                 PairState::Pending => {}
             }
@@ -253,11 +271,18 @@ impl<A: App> ClipCraftMcp<A> {
     async fn grants(&self, who: &ClientInfo) -> Result<GrantList, Failure> {
         match self.authed(who, Command::AiGrants).await? {
             Reply::Grants(g) => Ok(g),
-            _ => Err(Failure::Other("ClipCraft's answer about this tool's access was not one this version reads".into())),
+            _ => Err(Failure::Other(
+                "ClipCraft's answer about this tool's access was not one this version reads".into(),
+            )),
         }
     }
 
-    async fn run_tool(&self, who: &ClientInfo, name: &str, command: Command) -> Result<CallToolResult, Failure> {
+    async fn run_tool(
+        &self,
+        who: &ClientInfo,
+        name: &str,
+        command: Command,
+    ) -> Result<CallToolResult, Failure> {
         let reply = self.authed(who, command).await?;
         // `status` also says what this tool may do.
         let granted = if name == "status" {
@@ -281,7 +306,12 @@ fn new_claim() -> Option<String> {
 fn who_of(context: &RequestContext<RoleServer>) -> ClientInfo {
     match context.client_info() {
         Some(i) => {
-            let version: String = i.version.chars().filter(|c| !c.is_control()).take(64).collect();
+            let version: String = i
+                .version
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect();
             ClientInfo::new(
                 &clean_name(&i.name),
                 Some(version.trim()).filter(|v| !v.is_empty()),
@@ -303,7 +333,9 @@ impl<A: App> ServerHandler for ClipCraftMcp<A> {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
-            .with_server_info(Implementation::new("clipcraft", env!("CARGO_PKG_VERSION")).with_title("ClipCraft"))
+            .with_server_info(
+                Implementation::new("clipcraft", env!("CARGO_PKG_VERSION")).with_title("ClipCraft"),
+            )
             .with_instructions(INSTRUCTIONS)
     }
 

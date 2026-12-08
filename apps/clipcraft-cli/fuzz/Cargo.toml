@@ -1,0 +1,34 @@
+# The fuzz target of clipcraft-cli's MCP tool arguments (cargo-fuzz, libFuzzer): see fuzz/README.md
+# at the top of the repository. Not part of ClipCraft's build: its own package, workspace and
+# Cargo.lock (and it needs nightly), so `cargo build --locked` and cargo-deny at the top level
+# never see it.
+#
+# The target calls `clipcraft_cli::fuzz_api::tool_args`, which that crate builds under
+# `--cfg fuzzing` (cargo fuzz sets it) and for its own tests.
+[package]
+name = "clipcraft-cli-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of anything above it.
+[workspace]
+members = ["."]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+clipcraft-cli = { path = ".." }
+
+[[bin]]
+name = "tool_args"
+path = "fuzz_targets/tool_args.rs"
+test = false
+doc = false
+bench = false

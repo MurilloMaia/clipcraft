@@ -239,7 +239,12 @@ impl PairingQueue {
         token_hash: &str,
         token: &str,
     ) -> Option<String> {
-        let name = self.pending.iter().find(|p| p.id == id)?.client_name.clone();
+        let name = self
+            .pending
+            .iter()
+            .find(|p| p.id == id)?
+            .client_name
+            .clone();
         if !ai.enabled {
             return None;
         }
@@ -248,8 +253,11 @@ impl PairingQueue {
         if let Some(c) = ai.clients.iter_mut().find(|c| c.id == client_id) {
             c.token_hash = token_hash.to_string();
         }
-        self.tokens
-            .push((id, token.to_string(), u64::try_from(now.as_second()).unwrap_or(0)));
+        self.tokens.push((
+            id,
+            token.to_string(),
+            u64::try_from(now.as_second()).unwrap_or(0),
+        ));
         Some(client_id)
     }
 
@@ -303,8 +311,9 @@ impl PairingQueue {
         let extra = self.done.len().saturating_sub(KEEP_OUTCOMES);
         self.done.drain(..extra);
         // What belongs to a request that is neither waiting nor remembered is forgotten.
-        let alive =
-            |i: u64| self.pending.iter().any(|p| p.id == i) || self.done.iter().any(|(d, _)| *d == i);
+        let alive = |i: u64| {
+            self.pending.iter().any(|p| p.id == i) || self.done.iter().any(|(d, _)| *d == i)
+        };
         self.claims.retain(|(i, _)| alive(*i));
         self.tokens.retain(|(i, _, _)| alive(*i));
     }

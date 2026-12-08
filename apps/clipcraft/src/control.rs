@@ -383,11 +383,7 @@ impl Executor for AppExecutor {
 }
 
 impl AppExecutor {
-    fn through_the_ui(
-        &self,
-        command: Command,
-        allow_clipboard: bool,
-    ) -> Result<Reply, ErrorBody> {
+    fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
             command,
@@ -485,7 +481,7 @@ impl crate::app::ShelfApp {
                 self.tab = crate::app::Tab::Settings;
                 self.settings.section = crate::settings_ui::Section::AiTools;
                 self.show_full(ctx);
-                return Ok(Reply::Done);
+                Ok(Reply::Done)
             }
             Command::SnippetRender { id, answers } => {
                 let text = if allow_clipboard {
@@ -501,9 +497,9 @@ impl crate::app::ShelfApp {
                 } else {
                     ai_bridge::Clip::Off
                 };
-                return ai_bridge::render(self.real_store(), id, &answers, clip);
+                ai_bridge::render(self.real_store(), id, &answers, clip)
             }
-            command => return self.run_window_control(ctx, command),
+            command => self.run_window_control(ctx, command),
         }
     }
 
@@ -738,12 +734,22 @@ mod tests {
         tx: &Sender<UiRequest>,
         command: Command,
     ) -> Result<Reply, ErrorBody> {
+        ask_with(app, ctx, tx, command, false)
+    }
+
+    fn ask_with(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+        allow_clipboard: bool,
+    ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         tx.send(UiRequest {
             command,
             reply,
             expires: Instant::now() + Duration::from_secs(5),
-            allow_clipboard: false,
+            allow_clipboard,
         })
         .unwrap();
         app.handle_control(ctx);
@@ -811,6 +817,70 @@ mod tests {
                 .any(|(h, _)| *h == hash_text("a script's secret"))
                 || !s.settings.clear_clipboard_on_expire
         );
+    }
+
+    /// A new pairing request brings the page where the person answers it forward.
+    #[test]
+    fn a_pairing_request_brings_settings_ai_tools_forward() {
+        let (mut app, tx, ctx) = app_with_link();
+        app.tab = crate::app::Tab::History;
+        let r = ask(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::AiPair {
+                scopes: Vec::new(),
+                claim: String::new(),
+            },
+        );
+        assert_eq!(r, Ok(Reply::Done));
+        assert_eq!(app.tab, crate::app::Tab::Settings);
+        assert_eq!(app.settings.section, crate::settings_ui::Section::AiTools);
+    }
+
+    /// What an AI tool asks reads the real data and does not end a tour's practice mode; the
+    /// clipboard is read only when the request says the client may.
+    #[test]
+    fn a_render_for_an_ai_tool_leaves_practice_alone_and_reads_the_clipboard_only_when_allowed() {
+        let (mut app, tx, ctx) = app_with_link();
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.folders = vec![clipcraft_model::Folder {
+                id: 1,
+                name: "F".into(),
+                enabled: true,
+                snippets: vec![clipcraft_model::Snippet {
+                    id: 5,
+                    title: "T".into(),
+                    content: "Clip: {clipboard}".into(),
+                    ..clipcraft_model::Snippet::default()
+                }],
+                ..clipcraft_model::Folder::default()
+            }];
+            5
+        };
+        let render = |app: &mut crate::app::ShelfApp, allow: bool| {
+            ask_with(
+                app,
+                &ctx,
+                &tx,
+                Command::SnippetRender {
+                    id,
+                    answers: Default::default(),
+                },
+                allow,
+            )
+        };
+        for allow in [false, true] {
+            let Ok(Reply::Rendered(r)) = render(&mut app, allow) else {
+                panic!("not a render")
+            };
+            // The test app has no system clipboard: with or without the grant, `{clipboard}` is
+            // left as written (the grant is what lets a real one be read).
+            assert_eq!(r.text, "Clip: {clipboard}");
+            assert_eq!(r.unfilled, ["clipboard"]);
+        }
+        assert!(!app.practising());
     }
 
     #[test]

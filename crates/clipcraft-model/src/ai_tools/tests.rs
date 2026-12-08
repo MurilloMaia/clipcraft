@@ -336,9 +336,14 @@ fn switching_off_ends_the_waiting_requests() {
 fn a_paired_client_keeps_a_hash_and_the_token_waits_for_the_one_who_asked() {
     let mut ai = on();
     let mut q = PairingQueue::default();
-    let id = q.request(&ai, "Claude Code", &[Scope::Control], 100).unwrap();
+    let id = q
+        .request(&ai, "Claude Code", &[Scope::Control], 100)
+        .unwrap();
     q.add_claim(id, "hash-of-my-code");
-    assert_eq!(q.status_for(id, "hash-of-my-code", 100), ClaimStatus::Pending);
+    assert_eq!(
+        q.status_for(id, "hash-of-my-code", 100),
+        ClaimStatus::Pending
+    );
     // Somebody who guessed the number but does not hold the code gets nothing.
     assert_eq!(q.status_for(id, "other", 100), ClaimStatus::Unknown);
     let client = q
@@ -376,7 +381,14 @@ fn approving_again_under_the_same_name_replaces_the_client_and_its_token() {
     let mut q = PairingQueue::default();
     let first = q.request(&ai, "Claude Code", &[], 0).unwrap();
     let old = q
-        .approve_paired(&mut ai, first, &[(Scope::Control, Grant::Always)], at(1), "old", "t1")
+        .approve_paired(
+            &mut ai,
+            first,
+            &[(Scope::Control, Grant::Always)],
+            at(1),
+            "old",
+            "t1",
+        )
         .unwrap();
     let second = q.request(&ai, "Claude Code", &[], 2).unwrap();
     let new = q

@@ -81,11 +81,16 @@ fn default_limit() -> u32 {
     DEFAULT_LIST_LIMIT
 }
 
+/// A field over its limit: the message says which one.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct LimitError(pub String);
+
 impl ListParams {
-    /// The limits of the fields; the message says which one is wrong.
-    pub fn check(&self) -> Result<(), String> {
+    /// The limits of the fields; the error says which one is wrong.
+    pub fn check(&self) -> Result<(), LimitError> {
         if !(1..=MAX_LIST_LIMIT).contains(&self.limit) {
-            return Err(format!("`limit` is from 1 to {MAX_LIST_LIMIT}"));
+            return Err(LimitError(format!("`limit` is from 1 to {MAX_LIST_LIMIT}")));
         }
         for (name, value, max) in [
             ("folder", &self.folder, MAX_QUERY_CHARS),
@@ -93,7 +98,9 @@ impl ListParams {
             ("cursor", &self.cursor, MAX_CURSOR_CHARS),
         ] {
             if value.as_deref().is_some_and(|v| v.chars().count() > max) {
-                return Err(format!("`{name}` is longer than {max} characters"));
+                return Err(LimitError(format!(
+                    "`{name}` is longer than {max} characters"
+                )));
             }
         }
         Ok(())
@@ -103,21 +110,21 @@ impl ListParams {
 /// `snippet_render`'s answers to the `{ask:Label}` fields: label to value, sorted by label.
 pub type Answers = BTreeMap<String, String>;
 
-/// The limits of an `answers` object; the message says which one is wrong.
-pub fn check_answers(answers: &Answers) -> Result<(), String> {
+/// The limits of an `answers` object; the error says which one is wrong.
+pub fn check_answers(answers: &Answers) -> Result<(), LimitError> {
     if answers.len() > MAX_ANSWERS {
-        return Err(format!("at most {MAX_ANSWERS} answers"));
+        return Err(LimitError(format!("at most {MAX_ANSWERS} answers")));
     }
     for (label, value) in answers {
         if label.chars().count() > MAX_ANSWER_LABEL_CHARS {
-            return Err(format!(
+            return Err(LimitError(format!(
                 "a label is longer than {MAX_ANSWER_LABEL_CHARS} characters"
-            ));
+            )));
         }
         if value.chars().count() > MAX_ANSWER_VALUE_CHARS {
-            return Err(format!(
+            return Err(LimitError(format!(
                 "an answer is longer than {MAX_ANSWER_VALUE_CHARS} characters"
-            ));
+            )));
         }
     }
     Ok(())
@@ -294,16 +301,47 @@ mod tests {
         };
         assert!(base.check().is_ok());
         for limit in [0, MAX_LIST_LIMIT + 1] {
-            assert!(ListParams { limit, ..base.clone() }.check().is_err());
-        }
-        assert!(ListParams { limit: MAX_LIST_LIMIT, ..base.clone() }.check().is_ok());
-        let long = Some("x".repeat(MAX_QUERY_CHARS + 1));
-        assert!(ListParams { query: long.clone(), ..base.clone() }.check().is_err());
-        assert!(ListParams { folder: long, ..base.clone() }.check().is_err());
-        assert!(
-            ListParams { cursor: Some("x".repeat(MAX_CURSOR_CHARS + 1)), ..base }
+            assert!(
+                ListParams {
+                    limit,
+                    ..base.clone()
+                }
                 .check()
                 .is_err()
+            );
+        }
+        assert!(
+            ListParams {
+                limit: MAX_LIST_LIMIT,
+                ..base.clone()
+            }
+            .check()
+            .is_ok()
+        );
+        let long = Some("x".repeat(MAX_QUERY_CHARS + 1));
+        assert!(
+            ListParams {
+                query: long.clone(),
+                ..base.clone()
+            }
+            .check()
+            .is_err()
+        );
+        assert!(
+            ListParams {
+                folder: long,
+                ..base.clone()
+            }
+            .check()
+            .is_err()
+        );
+        assert!(
+            ListParams {
+                cursor: Some("x".repeat(MAX_CURSOR_CHARS + 1)),
+                ..base
+            }
+            .check()
+            .is_err()
         );
     }
 
@@ -315,7 +353,9 @@ mod tests {
         assert!(check_answers(&a).is_ok());
         a.insert("Name".into(), "x".repeat(MAX_ANSWER_VALUE_CHARS + 1));
         assert!(check_answers(&a).is_err());
-        let many: Answers = (0..=MAX_ANSWERS).map(|i| (i.to_string(), String::new())).collect();
+        let many: Answers = (0..=MAX_ANSWERS)
+            .map(|i| (i.to_string(), String::new()))
+            .collect();
         assert!(check_answers(&many).is_err());
     }
 }

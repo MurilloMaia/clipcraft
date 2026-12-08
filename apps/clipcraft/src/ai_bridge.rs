@@ -140,9 +140,9 @@ fn judge<'a>(
     // The hash is worked out before the lookup is looked at, so a wrong id and a wrong token
     // take the same time.
     let presented = hash_text(&creds.token);
-    let client = ai.client(&creds.client_id).filter(|c| {
-        !c.token_hash.is_empty() && same_hash(&presented, &c.token_hash)
-    });
+    let client = ai
+        .client(&creds.client_id)
+        .filter(|c| !c.token_hash.is_empty() && same_hash(&presented, &c.token_hash));
     let client = client.ok_or(Refusal::NotPaired)?;
     match command {
         // Which tools to offer: any paired client may ask what it holds.
@@ -220,18 +220,12 @@ impl AppAuthorizer {
         }
     }
 
-    fn client_call(
-        &self,
-        caller: &Caller<'_>,
-        creds: &Credentials,
-        command: &Command,
-    ) -> Decision {
+    fn client_call(&self, caller: &Caller<'_>, creds: &Credentials, command: &Command) -> Decision {
         let now = now_secs();
         let at = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
         let mut s = self.store.lock_or_recover();
-        let refusal = match judge(&s.settings.ai_tools, creds, command, at) {
-            Ok(_) => return Decision::Allow,
-            Err(r) => r,
+        let Err(refusal) = judge(&s.settings.ai_tools, creds, command, at) else {
+            return Decision::Allow;
         };
         // Every call is written down, a refused one too: with the name the person gave the
         // client when it is one, else the one the caller declared (never trusted for more).
@@ -344,8 +338,8 @@ pub(crate) fn may_read_clipboard(store: &Mutex<Store>, caller: &Caller<'_>) -> b
     let Some(creds) = caller.credentials else {
         return false;
     };
-    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
-        .unwrap_or_default();
+    let at =
+        jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0)).unwrap_or_default();
     store
         .lock_or_recover()
         .settings
@@ -372,7 +366,10 @@ pub(crate) fn pair_request(
     match s.request_ai_pairing(&caller.client.name, &wanted, now_secs()) {
         Ok(id) => {
             s.ai_pairing.add_claim(id, &hash_text(claim));
-            (Ok(Reply::PairRequested { request: id }), !known.contains(&id))
+            (
+                Ok(Reply::PairRequested { request: id }),
+                !known.contains(&id),
+            )
         }
         Err(PairingError::Off) => (
             Err(ErrorBody::new(ErrorCode::Denied, Refusal::Off.message())),
@@ -401,6 +398,13 @@ fn pair_status(store: &Mutex<Store>, request: u64, claim: &str) -> Reply {
     s.ai_pairing.expire(now);
     let status = match s.ai_pairing.status_for(request, &hash_text(claim), now) {
         ClaimStatus::Pending => PairStatus::of(PairState::Pending),
+        // The window commits the new client with the frame that approved it: until the settings
+        // hold it, a token would be refused, so the answer is still "waiting".
+        ClaimStatus::Approved { client_id, .. }
+            if s.settings.ai_tools.client(&client_id).is_none() =>
+        {
+            PairStatus::of(PairState::Pending)
+        }
         ClaimStatus::Approved {
             client_id,
             token: Some(token),
@@ -417,14 +421,20 @@ fn pair_status(store: &Mutex<Store>, request: u64, claim: &str) -> Reply {
 
 fn grants(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Reply, ErrorBody> {
     let Some(creds) = caller.credentials else {
-        return Err(ErrorBody::new(ErrorCode::NotPaired, Refusal::NotPaired.message()));
+        return Err(ErrorBody::new(
+            ErrorCode::NotPaired,
+            Refusal::NotPaired.message(),
+        ));
     };
-    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
-        .unwrap_or_default();
+    let at =
+        jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0)).unwrap_or_default();
     let s = store.lock_or_recover();
     let ai = &s.settings.ai_tools;
     let Some(client) = ai.client(&creds.client_id) else {
-        return Err(ErrorBody::new(ErrorCode::NotPaired, Refusal::NotPaired.message()));
+        return Err(ErrorBody::new(
+            ErrorCode::NotPaired,
+            Refusal::NotPaired.message(),
+        ));
     };
     let scopes = WireScope::ALL
         .into_iter()
@@ -445,8 +455,8 @@ fn test_approve(store: &Mutex<Store>, scopes: &[WireScope]) -> Result<Reply, Err
         .iter()
         .map(|w| (model_scope(*w), ai_tools::Grant::Always))
         .collect();
-    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
-        .unwrap_or_default();
+    let at =
+        jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0)).unwrap_or_default();
     let ids: Vec<u64> = s.ai_pairing.pending().iter().map(|p| p.id).collect();
     let Store {
         settings,
@@ -455,7 +465,9 @@ fn test_approve(store: &Mutex<Store>, scopes: &[WireScope]) -> Result<Reply, Err
     } = &mut *s;
     let count = ids
         .into_iter()
-        .filter(|id| approve_request(ai_pairing, &mut settings.ai_tools, *id, &grants, at).is_some())
+        .filter(|id| {
+            approve_request(ai_pairing, &mut settings.ai_tools, *id, &grants, at).is_some()
+        })
         .count();
     Ok(Reply::Approved {
         count: count as u64,
@@ -493,19 +505,21 @@ pub(crate) fn handle(
 /// code (an ANSI escape, a bidirectional override, a zero-width or tag character)? Line breaks
 /// and tabs are not.
 fn is_hidden(c: char) -> bool {
+    // Code points, not characters: nothing here is ever drawn (the font test reads every
+    // character a source file spells out).
     (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
         || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
+            u32::from(c),
+            0x00AD // soft hyphen
+                | 0x061C // Arabic letter mark
+                | 0x180E // Mongolian vowel separator
+                | 0x200B..=0x200F // zero-width space and joiners, left-to-right and right-to-left marks
+                | 0x202A..=0x202E // embeddings and overrides
+                | 0x2060..=0x2064 // word joiner and invisible operators
+                | 0x2066..=0x206F // isolates and deprecated format characters
+                | 0xFEFF // zero-width no-break space
+                | 0xFFF9..=0xFFFB // interlinear annotations
+                | 0xE0000..=0xE007F // tag characters
         )
 }
 
@@ -520,7 +534,7 @@ fn clean(text: &str, max: usize) -> String {
     let mut out = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
+        if c == '\x1b' {
             // An escape sequence: `ESC [` up to its final byte, or the one character after it.
             if chars.peek() == Some(&'[') {
                 chars.next();
@@ -602,7 +616,12 @@ fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
         Some(c) => c
             .strip_prefix('s')
             .and_then(|n| n.parse::<usize>().ok())
-            .ok_or_else(|| ErrorBody::new(ErrorCode::BadRequest, "`cursor` is not one this ClipCraft gave")),
+            .ok_or_else(|| {
+                ErrorBody::new(
+                    ErrorCode::BadRequest,
+                    "`cursor` is not one this ClipCraft gave",
+                )
+            }),
     }
 }
 

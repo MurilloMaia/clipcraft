@@ -8,8 +8,8 @@
 //! `snippets:read`, `snippets:write`, `history:read`, `clipboard:write`, always / never / for a
 //! limited time), and one that does not is the local user's.
 
-pub use crate::protocol::Scope;
 use crate::ai::Credentials;
+pub use crate::protocol::Scope;
 use crate::protocol::{ClientInfo, Command};
 
 /// How the request arrived.

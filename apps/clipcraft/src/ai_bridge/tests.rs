@@ -55,7 +55,12 @@ fn store_with(grants: &[(Scope, Grant)]) -> Arc<Mutex<Store>> {
             Some(1),
             vec![snippet(12, "Greeting", "Hello,\n\nrefund details")],
         ),
-        folder(3, "Private", None, vec![snippet(13, "Hidden by folder", "x")]),
+        folder(
+            3,
+            "Private",
+            None,
+            vec![snippet(13, "Hidden by folder", "x")],
+        ),
     ];
     s.folders[2].enabled = false;
     s.folders[0].snippets.push(Snippet {
@@ -63,7 +68,10 @@ fn store_with(grants: &[(Scope, Grant)]) -> Arc<Mutex<Store>> {
         ..snippet(14, "A picture", "")
     });
     s.settings.ai_tools.enabled = true;
-    let id = s.settings.ai_tools.add_client("Claude Code", grants, ts(1_000));
+    let id = s
+        .settings
+        .ai_tools
+        .add_client("Claude Code", grants, ts(1_000));
     let hash = hash_text(TOKEN);
     if let Some(c) = s.settings.ai_tools.clients.iter_mut().find(|c| c.id == id) {
         c.token_hash = hash;
@@ -115,12 +123,8 @@ impl Rig {
             credentials: creds,
             command,
         });
-        let answer = clipcraft_bridge::serve::respond(
-            &self.auth,
-            &self.exec,
-            Transport::LocalSocket,
-            &line,
-        );
+        let answer =
+            clipcraft_bridge::serve::respond(&self.auth, &self.exec, Transport::LocalSocket, &line);
         // And through the wire once more, as the caller reads it.
         decode_response(&clipcraft_bridge::protocol::encode_response(&answer)).unwrap()
     }
@@ -190,10 +194,19 @@ fn a_paired_client_with_the_grant_gets_every_read_tool() {
     ));
     assert!(matches!(
         rig.reply(Command::SkipNext),
-        Reply::State { skip_next: true, .. }
+        Reply::State {
+            skip_next: true,
+            ..
+        }
     ));
-    assert!(matches!(rig.reply(list(None, None, 20, None)), Reply::Snippets(_)));
-    assert!(matches!(rig.reply(Command::SnippetGet { id: 10 }), Reply::Snippet(_)));
+    assert!(matches!(
+        rig.reply(list(None, None, 20, None)),
+        Reply::Snippets(_)
+    ));
+    assert!(matches!(
+        rig.reply(Command::SnippetGet { id: 10 }),
+        Reply::Snippet(_)
+    ));
     assert!(matches!(
         rig.reply(Command::SnippetRender {
             id: 10,
@@ -262,7 +275,11 @@ fn a_scope_that_is_never_or_ran_out_is_refused_with_its_reason() {
 fn removing_the_client_in_settings_revokes_it_at_once() {
     let rig = Rig::new(&all_read());
     assert!(rig.call(Command::Status).outcome.is_ok());
-    rig.store.lock_or_recover().settings.ai_tools.remove_client("c1");
+    rig.store
+        .lock_or_recover()
+        .settings
+        .ai_tools
+        .remove_client("c1");
     let m = rig.unpaired(creds("c1", TOKEN), Command::Status);
     assert!(m.contains("not paired"), "{m}");
 }
@@ -338,8 +355,12 @@ fn every_call_is_written_down_refused_ones_too_and_never_the_content() {
     // `tools/list` (ai_grants) is not a tool call: not logged when allowed.
     rig.reply(Command::AiGrants);
     // A refused one.
-    rig.store.lock_or_recover().settings.ai_tools.clients[0].set_grant(Scope::SnippetsRead, Grant::Never);
-    rig.denied(Some(creds("c1", TOKEN)), list(Some("password"), None, 5, None));
+    rig.store.lock_or_recover().settings.ai_tools.clients[0]
+        .set_grant(Scope::SnippetsRead, Grant::Never);
+    rig.denied(
+        Some(creds("c1", TOKEN)),
+        list(Some("password"), None, 5, None),
+    );
     rig.unpaired(creds("c1", &"0".repeat(64)), Command::Status);
     let log = rig.log();
     let row = |i: usize| (log[i].tool.as_str(), log[i].count, log[i].refused);
@@ -387,7 +408,10 @@ fn the_list_is_ordered_paged_and_limited() {
     let rig = Rig::new(&all_read());
     let all = page(rig.reply(list(None, None, 50, None)));
     // Folders and snippets in the order of the store; no picture, none from a folder switched off.
-    assert_eq!(all.items.iter().map(|i| i.id).collect::<Vec<_>>(), [10, 11, 12]);
+    assert_eq!(
+        all.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+        [10, 11, 12]
+    );
     assert_eq!(all.total, 3);
     assert_eq!(all.next_cursor, None);
     let first = all.items[0].clone();
@@ -395,7 +419,11 @@ fn the_list_is_ordered_paged_and_limited() {
     assert_eq!(first.folder_path, "Support");
     assert_eq!(first.lang.as_deref(), Some(Lang::Shell.tag()));
     assert_eq!(first.placeholders, ["Name", "Order"]);
-    assert_eq!(page(rig.reply(list(None, None, 50, None))), all, "the same twice");
+    assert_eq!(
+        page(rig.reply(list(None, None, 50, None))),
+        all,
+        "the same twice"
+    );
     // Two pages of two and one.
     let p1 = page(rig.reply(list(None, None, 2, None)));
     assert_eq!(p1.items.len(), 2);
@@ -404,7 +432,10 @@ fn the_list_is_ordered_paged_and_limited() {
     assert_eq!(p2.items.iter().map(|i| i.id).collect::<Vec<_>>(), [12]);
     assert_eq!(p2.next_cursor, None);
     // A cursor that is not one of ours.
-    let e = rig.call(list(None, None, 2, Some("DROP TABLE"))).outcome.unwrap_err();
+    let e = rig
+        .call(list(None, None, 2, Some("DROP TABLE")))
+        .outcome
+        .unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
 }
 
@@ -419,13 +450,23 @@ fn a_query_and_a_folder_narrow_the_list() {
             .collect::<Vec<_>>()
     };
     assert_eq!(ids(list(Some("REFUND"), None, 20, None)), [10, 12]);
-    assert_eq!(ids(list(Some("customer"), None, 20, None)), [10], "the description counts");
-    assert_eq!(ids(list(Some("nothing like it"), None, 20, None)), Vec::<u64>::new());
+    assert_eq!(
+        ids(list(Some("customer"), None, 20, None)),
+        [10],
+        "the description counts"
+    );
+    assert_eq!(
+        ids(list(Some("nothing like it"), None, 20, None)),
+        Vec::<u64>::new()
+    );
     // A folder by name, by path, by id; a top-level folder takes its sub-folders along.
     assert_eq!(ids(list(None, Some("support"), 20, None)), [10, 11, 12]);
     assert_eq!(ids(list(None, Some("Support/Mail"), 20, None)), [12]);
     assert_eq!(ids(list(None, Some("2"), 20, None)), [12]);
-    let e = rig.call(list(None, Some("Nope"), 20, None)).outcome.unwrap_err();
+    let e = rig
+        .call(list(None, Some("Nope"), 20, None))
+        .outcome
+        .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
     // A pattern from an agent is text, not a regular expression.
     assert_eq!(ids(list(Some(".*"), None, 20, None)), Vec::<u64>::new());
@@ -437,11 +478,18 @@ fn a_snippet_is_given_whole_and_one_that_is_not_offered_is_not_there() {
     let Reply::Snippet(b) = rig.reply(Command::SnippetGet { id: 11 }) else {
         panic!()
     };
-    assert_eq!((b.title.as_str(), b.content.as_str()), ("Thanks", "Thank you!"));
+    assert_eq!(
+        (b.title.as_str(), b.content.as_str()),
+        ("Thanks", "Thank you!")
+    );
     assert!(!b.has_hidden_characters);
     for id in [13, 14, 999] {
         let e = rig.call(Command::SnippetGet { id }).outcome.unwrap_err();
-        assert_eq!(e.code, ErrorCode::NotFound, "snippet {id}: a folder that is off, a picture, none");
+        assert_eq!(
+            e.code,
+            ErrorCode::NotFound,
+            "snippet {id}: a folder that is off, a picture, none"
+        );
     }
 }
 
@@ -451,14 +499,22 @@ fn render_fills_what_it_can_and_reports_the_rest_without_the_clipboard() {
     let render = |answers: &[(&str, &str)]| {
         let Reply::Rendered(r) = rig.reply(Command::SnippetRender {
             id: 10,
-            answers: answers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            answers: answers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         }) else {
             panic!()
         };
         r
     };
     let r = render(&[("Name", "Ana")]);
-    assert!(r.text.starts_with("Hi Ana, order {ask:Order} is refunded. Sent 20"), "{}", r.text);
+    assert!(
+        r.text
+            .starts_with("Hi Ana, order {ask:Order} is refunded. Sent 20"),
+        "{}",
+        r.text
+    );
     assert!(r.text.ends_with("Clip: {clipboard}"), "{}", r.text);
     // Reported, not silently emptied; the clipboard is not read without `history:read`.
     assert_eq!(r.unfilled, ["Order", "clipboard"]);
@@ -475,7 +531,11 @@ fn the_clipboard_is_filled_only_with_a_grant_and_only_with_text_fit_to_share() {
         let Ok(Reply::Rendered(r)) = render(
             &store,
             10,
-            &[("Name".to_string(), "A".to_string()), ("Order".to_string(), "1".to_string())].into(),
+            &[
+                ("Name".to_string(), "A".to_string()),
+                ("Order".to_string(), "1".to_string()),
+            ]
+            .into(),
             clip,
         ) else {
             panic!()
@@ -515,7 +575,10 @@ fn the_executor_reads_the_clipboard_only_for_a_client_with_history_read() {
         .set_grant(Scope::HistoryRead, Grant::Always);
     assert!(may_read_clipboard(&rig.store, &caller));
     rig.store.lock_or_recover().settings.ai_tools.enabled = false;
-    assert!(!may_read_clipboard(&rig.store, &caller), "the switch beats the grant");
+    assert!(
+        !may_read_clipboard(&rig.store, &caller),
+        "the switch beats the grant"
+    );
     let none = Caller {
         credentials: None,
         ..caller
@@ -585,9 +648,14 @@ fn pairing_end_to_end_the_asker_collects_a_token_that_then_works_and_only_it() {
     {
         let mut s = store.lock_or_recover();
         let Store {
-            settings, ai_pairing, ..
+            settings,
+            ai_pairing,
+            ..
         } = &mut *s;
-        let grants = [(Scope::Control, Grant::Always), (Scope::SnippetsRead, Grant::Always)];
+        let grants = [
+            (Scope::Control, Grant::Always),
+            (Scope::SnippetsRead, Grant::Always),
+        ];
         assert!(
             approve_request(
                 ai_pairing,
@@ -607,15 +675,26 @@ fn pairing_end_to_end_the_asker_collects_a_token_that_then_works_and_only_it() {
             })
         );
     }
-    assert_eq!(status("somebody-else").token, None, "guessing the number gets nothing");
+    assert_eq!(
+        status("somebody-else").token,
+        None,
+        "guessing the number gets nothing"
+    );
     let got = status("my-secret-claim");
     assert_eq!(got.state, PairState::Approved);
     let (id, token) = (got.client_id.unwrap(), got.token.unwrap());
     assert_eq!(token.len(), 64);
     assert_ne!(hash_text(&token), token);
     // The token works; a changed one does not.
-    assert!(rig.call_as(Some(creds(&id, &token)), Command::Status).outcome.is_ok());
-    rig.unpaired(creds(&id, &token.replace('a', "b").replace('0', "1")), Command::Status);
+    assert!(
+        rig.call_as(Some(creds(&id, &token)), Command::Status)
+            .outcome
+            .is_ok()
+    );
+    rig.unpaired(
+        creds(&id, &token.replace('a', "b").replace('0', "1")),
+        Command::Status,
+    );
     // Removing the client revokes it.
     store.lock_or_recover().settings.ai_tools.remove_client(&id);
     rig.unpaired(creds(&id, &token), Command::Status);
@@ -722,7 +801,9 @@ fn the_mcp_commands_never_touch_secrets_or_the_history() {
             .filter(|l| !l.trim_start().starts_with("//"))
             .filter(|l| l.contains(needle))
             // `Clip::On` and `Clip::Off` are this module's own clipboard enum.
-            .filter(|l| !(needle == "Clip::" && (l.contains("Clip::On") || l.contains("Clip::Off"))))
+            .filter(|l| {
+                !(needle == "Clip::" && (l.contains("Clip::On") || l.contains("Clip::Off")))
+            })
             .collect();
         assert!(hits.is_empty(), "`{needle}` appears: {hits:?}");
     }

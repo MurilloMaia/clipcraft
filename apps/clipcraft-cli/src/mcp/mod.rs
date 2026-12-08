@@ -30,7 +30,9 @@ pub enum RunError {
     #[error("could not start the async runtime: {0}")]
     Runtime(#[from] std::io::Error),
     /// The client did not open with a request this server speaks: only MCP 2026-07-28 is.
-    #[error("the MCP client did not start a 2026-07-28 session (this server speaks only revision 2026-07-28): {0}")]
+    #[error(
+        "the MCP client did not start a 2026-07-28 session (this server speaks only revision 2026-07-28): {0}"
+    )]
     Start(String),
     #[error("the MCP connection failed: {0}")]
     Serve(String),

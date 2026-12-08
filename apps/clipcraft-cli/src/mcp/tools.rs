@@ -14,8 +14,8 @@
 //!   a secret.
 
 use clipcraft_bridge::ai::{
-    Answers, DEFAULT_LIST_LIMIT, GrantList, ListParams, MAX_LIST_LIMIT, Rendered, SnippetBody,
-    SnippetItem, SnippetPage,
+    Answers, DEFAULT_LIST_LIMIT, GrantList, ListParams, Rendered, SnippetBody, SnippetItem,
+    SnippetPage,
 };
 use clipcraft_bridge::protocol::{Command, Reply, Scope, Status};
 use rmcp::model::{CallToolResult, JsonObject, MetaObject, Tool, ToolAnnotations};
@@ -330,7 +330,7 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
                 limit: i.limit.unwrap_or(DEFAULT_LIST_LIMIT),
                 cursor: i.cursor.filter(|c| !c.is_empty()),
             };
-            p.check().map_err(ArgsError::Invalid)?;
+            p.check().map_err(invalid)?;
             Ok(Command::SnippetsList(p))
         }
         "snippet_get" => {
@@ -340,7 +340,7 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
         "snippet_render" => {
             let i: SnippetRenderInput = parse(args)?;
             let answers: Answers = i.answers;
-            clipcraft_bridge::ai::check_answers(&answers).map_err(ArgsError::Invalid)?;
+            clipcraft_bridge::ai::check_answers(&answers).map_err(invalid)?;
             Ok(Command::SnippetRender { id: i.id, answers })
         }
         "capture_control" => {
@@ -413,22 +413,37 @@ fn result<T: Serialize>(out: &T, untrusted: bool) -> Option<CallToolResult> {
 /// needs the grants (`granted`). None when the answer is not one this tool gets.
 pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<CallToolResult> {
     match (name, reply) {
-        ("status", Reply::Status(Status { version, saving, skip_next, items, pinned, snippets })) => {
-            result(
-                &StatusOutput {
-                    version,
-                    saving,
-                    skip_next,
-                    items,
-                    pinned,
-                    snippets,
-                    granted_scopes: granted.map(|g| g.scopes.clone()).unwrap_or_default(),
-                    never_available: never_available(),
-                },
-                false,
-            )
-        }
-        ("snippets_list", Reply::Snippets(SnippetPage { items, next_cursor, total })) => result(
+        (
+            "status",
+            Reply::Status(Status {
+                version,
+                saving,
+                skip_next,
+                items,
+                pinned,
+                snippets,
+            }),
+        ) => result(
+            &StatusOutput {
+                version,
+                saving,
+                skip_next,
+                items,
+                pinned,
+                snippets,
+                granted_scopes: granted.map(|g| g.scopes.clone()).unwrap_or_default(),
+                never_available: never_available(),
+            },
+            false,
+        ),
+        (
+            "snippets_list",
+            Reply::Snippets(SnippetPage {
+                items,
+                next_cursor,
+                total,
+            }),
+        ) => result(
             &SnippetsListOutput {
                 snippets: items.into_iter().map(summary).collect(),
                 next_cursor,
@@ -444,24 +459,27 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
             },
             true,
         ),
-        ("snippet_render", Reply::Rendered(Rendered { text, chars_after_cursor, unfilled, has_hidden_characters })) => {
-            result(
-                &SnippetRenderOutput {
-                    text,
-                    chars_after_cursor,
-                    unfilled,
-                    has_hidden_characters,
-                    notice: NOTICE.to_string(),
-                },
-                true,
-            )
-        }
+        (
+            "snippet_render",
+            Reply::Rendered(Rendered {
+                text,
+                chars_after_cursor,
+                unfilled,
+                has_hidden_characters,
+            }),
+        ) => result(
+            &SnippetRenderOutput {
+                text,
+                chars_after_cursor,
+                unfilled,
+                has_hidden_characters,
+                notice: NOTICE.to_string(),
+            },
+            true,
+        ),
         ("capture_control", Reply::State { saving, skip_next }) => {
             result(&CaptureControlOutput { saving, skip_next }, false)
         }
         _ => None,
     }
 }
-
-/// The largest list a call may ask for, for the schema's sake (kept next to the schema's 50).
-pub const _LIMIT: u32 = MAX_LIST_LIMIT;

@@ -63,9 +63,8 @@ impl Clients {
     /// What is in the file. A file that cannot be read is set aside (`.unreadable`) and counts
     /// as empty: the tools pair again, which costs one approval.
     fn load(&self) -> Stored {
-        let bytes = match std::fs::read(&self.path) {
-            Ok(b) => b,
-            Err(_) => return Stored::default(),
+        let Ok(bytes) = std::fs::read(&self.path) else {
+            return Stored::default();
         };
         serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             let mut aside = self.path.clone().into_os_string();
@@ -213,7 +212,11 @@ mod tests {
         let c = Clients::new(&d);
         c.save("T", &creds("c1")).unwrap();
         c.save("T", &creds("c2")).unwrap();
-        let mode = std::fs::metadata(d.join(FILE)).unwrap().permissions().mode() & 0o777;
+        let mode = std::fs::metadata(d.join(FILE))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o600);
         assert!(!d.join(format!("{FILE}.tmp")).exists());
         let _ = std::fs::remove_dir_all(&d);

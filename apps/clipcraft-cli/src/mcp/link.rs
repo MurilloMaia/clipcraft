@@ -48,6 +48,16 @@ impl Socket {
     }
 }
 
+/// One request to the app at `data_dir`, and its answer.
+fn exchange(data_dir: &std::path::Path, request: &Request) -> Result<Reply, LinkError> {
+    let stream = connect::connect(data_dir).map_err(|e| match e {
+        ConnectError::NotRunning => LinkError::NotRunning,
+        ConnectError::Io(e) => LinkError::Channel(e.to_string()),
+    })?;
+    let response = call(stream, request).map_err(|e| LinkError::Channel(e.to_string()))?;
+    response.outcome.map_err(LinkError::Refused)
+}
+
 impl App for Socket {
     fn call(
         &self,
@@ -55,17 +65,32 @@ impl App for Socket {
         creds: Option<&Credentials>,
         command: Command,
     ) -> Result<Reply, LinkError> {
-        let stream = connect::connect(&self.data_dir).map_err(|e| match e {
-            ConnectError::NotRunning => LinkError::NotRunning,
-            ConnectError::Io(e) => LinkError::Channel(e.to_string()),
-        })?;
         let request = Request {
             id: self.next.fetch_add(1, Ordering::Relaxed),
             client: who.clone(),
             credentials: creds.cloned(),
             command,
         };
-        let response = call(stream, &request).map_err(|e| LinkError::Channel(e.to_string()))?;
-        response.outcome.map_err(LinkError::Refused)
+        // A Unix socket has read and write time-outs (`connect`). A Windows pipe has none, and
+        // this program may not call the system to cancel one: the call runs on a thread and is
+        // given up on after a while (the thread ends with the process).
+        #[cfg(windows)]
+        {
+            let dir = self.data_dir.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(exchange(&dir, &request));
+            });
+            rx.recv_timeout(std::time::Duration::from_secs(30))
+                .unwrap_or_else(|_| {
+                    Err(LinkError::Channel(
+                        "ClipCraft did not answer in time".into(),
+                    ))
+                })
+        }
+        #[cfg(not(windows))]
+        {
+            exchange(&self.data_dir, &request)
+        }
     }
 }

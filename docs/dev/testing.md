@@ -383,6 +383,22 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
   when `cargo test -p clipcraft-cli` runs alone, ends the app it started (never one it did not),
   and checks the exit statuses (0, 1, 2, 64), that `status` counts hide temporary items, and the
   modes of the folder and the socket.
+- MCP (#315): `ai_bridge/tests.rs` runs every command and every grant decision (off, not
+  paired, never, expired, a wrong token, removed) through the real authorizer and executor, with
+  the activity log checked for rows and for the absence of content. `apps/clipcraft-cli/src/mcp/tests.rs`
+  drives the MCP server with raw JSON-RPC over an in-memory stream against a fake app (the tool
+  list and its schemas, every output checked against its output schema, pairing, stale tokens,
+  "Open ClipCraft"). `apps/clipcraft-cli/tests/mcp.rs` is the two-process test: a headless app, the
+  real `clipcraft-cli mcp`, a pairing approved with the test-only `test_approve` command, the
+  token file's mode, the log, and that standard output holds only JSON-RPC.
+- `test_approve` approves every waiting pairing request. It exists only in a `--headless` run:
+  the authorizer refuses it everywhere else and the app's own executor does not implement it
+  (both are tested). A headless run reads its data folder only, so a test that needs AI tools on
+  or snippets writes `settings.json` (`{"ai_tools":{"enabled":true}}`) and `snippets/<Folder>.json`
+  before starting it. There is no clipboard in a headless run, so `{clipboard}` stays as written
+  there.
+- The tool arguments are fuzzed: `apps/clipcraft-cli/fuzz`, target `tool_args`; and the bridge's
+  `decode` seeds include the MCP methods and `auth`.
 - To try it by hand:
 
   ```bash

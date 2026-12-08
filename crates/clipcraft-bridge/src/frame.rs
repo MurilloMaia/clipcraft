@@ -36,7 +36,9 @@ pub fn read_frame_within<R: BufRead>(
     let mut line: Vec<u8> = Vec::new();
     loop {
         if expired() {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the message took too long").into());
+            return Err(
+                io::Error::new(io::ErrorKind::TimedOut, "the message took too long").into(),
+            );
         }
         let buf = reader.fill_buf()?;
         if buf.is_empty() {

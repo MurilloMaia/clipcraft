@@ -9,9 +9,7 @@ use super::server::ClipCraftMcp;
 use clipcraft_bridge::ai::{
     Credentials, GrantList, PairState, PairStatus, Rendered, SnippetBody, SnippetItem, SnippetPage,
 };
-use clipcraft_bridge::protocol::{
-    ClientInfo, Command, ErrorBody, ErrorCode, Reply, Scope, Status,
-};
+use clipcraft_bridge::protocol::{ClientInfo, Command, ErrorBody, ErrorCode, Reply, Scope, Status};
 use rmcp::ServiceExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -247,10 +245,11 @@ impl Session {
         self.rt.block_on(async {
             self.io.get_mut().write_all(text.as_bytes()).await.unwrap();
             let mut answer = String::new();
-            let read = tokio::time::timeout(Duration::from_secs(10), self.io.read_line(&mut answer))
-                .await
-                .expect("an answer in time")
-                .unwrap();
+            let read =
+                tokio::time::timeout(Duration::from_secs(10), self.io.read_line(&mut answer))
+                    .await
+                    .expect("an answer in time")
+                    .unwrap();
             assert!(read > 0, "the server closed the stream");
             serde_json::from_str(&answer).unwrap()
         })
@@ -292,9 +291,14 @@ fn names(tools: &[Value]) -> Vec<&str> {
 
 // ---- a small JSON Schema check, enough for these schemas
 
+/// The first place a value does not fit its schema.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Misfit(String);
+
 /// Does `value` fit `schema` (objects, required and known properties, the scalar types, arrays,
 /// enums, `$ref` into `$defs`, `anyOf`/`oneOf` of those)? The first misfit, as text.
-fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), String> {
+fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), Misfit> {
     if let Some(r) = schema["$ref"].as_str() {
         let name = r.rsplit('/').next().unwrap();
         return fits(root, &root["$defs"][name], value, at);
@@ -304,7 +308,7 @@ fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), Str
             return if options.iter().any(|o| fits(root, o, value, at).is_ok()) {
                 Ok(())
             } else {
-                Err(format!("{at}: none of {key} fits {value}"))
+                Err(Misfit(format!("{at}: none of {key} fits {value}")))
             };
         }
     }
@@ -312,7 +316,7 @@ fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), Str
         return if en.contains(value) {
             Ok(())
         } else {
-            Err(format!("{at}: {value} is not one of {en:?}"))
+            Err(Misfit(format!("{at}: {value} is not one of {en:?}")))
         };
     }
     let kinds: Vec<&str> = match &schema["type"] {
@@ -332,21 +336,21 @@ fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), Str
             _ => false,
         });
         if !ok {
-            return Err(format!("{at}: {value} is not a {kinds:?}"));
+            return Err(Misfit(format!("{at}: {value} is not a {kinds:?}")));
         }
     }
     if let (Some(props), Some(obj)) = (schema["properties"].as_object(), value.as_object()) {
         for r in schema["required"].as_array().into_iter().flatten() {
             let r = r.as_str().unwrap();
             if !obj.contains_key(r) {
-                return Err(format!("{at}: `{r}` is missing"));
+                return Err(Misfit(format!("{at}: `{r}` is missing")));
             }
         }
         for (k, v) in obj {
             match props.get(k) {
                 Some(s) => fits(root, s, v, &format!("{at}.{k}"))?,
                 None if schema["additionalProperties"] == json!(false) => {
-                    return Err(format!("{at}: `{k}` is not allowed"));
+                    return Err(Misfit(format!("{at}: `{k}` is not allowed")));
                 }
                 None => {}
             }
@@ -398,25 +402,47 @@ fn tools_are_listed_in_a_fixed_order_with_strict_schemas_titles_and_hints() {
     let tools = s.list();
     assert_eq!(
         names(&tools),
-        ["status", "snippets_list", "snippet_get", "snippet_render", "capture_control"]
+        [
+            "status",
+            "snippets_list",
+            "snippet_get",
+            "snippet_render",
+            "capture_control"
+        ]
     );
     assert_eq!(names(&s.list()), names(&tools), "the same twice");
     for t in &tools {
         let name = t["name"].as_str().unwrap();
         assert!(t["title"].as_str().is_some_and(|x| !x.is_empty()), "{name}");
-        assert!(t["description"].as_str().is_some_and(|x| !x.is_empty()), "{name}");
+        assert!(
+            t["description"].as_str().is_some_and(|x| !x.is_empty()),
+            "{name}"
+        );
         // A strict input: an object that allows nothing it does not name.
         assert_eq!(t["inputSchema"]["type"], "object", "{name}");
-        assert_eq!(t["inputSchema"]["additionalProperties"], json!(false), "{name}");
+        assert_eq!(
+            t["inputSchema"]["additionalProperties"],
+            json!(false),
+            "{name}"
+        );
         // An output schema, and all four hints.
         assert_eq!(t["outputSchema"]["type"], "object", "{name}");
         let a = &t["annotations"];
-        for hint in ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] {
+        for hint in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ] {
             assert!(a[hint].is_boolean(), "{name} has no {hint}: {a}");
         }
         assert_eq!(a["openWorldHint"], json!(false), "{name}");
         assert_eq!(a["destructiveHint"], json!(false), "{name}");
-        assert_eq!(a["readOnlyHint"], json!(name != "capture_control"), "{name}");
+        assert_eq!(
+            a["readOnlyHint"],
+            json!(name != "capture_control"),
+            "{name}"
+        );
     }
     // The limit of a list is in its schema.
     let list = tools.iter().find(|t| t["name"] == "snippets_list").unwrap();
@@ -434,7 +460,10 @@ fn tools_are_listed_in_a_fixed_order_with_strict_schemas_titles_and_hints() {
 fn a_client_sees_only_the_tools_its_grants_allow() {
     let app = Fake::new(&["snippets:read"]);
     let mut s = Session::start(&app, "filter");
-    assert_eq!(names(&s.list()), ["snippets_list", "snippet_get", "snippet_render"]);
+    assert_eq!(
+        names(&s.list()),
+        ["snippets_list", "snippet_get", "snippet_render"]
+    );
     app.with(|a| a.grants = vec!["control"]);
     assert_eq!(names(&s.list()), ["status", "capture_control"]);
     app.with(|a| a.grants = vec![]);
@@ -442,7 +471,12 @@ fn a_client_sees_only_the_tools_its_grants_allow() {
     // A tool that is not granted is refused by the app, whatever the list said.
     let r = s.call("snippet_get", json!({"id": 10}));
     assert_eq!(r["result"]["isError"], true, "{r}");
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("snippets:read"));
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("snippets:read")
+    );
 }
 
 #[test]
@@ -454,7 +488,10 @@ fn every_tool_answers_with_what_its_output_schema_says() {
         ("status", json!({})),
         ("snippets_list", json!({"query": "refund", "limit": 5})),
         ("snippet_get", json!({"id": 10})),
-        ("snippet_render", json!({"id": 10, "answers": {"Name": "Ana"}})),
+        (
+            "snippet_render",
+            json!({"id": 10, "answers": {"Name": "Ana"}}),
+        ),
         ("capture_control", json!({"action": "pause"})),
         ("capture_control", json!({"action": "resume"})),
         ("capture_control", json!({"action": "skip_next"})),
@@ -466,7 +503,8 @@ fn every_tool_answers_with_what_its_output_schema_says() {
         let schema = &tools.iter().find(|t| t["name"] == tool).unwrap()["outputSchema"];
         fits(schema, schema, &result["structuredContent"], tool).unwrap();
         // The text mirror is the same data.
-        let mirror: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        let mirror: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(mirror, result["structuredContent"], "{tool}");
     }
     let r = s.call("status", json!({}));
@@ -488,7 +526,8 @@ fn snippet_text_is_marked_as_data_and_status_is_not() {
         let r = s.call(tool, args);
         let result = &r["result"];
         assert_eq!(
-            result["_meta"][super::tools::UNTRUSTED_KEY], true,
+            result["_meta"][super::tools::UNTRUSTED_KEY],
+            true,
             "{tool}: {r}"
         );
         let notice = result["structuredContent"]["notice"].as_str().unwrap();
@@ -536,7 +575,11 @@ fn arguments_that_do_not_fit_the_schema_are_invalid_params_not_defaults() {
         let r = s.call(tool, args.clone());
         assert_eq!(r["error"]["code"], -32602, "{tool} {args}: {r}");
     }
-    assert_eq!(app.seen().len(), before, "a call that does not fit reaches nobody");
+    assert_eq!(
+        app.seen().len(),
+        before,
+        "a call that does not fit reaches nobody"
+    );
 }
 
 #[test]
@@ -545,7 +588,12 @@ fn a_tool_the_app_cannot_find_a_snippet_for_is_a_tool_error_with_its_words() {
     let mut s = Session::start(&app, "notfound");
     let r = s.call("snippet_get", json!({"id": 999}));
     assert_eq!(r["result"]["isError"], true);
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no such snippet"));
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no such snippet")
+    );
 }
 
 #[test]
@@ -555,9 +603,20 @@ fn with_clipcraft_closed_every_call_says_open_clipcraft() {
     let mut s = Session::start(&app, "closed");
     let r = s.call("status", json!({}));
     assert_eq!(r["result"]["isError"], true, "{r}");
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().starts_with("Open ClipCraft"));
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Open ClipCraft")
+    );
     let r = s.request("tools/list", json!({}));
-    assert!(r["error"]["message"].as_str().unwrap().starts_with("Open ClipCraft"), "{r}");
+    assert!(
+        r["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Open ClipCraft"),
+        "{r}"
+    );
     // Discovery does not need the app.
     assert!(s.request("server/discover", json!({}))["result"].is_object());
 }
@@ -573,7 +632,11 @@ fn pairing_asks_once_waits_for_the_person_and_keeps_the_token_for_next_time() {
         assert_eq!(r["result"]["isError"], false, "{r}");
     }
     let seen = app.seen();
-    assert_eq!(seen.iter().filter(|m| *m == "ai_pair").count(), 1, "{seen:?}");
+    assert_eq!(
+        seen.iter().filter(|m| *m == "ai_pair").count(),
+        1,
+        "{seen:?}"
+    );
     assert!(seen.iter().filter(|m| *m == "ai_pair_status").count() >= 4);
     // The token is in a file of the tool's own, for its owner only, under the name it gave.
     let clients = Clients::new(&data);
@@ -582,16 +645,27 @@ fn pairing_asks_once_waits_for_the_person_and_keeps_the_token_for_next_time() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(data.join(super::clients::FILE)).unwrap().permissions().mode();
+        let mode = std::fs::metadata(data.join(super::clients::FILE))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
     // The next session uses it: nobody is asked again.
     app.with(|a| a.seen.clear());
     let mut s = Session::start_in(&app, "pairing-2", data.clone());
     assert_eq!(s.call("status", json!({}))["result"]["isError"], false);
-    assert!(!app.seen().iter().any(|m| m.starts_with("ai_pair")), "{:?}", app.seen());
+    assert!(
+        !app.seen().iter().any(|m| m.starts_with("ai_pair")),
+        "{:?}",
+        app.seen()
+    );
     // Another tool is another pairing.
-    let r = s.request_as("Other tool", "tools/call", json!({"name": "status", "arguments": {}}));
+    let r = s.request_as(
+        "Other tool",
+        "tools/call",
+        json!({"name": "status", "arguments": {}}),
+    );
     assert_eq!(r["result"]["isError"], false);
     assert!(app.seen().iter().any(|m| m == "ai_pair"));
     assert!(clients.get("Other tool").is_some());
@@ -607,14 +681,21 @@ fn a_pairing_nobody_answers_is_told_to_the_model_and_picked_up_again_later() {
     let r = s.call("status", json!({}));
     assert_eq!(r["result"]["isError"], true);
     let text = r["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("waiting for you to approve") && text.contains("Settings → AI tools"), "{text}");
+    assert!(
+        text.contains("waiting for you to approve") && text.contains("Settings → AI tools"),
+        "{text}"
+    );
     // The request waits in the tool's file; the next call asks about it, not for another.
     let first = app.seen().iter().filter(|m| *m == "ai_pair").count();
     assert_eq!(first, 1);
     app.with(|a| a.approve_after = Some(0));
     let r = s.call("status", json!({}));
     assert_eq!(r["result"]["isError"], false, "{r}");
-    assert_eq!(app.seen().iter().filter(|m| *m == "ai_pair").count(), 1, "still the one request");
+    assert_eq!(
+        app.seen().iter().filter(|m| *m == "ai_pair").count(),
+        1,
+        "still the one request"
+    );
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -639,7 +720,10 @@ fn a_token_the_app_no_longer_knows_is_dropped_and_the_tool_pairs_again() {
     // It tried the old token first, was told it is unknown, and only then asked to pair.
     assert!(seen[0].ends_with("+auth"), "{seen:?}");
     assert!(seen.iter().any(|m| m == "ai_pair"), "{seen:?}");
-    assert_ne!(clients.get("Test client").unwrap().token, "removed-in-settings");
+    assert_ne!(
+        clients.get("Test client").unwrap().token,
+        "removed-in-settings"
+    );
     let _ = std::fs::remove_dir_all(&data);
 }
 

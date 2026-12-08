@@ -244,10 +244,15 @@ pub(crate) mod tests {
         struct OnlyControl;
         impl Authorizer for OnlyControl {
             fn authorize(&self, caller: &Caller<'_>, command: &Command) -> Decision {
-                if caller.client.name == "t" && command.scope() == Some(crate::protocol::Scope::Control) {
+                if caller.client.name == "t"
+                    && command.scope() == Some(crate::protocol::Scope::Control)
+                {
                     Decision::Allow
                 } else {
-                    Decision::Deny(format!("no `{}` grant", command.scope().map_or("", |s| s.name())))
+                    Decision::Deny(format!(
+                        "no `{}` grant",
+                        command.scope().map_or("", |s| s.name())
+                    ))
                 }
             }
         }
@@ -300,7 +305,12 @@ pub(crate) mod tests {
     fn a_caller_that_sends_a_byte_at_a_time_loses_the_connection_at_the_deadline() {
         let mut bytes = line(1, Command::Pause);
         // Long enough that, at 15 ms a byte, it can never be whole inside the budget.
-        bytes.splice(1..1, br#""pad":"............................................................""#.iter().copied().chain([b',']));
+        bytes.splice(
+            1..1,
+            br#""pad":"............................................................","#
+                .iter()
+                .copied(),
+        );
         let exec = Recorder::default();
         let started = Instant::now();
         let ended = serve_connection_within(

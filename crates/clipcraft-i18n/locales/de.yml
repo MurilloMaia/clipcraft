@@ -1838,11 +1838,11 @@
 # Settings → AI tools (MCP) (#314)
 "AI tools": "KI-Werkzeuge"
 "Let an AI tool you trust, such as an assistant in a chat app or a code editor, use ClipCraft through MCP, the Model Context Protocol. Nothing is shared until you turn this on, pair a tool and give it access.": "Lass ein KI-Werkzeug, dem du vertraust, etwa einen Assistenten in einer Chat-App oder einem Code-Editor, ClipCraft über MCP, das Model Context Protocol, benutzen. Nichts wird geteilt, bis du das einschaltest, ein Werkzeug koppelst und ihm Zugriff gibst."
-"To connect a tool, add `clipcraft-cli mcp` to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Um ein Werkzeug zu verbinden, trage `clipcraft-cli mcp` in dessen MCP-Einstellungen ein (die README zeigt, wie). Wenn es eine Verbindung anfragt, erscheint es unten, und du genehmigst es hier."
+"To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Um ein Werkzeug zu verbinden, trage den Befehl clipcraft-cli mcp in dessen MCP-Einstellungen ein (die README zeigt, wie). Wenn es eine Verbindung anfragt, erscheint es unten, und du genehmigst es hier."
 "Allow AI tools": "KI-Werkzeuge erlauben"
 "Off: no tool can connect or ask for anything, whatever is set below.": "Aus: Kein Werkzeug kann sich verbinden oder etwas anfragen, egal was unten eingestellt ist."
 "What stays private": "Was privat bleibt"
-"Secrets: a tool can see their names, never their values.": "Secrets: Ein Werkzeug sieht nur ihre Namen, nie ihre Werte."
+"Secrets: a tool never gets their values, or even their names.": "Secrets: Ein Werkzeug bekommt nie ihre Werte, nicht einmal ihre Namen."
 "Copies from the apps in Exclude apps are never saved, so a tool never gets them.": "Kopien aus den Apps unter Ignorierte Apps werden nie gespeichert, also bekommt sie kein Werkzeug."
 "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.": "Was ein Werkzeug mit dem macht, was du erlaubst, liegt bei ihm und seinem Anbieter. ClipCraft entscheidet nur, was es herausgibt und an wen."
 "Waiting for your answer": "Wartet auf deine Antwort"

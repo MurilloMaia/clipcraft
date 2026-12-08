@@ -186,7 +186,7 @@ impl ShelfApp {
         ui.add_space(4.0);
         note(
             ui,
-            "To connect a tool, add `clipcraft-cli mcp` to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.",
+            "To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.",
         );
         row(ui, "Allow AI tools", |ui| {
             w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
@@ -203,7 +203,7 @@ impl ShelfApp {
         ui.spacing_mut().item_spacing.y = 4.0;
         note(
             ui,
-            "Secrets: a tool can see their names, never their values.",
+            "Secrets: a tool never gets their values, or even their names.",
         );
         note(
             ui,

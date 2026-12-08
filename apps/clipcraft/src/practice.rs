@@ -2151,8 +2151,10 @@ mod tests {
         ("hotkeys.rs", "on_global_hotkey", 0),
         ("window.rs", "handle_tray", 0),
         // A script's `copy` (#233): practice mode is left first (`leave_practice_keeping_place`),
-        // so the clipboard it writes is the real one, on purpose.
-        ("control.rs", "run_control", 1),
+        // so the clipboard it writes is the real one, on purpose. (What an AI tool asks, #315,
+        // reads the real store and never ends practice mode: `run_control` hands only the window
+        // commands to this one.)
+        ("control.rs", "run_window_control", 1),
         // Download and install an update (#75): each starts what `update_install` writes.
         ("app.rs", "download_update", 0),
         ("app.rs", "restart_to_update", 0),

@@ -220,21 +220,50 @@ mod tests {
             write_root: "/w".into(),
         });
         assert_eq!(
-            p(&["mcp", "--automation-read-root", "/r", "--automation-write-root", "/w"]),
+            p(&[
+                "mcp",
+                "--automation-read-root",
+                "/r",
+                "--automation-write-root",
+                "/w"
+            ]),
             Ok(ok.clone())
         );
         assert_eq!(
-            p(&["mcp", "--automation-write-root=/w", "--automation-read-root=/r"]),
+            p(&[
+                "mcp",
+                "--automation-write-root=/w",
+                "--automation-read-root=/r"
+            ]),
             Ok(ok)
         );
         for bad in [
             &["mcp"][..],
             &["mcp", "--automation-read-root", "/r"],
             &["mcp", "--automation-write-root", "/w"],
-            &["mcp", "--automation-read-root", "--automation-write-root", "/w"],
-            &["mcp", "--automation-read-root=", "--automation-write-root=/w"],
-            &["mcp", "--automation-read-root=/r", "--automation-read-root=/r2", "--automation-write-root=/w"],
-            &["mcp", "--automation-read-root=/r", "--automation-write-root=/w", "--http"],
+            &[
+                "mcp",
+                "--automation-read-root",
+                "--automation-write-root",
+                "/w",
+            ],
+            &[
+                "mcp",
+                "--automation-read-root=",
+                "--automation-write-root=/w",
+            ],
+            &[
+                "mcp",
+                "--automation-read-root=/r",
+                "--automation-read-root=/r2",
+                "--automation-write-root=/w",
+            ],
+            &[
+                "mcp",
+                "--automation-read-root=/r",
+                "--automation-write-root=/w",
+                "--http",
+            ],
             &["mcp", "/r", "/w"],
         ] {
             assert!(p(bad).is_err(), "{bad:?}");

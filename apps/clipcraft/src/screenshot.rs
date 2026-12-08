@@ -220,14 +220,14 @@ fn sample_ai_tools(s: &mut Store, mode: &str) {
         (7_200, "snippet_render", "c1", 1, &[3u64][..], None),
         (
             3_700,
-            "history_search",
+            "snippets_list",
             "c1",
             2,
             &[41, 38][..],
             Some("kubectl rollout"),
         ),
         (600, "snippets_list", "c2", 12, &[1, 2, 3, 4][..], None),
-        (95, "history_search", "c1", 0, &[][..], Some("invoice 4411")),
+        (95, "snippets_list", "c1", 0, &[][..], Some("invoice 4411")),
     ] {
         let name = if client == "c1" {
             "Claude Desktop"

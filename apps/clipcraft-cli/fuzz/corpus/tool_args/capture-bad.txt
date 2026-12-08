@@ -1,0 +1,2 @@
+capture_control
+{"action":"clear"}

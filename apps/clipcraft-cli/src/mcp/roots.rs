@@ -124,9 +124,27 @@ mod tests {
         // The data folder itself, inside it, and a folder that holds it.
         for bad in [&data, &inside, &base] {
             let e = check(bad, &other, &data).unwrap_err();
-            assert!(matches!(e, RootError::OverlapsData { flag: "--automation-read-root", .. }), "{bad:?}: {e}");
+            assert!(
+                matches!(
+                    e,
+                    RootError::OverlapsData {
+                        flag: "--automation-read-root",
+                        ..
+                    }
+                ),
+                "{bad:?}: {e}"
+            );
             let e = check(&other, bad, &data).unwrap_err();
-            assert!(matches!(e, RootError::OverlapsData { flag: "--automation-write-root", .. }), "{bad:?}: {e}");
+            assert!(
+                matches!(
+                    e,
+                    RootError::OverlapsData {
+                        flag: "--automation-write-root",
+                        ..
+                    }
+                ),
+                "{bad:?}: {e}"
+            );
         }
         // A name that only starts like the data folder's is another folder.
         let sibling = base.join("data-exports");

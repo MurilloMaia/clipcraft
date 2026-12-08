@@ -1839,11 +1839,11 @@
 # Settings → AI tools (MCP) (#314)
 "AI tools": "Herramientas de IA"
 "Let an AI tool you trust, such as an assistant in a chat app or a code editor, use ClipCraft through MCP, the Model Context Protocol. Nothing is shared until you turn this on, pair a tool and give it access.": "Deja que una herramienta de IA de tu confianza, como un asistente en una app de chat o en un editor de código, use ClipCraft mediante MCP, el Model Context Protocol. No se comparte nada hasta que lo actives, vincules una herramienta y le des acceso."
-"To connect a tool, add `clipcraft-cli mcp` to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Para conectar una herramienta, añade `clipcraft-cli mcp` a sus ajustes de MCP (el README explica cómo). Cuando pida conectarse, aparecerá abajo y la apruebas aquí."
+"To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": "Para conectar una herramienta, añade el comando clipcraft-cli mcp a sus ajustes de MCP (el README explica cómo). Cuando pida conectarse, aparecerá abajo y la apruebas aquí."
 "Allow AI tools": "Permitir herramientas de IA"
 "Off: no tool can connect or ask for anything, whatever is set below.": "Desactivado: ninguna herramienta puede conectarse ni pedir nada, sea cual sea el ajuste de abajo."
 "What stays private": "Lo que sigue siendo privado"
-"Secrets: a tool can see their names, never their values.": "Secrets: la herramienta ve sus nombres, nunca sus valores."
+"Secrets: a tool never gets their values, or even their names.": "Secrets: la herramienta nunca recibe sus valores, ni siquiera sus nombres."
 "Copies from the apps in Exclude apps are never saved, so a tool never gets them.": "Lo que copias en las apps de Ignorar apps nunca se guarda, así que ninguna herramienta lo recibe."
 "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.": "Lo que una herramienta hace con lo que permites depende de ella y de su proveedor. ClipCraft solo decide qué entrega y a quién."
 "Waiting for your answer": "Esperando tu respuesta"

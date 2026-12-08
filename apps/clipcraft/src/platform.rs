@@ -197,6 +197,8 @@ pub(crate) mod pipe {
     use std::fs::File;
     use std::io::{self, Read, Write};
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
     };
@@ -340,31 +342,141 @@ pub(crate) mod pipe {
         }
     }
 
-    /// A connected client. Dropping it disconnects it and makes the instance free.
-    pub(crate) struct PipeConn(File);
+    /// How long one read or write on a connected client may wait before it is given up. A pipe
+    /// has no time-out of its own; this is what the Unix socket's `IDLE` is (the whole request
+    /// has its own deadline too, `clipcraft_bridge::serve::REQUEST_BUDGET`).
+    const IO_WAIT: Duration = Duration::from_secs(10);
+    /// `ERROR_OPERATION_ABORTED`: what an I/O call that `CancelIoEx` cancelled fails with.
+    const ABORTED: i32 = 995;
+
+    /// What the watchdog of a connection looks at: when the call in progress must be given up.
+    struct WatchState {
+        deadline: Option<Instant>,
+        closed: bool,
+    }
+
+    struct Watch {
+        state: Mutex<WatchState>,
+        wake: Condvar,
+    }
+
+    fn locked(m: &Mutex<WatchState>) -> MutexGuard<'_, WatchState> {
+        m.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Cancel the read or write of `handle` that is still going on when its deadline passes. Runs
+    /// on a thread of its own per connection, until `closed`.
+    fn watchdog(watch: &Watch, handle: usize) {
+        use windows_sys::Win32::System::IO::CancelIoEx;
+        let mut state = locked(&watch.state);
+        loop {
+            if state.closed {
+                return;
+            }
+            let Some(deadline) = state.deadline else {
+                state = watch
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            let now = Instant::now();
+            if now < deadline {
+                state = watch
+                    .wake
+                    .wait_timeout(state, deadline - now)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+                continue;
+            }
+            // Once. The lock is held through the call, so the connection cannot start another
+            // call (and set another deadline) in between, and the call that is cancelled is the
+            // one this deadline was set for.
+            state.deadline = None;
+            // SAFETY: `handle` is the pipe instance of the `PipeConn` that started this thread;
+            // it joins the thread (with `closed` set) before it lets go of the handle, so the
+            // handle is open here. A null OVERLAPPED cancels every I/O call on it, from any thread.
+            unsafe { CancelIoEx(handle as HANDLE, std::ptr::null()) };
+        }
+    }
+
+    /// A connected client. Dropping it disconnects it and makes the instance free. A read or write
+    /// that waits longer than [`IO_WAIT`] fails with `TimedOut`.
+    pub(crate) struct PipeConn {
+        file: File,
+        watch: Arc<Watch>,
+        thread: Option<std::thread::JoinHandle<()>>,
+        wait: Duration,
+    }
+
+    impl PipeConn {
+        fn new(file: File, wait: Duration) -> io::Result<Self> {
+            let watch = Arc::new(Watch {
+                state: Mutex::new(WatchState {
+                    deadline: None,
+                    closed: false,
+                }),
+                wake: Condvar::new(),
+            });
+            let handle = file.as_raw_handle() as usize;
+            let w = Arc::clone(&watch);
+            let thread = std::thread::Builder::new()
+                .name("control-watch".into())
+                .spawn(move || watchdog(&w, handle))?;
+            Ok(Self {
+                file,
+                watch,
+                thread: Some(thread),
+                wait,
+            })
+        }
+
+        /// Run one I/O call under a deadline of `wait` ([`IO_WAIT`] in the app).
+        fn timed<T>(&mut self, call: impl FnOnce(&mut File) -> io::Result<T>) -> io::Result<T> {
+            {
+                locked(&self.watch.state).deadline = Some(Instant::now() + self.wait);
+                self.watch.wake.notify_all();
+            }
+            let result = call(&mut self.file);
+            locked(&self.watch.state).deadline = None;
+            result.map_err(|e| {
+                if e.raw_os_error() == Some(ABORTED) {
+                    io::Error::new(io::ErrorKind::TimedOut, "the client took too long")
+                } else {
+                    e
+                }
+            })
+        }
+    }
 
     impl Read for PipeConn {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.0.read(buf)
+            self.timed(|f| f.read(buf))
         }
     }
 
     impl Write for PipeConn {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0.write(buf)
+            self.timed(|f| f.write(buf))
         }
         fn flush(&mut self) -> io::Result<()> {
-            self.0.flush()
+            self.timed(std::io::Write::flush)
         }
     }
 
     impl Drop for PipeConn {
         fn drop(&mut self) {
             use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
+            // The watchdog stops (and is waited for) before the handle can be closed.
+            locked(&self.watch.state).closed = true;
+            self.watch.wake.notify_all();
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
             // What was written must be read before the client is cut off.
-            let _ = self.0.sync_all();
+            let _ = self.file.sync_all();
             // SAFETY: the handle is the pipe instance this value owns, still open.
-            unsafe { DisconnectNamedPipe(self.0.as_raw_handle() as HANDLE) };
+            unsafe { DisconnectNamedPipe(self.file.as_raw_handle() as HANDLE) };
         }
     }
 
@@ -375,6 +487,8 @@ pub(crate) mod pipe {
         /// An instance already made and waiting for the next client, so the name never goes
         /// without one while a client is being served.
         next: Option<OwnedHandle>,
+        /// How long one read or write of a client may wait.
+        wait: Duration,
     }
 
     impl PipeServer {
@@ -388,7 +502,16 @@ pub(crate) mod pipe {
                 name,
                 sddl,
                 next: Some(first),
+                wait: IO_WAIT,
             })
+        }
+
+        /// The same pipe with another time-out for a client's reads and writes (the tests use a
+        /// short one).
+        #[cfg(test)]
+        pub(crate) fn with_wait(mut self, wait: Duration) -> Self {
+            self.wait = wait;
+            self
         }
 
         /// Wait for the next client.
@@ -400,7 +523,50 @@ pub(crate) mod pipe {
             connect(&instance)?;
             // A failure here is tried again by the next accept.
             self.next = create_instance(&self.name, &self.sddl, false).ok();
-            Ok(PipeConn(File::from(instance)))
+            PipeConn::new(File::from(instance), self.wait)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::SystemTime;
+
+        /// A client that connects and sends nothing does not hold a connection for ever: its
+        /// read ends with `TimedOut` at the deadline (the watchdog cancels it), and the answer
+        /// to a client that does talk is not delayed.
+        #[test]
+        fn a_client_that_sends_nothing_loses_its_connection_at_the_deadline() {
+            let nonce = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let name = format!(r"\\.\pipe\clipcraft-test-{}-{nonce}", std::process::id());
+            let mut server = PipeServer::new(&name)
+                .expect("a pipe")
+                .with_wait(Duration::from_millis(300));
+            let client = std::thread::spawn({
+                let name = name.clone();
+                move || {
+                    let mut f = std::fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(&name)
+                        .expect("open the pipe");
+                    // Says hello first, then goes quiet for much longer than the deadline.
+                    f.write_all(b"hi").expect("write");
+                    std::thread::sleep(Duration::from_secs(3));
+                }
+            });
+            let mut conn = server.accept().expect("a client");
+            let mut buf = [0u8; 8];
+            let n = conn.read(&mut buf).expect("the bytes that were sent");
+            assert_eq!(&buf[..n], b"hi");
+            let started = Instant::now();
+            let e = conn.read(&mut buf).expect_err("silence is not an answer");
+            assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+            assert!(started.elapsed() < Duration::from_secs(2));
+            drop(conn);
+            client.join().expect("the client thread");
         }
     }
 }

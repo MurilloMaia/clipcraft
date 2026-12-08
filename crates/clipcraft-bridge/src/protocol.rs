@@ -355,7 +355,8 @@ impl Command {
             }
             "snippets_list" => {
                 let p: ListParams = parse(method, text)?;
-                p.check().map_err(|m| (ErrorCode::BadRequest, m))?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetsList(p))
             }
             "snippet_get" => {
@@ -364,7 +365,7 @@ impl Command {
             }
             "snippet_render" => {
                 let p: RenderParams = parse(method, text)?;
-                check_answers(&p.answers).map_err(|m| (ErrorCode::BadRequest, m))?;
+                check_answers(&p.answers).map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetRender {
                     id: p.id,
                     answers: p.answers,
@@ -595,22 +596,29 @@ struct WireRequestOut<'a> {
     params: Value,
 }
 
-/// A request as it is read: the small fields as values, the three that can be large kept as
-/// text until it is known what they must be.
+/// A request as it is read: every field stays as the text it was written as, and is read into
+/// its own type once it is known what it must be. No field is ever read into a general JSON tree
+/// (which costs many times the size of a list of numbers), and a field the request has no use
+/// for is skipped without being kept.
 #[derive(Deserialize)]
 struct WireRequestIn<'a> {
-    #[serde(default)]
-    v: Option<Value>,
-    #[serde(default)]
-    id: Option<Value>,
+    #[serde(default, borrow)]
+    v: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    id: Option<&'a RawValue>,
     #[serde(default, borrow)]
     client: Option<&'a RawValue>,
     #[serde(default, borrow)]
     auth: Option<&'a RawValue>,
-    #[serde(default)]
-    method: Option<Value>,
+    #[serde(default, borrow)]
+    method: Option<&'a RawValue>,
     #[serde(default, borrow)]
     params: Option<&'a RawValue>,
+}
+
+/// A field read as `T`; None if it is absent, `null` or not a `T`.
+fn field<'a, T: Deserialize<'a>>(raw: Option<&'a RawValue>) -> Option<T> {
+    raw.and_then(|r| serde_json::from_str(r.get()).ok())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -671,12 +679,12 @@ pub fn decode_request(line: &[u8]) -> Result<Request, RequestError> {
             not_json()
         }
     })?;
-    let id = wire.id.as_ref().and_then(Value::as_u64);
+    let id = field::<u64>(wire.id);
     let bad = |message: &str| RequestError::new(id, ErrorCode::BadRequest, message);
     let Some(id) = id else {
         return Err(bad("`id` must be a non-negative whole number"));
     };
-    match wire.v.as_ref().and_then(Value::as_u64) {
+    match field::<u64>(wire.v) {
         Some(v) if v == u64::from(PROTOCOL_VERSION) => {}
         Some(v) => {
             return Err(RequestError::new(
@@ -687,9 +695,7 @@ pub fn decode_request(line: &[u8]) -> Result<Request, RequestError> {
         }
         None => return Err(bad("`v` must be a whole number")),
     }
-    let client: ClientInfo = wire
-        .client
-        .and_then(|c| serde_json::from_str(c.get()).ok())
+    let client: ClientInfo = field::<ClientInfo>(wire.client)
         .filter(ClientInfo::is_valid)
         .ok_or_else(|| {
             bad("`client` needs a `name` (1 to 64 characters, no control characters)")
@@ -703,7 +709,7 @@ pub fn decode_request(line: &[u8]) -> Result<Request, RequestError> {
                 .ok_or_else(|| bad("`auth` needs a `client_id` and a `token`"))?,
         ),
     };
-    let Some(Value::String(method)) = wire.method else {
+    let Some(method) = field::<String>(wire.method) else {
         return Err(bad("`method` must be a string"));
     };
     let command = Command::from_wire(&method, wire.params)
@@ -737,7 +743,7 @@ pub fn decode_response(line: &[u8]) -> Result<Response, serde_json::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{SnippetItem};
+    use crate::ai::SnippetItem;
 
     fn client() -> ClientInfo {
         ClientInfo::new("tests", Some("1"))

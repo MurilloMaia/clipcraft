@@ -1835,11 +1835,11 @@
 # Settings → AI tools (MCP) (#314)
 "AI tools": ""
 "Let an AI tool you trust, such as an assistant in a chat app or a code editor, use ClipCraft through MCP, the Model Context Protocol. Nothing is shared until you turn this on, pair a tool and give it access.": ""
-"To connect a tool, add `clipcraft-cli mcp` to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": ""
+"To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.": ""
 "Allow AI tools": ""
 "Off: no tool can connect or ask for anything, whatever is set below.": ""
 "What stays private": ""
-"Secrets: a tool can see their names, never their values.": ""
+"Secrets: a tool never gets their values, or even their names.": ""
 "Copies from the apps in Exclude apps are never saved, so a tool never gets them.": ""
 "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.": ""
 "Waiting for your answer": ""

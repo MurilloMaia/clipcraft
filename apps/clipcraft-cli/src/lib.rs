@@ -14,6 +14,10 @@
 
 pub mod args;
 pub mod connect;
+// The `tool_args` fuzz target's entry point (apps/clipcraft-cli/fuzz): built for `cargo fuzz` and
+// for the tests only.
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
 pub mod guard;
 pub mod mcp;
 pub mod run;
