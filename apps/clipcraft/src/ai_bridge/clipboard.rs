@@ -19,6 +19,13 @@
 //!   ([`prepare`], so a wrong request never wakes the window) and again under the lock where the
 //!   change is made. During a practice tour these wait (`busy`), as the snippet writes do; and
 //!   while the person's own paste queue runs, a tool cannot take the clipboard from it.
+//! * **Limits that protect the history.** Every item a tool adds pushes the oldest unpinned one
+//!   out once the history is full, so a tool adds at most [`MAX_ADDS`] items in
+//!   [`ADDS_WINDOW_SECS`] ([`limits`]); and it unpins only what it pinned itself in this run of
+//!   ClipCraft, never a pin of the person's, which an unpin would expose to that trimming.
+//! * **No oracle.** Whether text a tool gives was "kept" is decided by the app's capture rules
+//!   before the history is looked at ([`left_out`]), so the answer never says whether a hidden
+//!   item with that text is already there.
 
 use super::history::shareable;
 use super::writes::{check_not_held, who_of};
@@ -36,6 +43,92 @@ fn bad(message: impl Into<String>) -> ErrorBody {
 
 fn refuse(message: &str) -> ErrorBody {
     ErrorBody::new(ErrorCode::Denied, message)
+}
+
+/// A tool adds at most this many items to the history in [`ADDS_WINDOW_SECS`]: with the default
+/// history of 50 items, more would push the person's own copies out faster than they notice.
+pub(crate) use clipcraft_bridge::clipboard::{ADDS_WINDOW_SECS, MAX_HISTORY_ADDS as MAX_ADDS};
+
+/// What the clipboard tools did that a later call depends on; in memory only (not saved).
+#[derive(Debug, Default)]
+pub(crate) struct ToolMarks {
+    /// Each item a tool asked to add to the history: (client id, when).
+    adds: Vec<(String, u64)>,
+    /// Each item a tool pinned: (client id, item id). It may unpin these, and only these.
+    pins: Vec<(String, u64)>,
+}
+
+#[cfg(test)]
+impl ToolMarks {
+    pub(crate) fn adds_mut(&mut self) -> &mut Vec<(String, u64)> {
+        &mut self.adds
+    }
+}
+
+/// How many items `plan` asks to add to the history.
+fn adds_of(plan: &Plan) -> usize {
+    match plan {
+        Plan::Copy {
+            item: None, keep, ..
+        } if *keep != KeepCopy::None => 1,
+        Plan::QueueTexts { texts } => texts.len(),
+        _ => 0,
+    }
+}
+
+/// May the tool `who` (its client id) do `plan` now? The history-protecting limits; the data
+/// rules are [`plan`]'s.
+pub(crate) fn limits(s: &Store, who: &str, plan: &Plan, now: u64) -> Result<(), ErrorBody> {
+    let adds = adds_of(plan);
+    if adds > 0 {
+        let recent = s
+            .ai_marks
+            .adds
+            .iter()
+            .filter(|(c, at)| c == who && at.saturating_add(ADDS_WINDOW_SECS) > now)
+            .count();
+        if recent + adds > MAX_ADDS {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                format!(
+                    "This tool has added {recent} items to the history in the last {} minutes, and a tool adds at most {MAX_ADDS}. Wait a while, or use `keep: none`.",
+                    ADDS_WINDOW_SECS / 60
+                ),
+            ));
+        }
+    }
+    if let Plan::Pin {
+        id, pinned: false, ..
+    } = plan
+    {
+        let pinned_now = s.clips.iter().any(|c| c.id == *id && c.pinned);
+        let its_own = s.ai_marks.pins.iter().any(|(c, p)| c == who && p == id);
+        if pinned_now && !its_own {
+            return Err(refuse(
+                "A tool unpins only an item it pinned itself. Ask the person to unpin this one.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Note what `plan` did, once it was done: the items it added, and a pin it made or took away.
+pub(crate) fn note(s: &mut Store, who: &str, plan: &Plan, pinned_changed: bool, now: u64) {
+    let m = &mut s.ai_marks;
+    m.adds
+        .retain(|(_, at)| at.saturating_add(ADDS_WINDOW_SECS) > now);
+    for _ in 0..adds_of(plan) {
+        m.adds.push((who.to_string(), now));
+    }
+    match plan {
+        Plan::Pin {
+            id, pinned: true, ..
+        } if pinned_changed => m.pins.push((who.to_string(), *id)),
+        Plan::Pin {
+            id, pinned: false, ..
+        } => m.pins.retain(|(c, p)| !(c == who && p == id)),
+        _ => {}
+    }
 }
 
 /// What a request comes to, once it has been checked against the data as it is now.
@@ -176,28 +269,72 @@ pub(crate) fn prepare(
     caller: &Caller<'_>,
     command: &Command,
 ) -> Result<(), ErrorBody> {
-    who_of(store, caller)
+    let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
     let s = store.lock_or_recover();
     check_not_held(&s)?;
-    plan(&s, command).map(|_| ())
+    let p = plan(&s, command)?;
+    limits(&s, &who.id, &p, now_secs())
+}
+
+/// Would ClipCraft's own capture rules leave `text` out of the history: empty, text copies off,
+/// an "Ignore text matching" pattern, or a detected password or key while "Sensitive copies" is
+/// "Don't save" (a saved secret's value is kept as its entry, as a copy of it is)? Decided before
+/// the history is looked at, so what a tool is told never depends on whether a hidden item with
+/// that text is there already.
+fn left_out(s: &mut Store, text: &str) -> bool {
+    text.trim().is_empty()
+        || !s.settings.save_text
+        || s.ignored_by_pattern(text)
+        || (s.find_secret(text).is_none()
+            && s.settings.detect_sensitive
+            && s.settings.sensitive_action == clipcraft_model::SensitiveAction::Ignore
+            && crate::store::detect_sensitive(text).is_some())
+}
+
+/// The history item `text` is now: its own, or the entry of the saved secret it is the value of.
+fn item_of(s: &Store, text: &str) -> Option<u64> {
+    let hash = crate::store::hash_text(text);
+    let by_text = s.clips.iter().find(|c| c.hash == hash).map(|c| c.id);
+    by_text.or_else(|| {
+        let sid = s.find_secret(text).map(|(i, _)| s.secrets[i].id)?;
+        s.clips
+            .iter()
+            .find(|c| c.secret_id() == Some(sid))
+            .map(|c| c.id)
+    })
 }
 
 /// Keep what a copy put on the clipboard in the history, as `keep` says; true when it is there
-/// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new.
+/// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new. Whether the
+/// text was there before does not change the answer (see [`left_out`]).
 pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
     match keep {
         KeepCopy::None => false,
-        KeepCopy::History => !s.paused && s.add_text_marked(text.to_string(), false),
+        KeepCopy::History => {
+            if s.paused || left_out(s, text) {
+                return false;
+            }
+            s.add_text_marked(text.to_string(), false);
+            item_of(s, text).is_some()
+        }
         KeepCopy::Temporary => {
-            let saved = s.add_temporary_text(text.to_string());
             // As for a copied password: the clipboard is wiped after the temporary time,
             // whether or not the history keeps the item.
             if s.settings.clear_clipboard_on_expire {
                 let at = now_secs() + u64::from(s.settings.sensitive_ttl_secs);
                 s.clipboard_wipes.push((crate::store::hash_text(text), at));
             }
-            saved
+            // `add_temporary_text`'s own rules, checked first for the same reason.
+            if s.paused
+                || text.trim().is_empty()
+                || !s.settings.save_text
+                || s.ignored_by_pattern(text)
+            {
+                return false;
+            }
+            s.add_temporary_text(text.to_string());
+            item_of(s, text).is_some()
         }
     }
 }
@@ -214,17 +351,13 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
     }
     let mut ids: Vec<u64> = Vec::new();
     for text in texts {
+        // A text the capture rules leave out is not queued, even if the history holds it
+        // already: otherwise the answer would say whether a hidden item has that text.
+        if left_out(s, text) {
+            continue;
+        }
         s.add_text_marked(text.clone(), false);
-        let hash = crate::store::hash_text(text);
-        let by_text = s.clips.iter().find(|c| c.hash == hash).map(|c| c.id);
-        let id = by_text.or_else(|| {
-            let sid = s.find_secret(text).map(|(i, _)| s.secrets[i].id)?;
-            s.clips
-                .iter()
-                .find(|c| c.secret_id() == Some(sid))
-                .map(|c| c.id)
-        });
-        if let Some(id) = id
+        if let Some(id) = item_of(s, text)
             && !ids.contains(&id)
         {
             ids.push(id);
@@ -266,31 +399,40 @@ pub(crate) fn run_without_window(
     caller: &Caller<'_>,
     command: &Command,
 ) -> Result<Reply, ErrorBody> {
-    who_of(store, caller)
+    let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
     let mut s = store.lock_or_recover();
     check_not_held(&s)?;
-    match plan(&s, command)? {
+    let p = plan(&s, command)?;
+    let now = now_secs();
+    limits(&s, &who.id, &p, now)?;
+    let mut changed = false;
+    let reply = match &p {
         Plan::Copy { text, keep, item } => {
-            let saved = item.is_some() || keep_text(&mut s, &text, keep);
-            Ok(Reply::Copied {
+            let saved = item.is_some() || keep_text(&mut s, text, *keep);
+            Reply::Copied {
                 clipboard: false,
                 saved,
-            })
+            }
         }
-        Plan::Queue { ids } => Ok(Reply::Queued {
+        Plan::Queue { ids } => Reply::Queued {
             items: ids.len() as u64,
-        }),
+        },
         Plan::QueueTexts { texts } => {
-            let ids = keep_all(&mut s, &texts)?;
-            Ok(Reply::Queued {
+            let ids = keep_all(&mut s, texts)?;
+            Reply::Queued {
                 items: ids.len() as u64,
-            })
+            }
         }
         Plan::Pin { id, pinned, title } => {
-            pin(&mut s, id, pinned, title.as_deref());
-            Ok(Reply::Pinned { id, pinned })
+            changed = pin(&mut s, *id, *pinned, title.as_deref());
+            Reply::Pinned {
+                id: *id,
+                pinned: *pinned,
+            }
         }
-        Plan::Open { .. } => Ok(Reply::Done),
-    }
+        Plan::Open { .. } => Reply::Done,
+    };
+    note(&mut s, &who.id, &p, changed, now);
+    Ok(reply)
 }

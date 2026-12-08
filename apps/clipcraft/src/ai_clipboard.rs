@@ -8,9 +8,13 @@
 //! person's shortcut). `the_clipboard_tools_cannot_reach_a_key_press` follows the calls to prove
 //! it. Each shows the person a toast that names the tool.
 
-use crate::ai_bridge::{ClipboardPlan, Who, clipboard_plan, keep_all, keep_text, pin_item};
+use crate::ai_bridge::{
+    ClipboardPlan, Who, clipboard_limits, clipboard_note, clipboard_plan, keep_all, keep_text,
+    pin_item,
+};
 use crate::app::ShelfApp;
 use crate::i18n::tf;
+use crate::store::now_secs;
 use crate::sync::LockExt;
 use clipcraft_bridge::protocol::{Command, ErrorBody, ErrorCode, Reply};
 use eframe::egui;
@@ -74,14 +78,17 @@ impl ShelfApp {
         let plan = {
             let s = self.store.lock_or_recover();
             crate::ai_bridge::check_held(&s)?;
-            clipboard_plan(&s, command)?
+            let plan = clipboard_plan(&s, command)?;
+            clipboard_limits(&s, &who.id, &plan, now_secs())?;
+            plan
         };
-        let ClipboardPlan::Copy { text, keep, item } = plan else {
+        let ClipboardPlan::Copy { text, keep, item } = &plan else {
             return Err(ErrorBody::new(ErrorCode::Unsupported, "not a copy"));
         };
+        let (keep, item) = (*keep, *item);
         // A temporary copy is marked private, so other clipboard managers leave it alone.
         let conceal = keep == clipcraft_bridge::clipboard::KeepCopy::Temporary;
-        if !self.set_clipboard_text(&text, conceal) {
+        if !self.set_clipboard_text(text, conceal) {
             self.toasts.clipboard_error(ctx);
             return Err(ErrorBody::new(
                 ErrorCode::Failed,
@@ -90,13 +97,15 @@ impl ShelfApp {
         }
         let saved = {
             let mut s = self.store.lock_or_recover();
-            match item {
+            let saved = match item {
                 Some(id) => {
                     s.mark_used(id);
                     true
                 }
-                None => keep_text(&mut s, &text, keep),
-            }
+                None => keep_text(&mut s, text, keep),
+            };
+            clipboard_note(&mut s, &who.id, &plan, false, now_secs());
+            saved
         };
         self.toasts.info(
             ctx,
@@ -124,11 +133,16 @@ impl ShelfApp {
         let ids = {
             let mut s = self.store.lock_or_recover();
             crate::ai_bridge::check_held(&s)?;
-            match clipboard_plan(&s, command)? {
-                ClipboardPlan::Queue { ids } => ids,
-                ClipboardPlan::QueueTexts { texts } => keep_all(&mut s, &texts)?,
+            let plan = clipboard_plan(&s, command)?;
+            let now = now_secs();
+            clipboard_limits(&s, &who.id, &plan, now)?;
+            let ids = match &plan {
+                ClipboardPlan::Queue { ids } => ids.clone(),
+                ClipboardPlan::QueueTexts { texts } => keep_all(&mut s, texts)?,
                 _ => return Err(ErrorBody::new(ErrorCode::Unsupported, "not a queue")),
-            }
+            };
+            clipboard_note(&mut s, &who.id, &plan, false, now);
+            ids
         };
         // The first item goes on the clipboard; the person pastes and moves on themselves.
         self.start_queue(ctx, &ids);
@@ -162,10 +176,15 @@ impl ShelfApp {
         let (id, pinned, changed) = {
             let mut s = self.store.lock_or_recover();
             crate::ai_bridge::check_held(&s)?;
-            let ClipboardPlan::Pin { id, pinned, title } = clipboard_plan(&s, command)? else {
+            let plan = clipboard_plan(&s, command)?;
+            let now = now_secs();
+            clipboard_limits(&s, &who.id, &plan, now)?;
+            let ClipboardPlan::Pin { id, pinned, title } = &plan else {
                 return Err(ErrorBody::new(ErrorCode::Unsupported, "not a pin"));
             };
+            let (id, pinned) = (*id, *pinned);
             let changed = pin_item(&mut s, id, pinned, title.as_deref());
+            clipboard_note(&mut s, &who.id, &plan, changed, now);
             (id, pinned, changed)
         };
         if changed {
@@ -423,10 +442,16 @@ mod tests {
         }
     }
 
-    /// The names of the functions called in `body`: an identifier right before a `(`. A call
-    /// on a type (`ErrorBody::new(`, `Instant::now(`) is left out: it is a library's or a
-    /// plain data type's, and the same names (`new`, `now`) belong to hundreds of functions.
-    fn calls(body: &str) -> Vec<String> {
+    /// The functions called in `body`: an identifier right before a `(`, with the module its
+    /// path names (`platform::show(` is `show` in `platform.rs`; `None` when the call can be to
+    /// any file). Left out, because they cannot be the window's way to a key press:
+    /// * a call on a type (`ErrorBody::new(`, `Instant::now(`): a library's or a plain data
+    ///   type's, and the same names (`new`, `now`) belong to hundreds of functions;
+    /// * a method call on anything but the window itself (`self.f(` and `app.f(` are followed;
+    ///   `self.toasts.info(` and `s.add_text(` are not): the key press is reached only through
+    ///   the window's own methods (`after_use`, `queue_next`, which need `&mut ShelfApp`) or the
+    ///   free function `monitor::paste_into_front_app`, which a path call names.
+    fn calls(body: &str) -> Vec<(Option<String>, String)> {
         let b = body.as_bytes();
         let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
         let mut out = Vec::new();
@@ -438,34 +463,48 @@ mod tests {
             while start > 0 && is_word(b[start - 1]) {
                 start -= 1;
             }
-            if start == i {
+            // Not a call: the function's own name in `fn name(`.
+            if start == i || body[..start].trim_end().ends_with("fn") {
                 continue;
             }
-            if start >= 2 && &b[start - 2..start] == b"::" {
+            let mut module = None;
+            if start >= 1 && b[start - 1] == b'.' {
+                let end = start - 1;
+                let mut recv = end;
+                while recv > 0 && is_word(b[recv - 1]) {
+                    recv -= 1;
+                }
+                let on_window = matches!(&body[recv..end], "self" | "app")
+                    && (recv == 0 || b[recv - 1] != b'.');
+                if !on_window {
+                    continue;
+                }
+            } else if start >= 2 && &b[start - 2..start] == b"::" {
                 let mut seg = start - 2;
                 while seg > 0 && is_word(b[seg - 1]) {
                     seg -= 1;
                 }
-                if b.get(seg).is_some_and(u8::is_ascii_uppercase) {
+                let segment = &body[seg..start - 2];
+                if segment != "Self" && b.get(seg).is_some_and(u8::is_ascii_uppercase) {
                     continue;
                 }
+                if !matches!(segment, "Self" | "crate" | "super" | "self") {
+                    module = Some(format!("{segment}.rs"));
+                }
             }
-            out.push(body[start..i].to_string());
+            out.push((module, body[start..i].to_string()));
         }
         out
     }
 
     /// No tool presses the paste key, sends a key event or types into another program: from
-    /// the window's entry point for these tools, follow every call by name through the app's own
-    /// code (an over-estimate: a name shared by two functions follows both) and none of them
-    /// reaches the functions that press a key or paste.
+    /// the window's entry point for these tools, follow every call through all of the app's own
+    /// code (`src/*.rs`; an over-estimate: a bare call or a method of the window follows every
+    /// function of that name, in any file) and none of them reaches the functions that press a
+    /// key or paste. The modules in folders (`ai_bridge/`) work on the store, not the window,
+    /// and `ai_bridge/clipboard.rs` is pinned by its own source test.
     #[test]
     fn the_clipboard_tools_cannot_reach_a_key_press() {
-        // The files where the window's side of a copy and of the queue lives: the tools' own,
-        // the queue, the clipboard writers and the window's hide and show. (Following every
-        // call into every file would reach the key press through a name like `show` that a
-        // dozen unrelated functions share.)
-        const FOLLOWED: &[&str] = &["ai_clipboard.rs", "queue.rs", "app.rs", "popup.rs"];
         let fns = crate::practice::tests::functions();
         let key_presses = [
             "paste_into_front_app",
@@ -490,33 +529,45 @@ mod tests {
                 "{name} moved: update this test"
             );
         }
-        let mut seen: std::collections::BTreeSet<String> = ["run_ai_clipboard".to_string()].into();
-        let mut via: std::collections::BTreeMap<String, String> = Default::default();
-        let mut todo = vec!["run_ai_clipboard".to_string()];
-        while let Some(name) = todo.pop() {
+        type Node = (String, String);
+        let start: Node = ("ai_clipboard.rs".into(), "run_ai_clipboard".into());
+        let mut seen: std::collections::BTreeSet<Node> = [start.clone()].into();
+        let mut via: std::collections::BTreeMap<Node, Node> = Default::default();
+        let mut todo = vec![start];
+        while let Some(node) = todo.pop() {
             for (file, n, body) in &fns {
-                if *n != name || !FOLLOWED.contains(&file.as_str()) {
+                if (file, n) != (&node.0, &node.1) {
                     continue;
                 }
-                for called in calls(body) {
-                    if fns.iter().any(|(_, f, _)| *f == called) && seen.insert(called.clone()) {
-                        via.insert(called.clone(), name.clone());
-                        todo.push(called);
+                for (module, called) in calls(body) {
+                    // A path through a module alias (`th::font_at(` for `theme`) names no
+                    // file: then any file.
+                    let module = module.filter(|m| fns.iter().any(|(f, _, _)| f == m));
+                    for (f, name, _) in &fns {
+                        if *name != called || module.as_ref().is_some_and(|m| m != f) {
+                            continue;
+                        }
+                        let next = (f.clone(), name.clone());
+                        if seen.insert(next.clone()) {
+                            via.insert(next.clone(), node.clone());
+                            todo.push(next);
+                        }
                     }
                 }
             }
         }
         for name in key_presses {
-            let mut path = vec![name.to_string()];
-            while let Some(from) = via.get(path.last().map_or("", String::as_str)) {
+            let Some(hit) = seen.iter().find(|(_, n)| n == name) else {
+                continue;
+            };
+            let mut path = vec![hit.clone()];
+            while let Some(from) = path.last().and_then(|n| via.get(n)) {
                 path.push(from.clone());
             }
-            assert!(
-                !seen.contains(name),
-                "a clipboard tool reaches {name}: {}",
-                path.join(" <- ")
-            );
+            let path: Vec<String> = path.iter().map(|(f, n)| format!("{f}:{n}")).collect();
+            panic!("a clipboard tool reaches {name}: {}", path.join(" <- "));
         }
+        let seen: std::collections::BTreeSet<&str> = seen.iter().map(|(_, n)| n.as_str()).collect();
         // And the way in is what it should be: these functions are all that were followed from
         // the tools' own code, a short list the person can read.
         for expected in ["ai_copy", "ai_queue", "start_queue", "set_clipboard_text"] {

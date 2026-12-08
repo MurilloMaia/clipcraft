@@ -287,3 +287,19 @@ fn the_words_the_model_reads_say_nothing_is_pasted_and_no_secret_comes_back() {
     assert!(text("secret_open").contains("never get the secret's value"));
     assert!(crate::mcp::tools::INSTRUCTIONS.contains("never presses a key"));
 }
+
+/// The descriptions state the app's limit on what a tool adds to the history, with its numbers.
+#[test]
+fn the_descriptions_say_the_limit_the_app_keeps() {
+    use clipcraft_bridge::clipboard::{ADDS_WINDOW_SECS, MAX_HISTORY_ADDS};
+    let said = format!(
+        "at most {MAX_HISTORY_ADDS} items to the history in {} minutes",
+        ADDS_WINDOW_SECS / 60
+    );
+    let copy = crate::mcp::clipboard::specs()
+        .into_iter()
+        .find(|s| s.tool.name == "clipboard_copy")
+        .and_then(|s| s.tool.description.map(|d| d.to_string()))
+        .unwrap_or_default();
+    assert!(copy.contains(&said), "{copy}");
+}

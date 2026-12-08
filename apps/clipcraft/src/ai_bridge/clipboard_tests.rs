@@ -129,6 +129,15 @@ impl Rig {
         self.store.lock_or_recover().ai_activity.entries().to_vec()
     }
 
+    fn clip_text(&self, text: &str) -> Option<u64> {
+        self.store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .find(|c| c.text() == Some(text))
+            .map(|c| c.id)
+    }
+
     fn clip(&self, id: u64) -> Option<clipcraft_model::Clip> {
         self.store
             .lock_or_recover()
@@ -438,6 +447,112 @@ fn a_queued_text_that_is_a_saved_secrets_value_is_its_entry_and_leaks_nothing() 
     let all = format!("{guess:?} {:?}", rig.log());
     assert!(!all.contains("8899"));
     let _ = ids;
+}
+
+/// What a tool is told about text it gives never depends on whether the history already holds
+/// a hidden item with that text: "kept" is decided by the capture rules, not by a lookup. (Before
+/// the review, "Save duplicates" off made a copy of a hidden item's text answer `saved: false`,
+/// and "Don't save" sensitive copies let a queue of a hidden card number succeed only if it was
+/// already in the history.)
+#[test]
+fn whether_a_hidden_item_has_that_text_never_changes_the_answer() {
+    let (rig, ids) = Rig::new(&both());
+    let text_of = |id: u64| rig.clip(id).unwrap().text().unwrap().to_string();
+    let (hidden, temporary, card) = (
+        text_of(ids.hidden),
+        text_of(ids.temporary),
+        text_of(ids.card),
+    );
+    let saved = |command: Command| match rig.ok(command) {
+        Reply::Copied { saved, .. } => saved,
+        other => panic!("{other:?}"),
+    };
+    rig.store.lock_or_recover().settings.save_duplicates = false;
+    for keep in [None, Some(KeepCopy::Temporary)] {
+        let copy = |t: &str| {
+            Command::ClipboardCopy(ClipboardCopy {
+                text: Some(t.into()),
+                clip_id: None,
+                keep,
+            })
+        };
+        let fresh = saved(copy(&format!("never copied before {keep:?}")));
+        assert_eq!(saved(copy(&hidden)), fresh, "{keep:?}");
+        assert_eq!(saved(copy(&temporary)), fresh, "{keep:?}");
+    }
+    // A detected card number while sensitive copies are "Don't save": never kept, in the
+    // history already or not, and a queue of it answers alike.
+    rig.store.lock_or_recover().settings.sensitive_action =
+        clipcraft_model::SensitiveAction::Ignore;
+    let other_card = "5500 0000 0000 0004";
+    assert!(!saved(copy_text(&card)));
+    assert!(!saved(copy_text(other_card)));
+    let known = rig.error(queue_texts(&[&card, "a plain line"]));
+    let unknown = rig.error(queue_texts(&[other_card, "another plain line"]));
+    assert_eq!((known.code, known.message), (unknown.code, unknown.message));
+}
+
+#[test]
+fn a_tool_adds_only_so_many_items_to_the_history_in_a_while() {
+    let (rig, _) = Rig::new(&both());
+    let n = super::clipboard::MAX_ADDS;
+    for i in 0..n - 2 {
+        rig.ok(copy_text(&format!("line {i}")));
+    }
+    // A queue of three would go over: refused whole, nothing kept.
+    let e = rig.error(queue_texts(&["q one", "q two", "q three"]));
+    assert_eq!(e.code, ErrorCode::Busy);
+    assert!(rig.clip_text("q one").is_none());
+    rig.ok(queue_texts(&["q one", "q two"]));
+    let e = rig.error(copy_text("one too many"));
+    assert_eq!(e.code, ErrorCode::Busy);
+    assert!(rig.clip_text("one too many").is_none());
+    // Copies the history does not keep, and items it has, are not limited.
+    rig.ok(Command::ClipboardCopy(ClipboardCopy {
+        text: Some("clipboard only".into()),
+        clip_id: None,
+        keep: Some(KeepCopy::None),
+    }));
+    let first = rig.clip_text("line 0").unwrap();
+    let second = rig.clip_text("line 1").unwrap();
+    rig.ok(copy_item(first));
+    rig.ok(queue_ids(&[first, second]));
+    // The window lets time pass: a mark older than the window does not count.
+    for (_, at) in rig.store.lock_or_recover().ai_marks.adds_mut().iter_mut() {
+        *at = at.saturating_sub(super::clipboard::ADDS_WINDOW_SECS);
+    }
+    rig.ok(copy_text("later on"));
+}
+
+/// An unpinned item is trimmed when the history is full, so a tool may not unpin what the
+/// person pinned: only what it pinned itself.
+#[test]
+fn a_tool_unpins_only_what_it_pinned() {
+    let (rig, ids) = Rig::new(&both());
+    rig.store
+        .lock_or_recover()
+        .clips
+        .iter_mut()
+        .find(|c| c.id == ids.other)
+        .unwrap()
+        .set_pinned(true);
+    let e = rig.error(pin(ids.other, false, None));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        rig.clip(ids.other).unwrap().pinned,
+        "the person's pin stays"
+    );
+    // Pinning what is pinned already does not make it the tool's.
+    rig.ok(pin(ids.other, true, None));
+    assert_eq!(
+        rig.error(pin(ids.other, false, None)).code,
+        ErrorCode::Denied
+    );
+    // Its own pin it may take back; unpinning what is not pinned is fine too.
+    rig.ok(pin(ids.shown, true, None));
+    rig.ok(pin(ids.shown, false, None));
+    assert!(!rig.clip(ids.shown).unwrap().pinned);
+    rig.ok(pin(ids.shown, false, None));
 }
 
 // ---- history_pin

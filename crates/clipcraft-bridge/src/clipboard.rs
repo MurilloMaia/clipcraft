@@ -17,6 +17,10 @@ pub const MAX_COPY_CHARS: usize = 50_000;
 /// How few and how many items a paste queue takes (one item is just a paste).
 pub const MIN_QUEUE: usize = 2;
 pub const MAX_QUEUE: usize = 20;
+/// A tool adds at most this many items to the history (copies it keeps, queued texts) in
+/// [`ADDS_WINDOW_SECS`] (the app enforces it; the tool descriptions say it).
+pub const MAX_HISTORY_ADDS: usize = 30;
+pub const ADDS_WINDOW_SECS: u64 = 600;
 /// The longest title of a pin, in characters.
 pub const MAX_PIN_TITLE_CHARS: usize = 100;
 /// The longest secret name `secret_open` takes, in characters.

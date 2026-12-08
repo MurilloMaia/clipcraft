@@ -96,7 +96,9 @@ build-provenance attestation for every file.
   program**: ClipCraft only loads, and you paste (a test follows every call these tools make and
   proves no key press is reachable). A toast names the tool each time. An item is named only by
   an id `history_get` would accept: anything else is answered like an id nobody has. Nothing is
-  done during a practice tour. Settings → AI tools says what the grant now allows.
+  done during a practice tour. A tool adds at most 30 items to the history in 10 minutes, and
+  unpins only what it pinned itself, never one of your pins. Settings → AI tools says what the
+  grant now allows.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named
   pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,

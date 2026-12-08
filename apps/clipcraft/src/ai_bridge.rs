@@ -27,8 +27,8 @@
 
 mod writes;
 pub(crate) use clipboard::{
-    Plan as ClipboardPlan, keep_all, keep_text, pin as pin_item, plan as clipboard_plan,
-    prepare as prepare_clipboard,
+    Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
+    note as clipboard_note, pin as pin_item, plan as clipboard_plan, prepare as prepare_clipboard,
 };
 pub(crate) use writes::{
     AiChange, ChangeLine, ConfirmQueue, Draft, Who, apply as apply_write, ask_person,

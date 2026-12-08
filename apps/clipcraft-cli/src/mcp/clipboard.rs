@@ -126,21 +126,21 @@ pub fn specs() -> Vec<Spec> {
         spec::<ClipboardCopyInput, ClipboardCopyOutput>(
             "clipboard_copy",
             "Put text on the clipboard",
-            "Put some text, or a history item you may read, on the person's clipboard. It replaces what the clipboard held (ClipCraft shows the person a notice that you did it). Nothing is pasted or typed: the person pastes it themselves. `keep` says whether ClipCraft also keeps a copy of `text` in its history (default), as a hidden temporary item, or not at all. Giving a `clip_id` also needs the Read history grant, and only an item `history_get` would give you can be copied.",
+            "Put some text, or a history item you may read, on the person's clipboard. It replaces what the clipboard held (ClipCraft shows the person a notice that you did it). Nothing is pasted or typed: the person pastes it themselves. `keep` says whether ClipCraft also keeps a copy of `text` in its history (default), as a hidden temporary item, or not at all. Giving a `clip_id` also needs the Read history grant, and only an item `history_get` would give you can be copied. A tool adds at most 30 items to the history in 10 minutes (copies it keeps and queued texts together); `keep: none` does not count.",
             Scope::ClipboardWrite,
             hints(false, true, true),
         ),
         spec::<QueueLoadInput, QueueLoadOutput>(
             "queue_load",
             "Load the paste queue",
-            "Load ClipCraft's paste queue with 2 to 20 history items (`ids`, which needs the Read history grant) or texts (`items`, which ClipCraft keeps in its history), in the order to paste them. The first goes on the clipboard and the person pastes each one in turn and moves on with their own shortcut. Nothing is pasted or typed by ClipCraft for you. It is refused while the person has a queue running.",
+            "Load ClipCraft's paste queue with 2 to 20 history items (`ids`, which needs the Read history grant) or texts (`items`, which ClipCraft keeps in its history and count toward the limit of 30 added items in 10 minutes), in the order to paste them. The first goes on the clipboard and the person pastes each one in turn and moves on with their own shortcut. Nothing is pasted or typed by ClipCraft for you. It is refused while the person has a queue running.",
             Scope::ClipboardWrite,
             hints(false, false, false),
         ),
         spec::<HistoryPinInput, HistoryPinOutput>(
             "history_pin",
             "Pin or unpin a copied item",
-            "Pin a history item (so it stays and shows in the person's pinned list) or unpin it, by its id from history_search. Only an item `history_get` would give you can be pinned; any other id is answered like one that does not exist. An optional title never replaces one the person gave. Needs both the Put text on the clipboard and Read history grants.",
+            "Pin a history item (so it stays and shows in the person's pinned list) or unpin it, by its id from history_search. Only an item `history_get` would give you can be pinned; any other id is answered like one that does not exist. An optional title never replaces one the person gave. You can unpin only an item you pinned yourself since ClipCraft started, never one the person pinned. Needs both the Put text on the clipboard and Read history grants.",
             Scope::ClipboardWrite,
             hints(false, false, true),
         )
