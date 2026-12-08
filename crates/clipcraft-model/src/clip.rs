@@ -100,6 +100,21 @@ pub struct Clip {
     /// and a row that has none is written as it always was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr_text: Option<String>,
+    /// The recogniser failed on this picture (#325): how many times, and when it last did. It is
+    /// kept apart from "read, nothing found" (`ocr_text` is `Some("")`) so the picture is tried
+    /// again later, with a growing wait and a cap (see `ocr::due`). Added after 0.12: older rows
+    /// have none, and a row without any is written as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_failed: Option<OcrFailure>,
+}
+
+/// A picture the recogniser could not read (#325).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OcrFailure {
+    /// How many readings failed so far.
+    pub attempts: u8,
+    /// When the last one did (seconds since 1970).
+    pub at: u64,
 }
 
 fn is_zero(n: &u32) -> bool {

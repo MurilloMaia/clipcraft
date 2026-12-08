@@ -123,6 +123,10 @@ mod imp {
 
     struct WindowsOcr;
 
+    /// Why Windows can't read (shown translated in Settings and About, #325).
+    const NO_LANGUAGE: &str =
+        "Windows has no text recognition language installed (Settings, Time & language)";
+
     fn fail(e: windows::core::Error) -> OcrError {
         OcrError::Engine(e.message())
     }
@@ -138,14 +142,17 @@ mod imp {
     }
 
     impl Engine for WindowsOcr {
+        fn unavailable(&self) -> Option<&'static str> {
+            init_winrt();
+            OcrEngine::TryCreateFromUserProfileLanguages()
+                .is_err()
+                .then_some(NO_LANGUAGE)
+        }
+
         fn recognise(&self, pic: &Picture<'_>) -> Result<String, OcrError> {
             init_winrt();
-            let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| {
-                OcrError::Engine(
-                    "Windows has no text recognition language installed (Settings, Time & language)"
-                        .into(),
-                )
-            })?;
+            let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+                .map_err(|_| OcrError::Engine(NO_LANGUAGE.into()))?;
             let largest = OcrEngine::MaxImageDimension().map_err(fail)? as usize;
             if pic.width > largest || pic.height > largest {
                 return Err(OcrError::TooLarge);

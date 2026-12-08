@@ -401,6 +401,7 @@ mod tests {
             pin_order: 0,
             rich: None,
             ocr_text: None,
+            ocr_failed: None,
         }
     }
 
