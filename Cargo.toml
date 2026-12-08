@@ -31,6 +31,8 @@ clipcraft-text = { path = "crates/clipcraft-text" }
 jiff = "1.0.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# Typed errors (#128, #281): a `thiserror` enum per module.
+thiserror = "2.0.21"
 
 # Lints for every member (cargo clippy --all-targets -- -D warnings must stay clean); each
 # member's Cargo.toml says `[lints] workspace = true`.

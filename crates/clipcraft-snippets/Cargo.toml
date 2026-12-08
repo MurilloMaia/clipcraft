@@ -21,6 +21,8 @@ jiff.workspace = true
 # One file per folder (`files`).
 serde.workspace = true
 serde_json.workspace = true
+# `files::MigrateError`.
+thiserror.workspace = true
 # Counting the characters a caret steps over (#225): grapheme clusters, as egui's text fields
 # count them (already in the tree).
 unicode-segmentation = "1.13.3"

@@ -39,10 +39,108 @@ const UPDATED: &str = "changed by keyring 4 ✓";
 const NEW: (u64, &str) = (990_004, "saved by keyring 4 ✓ ñ");
 const ALL: [u64; 4] = [PLAIN.0, NON_ASCII.0, DOOMED.0, NEW.0];
 
-type Res = Result<(), String>;
+/// Why a step failed (#281). `Display` is the text printed after `<step>: FAILED:`. Written by
+/// hand: this crate has its own lockfile, and `thiserror` is not worth a dependency here.
+#[derive(Debug)]
+enum Failure {
+    /// An unknown step.
+    Usage,
+    /// `CLIPCRAFT_KEYRING_COMPAT_CI=1` is not set.
+    NotCi,
+    /// macOS: `security default-keychain` couldn't be run.
+    #[cfg(target_os = "macos")]
+    DefaultKeychainCommand(std::io::Error),
+    /// macOS: the default keychain isn't the workflow's throwaway one.
+    #[cfg(target_os = "macos")]
+    WrongKeychain(String),
+    /// A keyring call failed: what it was doing (`keyring 3 get 990001`) and what it said.
+    Keyring { doing: String, said: String },
+    /// A secret isn't what the step expects.
+    Unexpected {
+        account: String,
+        what: String,
+        got: Option<String>,
+        want: Option<String>,
+    },
+    /// `cleanup` couldn't delete some secrets.
+    Cleanup(Vec<Failure>),
+    /// `count` was asked about an account that isn't one of this program's.
+    #[cfg(windows)]
+    NotOurAccount(String),
+    /// `CredEnumerateW` failed (Windows error code).
+    #[cfg(windows)]
+    Enumerate(u32),
+    /// `count` outside Windows.
+    #[cfg(not(windows))]
+    CountWindowsOnly,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Usage => {
+                f.write_str("usage: keyring-compat write3|use4|check3|cleanup|count <account>")
+            }
+            Self::NotCi => {
+                f.write_str("CI only: set CLIPCRAFT_KEYRING_COMPAT_CI=1 (see the file's doc)")
+            }
+            #[cfg(target_os = "macos")]
+            Self::DefaultKeychainCommand(e) => write!(f, "security default-keychain: {e}"),
+            #[cfg(target_os = "macos")]
+            Self::WrongKeychain(default) => write!(
+                f,
+                "the default keychain is {default}, not the workflow's throwaway one"
+            ),
+            Self::Keyring { doing, said } => write!(f, "{doing}: {said}"),
+            Self::Unexpected {
+                account,
+                what,
+                got,
+                want,
+            } => write!(f, "{account}: {what}: got {got:?}, expected {want:?}"),
+            Self::Cleanup(all) => {
+                let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+                f.write_str(&all.join("; "))
+            }
+            #[cfg(windows)]
+            Self::NotOurAccount(acct) => {
+                write!(f, "count: not one of this program's accounts: {acct:?}")
+            }
+            #[cfg(windows)]
+            Self::Enumerate(err) => write!(f, "CredEnumerateW failed: error {err}"),
+            #[cfg(not(windows))]
+            Self::CountWindowsOnly => {
+                f.write_str("count: Windows only (run.sh asks the store's own tool elsewhere)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+impl Failure {
+    fn keyring(doing: String, said: &impl std::fmt::Display) -> Self {
+        Self::Keyring {
+            doing,
+            said: said.to_string(),
+        }
+    }
+}
+
+type Res = Result<(), Failure>;
 
 fn main() -> ExitCode {
-    let step = std::env::args().nth(1).unwrap_or_default();
+    let mut args = std::env::args_os().skip(1);
+    let step = args
+        .next()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let account = args
+        .next()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let run = || -> Res {
         guard()?;
         match step.as_str() {
@@ -50,8 +148,8 @@ fn main() -> ExitCode {
             "use4" => use4(),
             "check3" => check3(),
             "cleanup" => cleanup(),
-            "count" => count(&std::env::args().nth(2).unwrap_or_default()),
-            _ => Err("usage: keyring-compat write3|use4|check3|cleanup|count <account>".into()),
+            "count" => count(&account),
+            _ => Err(Failure::Usage),
         }
     };
     match run() {
@@ -71,20 +169,17 @@ fn main() -> ExitCode {
 /// Never against a person's own secure store.
 fn guard() -> Res {
     if std::env::var("CLIPCRAFT_KEYRING_COMPAT_CI").as_deref() != Ok("1") {
-        return Err("CI only: set CLIPCRAFT_KEYRING_COMPAT_CI=1 (see the file's doc)".into());
+        return Err(Failure::NotCi);
     }
     #[cfg(target_os = "macos")]
     {
         let out = std::process::Command::new("/usr/bin/security")
             .args(["default-keychain", "-d", "user"])
             .output()
-            .map_err(|e| format!("security default-keychain: {e}"))?;
+            .map_err(Failure::DefaultKeychainCommand)?;
         let default = String::from_utf8_lossy(&out.stdout);
         if !default.contains("clipcraft-compat") {
-            return Err(format!(
-                "the default keychain is {}, not the workflow's throwaway one",
-                default.trim()
-            ));
+            return Err(Failure::WrongKeychain(default.trim().to_string()));
         }
     }
     Ok(())
@@ -92,15 +187,16 @@ fn guard() -> Res {
 
 // ---- keyring 3.6, as ClipCraft 0.3 called it ------------------------------------------------
 
-fn entry3(id: u64) -> Result<keyring3::Entry, String> {
-    keyring3::Entry::new(SERVICE, &account(id)).map_err(|e| format!("keyring 3 entry {id}: {e}"))
+fn entry3(id: u64) -> Result<keyring3::Entry, Failure> {
+    keyring3::Entry::new(SERVICE, &account(id))
+        .map_err(|e| Failure::keyring(format!("keyring 3 entry {id}"), &e))
 }
 
-fn get3(id: u64) -> Result<Option<String>, String> {
+fn get3(id: u64) -> Result<Option<String>, Failure> {
     match entry3(id)?.get_password() {
         Ok(v) => Ok(Some(v)),
         Err(keyring3::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("keyring 3 get {id}: {e}")),
+        Err(e) => Err(Failure::keyring(format!("keyring 3 get {id}"), &e)),
     }
 }
 
@@ -108,7 +204,7 @@ fn write3() -> Res {
     for (id, value) in [PLAIN, NON_ASCII, DOOMED] {
         entry3(id)?
             .set_password(value)
-            .map_err(|e| format!("keyring 3 set {id}: {e}"))?;
+            .map_err(|e| Failure::keyring(format!("keyring 3 set {id}"), &e))?;
         expect(
             id,
             get3(id)?,
@@ -144,16 +240,17 @@ fn check3() -> Res {
 
 // ---- keyring 4, as ClipCraft's Vault::System calls it today ---------------------------------
 
-fn entry4(id: u64) -> Result<keyring4::Entry, String> {
-    keyring4::Entry::new(SERVICE, &account(id)).map_err(|e| format!("keyring 4 entry {id}: {e}"))
+fn entry4(id: u64) -> Result<keyring4::Entry, Failure> {
+    keyring4::Entry::new(SERVICE, &account(id))
+        .map_err(|e| Failure::keyring(format!("keyring 4 entry {id}"), &e))
 }
 
 /// `Vault::get`, with "not found" told apart.
-fn get4(id: u64) -> Result<Option<String>, String> {
+fn get4(id: u64) -> Result<Option<String>, Failure> {
     match entry4(id)?.get_password() {
         Ok(v) => Ok(Some(v)),
         Err(keyring4::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("keyring 4 get {id}: {e}")),
+        Err(e) => Err(Failure::keyring(format!("keyring 4 get {id}"), &e)),
     }
 }
 
@@ -161,14 +258,14 @@ fn get4(id: u64) -> Result<Option<String>, String> {
 fn set4(id: u64, value: &str) -> Res {
     entry4(id)?
         .set_password(value)
-        .map_err(|e| format!("keyring 4 set {id}: {e}"))
+        .map_err(|e| Failure::keyring(format!("keyring 4 set {id}"), &e))
 }
 
 /// `Vault::delete`: deleting what isn't there is fine.
 fn delete4(id: u64) -> Res {
     match entry4(id)?.delete_credential() {
         Ok(()) | Err(keyring4::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("keyring 4 delete {id}: {e}")),
+        Err(e) => Err(Failure::keyring(format!("keyring 4 delete {id}"), &e)),
     }
 }
 
@@ -212,7 +309,7 @@ fn cleanup() -> Res {
     if failed.is_empty() {
         Ok(())
     } else {
-        Err(failed.join("; "))
+        Err(Failure::Cleanup(failed))
     }
 }
 
@@ -221,10 +318,12 @@ fn expect(id: u64, got: Option<String>, want: Option<&str>, what: &str) -> Res {
         println!("  {}: {what}: ok", account(id));
         Ok(())
     } else {
-        Err(format!(
-            "{}: {what}: got {got:?}, expected {want:?}",
-            account(id)
-        ))
+        Err(Failure::Unexpected {
+            account: account(id),
+            what: what.to_string(),
+            got,
+            want: want.map(str::to_string),
+        })
     }
 }
 
@@ -249,7 +348,7 @@ fn count(acct: &str) -> Res {
     }
 
     if !acct.starts_with("secret-9900") {
-        return Err(format!("count: not one of this program's accounts: {acct:?}"));
+        return Err(Failure::NotOurAccount(acct.to_string()));
     }
     let want = acct.to_lowercase();
     let mut n: u32 = 0;
@@ -261,7 +360,7 @@ fn count(acct: &str) -> Res {
             println!("0");
             return Ok(());
         }
-        return Err(format!("CredEnumerateW failed: error {err}"));
+        return Err(Failure::Enumerate(err));
     }
     let mut found = 0;
     for i in 0..n as usize {
@@ -284,5 +383,5 @@ fn count(acct: &str) -> Res {
 
 #[cfg(not(windows))]
 fn count(_acct: &str) -> Res {
-    Err("count: Windows only (run.sh asks the store's own tool elsewhere)".into())
+    Err(Failure::CountWindowsOnly)
 }

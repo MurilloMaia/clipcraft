@@ -717,46 +717,75 @@ pub struct Migrated {
     pub warning: Option<String>,
 }
 
+/// Why [`migrate`] changed nothing. The texts are what About shows (`Display`).
+#[derive(Debug, thiserror::Error)]
+pub enum MigrateError {
+    /// `dir/snippets` exists already.
+    #[error("{} is already there", DIR)]
+    TargetExists,
+    /// A file couldn't be written into the staging folder.
+    #[error("{file}: {source}")]
+    Write {
+        file: String,
+        source: std::io::Error,
+    },
+    /// The staging folder couldn't be read back.
+    #[error("reading back: {0}")]
+    ReadBack(std::io::Error),
+    /// A file read back from the staging folder was set aside as unreadable.
+    #[error("{0} couldn't be read back")]
+    Unreadable(String),
+    /// The staging folder holds no snippet files.
+    #[error("nothing was written")]
+    NothingWritten,
+    /// What was read back differs from what was written.
+    #[error("what was read back isn't what was written")]
+    Mismatch,
+    /// The staging folder couldn't be renamed to `dir/snippets`.
+    #[error("{dir}: {0}", dir = DIR)]
+    Rename(std::io::Error),
+}
+
 /// Move `folders` (as loaded from `snippets.json`) to `dir/snippets`: write every file in a
 /// staging folder, read them back and compare, put the folder in place, then rename
 /// `snippets.json` to `snippets.json.migrated`. Err: nothing was changed (the staging folder is
 /// gone), and `snippets.json` is still the file to use.
-pub fn migrate(dir: &Path, folders: &[Folder], host: &dyn Host) -> Result<Migrated, String> {
+pub fn migrate(dir: &Path, folders: &[Folder], host: &dyn Host) -> Result<Migrated, MigrateError> {
     let staging = dir.join(STAGING);
     let target = dir.join(DIR);
-    let fail = |staging: &Path, why: String| {
+    let fail = |staging: &Path, why: MigrateError| {
         let _ = std::fs::remove_dir_all(staging);
         Err(why)
     };
     // A staging folder from a start that was cut short holds only copies.
     let _ = std::fs::remove_dir_all(&staging);
     if target.exists() {
-        return Err(format!("{DIR} is already there"));
+        return Err(MigrateError::TargetExists);
     }
     let mut state = State::default();
     let failed = save(&staging, folders, &mut state, host);
     if let Some((file, e)) = failed.into_iter().next() {
-        return fail(&staging, format!("{file}: {e}"));
+        return fail(&staging, MigrateError::Write { file, source: e });
     }
     // Read back and compare, folder by folder, in order.
     let back = match load_root(&staging, host) {
         Ok(Some(l)) if l.aside.is_empty() => l,
         Ok(Some(l)) => {
             let first = l.aside.first().map(|a| a.0.clone()).unwrap_or_default();
-            return fail(&staging, format!("{first} couldn't be read back"));
+            return fail(&staging, MigrateError::Unreadable(first));
         }
-        Ok(None) => return fail(&staging, "nothing was written".into()),
-        Err(e) => return fail(&staging, format!("reading back: {e}")),
+        Ok(None) => return fail(&staging, MigrateError::NothingWritten),
+        Err(e) => return fail(&staging, MigrateError::ReadBack(e)),
     };
     let mut next = 1;
     let back = assemble(back.entries, &mut next);
     let mut back_folders = back.folders;
     crate::folder_tree::repair(&mut back_folders);
     if back.reassigned || !same_folders(&back_folders, folders) {
-        return fail(&staging, "what was read back isn't what was written".into());
+        return fail(&staging, MigrateError::Mismatch);
     }
     if let Err(e) = std::fs::rename(&staging, &target) {
-        return fail(&staging, format!("{DIR}: {e}"));
+        return fail(&staging, MigrateError::Rename(e));
     }
     // Kept, never deleted.
     let mut kept = dir.join(MIGRATED);

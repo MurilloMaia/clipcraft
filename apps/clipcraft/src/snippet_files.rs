@@ -12,7 +12,7 @@ use clipcraft_model::Folder;
 use clipcraft_snippets::files::Host;
 use std::path::Path;
 
-pub use clipcraft_snippets::files::{DIR, LEGACY, Loaded, Migrated, State, assemble};
+pub use clipcraft_snippets::files::{DIR, LEGACY, Loaded, MigrateError, Migrated, State, assemble};
 
 /// What `clipcraft_snippets::files` asks of the app.
 struct AppFiles;
@@ -66,7 +66,7 @@ pub fn save(root: &Path, folders: &[Folder], state: &mut State) -> Vec<(String, 
 /// Move `folders` (as loaded from `snippets.json`) to `dir/snippets` (see
 /// `clipcraft_snippets::files::migrate`). Err: nothing was changed, and `snippets.json` is
 /// still the file to use.
-pub fn migrate(dir: &Path, folders: &[Folder]) -> Result<Migrated, String> {
+pub fn migrate(dir: &Path, folders: &[Folder]) -> Result<Migrated, MigrateError> {
     clipcraft_snippets::files::migrate(dir, folders, &AppFiles)
 }
 
