@@ -1399,6 +1399,7 @@ impl Store {
                     source: None,
                     lang: None,
                     pin_order: 0,
+                    ocr_text: None,
                 },
             );
             self.trim();
@@ -1565,6 +1566,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         self.trim();
@@ -1625,6 +1627,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang: None,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         self.trim();
@@ -1804,6 +1807,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang: None,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         self.trim();

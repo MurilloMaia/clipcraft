@@ -168,6 +168,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | --- | --- |
 | `platform.rs` | Per-system calls: show and hide the window so focus returns to the previous app, which app is in front, clipboard marks (transient, confidential, remote), paste permission, launch at login, cursor and screen geometry. `#[cfg]` blocks for macOS, Windows and Linux. |
 | `x11_front.rs` | Linux only: the active window from `_NET_ACTIVE_WINDOW`. |
+| `ocr.rs`, `ocr_native.rs` | Text from pictures (#227), on this computer only: the `Engine` trait the tests fake, the limits, what may be kept, the background reader and "Copy text" (`ocr.rs`); the system's own recognisers and the battery check (`ocr_native.rs`). See "Text from pictures". |
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check. |
@@ -211,6 +212,8 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
 | `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
+| `ocr-index` | `ocr::spawn_indexer` (not in a `--screenshot` run) | Briefly, to pick the next picture and to keep what was read; the reading itself (on a thread of its own, `ocr`) runs with the store unlocked. Idle while "Find pictures by their text" is off. |
+| `ocr-copy` | `ocr::OnDemand::start` | Never: it hands the text back through a channel the UI polls. |
 | `update-download` | `update_install::start` | Never: it shares only `update_install::Shared` (the install phase and the Cancel flag). |
 | short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
 
@@ -775,6 +778,43 @@ also refuse it while `self.tours.acting` is on, and extend
 8. **Docs.** List the tour and its step keys under `CLIPCRAFT_OPEN_TOUR` in
    [docs/dev/testing.md](docs/dev/testing.md), and render each step in both languages for the pull
    request.
+
+## Text from pictures
+
+#227. "Copy text" in a picture's details reads the text in it, and Settings → Types → "Find
+pictures by their text" (off by default) reads new pictures in the background so the search
+finds them. All of it is on this computer: the reading is done by the system's own recogniser,
+never by a network service, and nothing is bundled.
+
+- **Engines** (`ocr_native.rs`, behind the `ocr::Engine` trait): macOS, the Vision framework
+  (`VNRecognizeTextRequest` through `objc2-vision`); Windows, `Windows.Media.Ocr` through the
+  `windows` crate with the user's profile languages; Linux, the `tesseract` program when it is
+  on the `PATH` (started with an argument list, the PNG on its standard input, the text read
+  from its standard output), otherwise the action and the setting are hidden and Settings says
+  why. The tests use a fake engine, so the pipeline runs on every system.
+- **Limits** (`ocr.rs`): a picture over 16 million pixels is not read; a reading is given up on
+  after 30 seconds (the engine thread is left to end by itself and its answer dropped; the
+  Linux program is killed); at most 20 000 characters are kept. The reader takes one picture at
+  a time and rests a second after each, and waits (a minute at a time) while the computer runs
+  on battery (`ocr_native::on_battery`: `pmset -g batt` on macOS, asked at most once a minute;
+  `GetSystemPowerStatus` on Windows; `/sys/class/power_supply` on Linux).
+- **What is kept**: the text goes in the picture's own row as `ocr_text` (`Some("")` is "looked
+  at, nothing kept"), so Clear history, removing the item and the size limit take it away with
+  the picture, and turning the setting off clears it all (`Store::clear_ocr_text`, then a
+  checkpoint of the write-ahead log). The text is not kept when it looks like a secret (the rules
+  for copied text, [`detect_sensitive`], run on the whole text, each line and each word, and
+  whatever Settings says about detecting copied secrets), when an Ignore pattern matches it, when
+  it holds a saved secret's value, or when the picture's app is on the Exclude list (such a
+  picture is never saved in the first place; one saved before the app was excluded is not read).
+  The `history.db` schema goes to version 5 for this (4 is copied files, #221) (`db::picture_text`, a stamp: the field is
+  part of the row's JSON).
+- **Search**: `ShelfApp::query_match` also matches a picture's text, line by line (so a fuzzy
+  search does not match letters spread over a whole page), and its row shows the line that matched.
+- **`unsafe`**: `ocr_native.rs` is allowed two blocks, both on Windows. `RoInitialize`
+  (`init_winrt`) sets the thread up for WinRT before `Windows.Media.Ocr` is used: it takes a
+  constant and no pointer. `GetSystemPowerStatus` (`on_battery`) fills a `SYSTEM_POWER_STATUS`
+  that lives on the stack for the call. The macOS bindings used are safe functions, and the Linux
+  engine uses `std::process`.
 
 ## The update check
 

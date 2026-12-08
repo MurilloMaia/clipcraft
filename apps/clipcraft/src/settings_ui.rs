@@ -1547,6 +1547,21 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         )
     });
 
+    // Text in pictures (#227): read on this computer, off by default.
+    group(ui, "Text in pictures");
+    if crate::ocr::system().is_some() {
+        checkbox(ui, &mut st.ocr_index, "Find pictures by their text", None);
+        note(
+            ui,
+            "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.",
+        );
+    } else {
+        note(
+            ui,
+            "This computer has no way to read text from pictures. On Linux, install tesseract.",
+        );
+    }
+
     group(ui, "Confidential copies");
     anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
         row(ui, "Marked confidential", |ui| {
@@ -2138,7 +2153,12 @@ impl ShelfApp {
                                         for e in setting_events(&s.settings, &st) {
                                             self.tours.observe(e);
                                         }
+                                        // Text read from pictures goes when its switch does (#227).
+                                        let forget_text = s.settings.ocr_index && !st.ocr_index;
                                         s.settings = st;
+                                        if forget_text {
+                                            s.clear_ocr_text();
+                                        }
                                         s.trim();
                                         s.touch();
                                     }
