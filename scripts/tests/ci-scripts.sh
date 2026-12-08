@@ -39,7 +39,8 @@ good() { # <folder>
     {id: 10, name: "Formatting (rustfmt)", status: "completed", conclusion: "success", app: {slug: "github-actions"}},
     {id: 11, name: "Build and test (windows-latest)", status: "completed", conclusion: "success", app: {slug: "github-actions"}},
     {id: 12, name: "Build and test (ubuntu-26.04)", status: "completed", conclusion: "success", app: {slug: "github-actions"}},
-    {id: 13, name: "Fuzz (color)", status: "completed", conclusion: "failure", app: {slug: "github-actions"}}
+    {id: 13, name: "Fuzz (color)", status: "completed", conclusion: "failure", app: {slug: "github-actions"}},
+    {id: 14, name: "Tested tree is the head'"'"'s (main)", status: "completed", conclusion: "success", app: {slug: "github-actions"}}
   ]' > "$1/check-runs.json"
 }
 # tested <case> <expected> [check names...]: the case's folder is $work/<case>.
@@ -87,6 +88,15 @@ change missing check-runs.json 'del(.[2])'
 tested missing false
 change other-app check-runs.json '.[0].app.slug = "someone-else"'
 tested other-app false
+# The marker that the run tested the head's own tree, merged into main (ci.yml's `head-tree`).
+change no-marker check-runs.json 'del(.[4])'
+tested no-marker false
+change marker-skipped check-runs.json '.[4].conclusion = "skipped"'
+tested marker-skipped false # the newest run was behind main, or had another base
+change marker-older check-runs.json '. + [{id: 40, name: .[4].name, status: "completed", conclusion: "skipped", app: {slug: "github-actions"}}]'
+tested marker-older false
+check "tree-tested: the marker's name is the job's in ci.yml" true \
+  "$(grep -qxF "    name: Tested tree is the head's (main)" .github/workflows/ci.yml && echo true)"
 # The newest run of a name decides: a rerun that passed after a failure, and the reverse.
 change rerun-passed check-runs.json '. + [{id: 5, name: "Formatting (rustfmt)", status: "completed", conclusion: "failure", app: {slug: "github-actions"}}]'
 tested rerun-passed true

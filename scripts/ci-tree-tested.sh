@@ -8,8 +8,13 @@
 #      the pull request was up to date, so what its checks built (GitHub tests the merge of
 #      the head with the base) was the head's own tree;
 #   3. the commit's tree is the head's tree, byte for byte (the same tree SHA);
-#   4. on the head, the newest GitHub Actions check run of every name given is completed
-#      with the conclusion `success`.
+#   4. on the head, the newest GitHub Actions check run of every name given, and of the
+#      marker "Tested tree is the head's (<base>)", is completed with the conclusion
+#      `success`. ci.yml's `head-tree` job reports that marker on a pull request only when the
+#      pull request's base is <base> and the merge commit its run tested has the head's own
+#      tree. Without it, a run made while the pull request had another base (opened against
+#      another branch, then retargeted, which starts no run) or was behind would pass here on
+#      checks that built a different tree.
 #
 # `false` is the safe answer: the caller then runs everything. So a failed request, a missing
 # file, an unexpected answer or a missing tool all print `false`, never an error status.
@@ -27,8 +32,9 @@
 #   commit.json       {"tree":{"sha":..},"parents":[{"sha":..}]} of <sha> (from git)
 #   head-commit.json  GET /repos/{repo}/git/commits/{head sha}
 #   compare.json      GET /repos/{repo}/compare/{parent}...{head sha}
-#   check-runs.json   the `check_runs` of GET /repos/{repo}/commits/{head sha}/check-runs,
-#                     every page, as one array
+#   check-runs.json   the `check_runs` of GET /repos/{repo}/commits/{head sha}/check-runs
+#                     (filter=all, so older runs of a name are listed too), every page, as
+#                     one array
 set -uo pipefail
 
 no() {
@@ -110,11 +116,11 @@ head_tree="$(q head-commit.json '.tree.sha')" || no "the head commit has no tree
 # 4. The checks on the head.
 if [ "$live" = true ]; then
   gh api -H "Accept: application/vnd.github+json" --paginate \
-    "repos/$repo/commits/$head/check-runs?per_page=100" --jq '.check_runs[]' 2> /dev/null |
+    "repos/$repo/commits/$head/check-runs?filter=all&per_page=100" --jq '.check_runs[]' 2> /dev/null |
     jq -s . > "$dir/check-runs.json" || no "could not list the check runs of the head"
 fi
 q check-runs.json 'if type == "array" then true else error("shape") end' > /dev/null || no "no check runs"
-for name in "$@"; do
+for name in "$@" "Tested tree is the head's ($base_ref)"; do
   # shellcheck disable=SC2016
   q check-runs.json '
     [.[] | select(.name == $name and .app.slug == "github-actions")] | max_by(.id)

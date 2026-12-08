@@ -489,7 +489,13 @@ this holds:
    head with `main`) was the head's own tree;
 3. the commit's tree is the head's tree (the same tree SHA);
 4. on the head, the newest run of every required check (`scripts/ci-required-checks.txt`, the
-   list in the `main` ruleset) ended in success. CodeQL also asks for "Analyze (rust)".
+   list in the `main` ruleset) ended in success. CodeQL also asks for "Analyze (rust)";
+5. on the head, the newest run of the marker "Tested tree is the head's (main)" passed. `ci.yml`
+   reports it (job `head-tree`, not a required check) only on a pull request into `main`
+   whose run tested the head's own tree, and skips it otherwise. Without it, a run made while
+   the pull request was behind `main`, or had another base (a pull request opened against
+   another branch and then retargeted to `main`, which starts no new run), would count for a
+   tree it did not build.
 
 Anything else runs everything, as before: a pull request that was behind `main` when it was
 merged, a commit pushed straight to `main`, a check that did not pass, a request to GitHub
@@ -517,8 +523,10 @@ Checks that run only when their files change, each with a weekly run on `main` a
   crates locked in `Cargo.lock` differ from the base branch's (`scripts/ci-keyring-changed.sh`).
 - **macOS** (`macos.yml`): on a pull request that changes `platform.rs`, `shortcuts.rs`,
   `ocr*.rs`, `tray.rs`, `app_icon.rs`, `clip_rich.rs`, `keys.rs`, `update_install.rs`,
-  `packaging/macos/`, `scripts/package-macos.sh`, `Cargo.lock` or the workflow. A macOS break
-  from another file shows on `main` or in the weekly run; nothing there is a required check.
+  `packaging/macos/`, `scripts/package-macos.sh`, `Cargo.lock` or the workflow. A macOS build
+  break from another file shows when `main` builds the `.dmg`; a macOS test failure from
+  another file shows on `main` only when the push was not already tested, and otherwise in the
+  weekly run. Nothing there is a required check.
 - **CodeQL for Rust** on `main`: only for a push that was not analysed in its pull request.
   The results shown for `main` in the Security tab can therefore be up to a week behind (the
   weekly run refreshes them); a pull request still reports what it adds.

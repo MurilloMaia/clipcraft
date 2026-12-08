@@ -18,8 +18,9 @@ on:
     branches: [main]
   # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
   # draft is marked ready (docs/dev/testing.md, "Draft pull requests"). The files with most of
-  # the macOS-only code, what packages the app, and what moves its dependencies; a macOS break
-  # from any other file shows on main or in the weekly run.
+  # the macOS-only code, what packages the app, and what moves its dependencies. A macOS build
+  # break from any other file shows when main builds the .dmg; a test failure, on main when
+  # the push was not already tested, and otherwise in the weekly run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:

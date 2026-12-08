@@ -62,6 +62,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       tested: ${{ steps.tested.outputs.tested }}
+      head_tree: ${{ steps.head.outputs.same }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,6 +95,23 @@ jobs:
           [ "$code" = false ] || code=true
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" = true ]; then echo "Code changed: full CI."; else echo "Docs-only change: the build and tests are skipped."; fi
+      - name: Does this run test the head's own tree?
+        id: head
+        # GitHub tests the merge of the head with the base as it is when the run starts. When
+        # the head already contains the base, that merge has the head's tree, and the
+        # `head-tree` job below says so for scripts/ci-tree-tested.sh.
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          same=false
+          if merge_tree="$(git rev-parse --verify --quiet 'HEAD^{tree}')" &&
+            head_tree="$(git rev-parse --verify --quiet "$HEAD_SHA^{tree}")" &&
+            [ "$merge_tree" = "$head_tree" ]; then
+            same=true
+          fi
+          echo "same=$same" >> "$GITHUB_OUTPUT"
+          echo "The tested tree is the head's own: $same"
       - name: Already tested in its pull request?
         id: tested
         # Only for a push to main; everywhere else the output stays empty, which is "no".
@@ -112,6 +130,22 @@ jobs:
           else
             echo "Not known to be tested: full CI."
           fi
+
+  # A marker for scripts/ci-tree-tested.sh, not a required check: it passes only on a pull
+  # request into main whose run tests the head's own tree (see the `head` step above), and is
+  # skipped everywhere else. A push to main reuses this run's results only when the newest
+  # run of this check on the head passed, so never on checks that built another tree (a
+  # pull request behind main, or one opened against another branch and then retargeted,
+  # which starts no new run). Keep the name in step with the script.
+  head-tree:
+    name: Tested tree is the head's (main)
+    needs: changes
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.changes.outputs.head_tree == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "This run tests the tree of the pull request's head, merged into main."
 
   fmt:
     name: Formatting (rustfmt)
