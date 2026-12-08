@@ -99,8 +99,12 @@ writes:
 `apps/clipcraft/src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
 no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
 
-The macOS menu-bar icon is not one of these files: `apps/clipcraft/src/tray.rs` draws it (a
-template image that macOS tints).
+The default menu-bar / tray icon is the colour app icon: on Windows and Linux the hand-tuned
+`png/48.png`, on macOS `tray/clipcraft-mac-44.png` (44 px, a 36 px tile of the 48 px artwork
+centred with a clear margin, no Dock margin or shadow; shown at 22 pt, not a template image).
+`make-icons.sh` writes it, and the same test checks it. The other marks, chosen in Settings →
+Menu bar, are monochrome: `apps/clipcraft/src/tray.rs` draws them (template images that macOS
+tints, a blue mask elsewhere).
 
 To check a build: `iconutil --convert iconset --output x.iconset ClipCraft.app/Contents/Resources/clipcraft.icns`
 and `sips -g pixelWidth -g hasAlpha x.iconset/*`.

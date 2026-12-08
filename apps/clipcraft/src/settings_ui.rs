@@ -1542,9 +1542,18 @@ fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
     let mut changed = false;
     let options = TrayIconMark::ALL;
     let pal = th::pal(ui.ctx());
+    // The monochrome marks are masks the picker tints with the text colour; the colour app
+    // icon is drawn as it is.
+    let tint = |mark: TrayIconMark| {
+        if mark == TrayIconMark::AppIcon {
+            egui::Color32::WHITE
+        } else {
+            pal.text_primary
+        }
+    };
     let selected_texture = crate::tray::mark_texture(ui.ctx(), *mark);
     let selected = (
-        egui::Image::new((selected_texture.id(), vec2(20.0, 20.0))).tint(pal.text_primary),
+        egui::Image::new((selected_texture.id(), vec2(20.0, 20.0))).tint(tint(*mark)),
         t(tray_icon_mark_name(*mark)).to_string(),
     );
     th::field_scope(ui, |ui| {
@@ -1565,7 +1574,7 @@ fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
                         ..Default::default()
                     };
                     let name = tray_icon_mark_name(option);
-                    let item = w::menu_item_image(ui, texture.id(), pal.text_primary, name, flags);
+                    let item = w::menu_item_image(ui, texture.id(), tint(option), name, flags);
                     if item.clicked() {
                         changed = *mark != option;
                         *mark = option;
@@ -1580,6 +1589,7 @@ fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
 
 fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
     match mark {
+        TrayIconMark::AppIcon => "ClipCraft icon",
         TrayIconMark::ClipboardLines => "Lined clipboard",
         TrayIconMark::ClipboardPlain => "Detailed clipboard",
         TrayIconMark::ClipboardCheck => "Checked clipboard",
@@ -4333,7 +4343,7 @@ mod tests {
             );
             assert_eq!(
                 node.chosen(),
-                Some(mark == TrayIconMark::ClipboardLines),
+                Some(mark == TrayIconMark::AppIcon),
                 "{name} selection state"
             );
             assert!(node.bounds.is_some(), "{name} is visible in the open menu");

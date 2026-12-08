@@ -107,7 +107,12 @@ impl Tray {
             .with_tooltip("ClipCraft — clipboard history")
             .with_menu(Box::new(Menu::new()));
         #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(template_icon(style, Look::Normal)?);
+        let builder = if style == TrayIconMark::AppIcon {
+            // The colour app icon is drawn as it is, not tinted like the monochrome marks.
+            builder.with_icon(app_color_icon(Look::Normal)?)
+        } else {
+            builder.with_icon_templated(template_icon(style, Look::Normal)?)
+        };
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(color_icon(style, Look::Normal)?);
         let icon = builder.build()?;
@@ -131,8 +136,14 @@ impl Tray {
 
     /// Send the icon for the current style and look to the system.
     fn draw_icon(&self) {
+        // On macOS each setter also sets the template flag, so switching between the colour
+        // icon (not a template) and a monochrome mark (a template) at run time stays right.
         #[cfg(target_os = "macos")]
-        if let Ok(i) = template_icon(self.style, self.look) {
+        if self.style == TrayIconMark::AppIcon {
+            if let Ok(i) = app_color_icon(self.look) {
+                let _ = self.icon.set_icon(Some(i));
+            }
+        } else if let Ok(i) = template_icon(self.style, self.look) {
             let _ = self.icon.set_icon_templated(Some(i));
         }
         #[cfg(not(target_os = "macos"))]
@@ -579,10 +590,16 @@ pub(crate) fn mark_texture(ctx: &egui::Context, style: TrayIconMark) -> egui::Te
     ctx.data(|data| data.get_temp::<egui::TextureHandle>(id))
         .unwrap_or_else(|| {
             let n = 44usize;
-            let rgba: Vec<u8> = mark_alpha(style, n)
-                .iter()
-                .flat_map(|alpha| [255, 255, 255, *alpha])
-                .collect();
+            // The colour icon keeps its colours (the picker draws it untinted); the other marks
+            // are white masks the picker tints.
+            let rgba: Vec<u8> = if style == TrayIconMark::AppIcon {
+                app_icon_rgba(n)
+            } else {
+                mark_alpha(style, n)
+                    .iter()
+                    .flat_map(|alpha| [255, 255, 255, *alpha])
+                    .collect()
+            };
             let texture = ctx.load_texture(
                 format!("tray-mark-{style:?}"),
                 egui::ColorImage::from_rgba_unmultiplied([n, n], &rgba),
@@ -598,7 +615,7 @@ fn glyph(style: TrayIconMark, n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
     let s = n as f32 / 44.0;
     match style {
-        TrayIconMark::ClipboardLines => {
+        TrayIconMark::ClipboardLines | TrayIconMark::AppIcon => {
             // Keep the same open, monoline construction as the other tray marks. A filled
             // silhouette loses the familiar clipboard shape when macOS scales it down.
             rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
@@ -720,13 +737,21 @@ fn mark_png(style: TrayIconMark) -> Option<&'static [u8]> {
         TrayIconMark::Scissors => include_bytes!("../../../assets/icons/tray/scissors.png"),
         TrayIconMark::Stack => include_bytes!("../../../assets/icons/tray/tabs-outline.png"),
         TrayIconMark::TabsFilled => include_bytes!("../../../assets/icons/tray/tabs-filled.png"),
-        TrayIconMark::Bookmark => return None,
+        TrayIconMark::Bookmark | TrayIconMark::AppIcon => return None,
     })
 }
 
 /// Alpha mask at the requested native size. The source SVG is rasterized with antialiasing at
 /// 44 × 44, then resized for system trays that ask for a smaller image.
 fn mark_alpha(style: TrayIconMark, n: usize) -> Vec<u8> {
+    if style == TrayIconMark::AppIcon {
+        return app_icon_rgba(n)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| px[3])
+            .collect();
+    }
     if let Some(bytes) = mark_png(style)
         && let Ok(image) = image::load_from_memory(bytes)
     {
@@ -781,6 +806,34 @@ fn rounded_rect_outline(
     }
 }
 
+/// The colour ClipCraft icon at `n` × `n` px as straight RGBA: the tray's own image (44 px on
+/// macOS, 48 px elsewhere) as it is, or resized for another size.
+fn app_icon_rgba(n: usize) -> Vec<u8> {
+    let icon = crate::app_icon::tray();
+    if icon.size as usize == n {
+        return icon.rgba;
+    }
+    match image::RgbaImage::from_raw(icon.size, icon.size, icon.rgba) {
+        Some(img) => image::imageops::resize(
+            &img,
+            n as u32,
+            n as u32,
+            image::imageops::FilterType::Lanczos3,
+        )
+        .into_raw(),
+        None => vec![0; n * n * 4],
+    }
+}
+
+/// The colour app icon for the tray, with the mark of a copy on it. The dot is a green that
+/// shows on a light and on a dark bar.
+fn app_color_icon(look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+    const DOT: [u8; 3] = [46, 184, 92];
+    let mut icon = crate::app_icon::tray();
+    crate::feedback::paint(&mut icon.rgba, icon.size as usize, look, DOT);
+    tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size)
+}
+
 /// Menu-bar icon drawn in black with transparency; macOS tints it for light/dark menu bars.
 #[cfg(target_os = "macos")]
 fn template_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
@@ -799,6 +852,9 @@ fn template_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tra
 fn color_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     // The dot of a saved copy: a green that shows on a light and on a dark taskbar.
     const DOT: [u8; 3] = [46, 184, 92];
+    if style == TrayIconMark::AppIcon {
+        return app_color_icon(look);
+    }
     let n = 32usize;
     let alpha = mark_alpha(style, n);
     let mut rgba = vec![0u8; n * n * 4];

@@ -99,6 +99,8 @@ pub enum TrayIconStyle {
 /// settings reader can still open the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum TrayIconMark {
+    /// The colour ClipCraft app icon: the default on every system.
+    AppIcon,
     /// Clipboard outline with rows (`assets/icons/tray/clipboard_lines.svg`).
     ClipboardLines,
     /// Keep the previous release's denser clipboard mark readable.
@@ -116,7 +118,8 @@ pub enum TrayIconMark {
 
 impl TrayIconMark {
     /// The choices shown in Settings, in their visual order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::AppIcon,
         Self::ClipboardLines,
         Self::ClipboardPlain,
         Self::ClipboardCheck,
@@ -132,7 +135,8 @@ impl TrayIconMark {
         match self {
             Self::Stack | Self::TabsFilled => TrayIconStyle::Stack,
             Self::Bookmark => TrayIconStyle::Bookmark,
-            Self::ClipboardLines
+            Self::AppIcon
+            | Self::ClipboardLines
             | Self::ClipboardPlain
             | Self::ClipboardCheck
             | Self::PaperClip
@@ -140,13 +144,16 @@ impl TrayIconMark {
         }
     }
 
-    /// Whether this choice needs the optional field understood only by newer builds.
+    /// Whether this choice needs the optional field understood only by newer builds. With no
+    /// field, `Clipboard` means the colour app icon (the default), so the monochrome clipboard
+    /// needs it, the app icon does not.
     pub const fn needs_extension(self) -> bool {
-        !matches!(self, Self::ClipboardLines | Self::Stack | Self::Bookmark)
+        !matches!(self, Self::AppIcon | Self::Stack | Self::Bookmark)
     }
 
     pub(crate) fn from_stored(value: &str) -> Option<Self> {
         Some(match value {
+            "AppIcon" => Self::AppIcon,
             "ClipboardLines" => Self::ClipboardLines,
             "ClipboardPlain" => Self::ClipboardPlain,
             "ClipboardCheck" => Self::ClipboardCheck,
@@ -172,6 +179,7 @@ impl<'de> Deserialize<'de> for TrayIconMark {
             serde::de::Error::unknown_variant(
                 &value,
                 &[
+                    "AppIcon",
                     "ClipboardLines",
                     "ClipboardPlain",
                     "ClipboardCheck",

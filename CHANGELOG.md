@@ -15,6 +15,17 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **The default menu-bar / tray icon is now the colour ClipCraft icon, on every system.** On
+  macOS it was the monochrome clipboard until now; the colour icon is a 44 px (22 pt on a Retina
+  bar) image of the hand-tuned artwork, drawn as it is rather than tinted, with the green dot for
+  a saved copy. On Windows and Linux it is the hand-tuned 48 px icon again, with the dot, in
+  place of the blue mask of the clipboard. The monochrome marks (lined, detailed and checked
+  clipboard, paper clip, scissors, page stacks, bookmark) are choices in Settings → Menu bar, where
+  "ClipCraft icon" is now first. Everyone who never chose a mark gets the colour icon; a chosen
+  page stack or bookmark stays, and the lined clipboard is saved as a choice. Older releases
+  still read the settings file, and see the clipboard style.
+
 ## [0.13.0] - 2026-12-08
 
 ### Changed

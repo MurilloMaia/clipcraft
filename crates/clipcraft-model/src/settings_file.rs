@@ -254,19 +254,15 @@ where
 }
 
 impl Settings {
-    /// The effective mark. If an older build changed the legacy setting while preserving an
-    /// extension field, prefer that change over the newer mark.
+    /// The effective mark. With no usable extension the legacy style decides, and `Clipboard`
+    /// (the default, and what every file from before the colour icon says) is the colour app
+    /// icon. If an older build changed the legacy setting while preserving an extension field,
+    /// prefer that change over the newer mark.
     pub fn effective_tray_icon_mark(&self) -> TrayIconMark {
         match self.tray_icon_mark {
-            Some(mark)
-                if mark.legacy_style() == self.tray_icon_style
-                    && mark != TrayIconMark::ClipboardLines =>
-            {
-                mark
-            }
-            Some(TrayIconMark::ClipboardLines) => TrayIconMark::ClipboardLines,
+            Some(mark) if mark.legacy_style() == self.tray_icon_style => mark,
             Some(_) | None => match self.tray_icon_style {
-                TrayIconStyle::Clipboard => TrayIconMark::ClipboardLines,
+                TrayIconStyle::Clipboard => TrayIconMark::AppIcon,
                 TrayIconStyle::Stack => TrayIconMark::Stack,
                 TrayIconStyle::Bookmark => TrayIconMark::Bookmark,
             },
