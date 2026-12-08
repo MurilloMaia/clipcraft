@@ -381,8 +381,11 @@ fn every_call_is_written_down_refused_ones_too_and_never_the_content() {
     assert_eq!(log[6].client_id, "c1");
     // No row holds a snippet's text or an answer.
     let all = serde_json::to_string(&log).unwrap();
-    for secret in ["Ana Secretname", "Thank you", "refunded", "Hello,"] {
-        assert!(!all.contains(secret), "{secret} is in the log");
+    for (n, word) in ["Ana Secretname", "Thank you", "refunded", "Hello,"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(!all.contains(word), "word {n} of a snippet is in the log");
     }
 }
 

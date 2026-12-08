@@ -296,7 +296,8 @@ fn an_item_history_get_withholds_is_withheld_from_copy_queue_and_pin_alike() {
         ("no such item", 9_999_999),
     ];
     let mut messages = Vec::new();
-    for (what, id) in withheld {
+    // Failure messages name the case by its place in the list, not by anything of the item.
+    for (n, (_, id)) in withheld.into_iter().enumerate() {
         for command in [
             copy_item(id),
             queue_ids(&[ids.shown, id]),
@@ -304,16 +305,11 @@ fn an_item_history_get_withholds_is_withheld_from_copy_queue_and_pin_alike() {
         ] {
             let method = command.method();
             let e = rig.error(command);
-            assert_eq!(
-                e.code,
-                ErrorCode::NotFound,
-                "{method} {what}: {}",
-                e.message
-            );
+            assert!(e.code == ErrorCode::NotFound, "{method}, case {n}");
             messages.push(e.message);
         }
         // `history_get` agrees: by the same ids.
-        assert!(history::get(&rig.store, id, 4_000).is_err(), "{what}");
+        assert!(history::get(&rig.store, id, 4_000).is_err(), "case {n}");
     }
     messages.dedup();
     assert_eq!(
