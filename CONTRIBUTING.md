@@ -37,9 +37,11 @@ cargo test
 ```
 
 The repository is a Cargo workspace. The app is `apps/clipcraft` (the binary `clipcraft`, built
-to `target/debug/clipcraft`; `cargo build -p clipcraft` builds only it), and `crates/clipcraft-*`
-hold the logic that needs no window (colours, links, text transforms, picking several rows, the
-translations).
+to `target/debug/clipcraft`; `cargo build -p clipcraft` builds only it). `apps/clipcraft-cli` is
+the command line that ships beside it (`clipcraft-cli`: the commands for scripts and the MCP
+server for AI tools). `crates/clipcraft-*` hold the logic that needs no window (colours, links,
+text transforms, picking several rows, the search modes, the data model, the snippet files, the
+importers, the translations, and the protocol between the app and `clipcraft-cli`).
 `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt` from the root cover all of them.
 [ARCHITECTURE.md](ARCHITECTURE.md#workspace-layout) says what lives where.
 
@@ -82,12 +84,15 @@ build, on purpose; contributors and agents never set it. Release builds are not 
 ClipCraft's data folder holds your real clipboard history, and the system keychain holds your
 real secrets. While developing:
 
-- A debug build refuses to run on the real folder anyway (see "Run a dev build"), but do not
-  rely on it. Run the app only with `--screenshot <file.png>` and `CLIPCRAFT_DATA_DIR` set to a fresh
+- A debug build refuses to run on the real folder anyway (see "Run a dev build"), and so does a
+  debug `clipcraft-cli`, but do not rely on it. Run the app only with `--screenshot <file.png>` and `CLIPCRAFT_DATA_DIR` set to a fresh
   temporary folder (see [Screenshots](#screenshots)), or point `CLIPCRAFT_DATA_DIR` at a
   throw-away folder when you start it by hand.
 - Tests must use their own temporary data folder and an in-memory vault, as the existing ones
-  do. A test must never read or write the real data folder or the keychain.
+  do. A test must never read or write the real data folder or the keychain. A test that needs
+  the running app (the control channel, `clipcraft-cli`, MCP) starts it with `--headless`, which
+  has no window, no clipboard watcher and no keychain, and ends it again
+  ([docs/dev/testing.md](docs/dev/testing.md#control-channel-and---headless)).
 - Add or adjust unit tests for any logic you change, and especially for anything that can
   delete data.
 
@@ -111,6 +116,10 @@ The two `SQLITE3` variables stop the bundled SQLite from being compiled for Wind
 needs a Windows C toolchain; the check only type-checks the Rust code. If you can't run one of
 the checks, say so in the pull request.
 
+CI also runs `cargo deny --locked check` (licences, advisories, sources) and ClipCraft's own
+source rules with ast-grep: `ast-grep scan --config lint/ast-grep/sgconfig.yml apps crates`
+([docs/dev/lint.md](docs/dev/lint.md)). Run them too if you have the tools.
+
 [CI](.github/workflows/ci.yml) runs the same checks on Windows and Linux for every pull
 request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`) (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
@@ -121,9 +130,10 @@ A docs-only pull request (Markdown, `docs/`, `site/`, issue templates; the list 
 [scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.
 
 If you change a parser of outside input (the snippets importer, `settings.json`, the update
-check or `SHA256SUMS.txt`), also run its fuzz target for a minute or two: see
+check or `SHA256SUMS.txt`, a message of the control channel, the arguments of an MCP tool), also
+run its fuzz target for a minute or two: see
 [fuzz/README.md](fuzz/README.md) (the targets are in `fuzz/` and next to the crate they fuzz,
-`crates/*/fuzz`). [fuzz.yml](.github/workflows/fuzz.yml) builds every target on any pull request that changes
+`crates/*/fuzz` and `apps/clipcraft-cli/fuzz`). [fuzz.yml](.github/workflows/fuzz.yml) builds every target on any pull request that changes
 code (`apps/`, `crates/`, `fuzz/`, `Cargo.toml`, `Cargo.lock`), so a refactor cannot break them
 unnoticed, runs each for 90 seconds, and runs them again every week.
 
