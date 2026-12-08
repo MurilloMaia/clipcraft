@@ -12,6 +12,8 @@ Closes #
 
 - [ ] `cargo build --locked --all-targets` (no new warnings)
 - [ ] `cargo test --locked`
+- [ ] `cargo clippy --all-targets --locked -- -D warnings`
+- [ ] `cargo fmt --check`
 - [ ] Windows type-check: `cargo check --locked --target x86_64-pc-windows-msvc --all-targets` (see CONTRIBUTING.md)
 - [ ] Linux check in Docker, if the change touches Linux-only code
 
