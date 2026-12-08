@@ -4,8 +4,9 @@
 //! * The channel is a Unix domain socket in the data folder (0700; the socket 0600) on macOS and
 //!   Linux, and a named pipe for the current user on Windows (`platform::pipe`); where each is
 //!   and why is in `clipcraft_bridge::endpoint`. It always runs while the app does, and never in
-//!   a `--screenshot` run. It serves the local user only; what a later phase adds (per-client
-//!   grants) plugs in at the one `Authorizer` ([`authorizer`]).
+//!   a `--screenshot` run. It serves the local user's control commands, and the MCP commands of
+//!   a paired AI tool under its grants (`ai_bridge`): both pass the one `Authorizer`
+//!   ([`authorizer`]).
 //! * The protocol, framing and the authorization point are the `clipcraft-bridge` crate, shared
 //!   with the CLI. This file is the app's half: the listener, the server thread, and the
 //!   [`Executor`] that does what the commands say.
@@ -19,11 +20,13 @@
 //! * The `--headless` test run (`headless.rs`) has no window: it serves the same protocol with
 //!   its own executor over the store alone.
 //!
-//! Nothing here sends history, a secret or any text back: the answers are states and counts.
+//! The control commands answer states and counts. The MCP commands (`ai_bridge`) also answer
+//! snippets, and never history or a secret.
 
+use crate::ai_bridge;
 use crate::store::{Store, hash_text, now_secs};
 use crate::sync::LockExt;
-use clipcraft_bridge::auth::{Authorizer, Caller, LocalUser, Transport};
+use clipcraft_bridge::auth::{Authorizer, Caller, Transport};
 use clipcraft_bridge::frame::write_frame;
 use clipcraft_bridge::protocol::{
     Command, ErrorBody, ErrorCode, Keep, Reply, Response, Status, encode_response,
@@ -42,10 +45,10 @@ const UI_WAIT: Duration = Duration::from_secs(5);
 /// How many connections are served at once; one more is told `busy`.
 const MAX_CONNECTIONS: usize = 8;
 
-/// The one authorizer of the control channel: the local user, always (docs: `clipcraft_bridge::auth`).
-/// The MCP phases return theirs here, per-client grants included.
-pub(crate) fn authorizer(headless: bool) -> Arc<dyn Authorizer> {
-    Arc::new(LocalUser { headless })
+/// The one authorizer of the control channel (`ai_bridge::AppAuthorizer`): the local user's
+/// control commands as before, and the grants of each paired AI tool for the MCP commands.
+pub(crate) fn authorizer(store: &Arc<Mutex<Store>>, headless: bool) -> Arc<dyn Authorizer> {
+    Arc::new(ai_bridge::AppAuthorizer::new(Arc::clone(store), headless))
 }
 
 /// A connected client, whatever the system: bytes both ways.
@@ -85,8 +88,10 @@ mod transport {
 
     pub(crate) struct Listener(UnixListener);
 
-    /// How long a client may take to send or take a message before its connection is dropped.
-    const IDLE: Duration = Duration::from_secs(30);
+    /// How long one read or write may wait before its connection is dropped. A whole request has
+    /// its own deadline too (`serve::REQUEST_BUDGET`), since this one starts again with every
+    /// byte a slow client sends.
+    const IDLE: Duration = Duration::from_secs(10);
 
     /// Make the socket in `dir` (made owner-only if it was not), unless one is being served there.
     pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
@@ -299,6 +304,9 @@ pub(crate) struct UiRequest {
     reply: Sender<Result<Reply, ErrorBody>>,
     /// After this the connection has given up, so the UI must not do it any more.
     expires: Instant,
+    /// A `snippet_render` of a client that holds `history:read`: the UI reads the clipboard for
+    /// `{clipboard}`. Nothing else reads it.
+    allow_clipboard: bool,
 }
 
 /// The UI thread's end of the channel to the server: empty when there is no server (a
@@ -324,14 +332,45 @@ struct AppExecutor {
 }
 
 impl Executor for AppExecutor {
-    fn execute(&self, _caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+    fn execute(&self, caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
         let reply = match command {
+            Command::AiPair { scopes, claim } => {
+                let (result, fresh) = ai_bridge::pair_request(&self.store, caller, &scopes, &claim);
+                if fresh {
+                    // A request that was not waiting yet: the window comes to Settings → AI tools,
+                    // where the person answers. Nobody waits for this answer.
+                    let notice = UiRequest {
+                        command: Command::AiPair {
+                            scopes: Vec::new(),
+                            claim: String::new(),
+                        },
+                        reply: channel().0,
+                        expires: Instant::now() + UI_WAIT,
+                        allow_clipboard: false,
+                    };
+                    let _ = self.ui.send(notice);
+                }
+                self.ctx.request_repaint();
+                return result;
+            }
+            Command::SnippetRender { .. } if ai_bridge::may_read_clipboard(&self.store, caller) => {
+                return self.through_the_ui(command, true);
+            }
+            Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::TestApprove { .. } => {
+                return ai_bridge::handle(&self.store, caller, &command, false)
+                    .unwrap_or_else(|| Err(ops::unsupported("not for an AI tool")));
+            }
             Command::Pause => ops::set_paused(&self.store, true),
             Command::Resume => ops::set_paused(&self.store, false),
             Command::SkipNext => ops::skip_next(&self.store),
             Command::Status => return Ok(ops::status(&self.store)),
             Command::Show | Command::Clear { .. } | Command::Copy { .. } => {
-                return self.through_the_ui(command);
+                return self.through_the_ui(command, false);
             }
             Command::Shutdown => {
                 return Err(ops::unsupported("only a --headless run ends this way"));
@@ -344,12 +383,13 @@ impl Executor for AppExecutor {
 }
 
 impl AppExecutor {
-    fn through_the_ui(&self, command: Command) -> Result<Reply, ErrorBody> {
+    fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
             command,
             reply,
             expires: Instant::now() + UI_WAIT,
+            allow_clipboard,
         };
         self.ui
             .send(request)
@@ -392,12 +432,15 @@ fn start_in(
 ) -> Result<Link, ListenError> {
     let listener = listen(dir)?;
     let (ui, requests) = channel();
-    let exec = Arc::new(AppExecutor {
+    let exec = Arc::new(ai_bridge::Logged {
+        inner: AppExecutor {
+            store: Arc::clone(store),
+            ui,
+            ctx: ctx.clone(),
+        },
         store: Arc::clone(store),
-        ui,
-        ctx: ctx.clone(),
     });
-    spawn_server(listener, authorizer(false), exec)?;
+    spawn_server(listener, authorizer(store, false), exec)?;
     Ok(Link {
         requests: Some(requests),
     })
@@ -417,7 +460,7 @@ impl crate::app::ShelfApp {
                     "ClipCraft did not answer in time",
                 ))
             } else {
-                self.run_control(ctx, request.command)
+                self.run_control(ctx, request.command, request.allow_clipboard)
             };
             let _ = request.reply.send(outcome);
         }
@@ -425,7 +468,46 @@ impl crate::app::ShelfApp {
 
     /// The commands that need the window or the clipboard. A tour's practice mode is left first,
     /// as the tray's items do: what a script asks is about the real data.
-    fn run_control(&mut self, ctx: &egui::Context, command: Command) -> Result<Reply, ErrorBody> {
+    fn run_control(
+        &mut self,
+        ctx: &egui::Context,
+        command: Command,
+        allow_clipboard: bool,
+    ) -> Result<Reply, ErrorBody> {
+        // What an AI tool asks does not end a practice tour: it reads the real data, which the
+        // tour keeps aside (`real_store`), or only brings Settings forward.
+        match command {
+            Command::AiPair { .. } => {
+                self.tab = crate::app::Tab::Settings;
+                self.settings.section = crate::settings_ui::Section::AiTools;
+                self.show_full(ctx);
+                Ok(Reply::Done)
+            }
+            Command::SnippetRender { id, answers } => {
+                let text = if allow_clipboard {
+                    self.clipboard
+                        .system
+                        .as_mut()
+                        .and_then(|c| c.get_text().ok())
+                } else {
+                    None
+                };
+                let clip = if allow_clipboard {
+                    ai_bridge::Clip::On(text.as_deref())
+                } else {
+                    ai_bridge::Clip::Off
+                };
+                ai_bridge::render(self.real_store(), id, &answers, clip)
+            }
+            command => self.run_window_control(ctx, command),
+        }
+    }
+
+    fn run_window_control(
+        &mut self,
+        ctx: &egui::Context,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
         if self.practising() {
             self.leave_practice_keeping_place();
         }
@@ -477,7 +559,14 @@ impl crate::app::ShelfApp {
             | Command::Resume
             | Command::SkipNext
             | Command::Status
-            | Command::Shutdown => Err(ops::unsupported("not a window command")),
+            | Command::Shutdown
+            | Command::AiPair { .. }
+            | Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::TestApprove { .. } => Err(ops::unsupported("not a window command")),
         }
     }
 
@@ -596,6 +685,7 @@ mod tests {
         let client = ClientInfo::new("t", None);
         let caller = Caller {
             client: &client,
+            credentials: None,
             transport: Transport::LocalSocket,
         };
         // The app never ends on a request, and `shutdown` is refused before it gets here too.
@@ -619,13 +709,14 @@ mod tests {
                 command: Command::Show,
                 reply: channel().0,
                 expires: Instant::now() - Duration::from_secs(1),
+                allow_clipboard: false,
             })
             .unwrap();
         let request = requests.try_recv().unwrap();
         assert!(Instant::now() > request.expires);
         // And a closed window end is an error, not a hang.
         drop(requests);
-        let e = exec.through_the_ui(Command::Show).unwrap_err();
+        let e = exec.through_the_ui(Command::Show, false).unwrap_err();
         assert_eq!(e.code, ErrorCode::Failed);
     }
 
@@ -643,11 +734,22 @@ mod tests {
         tx: &Sender<UiRequest>,
         command: Command,
     ) -> Result<Reply, ErrorBody> {
+        ask_with(app, ctx, tx, command, false)
+    }
+
+    fn ask_with(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+        allow_clipboard: bool,
+    ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         tx.send(UiRequest {
             command,
             reply,
             expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard,
         })
         .unwrap();
         app.handle_control(ctx);
@@ -717,6 +819,70 @@ mod tests {
         );
     }
 
+    /// A new pairing request brings the page where the person answers it forward.
+    #[test]
+    fn a_pairing_request_brings_settings_ai_tools_forward() {
+        let (mut app, tx, ctx) = app_with_link();
+        app.tab = crate::app::Tab::History;
+        let r = ask(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::AiPair {
+                scopes: Vec::new(),
+                claim: String::new(),
+            },
+        );
+        assert_eq!(r, Ok(Reply::Done));
+        assert_eq!(app.tab, crate::app::Tab::Settings);
+        assert_eq!(app.settings.section, crate::settings_ui::Section::AiTools);
+    }
+
+    /// What an AI tool asks reads the real data and does not end a tour's practice mode; the
+    /// clipboard is read only when the request says the client may.
+    #[test]
+    fn a_render_for_an_ai_tool_leaves_practice_alone_and_reads_the_clipboard_only_when_allowed() {
+        let (mut app, tx, ctx) = app_with_link();
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.folders = vec![clipcraft_model::Folder {
+                id: 1,
+                name: "F".into(),
+                enabled: true,
+                snippets: vec![clipcraft_model::Snippet {
+                    id: 5,
+                    title: "T".into(),
+                    content: "Clip: {clipboard}".into(),
+                    ..clipcraft_model::Snippet::default()
+                }],
+                ..clipcraft_model::Folder::default()
+            }];
+            5
+        };
+        let render = |app: &mut crate::app::ShelfApp, allow: bool| {
+            ask_with(
+                app,
+                &ctx,
+                &tx,
+                Command::SnippetRender {
+                    id,
+                    answers: Default::default(),
+                },
+                allow,
+            )
+        };
+        for allow in [false, true] {
+            let Ok(Reply::Rendered(r)) = render(&mut app, allow) else {
+                panic!("not a render")
+            };
+            // The test app has no system clipboard: with or without the grant, `{clipboard}` is
+            // left as written (the grant is what lets a real one be read).
+            assert_eq!(r.text, "Clip: {clipboard}");
+            assert_eq!(r.unfilled, ["clipboard"]);
+        }
+        assert!(!app.practising());
+    }
+
     #[test]
     fn show_opens_the_popup_or_the_window_as_settings_say() {
         let (mut app, tx, ctx) = app_with_link();
@@ -739,6 +905,7 @@ mod tests {
             command: Command::Clear { keep_pinned: true },
             reply,
             expires: Instant::now() - Duration::from_secs(1),
+            allow_clipboard: false,
         })
         .unwrap();
         let before = app.store.lock_or_recover().clips.len();
@@ -788,12 +955,12 @@ mod tests {
             let (ui, requests) = channel();
             serve_ui(requests);
             let exec = Arc::new(AppExecutor {
-                store: s,
+                store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
             });
             let l = listen(&d).unwrap();
-            spawn_server(l, authorizer(false), exec).unwrap();
+            spawn_server(l, authorizer(&s, false), exec).unwrap();
             assert_eq!(mode(&d), 0o700);
             assert_eq!(mode(&endpoint::socket_path(&d)), 0o600);
             let _ = std::fs::remove_dir_all(&d);
@@ -810,16 +977,12 @@ mod tests {
                 ui,
                 ctx: egui::Context::default(),
             });
-            spawn_server(listen(&d).unwrap(), authorizer(false), exec).unwrap();
+            spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let send = |command: Command| {
                 let stream = UnixStream::connect(endpoint::socket_path(&d)).unwrap();
                 call(
                     stream,
-                    &Request {
-                        id: 7,
-                        client: ClientInfo::new("tests", None),
-                        command,
-                    },
+                    &Request::new(7, ClientInfo::new("tests", None), command),
                 )
                 .unwrap()
             };
@@ -885,12 +1048,13 @@ mod tests {
             let d = dir("junk");
             let (ui, requests) = channel();
             serve_ui(requests);
+            let s = store();
             let exec = Arc::new(AppExecutor {
-                store: store(),
+                store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
             });
-            spawn_server(listen(&d).unwrap(), authorizer(false), exec).unwrap();
+            spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let path = endpoint::socket_path(&d);
             drop(UnixStream::connect(&path).unwrap());
             let mut junk = UnixStream::connect(&path).unwrap();
@@ -899,11 +1063,7 @@ mod tests {
             let stream = UnixStream::connect(&path).unwrap();
             let reply = call(
                 stream,
-                &Request {
-                    id: 1,
-                    client: ClientInfo::new("tests", None),
-                    command: Command::Status,
-                },
+                &Request::new(1, ClientInfo::new("tests", None), Command::Status),
             )
             .unwrap();
             assert!(matches!(reply.outcome, Ok(Reply::Status(_))));

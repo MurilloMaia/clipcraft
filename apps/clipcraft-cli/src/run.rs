@@ -49,11 +49,7 @@ pub fn run<S: Read + Write>(
     task: Task,
     text: Option<String>,
 ) -> Result<String, RunError> {
-    let request = Request {
-        id: 1,
-        client: client(),
-        command: command(task, text),
-    };
+    let request = Request::new(1, client(), command(task, text));
     let response = call(stream, &request)?;
     let reply = response.outcome.map_err(RunError::Refused)?;
     render(task, &reply).ok_or(RunError::Unexpected)

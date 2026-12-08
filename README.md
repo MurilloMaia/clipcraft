@@ -130,16 +130,17 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   unavailable.
 - **AI tools only if you invite them.** Settings → AI tools is off until you turn it
   on, and even then a tool has to ask to be paired and you approve it in the app. For each
-  paired tool you set what it may do, one by one (read snippets, save snippets, read history,
-  and so on), to **Always**, **Never** or **a limited time** (1 hour, 1 day or 1 week). A tool
-  can see the *names* of your secrets, never their values, and copies from the apps in
-  Exclude apps are never saved, so a tool never gets them. What each tool asked for is
-  listed in the app for 7 days (which tool, when, how many items, the text it searched for,
-  never the content of an item) and you can delete it. ClipCraft answers for its own
-  boundaries: what it hands out, and to whom. Once you let a tool have something, what that
-  tool and its provider do with it is outside ClipCraft's control. The settings are in this
-  version; the connection itself (the MCP server) arrives in later versions, so no tool can
-  connect yet. See [docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp).
+  paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited
+  time** (1 hour, 1 day or 1 week), and removing the tool in Settings ends its access at once.
+  Today a tool can read and fill in your snippets, see ClipCraft's status and pause or resume
+  saving; it can never read your history through MCP, and never a secret, a hidden or temporary
+  item, or a copy from the apps in Exclude apps. What each tool asked for is listed in the app
+  for 7 days (which tool, when, how many items, the text it searched for, never the content of
+  an item) and you can delete it. ClipCraft answers for its own boundaries: what it hands out,
+  and to whom. Once you let a tool have something, what that tool and its provider do with it
+  (a snippet you let it read goes to its model provider) is outside ClipCraft's control. See
+  [Connect an AI tool](#connect-an-ai-tool-mcp) and
+  [docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp).
 - **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as
@@ -298,6 +299,58 @@ On Windows, add the install folder to your user `PATH`, or call it by its full p
 program you give the full path to (for example an MCP client later on) uses the same file.
 Building from source also makes it: `cargo build --release -p clipcraft-cli` gives
 `target/release/clipcraft-cli`.
+
+### Connect an AI tool (MCP)
+
+`clipcraft-cli mcp` is an [MCP](https://modelcontextprotocol.io/) server over standard input and
+output, for an assistant in a chat app or a code editor. It speaks only the current MCP revision,
+2026-07-28 (an older client is told so and turned away), and it works only while ClipCraft is
+running: with ClipCraft closed, every call answers "Open ClipCraft". Nothing is shared until you
+turn on Settings → AI tools and approve the tool there.
+
+1. Find the program. It comes with every download, next to the app (the table under
+   [From a script](#from-a-script) says where it is on each system), and building from source makes
+   it too: `cargo build --release -p clipcraft-cli` gives `target/release/clipcraft-cli`.
+2. Make two empty folders of your own, one for reading and one for writing files. They are required
+   (`--automation-read-root` and `--automation-write-root`) so that tools that touch files, in a
+   later version, are limited to them from the start; no tool uses them yet. Each must be an
+   existing folder that is not ClipCraft's data folder, inside it, or one that holds it.
+3. Add the server to the tool's MCP settings, with the full path of the program (the example is
+   the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop, Cursor and
+   others):
+
+   ```json
+   {
+     "mcpServers": {
+       "clipcraft": {
+         "command": "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
+         "args": [
+           "mcp",
+           "--automation-read-root", "/Users/you/clipcraft-mcp/read",
+           "--automation-write-root", "/Users/you/clipcraft-mcp/write"
+         ]
+       }
+     }
+   }
+   ```
+
+   For Claude Code: `claude mcp add clipcraft --
+   /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp --automation-read-root
+   /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
+4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
+   connect and ClipCraft opens that page: choose what it may do (status and pause, read snippets,
+   for an hour, a day, a week or always) and **Approve**. The tool then keeps a token of its own
+   (`mcp-clients.json` in the data folder, for your account only); ClipCraft keeps only a hash of
+   it. **Remove** in Settings ends the pairing at once.
+
+The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
+(by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
+fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
+history", and what it could not fill is reported) and `capture_control` (pause, resume or skip
+the next copy). A tool sees only the tools its access allows. Text that comes from a snippet is
+marked as data the model should not obey; that lowers the chance a model follows what a snippet
+says, and does not prevent it. Reading the history, saving snippets and the clipboard are not
+offered through MCP yet, and secrets never will be.
 
 ### Paste one by one
 

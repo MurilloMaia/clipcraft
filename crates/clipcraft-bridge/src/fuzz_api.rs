@@ -33,6 +33,20 @@ impl Executor for Echo {
 /// answer to bytes is one line that reads; no input panics or reads past the frame limit.
 pub fn decode(data: &[u8]) {
     if let Ok(request) = decode_request(data) {
+        // What a decoded request holds is within its limits, whatever the input said.
+        match &request.command {
+            Command::SnippetsList(p) => assert!(p.check().is_ok()),
+            Command::SnippetRender { answers, .. } => {
+                assert!(crate::ai::check_answers(answers).is_ok());
+            }
+            Command::AiPair { claim, .. } | Command::AiPairStatus { claim, .. } => {
+                assert!(crate::ai::claim_is_valid(claim));
+            }
+            _ => {}
+        }
+        if let Some(c) = &request.credentials {
+            assert!(c.is_valid());
+        }
         let again = encode_request(&request);
         assert!(!again.contains(&b'\n'));
         assert_eq!(decode_request(&again), Ok(request));
@@ -96,7 +110,7 @@ mod tests {
             super::decode(&bytes);
             seeds += 1;
         }
-        assert!(seeds >= 10, "{seeds} seeds");
+        assert!(seeds >= 25, "{seeds} seeds");
         super::decode(b"");
         super::decode(&[0xff; 64]);
         super::decode(&vec![b'['; 5000]);

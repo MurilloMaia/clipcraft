@@ -281,11 +281,7 @@ fn every_command_works_against_a_headless_app() {
     let stream = clipcraft_cli::connect::connect(&sandbox.data()).expect("connect");
     let bye = call(
         stream,
-        &Request {
-            id: 9,
-            client: clipcraft_cli::run::client(),
-            command: Command::Shutdown,
-        },
+        &Request::new(9, clipcraft_cli::run::client(), Command::Shutdown),
     )
     .expect("an answer");
     assert_eq!(bye.outcome, Ok(Reply::Bye));

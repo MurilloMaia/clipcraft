@@ -61,11 +61,11 @@ mod tests {
     /// reads, and the server's whole answer is what the caller then reads.
     #[test]
     fn a_call_gets_the_answer_of_the_server() {
-        let request = Request {
-            id: 11,
-            client: ClientInfo::new("t", None),
-            command: Command::Clear { keep_pinned: true },
-        };
+        let request = Request::new(
+            11,
+            ClientInfo::new("t", None),
+            Command::Clear { keep_pinned: true },
+        );
         let mut sent = encode_request(&request);
         sent.push(b'\n');
         let mut server = crate::serve::tests::Pipe::new(sent);
@@ -84,11 +84,7 @@ mod tests {
 
     #[test]
     fn silence_a_mismatched_id_and_nonsense_are_errors() {
-        let request = Request {
-            id: 1,
-            client: ClientInfo::new("t", None),
-            command: Command::Pause,
-        };
+        let request = Request::new(1, ClientInfo::new("t", None), Command::Pause);
         let call_with =
             |answer: &[u8]| call(crate::serve::tests::Pipe::new(answer.to_vec()), &request);
         assert!(matches!(call_with(b""), Err(CallError::Closed)));

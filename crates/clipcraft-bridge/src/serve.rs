@@ -3,11 +3,16 @@
 //! brings its own and the tests bring theirs.
 
 use crate::auth::{Authorizer, Caller, Decision, Transport};
-use crate::frame::{FrameError, MAX_FRAME_BYTES, read_frame, write_frame};
+use crate::frame::{FrameError, MAX_FRAME_BYTES, read_frame_within, write_frame};
 use crate::protocol::{
     Command, ErrorBody, ErrorCode, Reply, Response, decode_request, encode_response,
 };
 use std::io::{self, BufReader, Read, Write};
+use std::time::{Duration, Instant};
+
+/// How long a caller has to send one whole request, from the moment the server starts waiting
+/// for it. One deadline for the line, not a time-out that starts again with every byte.
+pub const REQUEST_BUDGET: Duration = Duration::from_secs(30);
 
 /// Does what an authorized command asks. Runs on the connection's own thread, so it may wait
 /// (for the window, for the person) but must say so with `busy` instead of waiting forever.
@@ -28,12 +33,16 @@ pub fn respond(
     };
     let caller = Caller {
         client: &request.client,
+        credentials: request.credentials.as_ref(),
         transport,
     };
     match auth.authorize(&caller, &request.command) {
         Decision::Allow => {}
         Decision::Deny(reason) => {
             return Response::error(Some(request.id), ErrorCode::Denied, reason);
+        }
+        Decision::Unpaired(reason) => {
+            return Response::error(Some(request.id), ErrorCode::NotPaired, reason);
         }
     }
     Response {
@@ -51,9 +60,25 @@ pub fn serve_connection<S: Read + Write>(
     exec: &dyn Executor,
     transport: Transport,
 ) -> io::Result<()> {
+    serve_connection_within(stream, auth, exec, transport, REQUEST_BUDGET)
+}
+
+/// [`serve_connection`] with another [`REQUEST_BUDGET`] (the tests use a short one). A request
+/// not whole when the budget is over ends the connection, with no answer: it was never one.
+pub fn serve_connection_within<S: Read + Write>(
+    stream: S,
+    auth: &dyn Authorizer,
+    exec: &dyn Executor,
+    transport: Transport,
+    budget: Duration,
+) -> io::Result<()> {
     let mut stream = BufReader::new(stream);
     loop {
-        let line = match read_frame(&mut stream, MAX_FRAME_BYTES) {
+        let deadline = Instant::now() + budget;
+        let read = read_frame_within(&mut stream, MAX_FRAME_BYTES, &mut || {
+            Instant::now() >= deadline
+        });
+        let line = match read {
             Ok(Some(line)) => line,
             Ok(None) => return Ok(()),
             Err(FrameError::TooLarge(max)) => {
@@ -126,11 +151,7 @@ pub(crate) mod tests {
     }
 
     fn line(id: u64, command: Command) -> Vec<u8> {
-        let mut l = encode_request(&Request {
-            id,
-            client: ClientInfo::new("t", None),
-            command,
-        });
+        let mut l = encode_request(&Request::new(id, ClientInfo::new("t", None), command));
         l.push(b'\n');
         l
     }
@@ -223,10 +244,15 @@ pub(crate) mod tests {
         struct OnlyControl;
         impl Authorizer for OnlyControl {
             fn authorize(&self, caller: &Caller<'_>, command: &Command) -> Decision {
-                if caller.client.name == "t" && command.scope() == crate::protocol::Scope::Control {
+                if caller.client.name == "t"
+                    && command.scope() == Some(crate::protocol::Scope::Control)
+                {
                     Decision::Allow
                 } else {
-                    Decision::Deny(format!("no `{}` grant", command.scope().name()))
+                    Decision::Deny(format!(
+                        "no `{}` grant",
+                        command.scope().map_or("", |s| s.name())
+                    ))
                 }
             }
         }
@@ -246,6 +272,60 @@ pub(crate) mod tests {
             Err("no `clipboard:write` grant")
         );
         assert_eq!(exec.0.lock().unwrap().len(), 1);
+    }
+
+    /// One byte per read, a pause between them: a caller that never finishes its request.
+    struct Drip {
+        bytes: Vec<u8>,
+        at: usize,
+    }
+
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.at >= self.bytes.len() || buf.is_empty() {
+                return Ok(0);
+            }
+            std::thread::sleep(Duration::from_millis(15));
+            buf[0] = self.bytes[self.at];
+            self.at += 1;
+            Ok(1)
+        }
+    }
+
+    impl Write for Drip {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_caller_that_sends_a_byte_at_a_time_loses_the_connection_at_the_deadline() {
+        let mut bytes = line(1, Command::Pause);
+        // Long enough that, at 15 ms a byte, it can never be whole inside the budget.
+        bytes.splice(
+            1..1,
+            br#""pad":"............................................................","#
+                .iter()
+                .copied(),
+        );
+        let exec = Recorder::default();
+        let started = Instant::now();
+        let ended = serve_connection_within(
+            Drip { bytes, at: 0 },
+            &LocalUser::default(),
+            &exec,
+            Transport::LocalSocket,
+            Duration::from_millis(120),
+        );
+        assert!(
+            matches!(&ended, Err(e) if e.kind() == io::ErrorKind::TimedOut),
+            "{ended:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(exec.0.lock().unwrap().is_empty(), "nothing half-read ran");
     }
 
     #[test]

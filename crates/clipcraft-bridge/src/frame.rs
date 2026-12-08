@@ -1,7 +1,7 @@
 //! Framing: one message is one line, ended by `\n` (a `\r` before it is dropped). A line longer
 //! than the limit is refused without being kept in memory.
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Write};
 
 /// The longest frame, without its newline: a [`crate::protocol::MAX_TEXT_BYTES`] text with every
 /// character escaped as `\u00XX` fits.
@@ -21,26 +21,48 @@ pub enum FrameError {
 /// The next frame, without its newline; None at the end of the stream. A last line with no
 /// newline (the other side went away mid-message) is returned as it is, and fails to decode.
 pub fn read_frame<R: BufRead>(reader: &mut R, max: usize) -> Result<Option<Vec<u8>>, FrameError> {
-    let mut line = Vec::new();
-    // One byte more than allowed, so a line that is too long is told from one that ends at the limit.
-    let read = reader
-        .by_ref()
-        .take(max as u64 + 1)
-        .read_until(b'\n', &mut line)?;
-    if read == 0 {
-        return Ok(None);
-    }
-    if line.last() == Some(&b'\n') {
-        line.pop();
-        if line.last() == Some(&b'\r') {
-            line.pop();
+    read_frame_within(reader, max, &mut || false)
+}
+
+/// Like [`read_frame`], and `expired` is asked before every read: once it says yes the frame is
+/// given up as a [`io::ErrorKind::TimedOut`] error. A stream's own read time-out starts again
+/// with every byte that arrives, so a caller that sends one byte at a time would hold the
+/// connection for ever; this one deadline for the whole frame does not.
+pub fn read_frame_within<R: BufRead>(
+    reader: &mut R,
+    max: usize,
+    expired: &mut dyn FnMut() -> bool,
+) -> Result<Option<Vec<u8>>, FrameError> {
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        if expired() {
+            return Err(
+                io::Error::new(io::ErrorKind::TimedOut, "the message took too long").into(),
+            );
         }
-        return Ok(Some(line));
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            // The end of the stream: a half line is returned as it is, nothing is no frame.
+            return Ok((!line.is_empty()).then_some(line));
+        }
+        let (take, found) = match buf.iter().position(|b| *b == b'\n') {
+            Some(i) => (i, true),
+            None => (buf.len(), false),
+        };
+        // A line is `max` bytes at most before its newline: a longer one is refused without
+        // being kept in memory.
+        if line.len() + take > max {
+            return Err(FrameError::TooLarge(max));
+        }
+        line.extend_from_slice(&buf[..take]);
+        reader.consume(take + usize::from(found));
+        if found {
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Some(line));
+        }
     }
-    if line.len() > max {
-        return Err(FrameError::TooLarge(max));
-    }
-    Ok(Some(line))
 }
 
 /// Write `payload` (which has no newline: compact JSON never does) as one frame, and flush.
@@ -88,6 +110,42 @@ mod tests {
         assert_eq!(frames(&over, 10), (vec![], true));
         // Nor is a long line with no newline read on to its end.
         assert_eq!(frames(&vec![b'a'; 1000], 10), (vec![], true));
+    }
+
+    /// Hands out one byte per read, as a caller that never finishes its message does.
+    struct Trickle(Vec<u8>);
+
+    impl io::Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() || buf.is_empty() {
+                return Ok(0);
+            }
+            buf[0] = self.0.remove(0);
+            Ok(1)
+        }
+    }
+
+    /// The deadline is for the whole frame, however the bytes come: the time-out of a stream
+    /// starts again with every byte, this does not.
+    #[test]
+    fn a_frame_that_is_not_finished_in_time_is_given_up_whatever_the_bytes_do() {
+        let mut reads = 0;
+        // `BufReader` of capacity 1: one byte per `fill_buf`, as a slow caller sends them.
+        let mut r = io::BufReader::with_capacity(1, Trickle(b"{\"v\":1,\"id\":1}\n".to_vec()));
+        let got = read_frame_within(&mut r, 100, &mut || {
+            reads += 1;
+            reads > 5
+        });
+        assert!(
+            matches!(&got, Err(FrameError::Io(e)) if e.kind() == io::ErrorKind::TimedOut),
+            "{got:?}"
+        );
+        // The same bytes with time to spare are one frame.
+        let mut r = io::BufReader::with_capacity(1, Trickle(b"{\"v\":1}\n".to_vec()));
+        assert_eq!(
+            read_frame_within(&mut r, 100, &mut || false).unwrap(),
+            Some(b"{\"v\":1}".to_vec())
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@
 //!
 //! Exit status: 0 told to stop, 1 the channel could not be made, 3 the timeout ended it.
 
+use crate::ai_bridge;
 use crate::control::{self, ListenError, ops};
 use crate::store::Store;
 use clipcraft_bridge::auth::Caller;
@@ -38,7 +39,12 @@ pub(crate) struct HeadlessExecutor {
 }
 
 impl Executor for HeadlessExecutor {
-    fn execute(&self, _caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+    fn execute(&self, caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+        // The MCP commands first. Here `test_approve` works (the authorizer lets it through
+        // only in this run), and `{clipboard}` is never filled: there is no clipboard.
+        if let Some(result) = ai_bridge::handle(&self.store, caller, &command, true) {
+            return result;
+        }
         match command {
             Command::Pause => Ok(ops::set_paused(&self.store, true)),
             Command::Resume => Ok(ops::set_paused(&self.store, false)),
@@ -57,6 +63,14 @@ impl Executor for HeadlessExecutor {
                 self.done.store(true, Ordering::SeqCst);
                 Ok(Reply::Bye)
             }
+            // `ai_bridge::handle` answered these above.
+            Command::AiPair { .. }
+            | Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::TestApprove { .. } => Err(ops::unsupported("not for this run")),
         }
     }
 }
@@ -73,12 +87,15 @@ pub(crate) fn run(timeout_secs: Option<u64>) -> i32 {
     store.vault = crate::secrets::Vault::memory(HashMap::new());
     let store = Arc::new(Mutex::new(store));
     let done = Arc::new(AtomicBool::new(false));
-    let exec = Arc::new(HeadlessExecutor {
-        store,
-        done: Arc::clone(&done),
+    let exec = Arc::new(ai_bridge::Logged {
+        inner: HeadlessExecutor {
+            store: Arc::clone(&store),
+            done: Arc::clone(&done),
+        },
+        store: Arc::clone(&store),
     });
     let served = control::listen(&dir).and_then(|l| {
-        control::spawn_server(l, control::authorizer(true), exec).map_err(ListenError::from)
+        control::spawn_server(l, control::authorizer(&store, true), exec).map_err(ListenError::from)
     });
     if let Err(e) = served {
         eprintln!("ClipCraft: the control channel could not be made: {e}");
@@ -122,6 +139,7 @@ mod tests {
         e.execute(
             &Caller {
                 client: &client,
+                credentials: None,
                 transport: Transport::LocalSocket,
             },
             c,

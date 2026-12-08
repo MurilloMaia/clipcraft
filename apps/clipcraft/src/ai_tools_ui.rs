@@ -1,7 +1,7 @@
 //! Settings → AI tools (MCP) (#314): the switch, the requests waiting for an answer, the paired
 //! tools with a grant per scope, and the activity log. The data and its rules are
-//! `clipcraft_model::ai_tools`; the file of the log is `ai_activity.rs`. The bridge that feeds
-//! the queue is a later phase (#315), so the page says that no tool can connect yet.
+//! `clipcraft_model::ai_tools`; the file of the log is `ai_activity.rs`. What feeds the queue
+//! and answers a tool's calls is `ai_bridge.rs` (#315), through `clipcraft-cli mcp`.
 
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf, tn};
@@ -58,16 +58,18 @@ pub(crate) fn scope_label(s: Scope) -> &'static str {
     }
 }
 
-/// How long is left of a time-limited grant: "1 d 2 h", "1 h 5 min", "40 min".
+/// How long is left of a time-limited grant: "1 d 2 h", "1 h 5 min", "40 min" (the units are
+/// translated: "1 T 2 h" in German, "1 j 2 h" in French).
 pub(crate) fn left_text(secs: u64) -> String {
     let mins = secs.div_ceil(60).max(1);
     let (d, h, m) = (mins / 1_440, mins % 1_440 / 60, mins % 60);
+    let unit = |one: &str, n: u64| tf(one, &[&n]);
     if d > 0 {
-        format!("{d} d {h} h")
+        format!("{} {}", unit("{} d", d), unit("{} h", h))
     } else if h > 0 {
-        format!("{h} h {m} min")
+        format!("{} {}", unit("{} h", h), unit("{} min", m))
     } else {
-        format!("{m} min")
+        unit("{} min", m)
     }
 }
 
@@ -181,13 +183,10 @@ impl ShelfApp {
             )
             .wrap(),
         );
-        // Until the bridge (#315) exists nothing can ask: say so rather than look ready.
-        w::status(
+        ui.add_space(4.0);
+        note(
             ui,
-            StatusKind::Info,
-            t(
-                "No AI tool can connect yet. The connection arrives in a later version; these settings are ready for it.",
-            ),
+            "To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.",
         );
         row(ui, "Allow AI tools", |ui| {
             w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
@@ -204,7 +203,7 @@ impl ShelfApp {
         ui.spacing_mut().item_spacing.y = 4.0;
         note(
             ui,
-            "Secrets: a tool can see their names, never their values.",
+            "Secrets: a tool never gets their values, or even their names.",
         );
         note(
             ui,
@@ -215,6 +214,9 @@ impl ShelfApp {
             "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.",
         );
         ui.spacing_mut().item_spacing.y = 8.0;
+        if let Some(e) = &self.settings.ai_approve_error {
+            w::status(ui, StatusKind::Danger, e);
+        }
 
         self.ai_pending(ui, st, now);
         self.ai_clients(ui, st, now);
@@ -286,10 +288,18 @@ impl ShelfApp {
         let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
         if let Some((id, grants)) = approve {
             self.settings.ai_drafts.remove(&id);
-            self.store
-                .lock_or_recover()
-                .ai_pairing
-                .approve(&mut st.ai_tools, id, &grants, ts);
+            // The token the tool will prove itself with is made now; only its hash is kept.
+            let approved = crate::ai_bridge::approve_request(
+                &mut self.store.lock_or_recover().ai_pairing,
+                &mut st.ai_tools,
+                id,
+                &grants,
+                ts,
+            );
+            self.settings.ai_approve_error = approved.is_none().then(|| {
+                t("Couldn't approve: the system gave no random number for the tool's token. Try again.")
+                    .to_string()
+            });
         }
         if let Some(id) = deny {
             self.settings.ai_drafts.remove(&id);
@@ -310,6 +320,10 @@ impl ShelfApp {
     /// The paired tools: a grant per scope, and Remove.
     fn ai_clients(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
         group(ui, "Paired tools");
+        note(
+            ui,
+            "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” only lets it fill {clipboard} in a snippet; “Save snippets” and “Put text on the clipboard” are not used by any tool yet.",
+        );
         if st.ai_tools.clients.is_empty() {
             note(
                 ui,
@@ -324,7 +338,7 @@ impl ShelfApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         card_title(ui, &client.name);
-                        plain(ui, &tf("Paired {}", &[&shown_date(client.paired_at)]));
+                        plain(ui, &tf("Paired: {}", &[&shown_date(client.paired_at)]));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
                         let rm = w::name_control(

@@ -254,7 +254,7 @@ mod tests {
         }
     }
 
-    /// Every fuzz target, in `fuzz/` or next to a crate (`crates/<name>/fuzz`), is a line of the
+    /// Every fuzz target, in `fuzz/` or next to a crate (`crates/<name>/fuzz`, `apps/<name>/fuzz`), is a line of the
     /// workflow's matrix with the folder it is in, so none goes unrun; and each crate's own fuzz
     /// crate is kept out of the workspace.
     #[test]
@@ -262,13 +262,15 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let workflow = std::fs::read_to_string(root.join(".github/workflows/fuzz.yml")).unwrap();
         let mut fuzz_dirs = vec!["fuzz".to_string()];
-        for entry in std::fs::read_dir(root.join("crates")).unwrap() {
-            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-            if root
-                .join(format!("crates/{name}/fuzz/Cargo.toml"))
-                .is_file()
-            {
-                fuzz_dirs.push(format!("crates/{name}/fuzz"));
+        for parent in ["apps", "crates"] {
+            for entry in std::fs::read_dir(root.join(parent)).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                if root
+                    .join(format!("{parent}/{name}/fuzz/Cargo.toml"))
+                    .is_file()
+                {
+                    fuzz_dirs.push(format!("{parent}/{name}/fuzz"));
+                }
             }
         }
         let mut targets = 0;

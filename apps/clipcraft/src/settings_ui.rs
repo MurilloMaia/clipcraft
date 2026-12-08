@@ -44,6 +44,8 @@ pub(crate) struct SettingsState {
     pub(crate) ai_drafts: std::collections::HashMap<u64, crate::ai_tools_ui::Draft>,
     /// AI tools: why "Clear activity" failed, if it did.
     pub(crate) ai_clear_error: Option<String>,
+    /// AI tools: why an approval did not go through (no random source for the token), if so.
+    pub(crate) ai_approve_error: Option<String>,
 }
 
 impl Default for SettingsState {
@@ -58,6 +60,7 @@ impl Default for SettingsState {
             about_disk: None,
             ai_drafts: std::collections::HashMap::new(),
             ai_clear_error: None,
+            ai_approve_error: None,
         }
     }
 }

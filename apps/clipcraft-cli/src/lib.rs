@@ -7,13 +7,19 @@
 //! * [`connect`]: opening the channel.
 //! * [`run`]: sending a task and writing the answer.
 //! * [`guard`]: a debug build refuses to reach the person's real ClipCraft.
+//! * [`mcp`]: `clipcraft-cli mcp`, an MCP server over standard input and output (#315).
 //!
 //! The exit status is 0 when it is done, 1 when ClipCraft refused or something failed, 2 when
 //! ClipCraft is not running, 64 for a command line it does not understand.
 
 pub mod args;
 pub mod connect;
+// The `tool_args` fuzz target's entry point (apps/clipcraft-cli/fuzz): built for `cargo fuzz` and
+// for the tests only.
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
 pub mod guard;
+pub mod mcp;
 pub mod run;
 
 use std::ffi::OsString;
@@ -39,7 +45,7 @@ fn complain(text: &str) {
 
 /// The whole program for `args` (program name first); the exit status.
 pub fn run_process(args: &[OsString]) -> u8 {
-    let task = match args::parse(args) {
+    let (task, mcp_args) = match args::parse(args) {
         Ok(args::Parsed::Help) => {
             say(args::USAGE);
             return OK;
@@ -48,7 +54,8 @@ pub fn run_process(args: &[OsString]) -> u8 {
             say(&format!("clipcraft-cli {}", env!("CARGO_PKG_VERSION")));
             return OK;
         }
-        Ok(args::Parsed::Run(task)) => task,
+        Ok(args::Parsed::Run(task)) => (Some(task), None),
+        Ok(args::Parsed::Mcp(a)) => (None, Some(a)),
         Err(e) => {
             complain(&e.to_string());
             let _ = writeln!(std::io::stderr(), "{}", args::USAGE);
@@ -69,6 +76,12 @@ pub fn run_process(args: &[OsString]) -> u8 {
     let Some(dir) = clipcraft_bridge::endpoint::data_dir(env, real) else {
         complain("could not find ClipCraft's data folder");
         return FAILED;
+    };
+    if let Some(a) = mcp_args {
+        return run_mcp(dir, &a);
+    }
+    let Some(task) = task else {
+        return USAGE;
     };
     // Connect before reading standard input: with ClipCraft closed, `copy` ends at once and the
     // text it was given is never read.
@@ -105,6 +118,25 @@ pub fn run_process(args: &[OsString]) -> u8 {
             say(&line);
             OK
         }
+        Err(e) => {
+            complain(&e.to_string());
+            FAILED
+        }
+    }
+}
+
+/// `mcp`: check the two roots against the data folder, then serve until the client closes
+/// standard input. Standard output belongs to the protocol: only standard error is written to.
+fn run_mcp(dir: std::path::PathBuf, args: &args::McpArgs) -> u8 {
+    let roots = match mcp::roots::check(&args.read_root, &args.write_root, &dir) {
+        Ok(r) => r,
+        Err(e) => {
+            complain(&e.to_string());
+            return FAILED;
+        }
+    };
+    match mcp::run(dir, roots) {
+        Ok(()) => OK,
         Err(e) => {
             complain(&e.to_string());
             FAILED

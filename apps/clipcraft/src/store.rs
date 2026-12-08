@@ -980,7 +980,7 @@ impl Store {
     }
 
     /// Which saved secret this text is, if any (its index), and through which scheme.
-    fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
+    pub(crate) fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
         let key = self.fp_key?;
         if self.secrets.is_empty() {
             return None;
@@ -990,6 +990,16 @@ impl Store {
             .iter()
             .enumerate()
             .find_map(|(i, x)| x.matches(&key, &mac, text).map(|m| (i, m)))
+    }
+
+    /// Does the history show this text as an item of its own: a text item that is neither hidden
+    /// (sensitive) nor temporary? An MCP render (#315) hands the clipboard over only then, so a
+    /// copy the history never kept (from an app in Exclude apps, marked confidential or
+    /// short-lived by its app, made while saving was paused) is never handed over either.
+    pub(crate) fn shows_text(&self, text: &str) -> bool {
+        self.clips
+            .iter()
+            .any(|c| c.sensitive.is_none() && c.expires_at.is_none() && c.text() == Some(text))
     }
 
     /// Which saved secret this text is, if any (without upgrading a 0.6.0 fingerprint).
@@ -2143,9 +2153,8 @@ impl Store {
     }
 
     /// AI tools (#314): a client asks to pair. It waits in Settings → AI tools until the person
-    /// answers; the id it gets back is read with `ai_pairing.status`. Refused while AI tools
-    /// are off and when too many wait. The bridge's door (#315); until then only the check
-    /// picture hook `CLIPCRAFT_AI_TOOLS` calls it.
+    /// answers; the id it gets back is read with `ai_pairing.status_for`. Refused while AI tools
+    /// are off and when too many wait. The bridge's door: `ai_bridge::pair_request` (#315).
     pub fn request_ai_pairing(
         &mut self,
         client_name: &str,

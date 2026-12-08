@@ -26,11 +26,22 @@ build-provenance attestation for every file.
   they can do (status and pause, read or save snippets, read history, put text on the clipboard:
   always, never, or for 1 hour, 1 day or 1 week, with the time left shown), and an activity log
   (the tool, the client, when, how many items and which, and the text searched for, never an
-  item's content) kept 7 days and deletable. Secrets are names only, and Exclude apps still
-  applies. The MCP server itself comes in later versions, so no tool can connect yet and the
-  page says so. The log is the file `ai_activity.jsonl` in the data folder, outside
-  `history.db`, backups and exports, and restoring a backup never turns AI tools on or pairs a tool.
-  README and `docs/user/privacy.md` explain it.
+  item's content) kept 7 days and deletable. Exclude apps still applies. The log is the file
+  `ai_activity.jsonl` in the data folder, outside `history.db`, backups and exports, and
+  restoring a backup never turns AI tools on or pairs a tool. README and `docs/user/privacy.md`
+  explain it.
+- **An MCP server for AI tools: `clipcraft-cli mcp` (#315).** An assistant in a chat app or a
+  code editor can now read and fill in your snippets, see ClipCraft's status and pause or resume
+  saving, through MCP (the official `rmcp` SDK, over standard input and output, current
+  revision 2026-07-28 only). It needs ClipCraft to be running ("Open ClipCraft" otherwise), the
+  switch in Settings → AI tools, and your approval of each tool: the tool asks to connect, the
+  page opens, you choose what it may do. ClipCraft makes a token for it and keeps only a hash;
+  Remove in Settings ends the tool's access at once, and every call, refused ones too, is in the
+  activity log. Snippet text is marked as data. `{clipboard}` in a snippet is filled only if you
+  also gave the tool "Read history", and only with text your history shows (never a copy from an
+  excluded app or one a password manager marked). Never offered: secrets, hidden and temporary items, the
+  history. The README shows how to add it to a tool; the program comes with the downloads. The page
+  says what works today.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named
   pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,
@@ -42,6 +53,13 @@ build-provenance attestation for every file.
   and serves only your own account.
 
 ### Fixed
+- **A slow or silent program can no longer hold the control channel for ever.** A request now has
+  one deadline of its own (30 seconds in all, not 30 seconds again with every byte), on Windows
+  too, where a connection had no time-out at all. A very large request is read without being
+  copied into a general JSON tree first.
+- **AI tools: "left" times and the pairing date are translated.** "1 d 2 h", "1 h 5 min" and
+  "40 min" use the language's own units, and the German, French, Spanish and Portuguese pages no
+  longer say "Pareada em Hoje 17:37".
 - **A backup with a blank history text no longer brings in a blank item.** Every other import
   source already skipped one; a backup now counts it as unusable, the same way.
 - **Restoring a backup and restoring factory settings no longer share a word in Spanish and
