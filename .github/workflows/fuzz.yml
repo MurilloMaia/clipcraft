@@ -17,7 +17,10 @@ name: Fuzz
 on:
   schedule:
     - cron: "41 5 * * 3" # Wednesdays, 05:41 UTC
+  # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
+  # draft is marked ready (docs/dev/testing.md, "Draft pull requests").
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - apps/**
       - crates/**
@@ -65,6 +68,8 @@ env:
 jobs:
   build:
     name: Build the fuzz targets
+    # A draft pull request runs nothing (see `on:` above); `fuzz` needs this job and skips with it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:

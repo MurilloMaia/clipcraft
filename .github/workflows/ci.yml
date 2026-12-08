@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+  # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
+  # draft is marked ready (docs/dev/testing.md, "Draft pull requests").
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # macOS is deliberately not part of this workflow, see macos.yml.
@@ -34,6 +37,10 @@ jobs:
   # force push, a manual run, a failed fetch) counts as code.
   changes:
     name: Changed files
+    # A draft pull request runs nothing (see `on:` above): this job is skipped, and every job
+    # below needs it, so they are skipped too. Skipped checks are fine there, because a draft
+    # cannot be merged; marking it ready starts a full run that reports every check by name.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:

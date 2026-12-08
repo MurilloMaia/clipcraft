@@ -11,7 +11,10 @@ name: CodeQL
 on:
   push:
     branches: [main]
+  # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
+  # draft is marked ready (docs/dev/testing.md, "Draft pull requests").
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   schedule:
     - cron: "23 5 * * 4" # Thursdays, 05:23 UTC
@@ -27,6 +30,8 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
+    # A draft pull request runs nothing (see `on:` above).
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
