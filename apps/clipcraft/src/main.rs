@@ -30,6 +30,7 @@ mod data_ui;
 mod db;
 mod detail;
 mod feedback;
+mod files_ui;
 mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;

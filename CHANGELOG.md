@@ -26,8 +26,22 @@ build-provenance attestation for every file.
   The text stays in the picture's own row, goes with it (Clear history, removing it) and is
   forgotten when the setting is turned off; text that looks like a secret, matches an Ignore
   pattern or holds a saved secret is never kept, and a picture from an excluded app is never
-  read. `history.db` moves to schema 4 for this; the file keeps opening in this build only
+  read. `history.db` moves to schema 5 for this (4 is copied files); the file keeps opening in this build only
   (older builds refuse it).
+- **Copied files are an item kind (#221).** Files copied in Finder, Explorer or a Linux file
+  manager (macOS file URLs, Windows `CF_HDROP`, Linux `text/uri-list`) appear in History as one
+  **Files** item: the name (or "3 files") with the folder under it. Only the paths are kept,
+  never the files' contents, and no file is opened or looked at until you ask: **Reveal** (⌘R)
+  shows it in the file manager, **Copy path** (⇧⌘C) copies the paths as text, and **Check
+  files** shows which are still there, with size and date, or "No longer there". Enter puts the
+  files that are still there on the clipboard as a file list, so pasting into a file manager
+  copies them; when none is there any more, or the system takes no file list, their paths go as
+  text and a toast says so. There is a "Files" filter in the sidebar, a "Files copied in a file
+  manager" switch in Settings → Types, and the search finds a name, folder or extension.
+  Excluded apps, a pause, "Ignore next copy" and "Don't save text like this" (on each path) apply
+  as for text. A copy that is not a clean list of absolute paths, or has more than 1,000, is not
+  saved in part. Backups list them as `files`. `history.db` moves to schema 4: an older build
+  refuses it instead of failing on the new kind. Wayland support depends on the compositor.
 
 ## [0.11.0] - 2026-12-07
 

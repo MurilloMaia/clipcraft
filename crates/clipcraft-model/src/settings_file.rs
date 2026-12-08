@@ -24,6 +24,9 @@ pub struct Settings {
     /// Read the text in new pictures in the background, on this computer, and find pictures by
     /// it (#227). Off by default. Added after 0.11: older settings files get false.
     pub ocr_index: bool,
+    /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
+    /// files read as on.
+    pub save_files: bool,
     /// Remove unpinned items older than this many days (0: off).
     pub max_age_days: u32,
     /// The number shown beside "Remove items older than" while that is off, offered again when
@@ -261,6 +264,7 @@ impl Default for Settings {
             save_text: true,
             save_images: true,
             ocr_index: false,
+            save_files: true,
             max_age_days: 0,
             max_age_days_last: 30,
             detect_sensitive: true,

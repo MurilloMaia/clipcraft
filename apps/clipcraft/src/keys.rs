@@ -85,6 +85,8 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⇧⌘", "L"), t("Copy link without tracking")),
             (sc("⇧⌘", "M"), t("Copy link as Markdown")),
             (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
+            (sc("⌘", "R"), t("Show copied files in the file manager")),
+            (sc("⇧⌘", "C"), t("Copy the path of copied files, or the text in a picture")),
             (sc("⇧⌘", "A"), t("Paste as…")),
             (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
             (sc("⌘", "⌫"), t("Delete")),

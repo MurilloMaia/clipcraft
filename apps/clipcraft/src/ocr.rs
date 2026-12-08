@@ -187,12 +187,6 @@ pub fn matching_line(text: &str, q: &Query) -> Option<String> {
     })
 }
 
-/// ⇧⌘C (Ctrl+Shift+C): "Copy text" on the selected picture. Taken before any plain ⌘C.
-pub fn take_text_key(ctx: &eframe::egui::Context) -> bool {
-    use eframe::egui::{Key, Modifiers};
-    ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::C))
-}
-
 // ---------------------------------------------------------------- the store's side
 
 impl Store {

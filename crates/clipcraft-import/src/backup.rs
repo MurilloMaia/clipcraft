@@ -72,11 +72,28 @@ pub fn parse_backup(text: &str) -> Result<Backup, ImportError> {
 /// be named, `title`.
 fn history_item(v: &Value) -> Option<ImportText> {
     let o = v.as_object()?;
-    let text = o.get("text")?.as_str()?;
+    // Copied files (#221): a list of paths in place of a text. One that is not a clean list of
+    // paths is unusable, never kept in part.
+    let files = match o.get("files") {
+        Some(Value::Array(list)) => {
+            let paths: Option<Vec<String>> = list
+                .iter()
+                .map(|p| p.as_str().map(str::to_string))
+                .collect();
+            Some(clipcraft_model::files::clean(paths?)?)
+        }
+        Some(_) => return None,
+        None => None,
+    };
+    let text = match &files {
+        Some(_) => "",
+        None => o.get("text")?.as_str()?,
+    };
     if text.len() > crate::sources::MAX_TEXT_BYTES {
         return None;
     }
     Some(ImportText {
+        files,
         text: text.to_string(),
         copied: o
             .get("copied")

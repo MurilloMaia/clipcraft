@@ -805,7 +805,7 @@ never by a network service, and nothing is bundled.
   whatever Settings says about detecting copied secrets), when an Ignore pattern matches it, when
   it holds a saved secret's value, or when the picture's app is on the Exclude list (such a
   picture is never saved in the first place; one saved before the app was excluded is not read).
-  The `history.db` schema goes to version 4 for this (`db::picture_text`, a stamp: the field is
+  The `history.db` schema goes to version 5 for this (4 is copied files, #221) (`db::picture_text`, a stamp: the field is
   part of the row's JSON).
 - **Search**: `ShelfApp::query_match` also matches a picture's text, line by line (so a fuzzy
   search does not match letters spread over a whole page), and its row shows the line that matched.

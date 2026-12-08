@@ -237,6 +237,7 @@ fn not_saved(before: &CopyMark, real: &Store) -> NotSaved {
 /// What a copy seen in the real store came to.
 enum Seen {
     /// Saved, as this item (now the real top one), with its picture.
+    // Boxed: an item is large, and the other variant is one byte.
     Saved(Box<Clip>, Option<Arc<(usize, usize, Vec<u8>)>>),
     NotSaved(NotSaved),
 }
@@ -2109,6 +2110,8 @@ mod tests {
         ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
+        // Copied files (#221): the file list, and the paths as text when it fails or none is there.
+        ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined_as", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
@@ -2415,6 +2418,7 @@ mod tests {
         "set_clipboard_image(",
         "set_concealed_text(",
         ".set_image(",
+        ".file_list(&",
         ".set_text(",
         "copy_text(",
         "copy_image(",

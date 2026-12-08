@@ -41,6 +41,9 @@ pub(crate) struct ClipboardState {
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
+    /// The last file list written to the clipboard (tests only, like `last_text`).
+    #[cfg(test)]
+    pub(crate) last_files: Option<Vec<String>>,
 }
 
 /// The screens of the full window, in the sidebar's order.
@@ -933,6 +936,63 @@ impl ShelfApp {
         ok
     }
 
+    /// Put the files of a Files item on the system clipboard as a file list, so pasting into a
+    /// file manager copies them (#221). The files are looked at now, because the person used the
+    /// item: those still there go as the list; when none is, or the system won't take a list
+    /// (a Wayland session without the protocol), their paths go as text and a toast says so.
+    /// Seen before it lands, like every write, so the watcher never takes it for a new copy.
+    /// Never in practice mode.
+    pub(crate) fn set_clipboard_files(&mut self, ctx: &egui::Context, paths: &[String]) -> bool {
+        use clipcraft_model::files::{Paste, paste_payload};
+        if self.practising() {
+            return false;
+        }
+        let t = crate::i18n::t;
+        let payload = paste_payload(paths, |p| std::path::Path::new(p).exists());
+        let (found, missing) = match payload {
+            Paste::Text(text) => {
+                self.toasts.info(
+                    ctx,
+                    t("Those files are no longer there: their paths were copied as text"),
+                );
+                return self.set_clipboard_text(&text, false);
+            }
+            Paste::Files { found, missing } => (found, missing),
+        };
+        self.clipboard.writes += 1;
+        #[cfg(test)]
+        {
+            self.clipboard.last_files = Some(found.clone());
+        }
+        let Some(cb) = &mut self.clipboard.system else {
+            return self.screenshot.is_some();
+        };
+        let ok = cb.set().file_list(&found).is_ok();
+        if ok {
+            // What the clipboard now holds, as the watcher will read it back.
+            let seen = match cb.get().file_list() {
+                Ok(back) => crate::monitor::files_hash(&back),
+                Err(_) => crate::store::hash_files(&found),
+            };
+            self.store.lock_or_recover().last_seen = seen;
+            if missing > 0 {
+                self.toasts.info(
+                    ctx,
+                    crate::i18n::tf(
+                        "{} of the files are no longer there and were left out",
+                        &[&missing],
+                    ),
+                );
+            }
+            return true;
+        }
+        self.toasts.info(
+            ctx,
+            t("Your system took no file list: their paths were copied as text"),
+        );
+        self.set_clipboard_text(&clipcraft_model::files::as_text(&found), false)
+    }
+
     /// Put a history item back on the clipboard, and optionally paste it.
     pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
         self.history.flash = Some((id, ctx.input(|i| i.time)));
@@ -956,6 +1016,12 @@ impl ShelfApp {
         };
         let ok = match &data {
             ClipData::Secret { secret_id } => return self.put_secret(ctx, *secret_id),
+            ClipData::Files { paths } => {
+                // Used first: it marks the item's own hash as seen, and the write below marks
+                // what the clipboard really holds (a link in a path changes it), which wins.
+                self.store.lock_or_recover().mark_used(id);
+                self.set_clipboard_files(ctx, paths)
+            }
             ClipData::Text(t) => {
                 let ok = self.set_clipboard_text(t, sensitive);
                 self.store.lock_or_recover().mark_used(id);
@@ -2018,6 +2084,157 @@ pub(crate) mod tests {
             }
         }
         assert_eq!(app.clipboard.last_text, None);
+    }
+
+    /// #221: using a Files item puts the files that are still there on the clipboard as a file
+    /// list, in order, and says how many were left out; when none is there any more, their paths
+    /// go as text instead. A path that no longer exists never causes an error.
+    #[test]
+    fn files_are_put_back_as_a_list_and_fall_back_to_their_paths() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hide_after_use = false;
+        let dir = crate::store::tests::test_dir("files-paste");
+        let (a, b) = (dir.join("a.txt"), dir.join("b b.txt"));
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let gone = dir.join("gone.txt");
+        let s = |p: &std::path::Path| p.to_str().unwrap().to_string();
+        let add = |app: &mut ShelfApp, paths: Vec<String>| {
+            let mut st = app.store.lock_or_recover();
+            assert!(st.add_files(paths));
+            st.clips[0].id
+        };
+        let mixed = add(&mut app, vec![s(&a), s(&gone), s(&b)]);
+        assert!(app.put_clip(&ctx, mixed));
+        assert_eq!(
+            app.clipboard.last_files,
+            Some(vec![s(&a), s(&b)]),
+            "the files that are there, in the order copied"
+        );
+        assert_eq!(app.clipboard.last_text, None);
+        assert_eq!(
+            app.store.lock_or_recover().clips[0].uses,
+            1,
+            "it counts as used"
+        );
+
+        // None is there: the paths as text, one to a line.
+        app.clipboard.last_files = None;
+        let nothing = add(&mut app, vec![s(&gone), s(&dir.join("also gone"))]);
+        assert!(app.put_clip(&ctx, nothing));
+        assert_eq!(app.clipboard.last_files, None);
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some(format!("{}\n{}", s(&gone), s(&dir.join("also gone"))).as_str())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #221: "Copy path" copies the paths as text; "Check files" looks at each path once, on
+    /// request, and shows a missing one without an error; Reveal of files that are gone only says
+    /// so. Practice mode and other kinds of item do nothing.
+    #[test]
+    fn file_actions_copy_the_path_and_check_on_request() {
+        use crate::files_ui::{FileAction, Found};
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.hide_after_use = false;
+        let dir = crate::store::tests::test_dir("files-actions");
+        let here = dir.join("here.txt");
+        std::fs::write(&here, b"1234").unwrap();
+        let gone = dir.join("gone.txt");
+        let s = |p: &std::path::Path| p.to_str().unwrap().to_string();
+        let (files, text) = {
+            let mut st = app.store.lock_or_recover();
+            st.add_text("just text".into());
+            let text = st.clips[0].id;
+            st.add_files(vec![s(&here), s(&gone)]);
+            (st.clips[0].id, text)
+        };
+
+        app.use_files(&ctx, files, FileAction::CopyPath);
+        assert_eq!(
+            app.clipboard.last_text,
+            Some(format!("{}\n{}", s(&here), s(&gone)))
+        );
+
+        // Nothing was looked at yet.
+        assert!(app.history.files_checked.is_empty());
+        app.use_files(&ctx, files, FileAction::Check);
+        let found = &app.history.files_checked[&files];
+        assert!(matches!(found[0], Found::There { size: 4, .. }));
+        assert_eq!(found[1], Found::Gone);
+
+        // Only files that are gone: Reveal opens nothing and the item stays.
+        let lost = {
+            let mut st = app.store.lock_or_recover();
+            st.add_files(vec![s(&gone)]);
+            st.clips[0].id
+        };
+        app.use_files(&ctx, lost, FileAction::Reveal);
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == lost)
+        );
+
+        // A text item has no file actions.
+        app.clipboard.last_text = None;
+        app.use_files(&ctx, text, FileAction::CopyPath);
+        app.use_files(&ctx, text, FileAction::Check);
+        assert_eq!(app.clipboard.last_text, None);
+        assert!(!app.history.files_checked.contains_key(&text));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #221: copied files are found by a name, a folder or an extension in their paths, and by
+    /// the word "files"; the filter "Files" has exactly them; a row says the name or the count,
+    /// and the folder.
+    #[test]
+    fn copied_files_are_found_filtered_and_named_in_rows() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let ctx = egui::Context::default();
+        let app = test_app(&ctx);
+        let mut s = crate::store::Store::empty(None);
+        s.add_text("plain words".into());
+        s.add_files(vec!["/Users/ana/Clients/Acme/Report final.pdf".into()]);
+        s.add_files(vec!["/Users/ana/a.txt".into(), "/Users/ana/b.png".into()]);
+        let (two, one, text) = (&s.clips[0], &s.clips[1], &s.clips[2]);
+        for (q, want) in [
+            ("report", true),
+            ("acme", true),
+            (".pdf", true),
+            ("files", true),
+            ("b.png", true),
+            ("nothing like it", false),
+        ] {
+            assert_eq!(
+                app.query_match(one, q) || app.query_match(two, q),
+                want,
+                "{q}"
+            );
+        }
+        assert!(!app.query_match(text, "acme"));
+        assert!(!app.query_match(one, "plain"));
+        let on = |f: crate::history_ui::Filter| s.clips.iter().filter(|c| f.matches(c)).count();
+        assert_eq!(on(crate::history_ui::Filter::Files), 2);
+        assert_eq!(on(crate::history_ui::Filter::Text), 1);
+
+        let st = crate::store::Settings::default();
+        let names = std::collections::HashMap::new();
+        let row = crate::views::row_text(one, &st, false, &names);
+        assert_eq!(
+            (row.title.as_str(), row.tail.as_str()),
+            ("Report final.pdf", " · /Users/ana/Clients/Acme")
+        );
+        let row = crate::views::row_text(two, &st, false, &names);
+        assert_eq!(
+            (row.title.as_str(), row.tail.as_str()),
+            ("2 files", " · /Users/ana")
+        );
     }
 
     /// #219: Copy as HEX / RGB / HSL puts the colour, written that way, on the clipboard and keeps
