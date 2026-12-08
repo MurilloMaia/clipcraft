@@ -1,2 +1,5 @@
-# `clippy::unwrap_used` (Cargo.toml) is for the app code: tests may unwrap.
+# `clippy::unwrap_used`, `expect_used`, `panic` and `unreachable` (Cargo.toml) are for the app
+# code: tests may use them (a failing assertion is how a test reports).
 allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

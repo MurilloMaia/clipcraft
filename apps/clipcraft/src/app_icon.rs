@@ -109,14 +109,33 @@ pub struct Rgba {
     pub size: u32,
 }
 
+/// The icon in `png`. The PNGs are embedded and checked by the tests, so this does not fail; if
+/// one ever did, the app says so in the log and draws a plain square instead of stopping (#280).
 fn decode(png: &[u8]) -> Rgba {
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .expect("the embedded icon is a valid PNG")
-        .to_rgba8();
+    match try_decode(png) {
+        Ok(icon) => icon,
+        Err(e) => {
+            eprintln!("an embedded icon would not decode, drawing a plain one: {e}");
+            fallback()
+        }
+    }
+}
+
+fn try_decode(png: &[u8]) -> Result<Rgba, image::ImageError> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)?.to_rgba8();
     debug_assert_eq!(img.width(), img.height());
-    Rgba {
+    Ok(Rgba {
         size: img.width(),
         rgba: img.into_raw(),
+    })
+}
+
+/// A solid accent-blue square, for when an embedded PNG cannot be read.
+fn fallback() -> Rgba {
+    const SIZE: u32 = 32;
+    Rgba {
+        size: SIZE,
+        rgba: [0x2f, 0x6f, 0xed, 0xff].repeat((SIZE * SIZE) as usize),
     }
 }
 
@@ -143,6 +162,15 @@ mod tests {
             assert_eq!(alpha(x, y), 0, "corner {x},{y} is clear");
         }
         assert_eq!(alpha(size / 2, size / 2), 255, "the middle is solid");
+    }
+
+    /// #280: bytes that are not a PNG give a plain, valid square instead of a panic.
+    #[test]
+    fn an_icon_that_will_not_decode_is_a_plain_square() {
+        assert!(try_decode(b"not a png").is_err());
+        let icon = decode(b"not a png");
+        assert_eq!(icon.rgba.len(), (icon.size * icon.size * 4) as usize);
+        assert!(icon.rgba.chunks(4).all(|px| px[3] == 255), "solid");
     }
 
     #[test]

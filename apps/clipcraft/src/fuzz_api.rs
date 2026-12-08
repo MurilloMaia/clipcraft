@@ -9,6 +9,12 @@
 //! A target of a parser that lives in a crate is next to that crate instead (`color`:
 //! `crates/clipcraft-color/fuzz`, with its own entry point and corpus test).
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a fuzz entry point reports a broken invariant by panicking: that is how the fuzzer (and the corpus test) see a bug; it is not built into the app"
+)]
+
 use crate::importer;
 use crate::store::{Settings, Store};
 use crate::update::{self, Outcome};

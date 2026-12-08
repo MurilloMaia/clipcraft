@@ -104,6 +104,7 @@
 "Pasted": "Eingefügt"
 "History cleared (pinned items kept)": "Verlauf gelöscht (Angeheftete bleiben)"
 "Couldn't reach the clipboard": "Zwischenablage nicht erreichbar"
+"Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.": "Die Zwischenablage ließ sich nicht überwachen. Neue Kopien werden erst nach einem Neustart von ClipCraft gespeichert."
 "Copied. To paste for you, allow “{}” under Accessibility": "Kopiert. Zum automatischen Einfügen „{}“ unter Bedienungshilfen erlauben"
 "Allowed to paste into other apps": "Einfügen in andere Apps erlaubt"
 "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.": "Einfügen noch nicht erlaubt: Schalte „ClipCraft“ unter Datenschutz & Sicherheit → Bedienungshilfen ein."

@@ -90,10 +90,12 @@ pub const FP_SCHEME: &str = "v2";
 /// standards, so the value never depends on the Rust release that built the app.
 pub fn fingerprint(key: &FpKey, text: &str) -> String {
     use hmac::{KeyInit, Mac};
-    let mut k = [0u8; 16];
+    // `Hmac::new` takes a key of exactly the block size (64 bytes for SHA-256), so it cannot
+    // fail. HMAC pads a shorter key with zero bytes, so padding it here changes nothing (#280).
+    let mut k = hmac::digest::Key::<hmac::Hmac<sha2::Sha256>>::default();
     k[..8].copy_from_slice(&key[0].to_le_bytes());
-    k[8..].copy_from_slice(&key[1].to_le_bytes());
-    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&k).expect("HMAC takes any key size");
+    k[8..16].copy_from_slice(&key[1].to_le_bytes());
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new(&k);
     mac.update(b"clipcraft-secret-fp-v2\0");
     mac.update(text.trim().as_bytes());
     let out = mac.finalize().into_bytes();

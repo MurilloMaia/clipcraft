@@ -44,6 +44,7 @@ build-provenance attestation for every file.
   --version` (or `-V`) now prints the version and exits (#288).
 
 ### Fixed
+- **No more panics in shipped code (#280).** `expect`, `panic!` and `unreachable!` are now denied by clippy outside tests. The last four `expect` calls are gone: if the clipboard watcher thread cannot start, an error says that new copies won't be saved (and the log says why); an icon that cannot be read is drawn as a plain square; the release-notes link pattern and the secret fingerprint key can no longer fail.
 - Starting ClipCraft with a command-line argument that is not valid Unicode (for example a file
   name with odd bytes) no longer crashes at startup: unknown arguments are ignored, and a
   `--screenshot` path is used exactly as given (#283).

@@ -105,6 +105,7 @@
 "Pasted": "Pegado"
 "History cleared (pinned items kept)": "Historial borrado (anclados conservados)"
 "Couldn't reach the clipboard": "No se pudo acceder al portapapeles"
+"Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.": "No se pudo empezar a vigilar el portapapeles. Las copias nuevas no se guardarán hasta que reinicies ClipCraft."
 "Copied. To paste for you, allow “{}” under Accessibility": "Copiado. Para pegar por ti, permite “{}” en Accesibilidad"
 "Allowed to paste into other apps": "Puede pegar en otras apps"
 "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.": "Aún sin permiso para pegar: activa “ClipCraft” en Privacidad y seguridad → Accesibilidad."

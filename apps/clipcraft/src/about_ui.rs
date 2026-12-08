@@ -322,18 +322,34 @@ fn notes_as_text(md: &str) -> String {
                 Some(rest) => format!("•  {rest}"),
                 None => l.to_string(),
             };
-            link.replace_all(&l, "$1")
-                .replace("**", "")
-                .replace('`', "")
+            let l = match link {
+                Some(link) => link.replace_all(&l, "$1").into_owned(),
+                None => l,
+            };
+            l.replace("**", "").replace('`', "")
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// `[words](link)` → the words.
-fn markdown_link() -> &'static regex::Regex {
-    static RX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RX.get_or_init(|| regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("a fixed, valid pattern"))
+/// `[words](link)` → the words. `None` if the fixed pattern did not compile (it does): then
+/// links stay as written instead of the app stopping (#280).
+fn markdown_link() -> Option<&'static regex::Regex> {
+    static RX: std::sync::LazyLock<Option<regex::Regex>> =
+        std::sync::LazyLock::new(|| compile_link_pattern(MARKDOWN_LINK));
+    RX.as_ref()
+}
+
+const MARKDOWN_LINK: &str = r"\[([^\]]*)\]\([^)]*\)";
+
+fn compile_link_pattern(pattern: &str) -> Option<regex::Regex> {
+    match regex::Regex::new(pattern) {
+        Ok(rx) => Some(rx),
+        Err(e) => {
+            eprintln!("the link pattern for release notes is invalid: {e}");
+            None
+        }
+    }
 }
 
 /// "Your library right now" as a two-column definition list: (label, number) pairs, the label
@@ -1044,6 +1060,18 @@ impl ShelfApp {
 
 #[cfg(test)]
 mod tests {
+    /// #280: the release-notes link pattern compiles, and a pattern that does not is `None`
+    /// (links stay as written) rather than a panic.
+    #[test]
+    fn the_link_pattern_never_panics() {
+        assert_eq!(
+            super::notes_as_text("- see [the notes](https://example.com/x) now"),
+            "•  see the notes now"
+        );
+        assert!(super::compile_link_pattern(super::MARKDOWN_LINK).is_some());
+        assert!(super::compile_link_pattern(r"\[(unclosed").is_none());
+    }
+
     #[test]
     fn platform_in_plain_words() {
         use super::platform_label;

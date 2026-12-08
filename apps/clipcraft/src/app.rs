@@ -389,7 +389,9 @@ impl ShelfApp {
             app.clipboard.system = arboard::Clipboard::new().ok();
             // Saves are written on their own thread, with the store unlocked (#126).
             crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
-            crate::monitor::spawn(store, ctx.clone());
+            if let Err(e) = crate::monitor::spawn(store, ctx.clone()) {
+                app.clipboard_watcher_failed(&ctx, &e);
+            }
             app.install_hotkeys(&ctx);
             crate::shortcuts::install(&ctx);
             crate::tray::install_handlers(app.window.pending_tray.clone(), ctx.clone());
@@ -401,6 +403,21 @@ impl ShelfApp {
             }
         }
         app
+    }
+
+    /// The clipboard watcher thread would not start (#280): nothing new gets saved, so say it in
+    /// an error toast with the system's words, and in the log, instead of looking as if all is
+    /// well.
+    pub(crate) fn clipboard_watcher_failed(&mut self, ctx: &egui::Context, err: &std::io::Error) {
+        eprintln!("the clipboard watcher could not start: {err}");
+        self.toasts.show(
+            ctx,
+            crate::toast::ToastKind::Error,
+            crate::i18n::t(
+                "Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.",
+            ),
+            Some(err.to_string()),
+        );
     }
 
     /// Clear the history now, or ask first when Settings says so.
@@ -2104,6 +2121,27 @@ pub(crate) mod tests {
             app.copy_minified(&ctx, id);
         }
         assert_eq!(app.clipboard.last_text, None);
+    }
+
+    /// #280: a watcher that cannot start is said in an error toast with the system's words.
+    #[test]
+    fn a_clipboard_watcher_that_cannot_start_is_said() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let err = std::io::Error::other("Resource temporarily unavailable");
+        app.clipboard_watcher_failed(&ctx, &err);
+        let toast = app.toasts.current.take().unwrap();
+        assert_eq!(toast.kind, crate::toast::ToastKind::Error);
+        assert_eq!(
+            toast.msg,
+            crate::i18n::t(
+                "Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft."
+            )
+        );
+        assert_eq!(
+            toast.detail.as_deref(),
+            Some("Resource temporarily unavailable")
+        );
     }
 
     /// #128: a failed save is said once, in an error toast with the system's words, and again

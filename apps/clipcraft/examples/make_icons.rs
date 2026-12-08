@@ -5,6 +5,12 @@
 //! <out>/clipcraft.icns and <out>/ClipCraft.iconset/. Which artwork makes which size is
 //! described in `apps/clipcraft/src/icon_render.rs`.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a developer tool for the icon files, run by hand and by tests, not part of the shipped app: a failure stops it with a message"
+)]
+
 #[path = "../src/icon_render.rs"]
 mod icon_render;
 
