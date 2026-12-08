@@ -99,9 +99,19 @@ pub fn combo_text(m: Mods, key: &str) -> Option<String> {
     combo_check(m, key)?.ok()
 }
 
+/// Keys that can't be a global shortcut. `Display` is the sentence the recorder shows
+/// (`hotkeys::refused_text`), in the language at the time it is shown.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", crate::hotkeys::refused_text(.text, .why))]
+pub(crate) struct ComboRefused {
+    /// The shortcut text the keys make (`Ctrl+Shift+X`).
+    text: String,
+    why: crate::hotkeys::Refused,
+}
+
 /// Like `combo_text`, but says why keys were refused: None without a key, else the shortcut
-/// text or the sentence the recorder shows.
-pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, String>> {
+/// text or the error whose text is the sentence the recorder shows.
+pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, ComboRefused>> {
     if key.is_empty() {
         return None;
     }
@@ -122,7 +132,7 @@ pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, String>> 
     let text = parts.join("+");
     Some(match crate::hotkeys::check_shortcut(&text) {
         Ok(_) => Ok(text),
-        Err(why) => Err(crate::hotkeys::refused_text(&text, &why)),
+        Err(why) => Err(ComboRefused { text, why }),
     })
 }
 
@@ -130,7 +140,7 @@ pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, String>> 
 fn capture(m: Mods, key: &str) -> Option<Captured> {
     combo_check(m, key).map(|r| match r {
         Ok(text) => Captured::Combo(text),
-        Err(why) => Captured::Refused(why),
+        Err(why) => Captured::Refused(why.to_string()),
     })
 }
 
@@ -787,7 +797,7 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
     });
     // A modifier and a key were picked but the rule refuses them (⌘V…): say why.
     if let (Some(Err(why)), true) = (&checked, b.mods.any_real()) {
-        w::status(ui, w::StatusKind::Danger, why);
+        w::status(ui, w::StatusKind::Danger, &why.to_string());
     }
     let mut out = None;
     ui.horizontal(|ui| {
@@ -933,6 +943,44 @@ mod tests {
             matches!(&cmd_v, Some(Captured::Refused(why)) if why.contains("kept for the system")),
             "{cmd_v:?}"
         );
+    }
+
+    /// The error of `combo_check` reads exactly as the sentence `hotkeys::refused_text` made
+    /// before it was typed (#281), for every kind of refusal.
+    #[test]
+    fn a_refused_combo_reads_as_the_sentence_the_recorder_showed() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let shift = Mods {
+            shift: true,
+            ..Default::default()
+        };
+        let cmd = Mods {
+            cmd: true,
+            ..Default::default()
+        };
+        for (m, key, text) in [
+            (shift, "P", "Shift+P"),
+            (cmd, "V", "Cmd+V"),
+            (Mods::default(), "NoSuchKey", "NoSuchKey"),
+        ] {
+            let why = crate::hotkeys::check_shortcut(text).unwrap_err();
+            let want = crate::hotkeys::refused_text(text, &why);
+            let got = combo_check(m, key).unwrap().unwrap_err();
+            assert_eq!(got.to_string(), want, "{text}");
+            assert_eq!(capture(m, key), Some(Captured::Refused(want)), "{text}");
+        }
+        let keys = crate::platform::pretty_hotkey("Shift+P");
+        assert_eq!(
+            combo_check(shift, "P").unwrap().unwrap_err().to_string(),
+            crate::i18n::tf(
+                crate::theme::per_os(
+                    "{} needs ⌘, ⌃ or ⌥, or it would fire while typing",
+                    "{} needs Ctrl, Alt or Win, or it would fire while typing",
+                ),
+                &[&keys],
+            )
+        );
+        assert_eq!(combo_check(Mods::default(), ""), None);
     }
 
     /// Pressing a refused combination in the window gives the reason, not nothing.

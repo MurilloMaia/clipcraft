@@ -1158,26 +1158,57 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
+/// Why the new version couldn't be made ready on macOS (the bundle, its signature or a system
+/// tool). `Display` is the text `Error::Prepare` carries to the "couldn't install" message.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+enum PrepareError {
+    /// `Info.plist` couldn't be read.
+    #[error("Info.plist: {0}")]
+    InfoPlist(String),
+    /// `Info.plist` isn't a dictionary.
+    #[error("Info.plist is not a dictionary")]
+    InfoPlistNotDictionary,
+    /// The bundle identifier isn't ClipCraft's.
+    #[error("not ClipCraft ({0})")]
+    NotClipCraft(String),
+    /// The bundle is another version than the release says.
+    #[error("version {found} instead of {expected}")]
+    WrongVersion { found: String, expected: String },
+    /// The bundle has no executable.
+    #[error("no Contents/MacOS/clipcraft")]
+    NoExecutable,
+    /// The staged app isn't signed the way this copy is (`check_signer`); holds its
+    /// designated requirement, or "no signature".
+    #[error("it isn't signed with ClipCraft's release certificate, like this copy is ({0})")]
+    WrongSigner(String),
+    /// A system tool couldn't be started or said no (`run_quiet`): its path, and what it said.
+    #[error("{program}: {detail}")]
+    Tool { program: String, detail: String },
+}
+
 /// macOS: is `app` a ClipCraft bundle of `version` (its Info.plist says so)?
 #[cfg(any(target_os = "macos", test))]
-fn check_bundle(app: &Path, version: &str) -> Result<(), String> {
+fn check_bundle(app: &Path, version: &str) -> Result<(), PrepareError> {
     let info = plist::Value::from_file(app.join("Contents/Info.plist"))
-        .map_err(|e| format!("Info.plist: {e}"))?;
+        .map_err(|e| PrepareError::InfoPlist(e.to_string()))?;
     let dict = info
         .as_dictionary()
-        .ok_or("Info.plist is not a dictionary")?;
+        .ok_or(PrepareError::InfoPlistNotDictionary)?;
     let get = |k: &str| dict.get(k).and_then(plist::Value::as_string).unwrap_or("");
     if get("CFBundleIdentifier") != BUNDLE_ID {
-        return Err(format!("not ClipCraft ({})", get("CFBundleIdentifier")));
-    }
-    if get("CFBundleShortVersionString") != version {
-        return Err(format!(
-            "version {} instead of {version}",
-            get("CFBundleShortVersionString")
+        return Err(PrepareError::NotClipCraft(
+            get("CFBundleIdentifier").to_string(),
         ));
     }
+    if get("CFBundleShortVersionString") != version {
+        return Err(PrepareError::WrongVersion {
+            found: get("CFBundleShortVersionString").to_string(),
+            expected: version.to_string(),
+        });
+    }
     if !app.join("Contents/MacOS/clipcraft").is_file() {
-        return Err("no Contents/MacOS/clipcraft".into());
+        return Err(PrepareError::NoExecutable);
     }
     Ok(())
 }
@@ -1229,13 +1260,12 @@ fn required_signer(own: Option<&str>) -> Option<&'static str> {
 /// (`stage_app` also has `codesign` check the staged app against the requirement itself; this
 /// catches the wrong signer with a clear message first.)
 #[cfg(any(target_os = "macos", test))]
-fn check_signer(own: Option<&str>, staged: Option<&str>) -> Result<(), String> {
+fn check_signer(own: Option<&str>, staged: Option<&str>) -> Result<(), PrepareError> {
     match required_signer(own) {
         None => Ok(()),
         Some(_) if staged.is_some_and(is_release_requirement) => Ok(()),
-        Some(_) => Err(format!(
-            "it isn't signed with ClipCraft's release certificate, like this copy is ({})",
-            staged.unwrap_or("no signature")
+        Some(_) => Err(PrepareError::WrongSigner(
+            staged.unwrap_or("no signature").to_string(),
         )),
     }
 }
@@ -1329,7 +1359,7 @@ fn launch_line(app_bundle: bool) -> &'static str {
 }
 
 #[cfg(target_os = "macos")]
-fn run_quiet(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+fn run_quiet(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), PrepareError> {
     use std::process::Stdio;
     let out = std::process::Command::new(program)
         .args(args)
@@ -1337,14 +1367,17 @@ fn run_quiet(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|e| format!("{program}: {e}"))?;
+        .map_err(|e| PrepareError::Tool {
+            program: program.to_string(),
+            detail: e.to_string(),
+        })?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "{program}: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
+        Err(PrepareError::Tool {
+            program: program.to_string(),
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        })
     }
 }
 
@@ -1366,9 +1399,9 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
             dmg.as_os_str(),
         ],
     )
-    .map_err(Error::Prepare)?;
+    .map_err(|e| Error::Prepare(e.to_string()))?;
     let staged = staged_path(current);
-    let copied = (|| {
+    let copied = (|| -> Result<(), PrepareError> {
         let src = mnt.join("ClipCraft.app");
         check_bundle(&src, version)?;
         let _ = std::fs::remove_dir_all(&staged);
@@ -1408,7 +1441,7 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
     let _ = std::fs::remove_dir(&mnt);
     if let Err(e) = copied {
         let _ = std::fs::remove_dir_all(&staged);
-        return Err(Error::Prepare(e));
+        return Err(Error::Prepare(e.to_string()));
     }
     Ok(staged)
 }
@@ -1693,8 +1726,98 @@ mod tests {
         assert_eq!(check_signer(own, Some(RELEASE_REQUIREMENT)), Ok(()));
         for staged in [Some(ADHOC_DR), Some(LOCAL_DR), Some(""), None] {
             let err = check_signer(own, staged).unwrap_err();
-            assert!(err.contains("release certificate"), "{staged:?}: {err}");
+            assert!(
+                err.to_string().contains("release certificate"),
+                "{staged:?}: {err}"
+            );
         }
+    }
+
+    /// The texts of the macOS preparation errors are the strings they replaced (#281): they end
+    /// up in "couldn't install" through `Error::Prepare`.
+    #[test]
+    fn prepare_errors_read_as_the_strings_they_replaced() {
+        assert_eq!(
+            PrepareError::InfoPlist("bad".into()).to_string(),
+            "Info.plist: bad"
+        );
+        assert_eq!(
+            PrepareError::InfoPlistNotDictionary.to_string(),
+            "Info.plist is not a dictionary"
+        );
+        assert_eq!(
+            PrepareError::NotClipCraft("com.example.other".into()).to_string(),
+            "not ClipCraft (com.example.other)"
+        );
+        assert_eq!(
+            PrepareError::WrongVersion {
+                found: "0.9.0".into(),
+                expected: "0.8.0".into()
+            }
+            .to_string(),
+            "version 0.9.0 instead of 0.8.0"
+        );
+        assert_eq!(
+            PrepareError::NoExecutable.to_string(),
+            "no Contents/MacOS/clipcraft"
+        );
+        assert_eq!(
+            PrepareError::WrongSigner("no signature".into()).to_string(),
+            "it isn't signed with ClipCraft's release certificate, like this copy is (no signature)"
+        );
+        assert_eq!(
+            PrepareError::Tool {
+                program: "/usr/bin/ditto".into(),
+                detail: "No such file".into()
+            }
+            .to_string(),
+            "/usr/bin/ditto: No such file"
+        );
+    }
+
+    /// `check_signer` names what it found, and `check_bundle` says which of its checks failed.
+    #[test]
+    fn the_checks_return_the_error_for_what_they_found() {
+        let own = Some(RELEASE_REQUIREMENT);
+        assert_eq!(
+            check_signer(own, None),
+            Err(PrepareError::WrongSigner("no signature".into()))
+        );
+        assert_eq!(
+            check_signer(own, Some(ADHOC_DR)),
+            Err(PrepareError::WrongSigner(ADHOC_DR.into()))
+        );
+        let tmp = tmp_dir("bundle-errors");
+        let app = tmp.join("ClipCraft.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        assert!(matches!(
+            check_bundle(&app, "0.8.0"),
+            Err(PrepareError::InfoPlist(_))
+        ));
+        let write = |id: &str, v: &str| {
+            let mut d = plist::Dictionary::new();
+            d.insert("CFBundleIdentifier".into(), id.into());
+            d.insert("CFBundleShortVersionString".into(), v.into());
+            plist::Value::Dictionary(d)
+                .to_file_xml(app.join("Contents/Info.plist"))
+                .unwrap();
+        };
+        write("com.example.other", "0.8.0");
+        assert_eq!(
+            check_bundle(&app, "0.8.0"),
+            Err(PrepareError::NotClipCraft("com.example.other".into()))
+        );
+        write(BUNDLE_ID, "0.9.0");
+        assert_eq!(
+            check_bundle(&app, "0.8.0"),
+            Err(PrepareError::WrongVersion {
+                found: "0.9.0".into(),
+                expected: "0.8.0".into()
+            })
+        );
+        write(BUNDLE_ID, "0.8.0");
+        assert_eq!(check_bundle(&app, "0.8.0"), Err(PrepareError::NoExecutable));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

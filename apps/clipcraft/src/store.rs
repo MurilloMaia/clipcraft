@@ -903,7 +903,7 @@ impl Store {
             }
             Err(why) => {
                 eprintln!("snippets couldn't move to files ({why}); staying with snippets.json");
-                self.snippet_problem = Some(SnippetProblem::Stayed(why));
+                self.snippet_problem = Some(SnippetProblem::Stayed(why.to_string()));
             }
         }
     }

@@ -609,3 +609,61 @@ fn a_file_someone_replaced_is_not_removed_with_the_folder() {
     assert!(save(&root, &folders, &mut st).is_empty());
     assert!(root.join("Mine.json").is_file());
 }
+
+/// The texts About shows when the move to files stops (#281): the same words the `String`
+/// errors had, for every way it can stop.
+#[test]
+fn migrate_errors_read_as_the_strings_they_replaced() {
+    let io = || std::io::Error::other("boom");
+    assert_eq!(
+        MigrateError::TargetExists.to_string(),
+        "snippets is already there"
+    );
+    assert_eq!(
+        MigrateError::Write {
+            file: "A.json".into(),
+            source: io()
+        }
+        .to_string(),
+        "A.json: boom"
+    );
+    assert_eq!(
+        MigrateError::ReadBack(io()).to_string(),
+        "reading back: boom"
+    );
+    assert_eq!(
+        MigrateError::Unreadable("A.json".into()).to_string(),
+        "A.json couldn't be read back"
+    );
+    assert_eq!(
+        MigrateError::NothingWritten.to_string(),
+        "nothing was written"
+    );
+    assert_eq!(
+        MigrateError::Mismatch.to_string(),
+        "what was read back isn't what was written"
+    );
+    assert_eq!(MigrateError::Rename(io()).to_string(), "snippets: boom");
+}
+
+#[test]
+fn migrate_stops_with_the_error_for_what_went_wrong() {
+    let folders = vec![
+        folder(1, "A", None, vec![sn(1, "x")]),
+        folder(2, "B", None, vec![sn(2, "y")]),
+    ];
+    // The target is there already.
+    let dir = test_dir("migrate-target");
+    std::fs::create_dir_all(dir.join(DIR)).unwrap();
+    let err = migrate(&dir, &folders, &TestHost).err().unwrap();
+    assert_eq!(err.to_string(), format!("{DIR} is already there"));
+    // A write fails: the file's name and the reason, and no staging folder is left.
+    let dir = test_dir("migrate-write");
+    FAIL_AFTER.set(Some(0));
+    let err = migrate(&dir, &folders, &TestHost).err();
+    FAIL_AFTER.set(None);
+    let err = err.unwrap();
+    assert!(matches!(err, MigrateError::Write { .. }), "{err}");
+    assert!(err.to_string().ends_with(": disk full (test)"), "{err}");
+    assert!(!dir.join(STAGING).exists());
+}

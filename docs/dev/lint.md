@@ -8,8 +8,8 @@ for this repository.
 
 | Rule | Severity | What it reports |
 | --- | --- | --- |
-| `args-os` | warning (error once `apps/clipcraft/keyring-compat` reads `args_os()`) | `std::env::args()` and `env::args()`: they panic on an argument that is not valid Unicode (#283). Use `args_os()`. |
-| `string-error` | warning (advisory until #281 lands) | `Result<_, String>` anywhere: a return type, a `type` alias, a nested type. Use a typed `thiserror` error. |
+| `args-os` | error | `std::env::args()` and `env::args()`: they panic on an argument that is not valid Unicode (#283). Use `args_os()`. |
+| `string-error` | error | `Result<_, String>` anywhere: a return type, a `type` alias, a nested type. Use a typed `thiserror` error. |
 | `no-script-host` | error | `Command::new` of `cmd`, `powershell`, `pwsh`, `rundll32`, `osascript`, `wscript`, `cscript` or `mshta` (any case, with or without `.exe` or a directory). |
 | `no-shell-c` | error | `Command::new("sh" \| "bash" \| "zsh" \| "dash" \| "ash" \| "ksh")` followed by `-c` (`.arg("-c")` or `.args(["-c", ...])`, also `-lc`). `apps/clipcraft/src/update_install.rs` is excluded: its update swap helper runs a script fixed at compile time with the paths as positional arguments (see [AGENTS.md](../../AGENTS.md), "Starting other programs"). |
 

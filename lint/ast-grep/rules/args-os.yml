@@ -1,8 +1,6 @@
 id: args-os
 language: rust
-# Advisory for now: the CI-only helper apps/clipcraft/keyring-compat still calls `args()`
-# (2 sites). Make this `error` once it reads `args_os()`.
-severity: warning
+severity: error
 message: Read arguments with `std::env::args_os()`; `args()` panics on an argument that is not valid Unicode.
 note: >-
   ClipCraft must not panic at startup on an odd argument (#283). Use `args_os()` and convert

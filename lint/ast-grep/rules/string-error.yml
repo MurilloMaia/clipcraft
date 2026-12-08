@@ -1,10 +1,10 @@
 id: string-error
 language: rust
-severity: warning
+severity: error
 message: Return a typed error (a `thiserror` enum) instead of `Result<_, String>`.
 note: >-
   A `String` error loses the cause, so a caller cannot match on it and messages get built in
-  several places (#128, #281). Advisory until the remaining sites are converted.
+  several places (#128, #281).
 rule:
   any:
     - pattern:
