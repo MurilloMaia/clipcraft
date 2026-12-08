@@ -265,6 +265,7 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             (s.data_dir.clone(), s.disk.clone())
         };
+        let no_folder = dir.is_none();
         let (found, running) = {
             let m = meter.lock_or_recover();
             (m.sizes, m.running)
@@ -313,6 +314,9 @@ impl ShelfApp {
                     false,
                 );
                 crate::data_ui::line(ui, &tf("Snippets: {}", &[&size(m.snippets)]), false);
+            }
+            None if no_folder => {
+                crate::data_ui::line(ui, t("memory only (sample data)"), false);
             }
             None => crate::data_ui::line(ui, t("Measuring…"), false),
         }
