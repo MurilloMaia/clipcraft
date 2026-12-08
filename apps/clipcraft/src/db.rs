@@ -48,6 +48,7 @@ pub const MIGRATIONS: &[Migration] = &[
     (2, rehash_rows),
     (3, pin_places),
     (4, files_kind),
+    (5, picture_text),
 ];
 
 /// The schema version this build writes and understands (the last migration's).
@@ -83,6 +84,16 @@ fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
 /// before. The step stamps the file, so a build that doesn't know the kind refuses a database
 /// that may have it (see [`OpenError::Newer`]) instead of failing on the rows or dropping them.
 fn files_kind(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 5 (#227): a picture can carry the text read from it on this computer (the item's `ocr_text`).
+/// Like step 3 it is a field of the item's JSON that an older row simply doesn't have (it loads
+/// as "not read yet"), so no row is touched. The step stamps the file: a build that doesn't know
+/// the field refuses a database that may have it (see [`OpenError::Newer`]) instead of opening
+/// it and writing the rows back without the text, which would also start reading every picture
+/// again. (It is 5 because #221's `files_kind` took 4 first; nothing else depends on the number.)
+fn picture_text(_tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
@@ -882,6 +893,7 @@ mod tests {
             source: None,
             lang: None,
             pin_order: 0,
+            ocr_text: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -1000,6 +1012,7 @@ mod tests {
                 source: None,
                 lang: None,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         // The new item, and the hand-written text row in today's form (its JSON has no defaults).
@@ -1015,7 +1028,69 @@ mod tests {
 
         // A build whose last step is 3 knows nothing of the kind: it refuses.
         match HistoryDb::open_with(&path, &MIGRATIONS[..3]) {
-            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (4, 3)),
+            Err(OpenError::Newer { found, known }) => {
+                assert_eq!((found, known), (SCHEMA_VERSION, 3));
+            }
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("opened"),
+        }
+    }
+
+    /// A database a 0.11 build wrote (schema 3: no picture text) opens at schema 5 with every
+    /// row as it was; nothing is rewritten by the upgrade or by the first save; and the text read
+    /// from a picture is saved and read again, and goes with the picture (#227).
+    #[test]
+    fn a_0_11_database_gets_picture_text_and_keeps_it() {
+        let path = older_db("schema-v3-picture-text", 3, Some("2"));
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        const { assert!(SCHEMA_VERSION >= 5) };
+        let (mut clips, next_id) = db.load().unwrap();
+        assert!(clips.iter().all(|c| c.ocr_text.is_none()));
+        db.sync(&clips, next_id).unwrap(); // (the fixture rows are not written as today's are)
+        // The text read from the picture, saved and read again.
+        let pic = clips.iter_mut().find(|c| c.is_image()).unwrap();
+        pic.ocr_text = Some("Invoice 42".into());
+        let pic_id = pic.id;
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.picture_text(), Some("Invoice 42"));
+        assert_eq!(back.iter().filter(|c| c.ocr_text.is_some()).count(), 1);
+        // "Looked at, nothing kept" is kept too, so the picture is not read again.
+        let mut again = back;
+        again.iter_mut().find(|c| c.id == pic_id).unwrap().ocr_text = Some(String::new());
+        assert_eq!(db.sync(&again, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.ocr_text.as_deref(), Some(""));
+        assert_eq!(pic.picture_text(), None);
+        // Removing the picture removes its row, and the text with it.
+        let rest: Vec<_> = back.into_iter().filter(|c| c.id != pic_id).collect();
+        assert_eq!(db.sync(&rest, next_id).unwrap(), 1);
+        drop(db);
+        assert!(rows(&path).iter().all(|r| !r.2.contains("ocr_text")));
+    }
+
+    /// A database of the build with copied files (schema 4, #221) opens at schema 5 (picture
+    /// text, #227) with no row touched, and a build that knows only schema 4 refuses it (#227).
+    #[test]
+    fn a_schema_4_database_opens_at_5_and_a_build_of_4_refuses_it() {
+        let path = older_db("schema-v4-to-v5", 3, Some("2"));
+        drop(HistoryDb::open_with(&path, &MIGRATIONS[..4]).unwrap());
+        assert_eq!(user_version(&path), 4);
+        let before = rows(&path);
+        let db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(SCHEMA_VERSION, 5);
+        drop(db);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+        match HistoryDb::open_with(&path, &MIGRATIONS[..4]) {
+            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (5, 4)),
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("opened"),
         }

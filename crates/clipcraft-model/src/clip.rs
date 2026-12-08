@@ -82,6 +82,13 @@ pub struct Clip {
     /// 0.9: older rows read 0, and a row without a place is written as it always was.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pin_order: u32,
+    /// The text read from a picture on this computer (#227): `None` while it has not been
+    /// looked at, `Some("")` when it was and nothing was kept (no text, text that looked like a
+    /// secret, a picture too large or too slow). Only pictures have it, and only while
+    /// Settings → "Find pictures by their text" is on. Added after 0.11: older rows read `None`,
+    /// and a row that has none is written as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_text: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -111,6 +118,15 @@ impl Clip {
 
     pub fn is_image(&self) -> bool {
         matches!(self.data, ClipData::Image { .. })
+    }
+
+    /// The text read from this picture, for the search and for "Copy text" (#227): nothing for
+    /// a hidden item, for a picture that was not read, or when nothing was kept.
+    pub fn picture_text(&self) -> Option<&str> {
+        if self.sensitive.is_some() {
+            return None;
+        }
+        self.ocr_text.as_deref().filter(|t| !t.is_empty())
     }
     /// The paths of a Files item.
     pub fn files(&self) -> Option<&[String]> {

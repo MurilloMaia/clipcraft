@@ -2125,6 +2125,8 @@ mod tests {
         ("app.rs", "use_color", 1),
         // Copy one part of a smart detail (#226): its clipboard write.
         ("app.rs", "copy_smart", 1),
+        // "Copy text" on a picture (#227): its text goes to the clipboard.
+        ("ocr.rs", "put_picture_text", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.
