@@ -89,7 +89,8 @@ fn history_item(v: &Value) -> Option<ImportText> {
         Some(_) => "",
         None => o.get("text")?.as_str()?,
     };
-    if text.len() > crate::sources::MAX_TEXT_BYTES {
+    // A blank text is never saved as a copy, so one in a backup is unusable, as in every source.
+    if text.len() > crate::sources::MAX_TEXT_BYTES || (files.is_none() && text.trim().is_empty()) {
         return None;
     }
     Some(ImportText {

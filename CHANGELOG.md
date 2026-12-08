@@ -37,6 +37,8 @@ build-provenance attestation for every file.
   and serves only your own account.
 
 ### Fixed
+- **A backup with a blank history text no longer brings in a blank item.** Every other import
+  source already skipped one; a backup now counts it as unusable, the same way.
 - **Restoring a backup and restoring factory settings no longer share a word in Spanish and
   French.** One English text served both actions, so Spanish showed *Restablecer* above
   *Restaurar* and French *Rétablir* above *Restaurer*. The factory-settings button now reads
