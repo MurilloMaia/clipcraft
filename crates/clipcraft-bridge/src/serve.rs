@@ -41,6 +41,9 @@ pub fn respond(
         Decision::Deny(reason) => {
             return Response::error(Some(request.id), ErrorCode::Denied, reason);
         }
+        Decision::Unpaired(reason) => {
+            return Response::error(Some(request.id), ErrorCode::NotPaired, reason);
+        }
     }
     Response {
         id: Some(request.id),

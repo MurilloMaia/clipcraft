@@ -509,6 +509,9 @@ pub enum ErrorCode {
     Failed,
     /// What was asked for is not there (a snippet id, a folder), or is not for this caller to see.
     NotFound,
+    /// The credentials are not ones the app knows (never paired, removed, or a wrong token): the
+    /// caller pairs again.
+    NotPaired,
     /// A code a newer version added.
     #[serde(other)]
     Other,
@@ -527,6 +530,7 @@ impl ErrorCode {
             ErrorCode::Busy => "busy",
             ErrorCode::Failed => "failed",
             ErrorCode::NotFound => "not_found",
+            ErrorCode::NotPaired => "not_paired",
             ErrorCode::Other => "other",
         }
     }

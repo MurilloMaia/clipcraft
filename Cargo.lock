@@ -839,6 +839,7 @@ version = "0.12.1"
 dependencies = [
  "clipcraft-bridge",
  "dirs 7.0.0",
+ "getrandom 0.4.3",
  "rmcp",
  "schemars",
  "serde",

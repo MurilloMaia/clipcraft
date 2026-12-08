@@ -2,6 +2,7 @@
 //! are read, so one that is not valid Unicode is a usage error, never a panic.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 /// What the person asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,6 +10,15 @@ pub enum Parsed {
     Help,
     Version,
     Run(Task),
+    /// `mcp`: serve MCP on standard input and output (#315).
+    Mcp(McpArgs),
+}
+
+/// The two folders an AI tool's file access is limited to (docs/dev/mcp.md decision 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpArgs {
+    pub read_root: PathBuf,
+    pub write_root: PathBuf,
 }
 
 /// A command of the CLI, with its options.
@@ -40,6 +50,12 @@ Commands for the running ClipCraft (it must be open):
   copy --temporary      put the text from standard input on the clipboard, and keep it
                         as a temporary item (hidden, gone after the temporary time):
                           printf %s \"$SECRET\" | clipcraft-cli copy --temporary
+
+An MCP server for AI tools (the person approves each tool in ClipCraft, Settings → AI tools):
+  mcp --automation-read-root <folder> --automation-write-root <folder>
+                        speak MCP (revision 2026-07-28 only) on standard input and output.
+                        Both folders are required and must not overlap ClipCraft's data
+                        folder; no tool uses them yet. Add it to an AI tool's MCP settings.
 
 Options: -h, --help   -V, --version
 
@@ -105,7 +121,50 @@ pub fn parse(args: &[OsString]) -> Result<Parsed, UsageError> {
                 ))
             }
         }
+        "mcp" => parse_mcp(options),
         other => Err(UsageError(format!("unknown command `{other}`"))),
+    }
+}
+
+const READ_ROOT: &str = "--automation-read-root";
+const WRITE_ROOT: &str = "--automation-write-root";
+
+/// `mcp`'s options: both roots, each once, as `--flag folder` or `--flag=folder`.
+fn parse_mcp(options: &[&str]) -> Result<Parsed, UsageError> {
+    let (mut read, mut write): (Option<PathBuf>, Option<PathBuf>) = (None, None);
+    let mut rest = options.iter();
+    while let Some(&option) = rest.next() {
+        let (flag, inline) = match option.split_once('=') {
+            Some((f, v)) => (f, Some(v)),
+            None => (option, None),
+        };
+        let slot = match flag {
+            READ_ROOT => &mut read,
+            WRITE_ROOT => &mut write,
+            _ => return Err(UsageError(format!("`mcp` does not take `{option}`"))),
+        };
+        let value = match inline {
+            Some(v) => v,
+            None => rest
+                .next()
+                .copied()
+                .ok_or_else(|| UsageError(format!("{flag} needs a folder")))?,
+        };
+        if value.is_empty() {
+            return Err(UsageError(format!("{flag} needs a folder")));
+        }
+        if slot.replace(PathBuf::from(value)).is_some() {
+            return Err(UsageError(format!("{flag} is given twice")));
+        }
+    }
+    match (read, write) {
+        (Some(read_root), Some(write_root)) => Ok(Parsed::Mcp(McpArgs {
+            read_root,
+            write_root,
+        })),
+        _ => Err(UsageError(format!(
+            "`mcp` needs {READ_ROOT} <folder> and {WRITE_ROOT} <folder>: the folders an AI tool's file access is limited to (no tool uses them yet; use empty folders of your own)"
+        ))),
     }
 }
 
@@ -152,6 +211,34 @@ mod tests {
         assert!(p(&["clear", "--keep-pinned", "--all"]).is_err());
         assert!(p(&[]).is_err());
         assert!(p(&["history"]).is_err());
+    }
+
+    #[test]
+    fn mcp_needs_both_roots_once_each() {
+        let ok = Parsed::Mcp(McpArgs {
+            read_root: "/r".into(),
+            write_root: "/w".into(),
+        });
+        assert_eq!(
+            p(&["mcp", "--automation-read-root", "/r", "--automation-write-root", "/w"]),
+            Ok(ok.clone())
+        );
+        assert_eq!(
+            p(&["mcp", "--automation-write-root=/w", "--automation-read-root=/r"]),
+            Ok(ok)
+        );
+        for bad in [
+            &["mcp"][..],
+            &["mcp", "--automation-read-root", "/r"],
+            &["mcp", "--automation-write-root", "/w"],
+            &["mcp", "--automation-read-root", "--automation-write-root", "/w"],
+            &["mcp", "--automation-read-root=", "--automation-write-root=/w"],
+            &["mcp", "--automation-read-root=/r", "--automation-read-root=/r2", "--automation-write-root=/w"],
+            &["mcp", "--automation-read-root=/r", "--automation-write-root=/w", "--http"],
+            &["mcp", "/r", "/w"],
+        ] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[cfg(unix)]

@@ -38,6 +38,8 @@ pub enum Decision {
     Allow,
     /// No, and the sentence the caller shows to its user.
     Deny(String),
+    /// No: the credentials are not ones the app knows (the caller pairs again), with the sentence.
+    Unpaired(String),
 }
 
 /// Decides, for every request, whether it runs. Must be quick and must not block on the

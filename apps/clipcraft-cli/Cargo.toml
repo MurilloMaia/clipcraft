@@ -27,6 +27,9 @@ path = "src/main.rs"
 clipcraft-bridge.workspace = true
 # The data folder, as the app finds it.
 dirs = "7.0.0"
+# The claim code a pairing request is made with: the system's random source (already in the
+# tree through the app).
+getrandom = "0.4.3"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

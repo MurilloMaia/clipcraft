@@ -252,7 +252,10 @@ impl AppAuthorizer {
         );
         entry.refused = true;
         s.record_ai_call(entry);
-        Decision::Deny(refusal.message())
+        match refusal {
+            Refusal::NotPaired => Decision::Unpaired(refusal.message()),
+            _ => Decision::Deny(refusal.message()),
+        }
     }
 }
 
@@ -414,14 +417,14 @@ fn pair_status(store: &Mutex<Store>, request: u64, claim: &str) -> Reply {
 
 fn grants(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Reply, ErrorBody> {
     let Some(creds) = caller.credentials else {
-        return Err(ErrorBody::new(ErrorCode::Denied, Refusal::NotPaired.message()));
+        return Err(ErrorBody::new(ErrorCode::NotPaired, Refusal::NotPaired.message()));
     };
     let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
         .unwrap_or_default();
     let s = store.lock_or_recover();
     let ai = &s.settings.ai_tools;
     let Some(client) = ai.client(&creds.client_id) else {
-        return Err(ErrorBody::new(ErrorCode::Denied, Refusal::NotPaired.message()));
+        return Err(ErrorBody::new(ErrorCode::NotPaired, Refusal::NotPaired.message()));
     };
     let scopes = WireScope::ALL
         .into_iter()

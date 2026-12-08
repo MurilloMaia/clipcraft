@@ -139,6 +139,13 @@ impl Rig {
         r.message
     }
 
+    /// Refused because ClipCraft does not know the credentials: the caller pairs again.
+    fn unpaired(&self, creds: Credentials, command: Command) -> String {
+        let r = self.call_as(Some(creds), command).outcome.unwrap_err();
+        assert_eq!(r.code, ErrorCode::NotPaired, "{}", r.message);
+        r.message
+    }
+
     fn log(&self) -> Vec<Entry> {
         self.store.lock_or_recover().ai_activity.entries().to_vec()
     }
@@ -222,15 +229,15 @@ fn a_call_is_refused_when_ai_tools_are_off() {
 #[test]
 fn an_unknown_client_and_a_wrong_token_get_the_same_answer() {
     let rig = Rig::new(&all_read());
-    let unknown = rig.denied(Some(creds("c9", TOKEN)), Command::Status);
-    let wrong = rig.denied(Some(creds("c1", &"f".repeat(64))), Command::Status);
+    let unknown = rig.unpaired(creds("c9", TOKEN), Command::Status);
+    let wrong = rig.unpaired(creds("c1", &"f".repeat(64)), Command::Status);
     assert_eq!(unknown, wrong);
     assert!(unknown.contains("not paired"), "{unknown}");
     // A client with no hash (paired before tokens) can prove nothing, even with an empty-looking one.
     rig.store.lock_or_recover().settings.ai_tools.clients[0]
         .token_hash
         .clear();
-    rig.denied(Some(creds("c1", TOKEN)), Command::Status);
+    rig.unpaired(creds("c1", TOKEN), Command::Status);
 }
 
 #[test]
@@ -256,7 +263,7 @@ fn removing_the_client_in_settings_revokes_it_at_once() {
     let rig = Rig::new(&all_read());
     assert!(rig.call(Command::Status).outcome.is_ok());
     rig.store.lock_or_recover().settings.ai_tools.remove_client("c1");
-    let m = rig.denied(Some(creds("c1", TOKEN)), Command::Status);
+    let m = rig.unpaired(creds("c1", TOKEN), Command::Status);
     assert!(m.contains("not paired"), "{m}");
 }
 
@@ -333,7 +340,7 @@ fn every_call_is_written_down_refused_ones_too_and_never_the_content() {
     // A refused one.
     rig.store.lock_or_recover().settings.ai_tools.clients[0].set_grant(Scope::SnippetsRead, Grant::Never);
     rig.denied(Some(creds("c1", TOKEN)), list(Some("password"), None, 5, None));
-    rig.denied(Some(creds("c1", &"0".repeat(64))), Command::Status);
+    rig.unpaired(creds("c1", &"0".repeat(64)), Command::Status);
     let log = rig.log();
     let row = |i: usize| (log[i].tool.as_str(), log[i].count, log[i].refused);
     assert_eq!(row(0), ("status", 0, false));
@@ -608,10 +615,10 @@ fn pairing_end_to_end_the_asker_collects_a_token_that_then_works_and_only_it() {
     assert_ne!(hash_text(&token), token);
     // The token works; a changed one does not.
     assert!(rig.call_as(Some(creds(&id, &token)), Command::Status).outcome.is_ok());
-    rig.denied(Some(creds(&id, &token.replace('a', "b").replace('0', "1"))), Command::Status);
+    rig.unpaired(creds(&id, &token.replace('a', "b").replace('0', "1")), Command::Status);
     // Removing the client revokes it.
     store.lock_or_recover().settings.ai_tools.remove_client(&id);
-    rig.denied(Some(creds(&id, &token)), Command::Status);
+    rig.unpaired(creds(&id, &token), Command::Status);
 }
 
 #[test]
