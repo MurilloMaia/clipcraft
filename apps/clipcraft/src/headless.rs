@@ -80,6 +80,10 @@ impl Executor for HeadlessExecutor {
             | Command::SnippetsImport(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => Err(ops::unsupported("not for this run")),
         }

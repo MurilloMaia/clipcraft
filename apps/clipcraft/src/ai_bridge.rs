@@ -27,11 +27,15 @@
 
 mod files;
 mod writes;
+pub(crate) use clipboard::{
+    Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
+    note as clipboard_note, pin as pin_item, plan as clipboard_plan, prepare as prepare_clipboard,
+};
 pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
 pub(crate) use writes::{
     AiChange, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
-    ask_person, prepare as prepare_write, refuse as refuse_write, run_without_window as run_write,
-    test_confirm, who_of,
+    ask_person, check_not_held as check_held, prepare as prepare_write, refuse as refuse_write,
+    run_without_window as run_write, test_confirm, who_of,
 };
 
 use crate::store::{Store, local_datetime, now_secs};
@@ -204,6 +208,10 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetsImport(_) => "snippets_import",
         Command::CleanupPlan(_) => "cleanup_plan",
         Command::HistoryDelete(_) => "history_delete",
+        Command::ClipboardCopy(_) => "clipboard_copy",
+        Command::QueueLoad(_) => "queue_load",
+        Command::HistoryPin(_) => "history_pin",
+        Command::SecretOpen(_) => "secret_open",
         Command::AiGrants => "tools_list",
         _ => return None,
     })
@@ -226,6 +234,9 @@ fn id_of(command: &Command) -> Option<u64> {
         | Command::HistoryGet { id, .. } => Some(*id),
         Command::SnippetUpdate(p) => Some(p.id),
         Command::SnippetFromHistory(p) => Some(p.clip_id),
+        Command::HistoryPin(p) => Some(p.id),
+        Command::ClipboardCopy(p) => p.clip_id,
+        // Never the id of a secret: the log says a secret was asked for, not which.
         _ => None,
     }
 }
@@ -353,6 +364,14 @@ impl<E: Executor> Executor for Logged<E> {
                     Vec::new(),
                 ),
                 Ok(Reply::Deleted(d)) => (d.deleted, Vec::new()),
+                // The clipboard tools: how many items, and the one a pin names (never text, and
+                // never the name or id of a secret).
+                Ok(Reply::Copied { .. }) => (1, id.into_iter().collect()),
+                Ok(Reply::Queued { items }) => {
+                    (u32::try_from(*items).unwrap_or(u32::MAX), Vec::new())
+                }
+                Ok(Reply::Pinned { id, .. }) => (1, vec![*id]),
+                Ok(Reply::Done) if tool == "secret_open" => (1, Vec::new()),
                 // A write that was refused: the id it named, so the log says which snippet.
                 Err(e) if e.code == ErrorCode::Denied => (0, id.into_iter().collect()),
                 _ => (0, Vec::new()),
@@ -585,10 +604,28 @@ pub(crate) fn handle(
             ErrorCode::Unsupported,
             "a deletion needs ClipCraft's window, where Undo is offered",
         )),
+        // No window and no clipboard in a headless run: the checks and the store's part only.
+        Command::ClipboardCopy(_)
+        | Command::QueueLoad(_)
+        | Command::HistoryPin(_)
+        | Command::SecretOpen(_)
+            if headless =>
+        {
+            clipboard::run_without_window(store, caller, command)
+        }
         Command::TestConfirm { allow } if headless => Ok(test_confirm(store, *allow)),
         Command::TestApprove { .. } | Command::TestConfirm { .. } => Err(ErrorBody::new(
             ErrorCode::Unsupported,
             "only a --headless run does this",
+        )),
+        // In the app these go through the window (the clipboard, the queue, the toast):
+        // `control.rs`.
+        Command::ClipboardCopy(_)
+        | Command::QueueLoad(_)
+        | Command::HistoryPin(_)
+        | Command::SecretOpen(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "this is done in ClipCraft's window",
         )),
         // In the app a write goes through the window (its Undo): `control.rs`.
         Command::SnippetCreate(_) | Command::SnippetUpdate(_) | Command::SnippetFromHistory(_) => {
@@ -844,8 +881,11 @@ pub(crate) fn render(
     }))
 }
 
+pub(crate) mod clipboard;
 pub(crate) mod history;
 
+#[cfg(test)]
+mod clipboard_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]

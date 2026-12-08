@@ -72,7 +72,8 @@ build-provenance attestation for every file.
   other programs of your account.
 - **AI tools can export and import snippets, suggest a tidy-up and delete history items, each
   with your yes and Undo (#319).** Two new grants, both starting on Never: "Use files in its
-  folders" and "Delete history items". `snippets_export` writes your text snippets (never the
+  folders" and "Pin and delete history items" (which `history_pin` now needs too, instead of the
+  clipboard grant). `snippets_export` writes your text snippets (never the
   history, secrets, shortcuts or pictures; a snippet that is a saved secret or looks like a
   password or key is left out and counted) as a new `.json` file, and `snippets_import` adds the
   snippets of a ClipCraft export, a backup (its snippets only) or Clipy's XML. Both work only
@@ -97,6 +98,21 @@ build-provenance attestation for every file.
   snippets" can change only the snippets it made. Text with hidden characters and a
   saved secret's value are refused, a tool may save 30 snippets in 10 minutes, and every call is in
   the activity log (ids only).
+- **AI tools can load the clipboard and the paste queue, pin, and ask you to open a Secret (#318).**
+  With the grant "Put text on the clipboard" (it starts on Never), a tool has four more MCP
+  tools: `clipboard_copy` (some text, or an item `history_get` would give it, goes on the
+  clipboard; the text is kept in the history, kept hidden for a while, or not kept, as the tool
+  asks), `queue_load` (2 to 20 items or texts for "paste one by one"; refused while you run a
+  queue of your own), `history_pin` (also needs "Read history") and `secret_open`, which only
+  shows a Secret's entry in ClipCraft, found by the name you gave it, with the value still hidden:
+  the value never goes through MCP, and neither the reply nor the activity log holds the
+  secret's name or id. **No tool presses the paste key, sends a key or types into another
+  program**: ClipCraft only loads, and you paste (a test follows every call these tools make and
+  proves no key press is reachable). A toast names the tool each time. An item is named only by
+  an id `history_get` would accept: anything else is answered like an id nobody has. Nothing is
+  done during a practice tour. A tool adds at most 30 items to the history in 10 minutes, and
+  unpins only what it pinned itself, never one of your pins. Settings → AI tools says what the
+  grant now allows.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named
   pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,

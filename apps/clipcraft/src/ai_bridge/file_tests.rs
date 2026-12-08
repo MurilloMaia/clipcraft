@@ -404,14 +404,22 @@ fn a_saved_secrets_value_is_never_added_and_is_not_told_before_the_persons_yes()
         .to_string()
     };
     // A plan reads the same for the secret's value and for any other text.
-    let hit = rig.plan(import("g.json", &file("correct horse battery staple"), true));
+    let hit = rig.plan(import(
+        "g.json",
+        &file("correct horse battery staple"),
+        true,
+    ));
     let miss = rig.plan(import("g.json", &file("a wrong guess"), true));
     assert_eq!(hit, miss);
     assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
     // Adding asks the person first; after their yes it is refused and nothing is added.
     let before = rig.snippet_count();
     let answers = rig.person_answers(true);
-    let e = rig.error(import("g.json", &file("correct horse battery staple"), false));
+    let e = rig.error(import(
+        "g.json",
+        &file("correct horse battery staple"),
+        false,
+    ));
     assert_eq!(answers.join().unwrap(), 1, "the person was asked");
     assert_eq!(e.code, ErrorCode::Denied, "{e}");
     assert_eq!(rig.snippet_count(), before);

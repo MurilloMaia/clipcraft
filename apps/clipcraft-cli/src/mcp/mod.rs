@@ -1,6 +1,7 @@
 //! `clipcraft-cli mcp` (#315): an MCP server over stdio for the running ClipCraft.
 //!
 //! * [`server`]: the MCP handler (`rmcp`), the pairing, and the words of a refusal.
+//! * [`clipboard`]: the clipboard, paste queue, pin and secret tools (#318).
 //! * [`history`]: the history tools and the recent-items resource (#317).
 //! * [`files`]: the file and tidy-up tools (#319): the only code that touches a path a tool named.
 //! * [`tools`]: the tools, their schemas and what a call becomes on the bridge.
@@ -13,6 +14,7 @@
 //! rights are whatever the app says each request is allowed (docs/dev/mcp.md).
 
 pub mod clients;
+pub mod clipboard;
 pub mod files;
 pub mod history;
 pub mod link;

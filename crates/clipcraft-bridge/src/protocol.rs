@@ -15,6 +15,7 @@ use crate::ai::{
     Answers, Credentials, GrantList, ListParams, PairStatus, Rendered, SnippetBody, SnippetPage,
     check_answers, claim_is_valid,
 };
+use crate::clipboard::{ClipboardCopy, HistoryPin, QueueLoad, SecretOpen};
 use crate::files::{
     CleanupParams, CleanupReport, DeleteParams, Deleted, ExportParams, Exported, ImportParams,
     ImportReport,
@@ -133,6 +134,16 @@ pub enum Command {
     /// Delete history items the tool could read (`history:write` and `history:read`, #319). The
     /// person is asked, and Undo brings them back.
     HistoryDelete(DeleteParams),
+    /// Put text, or a history item the tool may read, on the clipboard (`clipboard:write`, #318).
+    /// It never presses the paste key.
+    ClipboardCopy(ClipboardCopy),
+    /// Load the paste queue with history items or texts (`clipboard:write`, #318). The person
+    /// advances it; nothing is pasted.
+    QueueLoad(QueueLoad),
+    /// Pin or unpin a history item the tool may read (`history:write` and `history:read`, #318).
+    HistoryPin(HistoryPin),
+    /// Show a saved secret's entry in the app (`clipboard:write`, #318). Never its value.
+    SecretOpen(SecretOpen),
     /// Approve every waiting pairing request with these scopes, always (test runs only: the
     /// app refuses it, and so does the authorizer outside `--headless`).
     TestApprove { scopes: Vec<Scope> },
@@ -155,7 +166,7 @@ pub enum Scope {
     HistoryRead,
     /// Put text on the clipboard.
     ClipboardWrite,
-    /// Delete history items.
+    /// Pin and delete history items.
     HistoryWrite,
     /// Export and import snippets as files, inside the MCP client's roots.
     Files,
@@ -313,6 +324,10 @@ impl Command {
             Command::SnippetsImport(_) => "snippets_import",
             Command::CleanupPlan(_) => "cleanup_plan",
             Command::HistoryDelete(_) => "history_delete",
+            Command::ClipboardCopy(_) => "clipboard_copy",
+            Command::QueueLoad(_) => "queue_load",
+            Command::HistoryPin(_) => "history_pin",
+            Command::SecretOpen(_) => "secret_open",
             Command::TestApprove { .. } => "test_approve",
             Command::TestConfirm { .. } => "test_confirm",
         }
@@ -322,7 +337,10 @@ impl Command {
     /// are answered by who the caller is, not by a scope).
     pub fn scope(&self) -> Option<Scope> {
         match self {
-            Command::Copy { .. } => Some(Scope::ClipboardWrite),
+            Command::Copy { .. }
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
             Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
@@ -334,7 +352,9 @@ impl Command {
             | Command::SnippetFromHistory(_)
             | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
             Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
-            Command::HistoryDelete(_) => Some(Scope::HistoryWrite),
+            // A pin changes the history, as a deletion does (#318 had it under `clipboard:write`
+            // while `history:write` did not exist yet).
+            Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
             Command::AiPair { .. }
             | Command::AiPairStatus { .. }
             | Command::AiGrants
@@ -352,11 +372,17 @@ impl Command {
 
     /// A second scope the command needs besides [`Command::scope`]: both must be granted.
     /// `snippet_from_history` reads the history, so it needs `history:read` too; so does
-    /// `history_delete` (it deletes only what the tool could read); the two file commands need
-    /// `files`.
+    /// `history_delete` (it deletes only what the tool could read), and anything that names a
+    /// history item by its id (`history_pin`, `clipboard_copy` with a `clip_id`, `queue_load`
+    /// with `ids`): an id is only the tool's to use if it may read the history. The two file
+    /// commands need `files`.
     pub fn also_needs(&self) -> Option<Scope> {
         match self {
-            Command::SnippetFromHistory(_) | Command::HistoryDelete(_) => Some(Scope::HistoryRead),
+            Command::SnippetFromHistory(_) | Command::HistoryDelete(_) | Command::HistoryPin(_) => {
+                Some(Scope::HistoryRead)
+            }
+            Command::ClipboardCopy(p) if p.clip_id.is_some() => Some(Scope::HistoryRead),
+            Command::QueueLoad(p) if !p.ids.is_empty() => Some(Scope::HistoryRead),
             Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
             _ => None,
         }
@@ -385,6 +411,10 @@ impl Command {
             Command::SnippetsImport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::CleanupPlan(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::HistoryDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::ClipboardCopy(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::QueueLoad(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::HistoryPin(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SecretOpen(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::TestApprove { scopes } => json!({ "scopes": scope_names(scopes) }),
             Command::TestConfirm { allow } => json!({ "allow": allow }),
             _ => json!({}),
@@ -531,6 +561,30 @@ impl Command {
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::HistoryDelete(p))
             }
+            "clipboard_copy" => {
+                let p: ClipboardCopy = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::ClipboardCopy(p))
+            }
+            "queue_load" => {
+                let p: QueueLoad = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::QueueLoad(p))
+            }
+            "history_pin" => {
+                let p: HistoryPin = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::HistoryPin(p))
+            }
+            "secret_open" => {
+                let p: SecretOpen = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SecretOpen(p))
+            }
             "test_confirm" => {
                 let p: ConfirmParams = parse(method, text)?;
                 Ok(Command::TestConfirm { allow: p.allow })
@@ -662,6 +716,10 @@ pub enum Reply {
     Cleanup(CleanupReport),
     /// `history_delete`.
     Deleted(Deleted),
+    /// `queue_load`: how many items the paste queue holds now.
+    Queued { items: u64 },
+    /// `history_pin`: the item, and whether it is pinned now.
+    Pinned { id: u64, pinned: bool },
     /// `test_approve`: how many requests were approved.
     Approved { count: u64 },
 }
@@ -950,6 +1008,32 @@ mod tests {
                 claim: "claim-123".into(),
             },
             Command::AiGrants,
+            Command::ClipboardCopy(ClipboardCopy {
+                text: Some("line one\n\u{1F511}".into()),
+                clip_id: None,
+                keep: Some(crate::clipboard::KeepCopy::Temporary),
+            }),
+            Command::ClipboardCopy(ClipboardCopy {
+                text: None,
+                clip_id: Some(9),
+                keep: None,
+            }),
+            Command::QueueLoad(QueueLoad {
+                ids: vec![3, 4, 5],
+                items: vec![],
+            }),
+            Command::QueueLoad(QueueLoad {
+                ids: vec![],
+                items: vec!["a".into(), "b \u{1F511}".into()],
+            }),
+            Command::HistoryPin(HistoryPin {
+                id: 4,
+                pinned: true,
+                title: Some("Deploy".into()),
+            }),
+            Command::SecretOpen(SecretOpen {
+                name: "Wi-Fi \u{1F511}".into(),
+            }),
             Command::SnippetsList(ListParams {
                 folder: Some("Work/Mail".into()),
                 query: Some("refund \"approved\"".into()),
@@ -1089,6 +1173,11 @@ mod tests {
                 saved: false,
             },
             Reply::Bye,
+            Reply::Queued { items: 3 },
+            Reply::Pinned {
+                id: 4,
+                pinned: true,
+            },
             Reply::PairRequested { request: 3 },
             Reply::Pairing(PairStatus::approved("c1".into(), "tok".into())),
             Reply::Pairing(PairStatus::of(crate::ai::PairState::Pending)),
@@ -1356,7 +1445,10 @@ mod tests {
     fn each_command_names_what_it_needs() {
         for c in every_command() {
             let want = match c {
-                Command::Copy { .. } => Some(Scope::ClipboardWrite),
+                Command::Copy { .. }
+                | Command::ClipboardCopy(_)
+                | Command::QueueLoad(_)
+                | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
                 Command::SnippetsList(_)
                 | Command::SnippetGet { .. }
                 | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
@@ -1368,7 +1460,7 @@ mod tests {
                 | Command::SnippetFromHistory(_)
                 | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
                 Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
-                Command::HistoryDelete(_) => Some(Scope::HistoryWrite),
+                Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
                 Command::AiPair { .. }
                 | Command::AiPairStatus { .. }
                 | Command::AiGrants
@@ -1377,11 +1469,14 @@ mod tests {
                 _ => Some(Scope::Control),
             };
             assert_eq!(c.scope(), want, "{}", c.method());
-            // Only a snippet made from the history, a deletion and the file tools need a second one.
-            let also = match c {
-                Command::SnippetFromHistory(_) | Command::HistoryDelete(_) => {
-                    Some(Scope::HistoryRead)
-                }
+            // A second scope: whatever names a history item, and the file tools.
+            let also = match &c {
+                Command::SnippetFromHistory(_)
+                | Command::HistoryDelete(_)
+                | Command::HistoryPin(_) => Some(Scope::HistoryRead),
+                // Naming a history item by its id needs `history:read`; a text does not.
+                Command::ClipboardCopy(p) => p.clip_id.map(|_| Scope::HistoryRead),
+                Command::QueueLoad(p) => (!p.ids.is_empty()).then_some(Scope::HistoryRead),
                 Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
                 _ => None,
             };

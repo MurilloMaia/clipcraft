@@ -157,9 +157,36 @@ pub enum FileError {
 const NAME_BAD: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 /// The names Windows treats as devices, whatever the extension.
 const DEVICES: &[&str] = &[
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "com\u{b9}",
-    "com\u{b2}", "com\u{b3}", "lpt\u{b9}", "lpt\u{b2}", "lpt\u{b3}", "conin$", "conout$",
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "com1",
+    "com2",
+    "com3",
+    "com4",
+    "com5",
+    "com6",
+    "com7",
+    "com8",
+    "com9",
+    "lpt1",
+    "lpt2",
+    "lpt3",
+    "lpt4",
+    "lpt5",
+    "lpt6",
+    "lpt7",
+    "lpt8",
+    "lpt9",
+    "com\u{b9}",
+    "com\u{b2}",
+    "com\u{b3}",
+    "lpt\u{b9}",
+    "lpt\u{b2}",
+    "lpt\u{b3}",
+    "conin$",
+    "conout$",
 ];
 const MAX_PATH_CHARS: usize = 1_024;
 const MAX_NAME_CHARS: usize = 100;
@@ -233,7 +260,9 @@ fn writable_name(name: &std::ffi::OsStr) -> Result<(), FileError> {
 
 /// The last part of a path, as it is (a planned target always has one).
 fn name_of(p: &Path) -> std::ffi::OsString {
-    p.file_name().map(std::ffi::OsStr::to_owned).unwrap_or_default()
+    p.file_name()
+        .map(std::ffi::OsStr::to_owned)
+        .unwrap_or_default()
 }
 
 impl Roots {
@@ -291,7 +320,9 @@ impl Roots {
         // What was opened is checked again: it must still be a regular file, and the path, looked
         // up once more, must still be inside the root and name that same file. A folder swapped
         // for a link in between is caught here.
-        let opened = file.metadata().map_err(|e| FileError::Io(e.kind().to_string()))?;
+        let opened = file
+            .metadata()
+            .map_err(|e| FileError::Io(e.kind().to_string()))?;
         if !opened.is_file() {
             return Err(FileError::NotAFile);
         }
@@ -378,7 +409,10 @@ impl Roots {
         // new file. It stays, empty: the name no longer surely leads to it, and removing by that
         // name could remove a file that is not this one.
         let made = file.metadata().ok();
-        let still = self.plan_parent(path).ok().map(|p| p.join(name_of(&target)));
+        let still = self
+            .plan_parent(path)
+            .ok()
+            .map(|p| p.join(name_of(&target)));
         let same = match (&made, &still) {
             (Some(m), Some(p)) => {
                 *p == target && std::fs::symlink_metadata(p).is_ok_and(|n| same_file(m, &n))

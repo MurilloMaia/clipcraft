@@ -87,6 +87,10 @@ impl Authorizer for LocalUser {
             | Command::SnippetsImport(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => {
                 Decision::Deny("this is for a paired AI tool".to_string())
@@ -148,6 +152,21 @@ mod tests {
             Command::TestConfirm { allow: true },
             Command::SnippetsExport(crate::files::ExportParams { folder: None }),
             Command::HistoryDelete(crate::files::DeleteParams { ids: vec![1] }),
+            Command::SecretOpen(crate::clipboard::SecretOpen { name: "n".into() }),
+            Command::HistoryPin(crate::clipboard::HistoryPin {
+                id: 1,
+                pinned: true,
+                title: None,
+            }),
+            Command::QueueLoad(crate::clipboard::QueueLoad {
+                ids: vec![1, 2],
+                items: vec![],
+            }),
+            Command::ClipboardCopy(crate::clipboard::ClipboardCopy {
+                text: Some("x".into()),
+                clip_id: None,
+                keep: None,
+            }),
             Command::SnippetCreate(crate::write::SnippetCreate {
                 title: "t".into(),
                 content: "c".into(),

@@ -42,7 +42,8 @@ pub enum Scope {
     /// Put text on the clipboard or in the paste queue.
     #[serde(rename = "clipboard:write")]
     ClipboardWrite,
-    /// Delete history items (each one asks the person, and Undo brings it back).
+    /// Pin and unpin history items, and delete them (each deletion asks the person, and Undo
+    /// brings it back).
     #[serde(rename = "history:write")]
     HistoryWrite,
     /// Export snippets to a file and import them from one, only inside the folders the AI

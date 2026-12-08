@@ -327,13 +327,22 @@ pub(crate) struct UiRequest {
 #[derive(Default)]
 pub(crate) struct Link {
     requests: Option<Receiver<UiRequest>>,
+    /// When a tool last had a secret opened for the person (`secret_open`, #318): they are not
+    /// opened again at once.
+    pub(crate) last_open: Option<Instant>,
 }
 
 impl Link {
     #[cfg(test)]
     pub(crate) fn for_test() -> (Self, Sender<UiRequest>) {
         let (tx, rx) = channel();
-        (Self { requests: Some(rx) }, tx)
+        (
+            Self {
+                requests: Some(rx),
+                last_open: None,
+            },
+            tx,
+        )
     }
 }
 
@@ -418,6 +427,22 @@ impl Executor for AppExecutor {
                 let approved =
                     Command::HistoryDelete(clipcraft_bridge::files::DeleteParams { ids });
                 return self.through_the_ui_as(approved, Some(who), true);
+            }
+            // The clipboard tools (#318): checked first, so a wrong request never wakes the
+            // window; then the window loads the clipboard or the queue, pins, or shows the
+            // secret's entry. None of them pastes.
+            Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_) => {
+                ai_bridge::prepare_clipboard(&self.store, caller, &command)?;
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
+                    ErrorBody::new(
+                        ErrorCode::NotPaired,
+                        "This tool is not paired with ClipCraft.",
+                    )
+                })?;
+                return self.through_the_ui_as(command, Some(who), false);
             }
             Command::AiPairStatus { .. }
             | Command::AiGrants
@@ -534,6 +559,7 @@ fn start_in(
     spawn_server(listener, authorizer(store, false), exec)?;
     Ok(Link {
         requests: Some(requests),
+        last_open: None,
     })
 }
 
@@ -620,6 +646,13 @@ impl crate::app::ShelfApp {
                 Ok(reply)
             }
             Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
+            Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to act for"))?;
+                self.run_ai_clipboard(ctx, &who, &command)
+            }
             command => self.run_window_control(ctx, command),
         }
     }
@@ -753,6 +786,10 @@ impl crate::app::ShelfApp {
             | Command::SnippetsImport(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => Err(ops::unsupported("not a window command")),
         }

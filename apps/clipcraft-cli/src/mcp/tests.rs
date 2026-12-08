@@ -240,6 +240,22 @@ impl App for Fake {
             Command::HistoryGet { .. } => {
                 return Err(refused(ErrorCode::NotFound, "there is no such item"));
             }
+            // The clipboard tools (#318): what they answer is counts, ids and flags.
+            Command::ClipboardCopy(p) => Reply::Copied {
+                clipboard: true,
+                saved: p.keep != Some(clipcraft_bridge::clipboard::KeepCopy::None),
+            },
+            Command::QueueLoad(p) => Reply::Queued {
+                items: (p.ids.len() + p.items.len()) as u64,
+            },
+            Command::HistoryPin(p) => Reply::Pinned {
+                id: p.id,
+                pinned: p.pinned,
+            },
+            Command::SecretOpen(p) if p.name == "Missing" => {
+                return Err(refused(ErrorCode::NotFound, "there is no such secret"));
+            }
+            Command::SecretOpen(_) => Reply::Done,
             _ => return Err(refused(ErrorCode::Unsupported, "no")),
         })
     }
@@ -488,6 +504,7 @@ const WRITES_AND_HISTORY: [&str; 3] = ["snippets:read", "snippets:write", "histo
 
 // ---- the tests
 
+mod clipboard;
 mod files;
 mod history;
 
@@ -873,7 +890,7 @@ fn the_catalog_matches_the_scopes_the_app_knows() {
         assert!(Scope::from_name(t.scope.name()).is_some());
         assert!(t.also.is_none_or(|a| Scope::from_name(a.name()).is_some()));
     }
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 18);
 }
 
 // ---- writes (#316)

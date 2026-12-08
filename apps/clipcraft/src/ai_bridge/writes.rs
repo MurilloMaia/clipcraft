@@ -101,7 +101,7 @@ pub(crate) fn who_of(store: &Mutex<Store>, caller: &Caller<'_>) -> Option<Who> {
 
 /// While a practice tour runs, the window shows sample data and its Undo belongs to it: a tool's
 /// write would change the real snippets out of sight with no Undo, so it waits (`busy`).
-pub(super) fn check_not_held(s: &Store) -> Result<(), ErrorBody> {
+pub(crate) fn check_not_held(s: &Store) -> Result<(), ErrorBody> {
     if s.ai_confirm.held {
         return Err(ErrorBody::new(
             ErrorCode::Busy,

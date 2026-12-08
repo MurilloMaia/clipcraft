@@ -201,7 +201,7 @@ pub fn specs() -> Vec<Spec> {
         spec::<HistoryDeleteInput, HistoryDeleteOutput>(
             "history_delete",
             "Delete history items",
-            "Delete up to 20 clipboard history items by the ids history_search gave. Only items history_get would give can be deleted; any other id is answered like one that does not exist. The person is shown the items in ClipCraft and must allow it (no answer in about 30 seconds is a no), so expect the call to take a while and to be refused; deleted items can be brought back by Undo for a few seconds. Needs the Delete history and Read history grants.",
+            "Delete up to 20 clipboard history items by the ids history_search gave. Only items history_get would give can be deleted; any other id is answered like one that does not exist. The person is shown the items in ClipCraft and must allow it (no answer in about 30 seconds is a no), so expect the call to take a while and to be refused; deleted items can be brought back by Undo for a few seconds. Needs the Pin and delete history items and Read history grants.",
             Scope::HistoryWrite,
             hints(false, true, true),
         )

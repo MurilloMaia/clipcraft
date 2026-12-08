@@ -1,0 +1,2 @@
+clipboard_copy
+{"text":"hello\nworld","keep":"temporary"}
