@@ -287,7 +287,8 @@ not running, 64 wrong usage. Its messages are in English, because scripts read t
 | Linux, .deb | `/usr/bin/clipcraft-cli`, already on your `PATH` |
 | Linux, AppImage | inside the AppImage: run `./ClipCraft_<version>_x86_64.AppImage --appimage-extract 'usr/bin/clipcraft-cli'` and use `squashfs-root/usr/bin/clipcraft-cli` |
 
-To call it as `clipcraft-cli` on macOS, link it into a folder on your `PATH`:
+To call it as `clipcraft-cli` on macOS, link it into a folder on your `PATH` (with `sudo` if
+that folder is not yours; `/usr/local/bin` may not exist yet on a new Mac):
 
 ```sh
 ln -s /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli /usr/local/bin/clipcraft-cli

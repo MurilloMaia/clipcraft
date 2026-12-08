@@ -57,20 +57,26 @@ How releases use it:
   `release.yml` calls it; CI builds from main stay ad-hoc and never see the secrets.
 - `scripts/package-macos.sh` imports the `.p12` into a temporary keychain under
   `$RUNNER_TEMP` with a random password, before building, and fails unless the identity in it
-  has exactly the pinned SHA-1. It signs the binary and the app by that SHA-1 from that
-  keychain only (`--keychain`), the command line inside the app first
-  (`Contents/MacOS/clipcraft-cli`, identifier `io.github.murillomaia.clipcraft.cli`, same
-  certificate, no entitlements), then the main binary and the app, all with `--options runtime`, the entitlements and the designated
-  requirement written out (`-r "=designated => …"`), so the requirement never drifts. It
-  then checks `codesign -d -r-` prints exactly that requirement on each (the command line's
-  is the same with its own identifier) and `codesign --verify --strict -R …` passes, and deletes the keychain on exit (the workflow
+  has exactly the pinned SHA-1. It signs by that SHA-1 from that keychain only
+  (`--keychain`), inner code first, each with `--options runtime` and its designated
+  requirement written out (`-r "=designated => …"`), so the requirement never drifts: the
+  command line (`Contents/MacOS/clipcraft-cli`, identifier
+  `io.github.murillomaia.clipcraft.cli`, no entitlements), then the main binary and the app
+  (identifier `io.github.murillomaia.clipcraft`, with the entitlements). It then checks
+  `codesign -d -r-` prints exactly the expected requirement on each (the command line's differs
+  from the app's only by its identifier) and `codesign --verify --strict -R …` passes on the
+  command line and on the app, and deletes the keychain on exit (the workflow
   also removes it in a step that always runs).
 - The `.dmg` itself is not signed with this certificate: other Macs don't trust it, so the
   signature would add nothing Gatekeeper accepts. The app inside carries the signature, and
   the release's `SHA256SUMS.txt` and build-provenance attestation cover the `.dmg`.
 - The updater: a copy signed with this identity only installs an update whose app satisfies
   the same requirement (`codesign --verify --strict -R`), so an update can't replace it with an
-  ad-hoc or differently signed app. A copy that isn't (an ad-hoc release up to 0.8, a CI or
+  ad-hoc or differently signed app. The requirement is checked on the app only. The app's
+  seal records `clipcraft-cli`'s signature (cdhash and requirement), so a re-signed or unsigned
+  command line fails `--verify --strict`; a changed byte inside a still-signed one is caught only
+  by `--deep`, which the updater does not run, but the checksum and minisign checks of the
+  `.dmg` come first. A copy that isn't (an ad-hoc release up to 0.8, a CI or
   local build) keeps the old check, `codesign --verify --strict`, which is how it moves on to
   a release-signed version. See [updates.md](../user/updates.md).
 - **Moving to a Developer ID later (#55)** changes the designated requirement, which the

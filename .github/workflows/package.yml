@@ -349,8 +349,10 @@ jobs:
         run: |
           deb=$(ls dist/*.deb)
           dpkg-deb --info "$deb"
-          dpkg-deb --contents "$deb"
-          dpkg-deb --contents "$deb" | grep -q ' ./usr/bin/clipcraft-cli$' \
+          contents=$(dpkg-deb --contents "$deb")
+          echo "$contents"
+          # Not piped into grep -q: with pipefail, grep ending first could fail the step.
+          grep -q ' ./usr/bin/clipcraft-cli$' <<< "$contents" \
             || { echo "::error::the .deb has no /usr/bin/clipcraft-cli"; exit 1; }
       - name: Start the AppImage and the installed .deb once
         env:
