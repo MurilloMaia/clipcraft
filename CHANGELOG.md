@@ -15,6 +15,15 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **A smaller history file (#324).** The search index of 0.12.0 kept every text a third time
+  (lowercased, in a column of its own); it now keeps only what it needs to find a text, so
+  `history.db` at 10,000 items of about 1 KB each is about 22% smaller (43 MB to 34 MB). The
+  first start after the update rebuilds the file once to give the space back (a second or two
+  for a long history). `history.db` moves to schema 8 (7 was the index): the file keeps opening
+  in this build only, older builds refuse it, and no item, pin or setting changes. Search
+  finds the same items as before.
+
 ## [0.12.0] - 2026-12-08
 
 ### Added

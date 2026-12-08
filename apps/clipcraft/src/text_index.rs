@@ -1,9 +1,11 @@
 //! The full-text index of the history (#234), as search uses it.
 //!
 //! `history.db` keeps a table `clips_fts` (SQLite FTS5, trigram tokenizer) over every saved text
-//! item, lowercased the way search lowercases it ([`crate::db::fold`]); `db.rs` makes it, keeps
-//! it in step with the rows and rebuilds it when it is missing or doesn't match. This module asks
-//! it: "which items might contain these three letters or more?".
+//! item, lowercased the way search lowercases it ([`crate::db::fold`]). The table is contentless
+//! (#324): it keeps the trigrams and no text, so a text is stored only in its row. `db.rs` makes
+//! it, fills it from the save (`HistoryDb::sync`, not triggers), keeps it in step with the rows
+//! and rebuilds it when it is missing or doesn't match. This module asks it: "which items might
+//! contain these three letters or more?".
 //!
 //! **The index is a help, never the answer.** It gives *candidates*; the search then runs on each
 //! candidate exactly as it always did, so the results are the ones a search of every item would
@@ -530,10 +532,11 @@ mod tests {
         let mut db = HistoryDb::open(&path).unwrap();
         db.sync(&clips, n as u64 + 1).unwrap();
         eprintln!("first save of everything (rows and index): {:.0} ms", ms(t));
-        db.scrub(Scrub::Checkpoint).unwrap();
+        db.scrub(Scrub::Vacuum).unwrap();
         eprintln!(
-            "history.db {} MB, of it the index {} MB",
+            "history.db {} MB ({} bytes, after VACUUM), of it the index {} MB",
             size(&path) / 1_000_000,
+            size(&path),
             db.index_bytes() / 1_000_000
         );
         drop(db);
@@ -596,10 +599,7 @@ mod tests {
         drop(db);
         rusqlite::Connection::open(&path)
             .unwrap()
-            .execute_batch(
-                "DROP TABLE clips_fts; DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au;
-                 DROP TRIGGER clips_fts_ad;",
-            )
+            .execute_batch("DROP TABLE clips_fts;")
             .unwrap();
         let t = Instant::now();
         let mut db = HistoryDb::open(&path).unwrap();
