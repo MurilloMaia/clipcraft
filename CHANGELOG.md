@@ -15,6 +15,14 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **Formatting is kept only with its own text.** The clipboard watcher reads a copy's text and
+  then its formatting; if another copy landed between the two reads, one copy's formatting could
+  be saved with the other's text. It now checks the pasteboard's change count on macOS and the
+  clipboard sequence number on Windows around the reads, and drops the formatting for that pass
+  (the text is kept, and the next pass sees the new copy whole). Linux has no such counter
+  (#327).
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
