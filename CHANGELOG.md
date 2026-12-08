@@ -143,6 +143,8 @@ build-provenance attestation for every file.
   "Reset", and the backup section is *Restaurar* / *Restaurer*. Spanish also says
   *Configuración* for the Settings section and *Copias e importación* for Backup & import,
   after a review by a native speaker (#260).
+- **Clearer macOS menu-bar icon.** The clipboard mark uses a stronger silhouette and short lines
+  so it reads as one clipboard at menu-bar size.
 
 ## [0.12.1] - 2026-12-08
 
