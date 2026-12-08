@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+
 ### Added
 - **Text from pictures.** A picture's details have **Copy text** (⇧⌘C): ClipCraft reads the
   text in the picture with the system's own recogniser, on this computer only (Vision on macOS,
