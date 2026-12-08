@@ -198,7 +198,7 @@ pub(crate) mod pipe {
     use std::io::{self, Read, Write};
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use windows_sys::Win32::Foundation::{
-        ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
     };
 
     /// The text form of the SID of the user this process runs as (`S-1-5-21-...`).
@@ -326,7 +326,14 @@ pub(crate) mod pipe {
         }
         let error = io::Error::last_os_error();
         // The client got there between the pipe's making and this call: connected all the same.
-        if error.raw_os_error() == i32::try_from(ERROR_PIPE_CONNECTED).ok() {
+        // One that came and already left (ERROR_NO_DATA: a second ClipCraft checking whether
+        // this one runs, or any program that opens and closes the pipe) is served as one that
+        // sends nothing: its first read is the end. Counted as a failure, enough of them in a row
+        // would close the channel for the run (`control::spawn_server`).
+        let raw = error.raw_os_error();
+        if raw == i32::try_from(ERROR_PIPE_CONNECTED).ok()
+            || raw == i32::try_from(ERROR_NO_DATA).ok()
+        {
             Ok(())
         } else {
             Err(error)
