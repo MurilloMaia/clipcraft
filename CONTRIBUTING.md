@@ -114,6 +114,9 @@ the checks, say so in the pull request.
 [CI](.github/workflows/ci.yml) runs the same checks on Windows and Linux for every pull
 request (macOS has its own best-effort workflow, [macos.yml](.github/workflows/macos.yml), on `main`) (pull requests from first-time contributors wait for a maintainer to approve the run).
 Running them yourself first saves a round trip.
+A draft pull request runs no workflow jobs at all: CI starts when you mark it "Ready for
+review" and then runs on every push, so open a draft while the work is unfinished
+([details](docs/dev/testing.md#draft-pull-requests)).
 A docs-only pull request (Markdown, `docs/`, `site/`, issue templates; the list is in
 [scripts/ci-code-changed.sh](scripts/ci-code-changed.sh)) passes CI in seconds without a build.
 
