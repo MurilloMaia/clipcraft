@@ -6,7 +6,7 @@
 
 use crate::{
     AppRef, ClearEvery, ConfidentialAction, Highlight, Lang, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,
+    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +70,18 @@ pub struct Settings {
     pub clear_on_quit: bool,
     pub clear_every: ClearEvery,
     pub last_auto_clear: u64,
+    /// The legacy tray setting remains readable by older releases. Unknown values fall back to
+    /// Clipboard instead of making the whole settings file unreadable.
+    #[serde(deserialize_with = "lenient_tray_icon_style")]
     pub tray_icon_style: TrayIconStyle,
+    /// Additional original tray marks. Older builds ignore this optional key and still
+    /// read the compatible value in `tray_icon_style`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_tray_icon_mark"
+    )]
+    pub tray_icon_mark: Option<TrayIconMark>,
     // Menu
     pub save_duplicates: bool,
     pub replace_duplicate: bool,
@@ -219,7 +230,63 @@ pub struct Settings {
     pub ai_tools: crate::ai_tools::AiTools,
 }
 
+fn lenient_tray_icon_style<'de, D>(deserializer: D) -> Result<TrayIconStyle, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str() {
+        Some("Stack") => TrayIconStyle::Stack,
+        Some("Bookmark") => TrayIconStyle::Bookmark,
+        Some("Clipboard") => TrayIconStyle::Clipboard,
+        _ => TrayIconStyle::Clipboard,
+    })
+}
+
+fn lenient_tray_icon_mark<'de, D>(deserializer: D) -> Result<Option<TrayIconMark>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    Ok(Some(
+        value
+            .as_str()
+            .and_then(TrayIconMark::from_stored)
+            // The current default is the legacy clipboard, so older builds still see a known
+            // value when this file is opened after a future mark was saved.
+            .unwrap_or(TrayIconMark::ClipboardLines),
+    ))
+}
+
 impl Settings {
+    /// The effective mark. If an older build changed the legacy setting while preserving an
+    /// extension field, prefer that change over the newer mark.
+    pub fn effective_tray_icon_mark(&self) -> TrayIconMark {
+        match self.tray_icon_mark {
+            Some(mark)
+                if mark.legacy_style() == self.tray_icon_style
+                    && mark != TrayIconMark::ClipboardLines =>
+            {
+                mark
+            }
+            Some(TrayIconMark::ClipboardLines) => TrayIconMark::ClipboardLines,
+            Some(_) | None => match self.tray_icon_style {
+                TrayIconStyle::Clipboard => TrayIconMark::ClipboardLines,
+                TrayIconStyle::Stack => TrayIconMark::Stack,
+                TrayIconStyle::Bookmark => TrayIconMark::Bookmark,
+            },
+        }
+    }
+
+    /// Select a mark and keep the legacy setting useful to previous builds.
+    pub fn set_tray_icon_mark(&mut self, mark: TrayIconMark) {
+        self.tray_icon_style = mark.legacy_style();
+        self.tray_icon_mark = mark.needs_extension().then_some(mark);
+    }
+
     /// Which smart details are read (#226).
     pub fn smart_enabled(&self) -> clipcraft_text::smart::Enabled {
         clipcraft_text::smart::Enabled {
@@ -244,6 +311,13 @@ impl Settings {
     /// unknown `color_theme` reads as Default (spec §3.3).
     pub fn from_file(bytes: &[u8]) -> Option<Settings> {
         let mut v = serde_json::from_slice::<Settings>(bytes).ok()?;
+        // ClipboardLines is the default for an unknown future mark as well as the default art
+        // for the old Clipboard choice. Keeping the legacy field at Clipboard lets older builds
+        // read this file and shows the safe default in this build.
+        if v.tray_icon_mark == Some(TrayIconMark::ClipboardLines) {
+            v.tray_icon_style = TrayIconStyle::Clipboard;
+            v.tray_icon_mark = None;
+        }
         // A number too large for an f32 (`1e39`) reads as infinity, which JSON can't hold: it
         // would be saved as `null`, and the next start couldn't read the file at all.
         let d = Settings::default();
@@ -313,6 +387,7 @@ impl Default for Settings {
             clear_every: ClearEvery::Never,
             last_auto_clear: 0,
             tray_icon_style: TrayIconStyle::Clipboard,
+            tray_icon_mark: None,
             save_duplicates: true,
             replace_duplicate: true,
             tray_show_icons: true,

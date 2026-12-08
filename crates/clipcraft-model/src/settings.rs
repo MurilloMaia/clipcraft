@@ -86,11 +86,104 @@ impl ClearEvery {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrayIconStyle {
+    #[default]
     Clipboard,
     Stack,
     Bookmark,
+}
+
+/// The mark drawn in the menu bar or system tray. The old three-way setting remains in
+/// `tray_icon_style`; marks that older builds do not know are stored separately so their
+/// settings reader can still open the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub enum TrayIconMark {
+    /// Clipboard outline with rows (`assets/icons/tray/clipboard_lines.svg`).
+    ClipboardLines,
+    /// Keep the previous release's denser clipboard mark readable.
+    ClipboardPlain,
+    /// Clipboard with a large checkmark.
+    ClipboardCheck,
+    /// Outline stack/tabs.
+    Stack,
+    /// Keep the previous release's bookmark mark readable.
+    Bookmark,
+    PaperClip,
+    Scissors,
+    TabsFilled,
+}
+
+impl TrayIconMark {
+    /// The choices shown in Settings, in their visual order.
+    pub const ALL: [Self; 8] = [
+        Self::ClipboardLines,
+        Self::ClipboardPlain,
+        Self::ClipboardCheck,
+        Self::PaperClip,
+        Self::Scissors,
+        Self::Stack,
+        Self::TabsFilled,
+        Self::Bookmark,
+    ];
+
+    /// The old value a previous release reads from `tray_icon_style`.
+    pub const fn legacy_style(self) -> TrayIconStyle {
+        match self {
+            Self::Stack | Self::TabsFilled => TrayIconStyle::Stack,
+            Self::Bookmark => TrayIconStyle::Bookmark,
+            Self::ClipboardLines
+            | Self::ClipboardPlain
+            | Self::ClipboardCheck
+            | Self::PaperClip
+            | Self::Scissors => TrayIconStyle::Clipboard,
+        }
+    }
+
+    /// Whether this choice needs the optional field understood only by newer builds.
+    pub const fn needs_extension(self) -> bool {
+        !matches!(self, Self::ClipboardLines | Self::Stack | Self::Bookmark)
+    }
+
+    pub(crate) fn from_stored(value: &str) -> Option<Self> {
+        Some(match value {
+            "ClipboardLines" => Self::ClipboardLines,
+            "ClipboardPlain" => Self::ClipboardPlain,
+            "ClipboardCheck" => Self::ClipboardCheck,
+            "PaperClip" => Self::PaperClip,
+            "Scissors" => Self::Scissors,
+            "Stack" => Self::Stack,
+            "Bookmark" => Self::Bookmark,
+            "TabsFilled" => Self::TabsFilled,
+            _ => return None,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for TrayIconMark {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        // The settings-file reader handles unknown marks leniently. Standalone enum parsing
+        // stays strict, like the other persisted enums.
+        Self::from_stored(&value).ok_or_else(|| {
+            serde::de::Error::unknown_variant(
+                &value,
+                &[
+                    "ClipboardLines",
+                    "ClipboardPlain",
+                    "ClipboardCheck",
+                    "PaperClip",
+                    "Scissors",
+                    "Stack",
+                    "Bookmark",
+                    "TabsFilled",
+                ],
+            )
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,10 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 // The plain data types are in `clipcraft-model`; they are re-exported here, so the rest of the app
 // keeps reaching them as `store::Clip`, `store::Folder` and so on.
+#[cfg(test)]
+pub use clipcraft_model::TrayIconStyle;
 pub use clipcraft_model::{
     AppRef, ClearEvery, Clip, ClipData, ConfidentialAction, Folder, Highlight, OpenMode,
     PopupPosition, Rich, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy,
-    ThemeChoice, TrayIconStyle, default_picture_name,
+    ThemeChoice, TrayIconMark, default_picture_name,
 };
 // The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
 // reason.
@@ -5413,6 +5415,55 @@ pub(crate) mod tests {
             }
             assert_eq!((old.accent, old.max_history), (st.accent, st.max_history));
         }
+    }
+
+    /// New icon marks are stored in an optional extension field. A previous release ignores that
+    /// key and still sees one of the three historical values in `tray_icon_style`.
+    #[test]
+    fn older_builds_can_read_every_new_tray_mark() {
+        for mark in TrayIconMark::ALL {
+            let mut settings = Settings::default();
+            settings.set_tray_icon_mark(mark);
+            let file = serde_json::to_vec_pretty(&settings).unwrap();
+            let old: Settings044 = serde_json::from_slice(&file).unwrap_or_else(|error| {
+                panic!("{mark:?}: previous release can't read it: {error}")
+            });
+            assert_eq!(
+                old.tray_icon_style,
+                mark.legacy_style(),
+                "previous release sees a known style for {mark:?}"
+            );
+            assert_eq!(old.max_history, settings.max_history);
+            let loaded = Settings::from_file(&file)
+                .unwrap_or_else(|| panic!("{mark:?}: this build could not reopen its settings"));
+            assert_eq!(loaded.effective_tray_icon_mark(), mark);
+        }
+    }
+
+    #[test]
+    fn unknown_tray_marks_fall_back_without_dropping_other_settings() {
+        for bad in [r#""Ocean""#, "3", "null", r#"{"name":"Ocean"}"#] {
+            let file = format!(r#"{{"max_history":321,"tray_icon_style":{bad}}}"#);
+            let settings = Settings::from_file(file.as_bytes())
+                .unwrap_or_else(|| panic!("unknown legacy mark {bad} dropped the settings file"));
+            assert_eq!(settings.tray_icon_style, TrayIconStyle::Clipboard);
+            assert_eq!(
+                settings.effective_tray_icon_mark(),
+                TrayIconMark::ClipboardLines
+            );
+            assert_eq!(settings.max_history, 321);
+        }
+
+        let settings = Settings::from_file(
+            br#"{"max_history":321,"tray_icon_style":"Bookmark","tray_icon_mark":"Ocean"}"#,
+        )
+        .expect("unknown extension mark does not drop the settings file");
+        assert_eq!(settings.tray_icon_style, TrayIconStyle::Clipboard);
+        assert_eq!(
+            settings.effective_tray_icon_mark(),
+            TrayIconMark::ClipboardLines
+        );
+        assert_eq!(settings.max_history, 321);
     }
 
     /// Slate §3.5 test 4: an unknown colour theme (a later version's "Ocean") or a value of the
