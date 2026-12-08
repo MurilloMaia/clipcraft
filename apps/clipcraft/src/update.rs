@@ -16,7 +16,7 @@
 use crate::store::{Store, now_secs};
 use crate::sync::LockExt;
 use eframe::egui;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -70,31 +70,9 @@ pub fn user_agent() -> String {
     format!("ClipCraft/{} ({os})", running_version())
 }
 
-/// A newer release, as About shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Release {
-    /// "0.5.0" (the tag without its "v").
-    pub version: String,
-    /// The release page on GitHub (https only; empty when the answer had none).
-    pub url: String,
-    /// The release notes, as written on GitHub (Markdown), shortened.
-    pub notes: String,
-    /// The release's files (installers, `SHA256SUMS.txt`), links on this repository's release
-    /// downloads only (#75). Older settings files have none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub assets: Vec<Asset>,
-}
-
-/// One file of a release, as GitHub lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asset {
-    /// The file name ("ClipCraft_0.8.0_universal.dmg").
-    pub name: String,
-    /// Where to download it: `https://github.com/MurilloMaia/clipcraft/releases/download/…`.
-    pub url: String,
-    /// Its size in bytes, as GitHub says (0: unknown).
-    pub size: u64,
-}
+// The record of a newer release (and its files) is what `settings.json` keeps: plain data, in
+// `clipcraft-model`.
+pub use clipcraft_model::update::{Asset, Release};
 
 /// The only links an asset is ever downloaded from: this repository's release downloads, on
 /// github.com (GitHub then redirects to its own asset host, checked by `update_install`).

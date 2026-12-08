@@ -6,8 +6,12 @@
 //! `files` touches the disk, but only through `std::fs` and the few calls of [`files::Host`],
 //! which the app answers with its own (private folders and files, setting an unreadable file
 //! aside, the clock). What decides *where* the data folder is, and what is done with a
-//! problem (`Store`, `SnippetProblem`), stays in the app.
+//! problem (`Store`), stays in the app. [`starter_folders`] are the snippets of a new install.
 
 pub mod files;
 pub mod folder_tree;
 pub mod placeholders;
+mod starter;
+
+pub use files::SnippetProblem;
+pub use starter::starter_folders;

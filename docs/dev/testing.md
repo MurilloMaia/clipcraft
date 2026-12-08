@@ -341,8 +341,8 @@ Run them alone with `cargo test --locked practice` or `cargo test --locked tour`
 ## Which tests run where
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
-(`apps/clipcraft`) and those of `crates/clipcraft-color` (which also runs its fuzz seeds),
-`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search`, `clipcraft-model` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+(`apps/clipcraft`) and those of `crates/clipcraft-color`, `-model` and `-import` (which also run their fuzz seeds),
+`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
