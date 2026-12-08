@@ -122,6 +122,58 @@ impl Sandbox {
         .expect("write snippets");
     }
 
+    /// What the history holds, for the history tests: written as the `history.json` an older
+    /// ClipCraft left (the app takes it into its database when it starts), so the test needs no
+    /// database of its own. Ids 1 and 2 may be shared; every other id is something that must
+    /// never reach an AI tool, each in its own way (see the test).
+    fn seed_history(&self) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock")
+            .as_secs();
+        let text = |id: u64, text: &str| {
+            json!({"id": id, "data": {"Text": text}, "hash": id, "created": now - id,
+                   "first_copied": now - id, "copies": 1})
+        };
+        let mut hidden = text(3, "needle hidden at copy time: hunter2");
+        hidden["sensitive"] = json!("Password");
+        let mut temporary = text(4, "needle temporary");
+        temporary["sensitive"] = json!("Manual");
+        temporary["expires_at"] = json!(now + 86_400);
+        let mut excluded = text(7, "needle from the bank app");
+        excluded["source"] = json!({"name": "Bank App", "id": "com.bank.app"});
+        let mut picture = json!({"id": 8, "data": {"Image": {"width": 10, "height": 10}},
+            "hash": 8, "created": now - 8, "first_copied": now - 8, "copies": 1});
+        picture["ocr_text"] = json!("needle read from a screenshot");
+        let mut first = text(1, "needle: kubectl rollout restart deploy/api");
+        first["source"] = json!({"name": "Terminal", "id": "com.apple.Terminal"});
+        first["pinned"] = json!(true);
+        first["name"] = json!("Restart the API");
+        let clips = json!([
+            first,
+            text(2, "needle: meeting notes for Monday"),
+            hidden,
+            temporary,
+            // Kept although a detector knows them (detection was off, or "Keep it").
+            text(5, "4111 1111 1111 1111"),
+            text(6, "ghp_abcdefghijklmnop1234"),
+            excluded,
+            picture,
+        ]);
+        std::fs::write(
+            self.data().join("history.json"),
+            json!({"next_id": 100, "clips": clips, "hash_scheme": 0}).to_string(),
+        )
+        .expect("write the history");
+        std::fs::write(
+            self.data().join("settings.json"),
+            json!({"ai_tools": {"enabled": true},
+                   "excluded_apps": [{"name": "Bank App", "id": "com.bank.app"}]})
+            .to_string(),
+        )
+        .expect("write settings");
+    }
+
     fn mcp_args<'a>(&'a self, read: &'a str, write: &'a str) -> Vec<String> {
         vec![
             "mcp".into(),
@@ -586,4 +638,179 @@ fn the_roots_are_required_and_must_stay_out_of_the_data_folder() {
             );
         }
     }
+}
+
+const HISTORY_ASKED: [Scope; 3] = [Scope::Control, Scope::SnippetsRead, Scope::HistoryRead];
+
+/// The ids of a search result, in order.
+fn ids(result: &Value) -> Vec<u64> {
+    result["result"]["structuredContent"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|i| i["id"].as_u64().expect("an id"))
+        .collect()
+}
+
+#[test]
+fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
+    let sandbox = Sandbox::new("mcp-history");
+    sandbox.seed_history();
+    let _app = sandbox.start_app();
+
+    // One tool with the history grant, one without.
+    let mut limited = sandbox.start_mcp();
+    let id = limited.send("tools/list", json!({}), "Limited Agent");
+    assert_eq!(sandbox.approve_when_asked(&[Scope::Control]), 1);
+    let r = limited.read(id);
+    assert!(
+        !r["result"]["tools"].to_string().contains("history_"),
+        "{r}"
+    );
+    let id = limited.send(
+        "tools/call",
+        json!({"name": "history_search", "arguments": {"query": "needle"}}),
+        "Limited Agent",
+    );
+    let r = limited.read(id);
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("history:read"),
+        "{r}"
+    );
+    let id = limited.send("resources/list", json!({}), "Limited Agent");
+    let r = limited.read(id);
+    assert_eq!(r["result"]["resources"], json!([]), "{r}");
+    drop(limited.finish());
+
+    let mut mcp = sandbox.start_mcp();
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&HISTORY_ASKED), 1);
+    let r = mcp.read(id);
+    let names: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "status",
+            "snippets_list",
+            "snippet_get",
+            "snippet_render",
+            "history_search",
+            "history_get",
+            "capture_control"
+        ]
+    );
+
+    // Saving paused: reads go on (decision 6).
+    let r = mcp.call_tool("capture_control", json!({"action": "pause"}));
+    assert_eq!(r["result"]["structuredContent"]["saving"], false, "{r}");
+
+    // Of everything with the word, only the two items that may be shared; the count says two.
+    let r = mcp.call_tool(
+        "history_search",
+        json!({"query": "needle", "mode": "exact"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(ids(&r), [1, 2], "{r}");
+    let out = &r["result"]["structuredContent"];
+    assert_eq!(out["total"], 2);
+    assert_eq!(out["incomplete"], false);
+    assert!(out.get("next_cursor").is_none());
+    assert_eq!(out["items"][0]["pin_title"], "Restart the API");
+    assert_eq!(out["items"][0]["source_app"], "Terminal");
+    assert_eq!(out["items"][0]["pinned"], true);
+    assert_eq!(
+        r["result"]["_meta"]["io.github.murillomaia.clipcraft/untrusted-content"],
+        true
+    );
+    // Without a query: the same two, not ten with eight blanks.
+    let r = mcp.call_tool("history_search", json!({}));
+    assert_eq!(ids(&r), [1, 2], "{r}");
+    assert_eq!(r["result"]["structuredContent"]["total"], 2);
+    // Paging over them leaks nothing either.
+    let r = mcp.call_tool("history_search", json!({"limit": 1}));
+    assert_eq!(ids(&r), [1]);
+    let next = r["result"]["structuredContent"]["next_cursor"].clone();
+    assert!(next.is_string(), "{r}");
+    let r = mcp.call_tool("history_search", json!({"limit": 1, "cursor": next}));
+    assert_eq!(ids(&r), [2]);
+    assert!(
+        r["result"]["structuredContent"]
+            .get("next_cursor")
+            .is_none()
+    );
+    // What is hidden is not found by what it holds, in any mode.
+    for (q, mode) in [
+        ("hunter2", "exact"),
+        ("temporary", "exact"),
+        ("4111", "exact"),
+        ("ghp_", "exact"),
+        ("bank app", "exact"),
+        ("screenshot", "exact"),
+        ("n.*dle.*(hidden|temporary|bank|screenshot)", "pattern"),
+        ("hnt", "fuzzy"),
+    ] {
+        let r = mcp.call_tool("history_search", json!({"query": q, "mode": mode}));
+        assert_eq!(r["result"]["structuredContent"]["total"], 0, "{q}: {r}");
+    }
+
+    // By id: an item that may not be shared answers like one that is not there.
+    let missing = mcp.call_tool("history_get", json!({"id": 999}));
+    assert_eq!(missing["result"]["isError"], true);
+    for hidden in 3..=8 {
+        let r = mcp.call_tool("history_get", json!({"id": hidden}));
+        assert_eq!(r["result"], missing["result"], "item {hidden}: {r}");
+    }
+    let r = mcp.call_tool("history_get", json!({"id": 1, "max_chars": 14}));
+    let item = &r["result"]["structuredContent"]["item"];
+    assert_eq!(item["text"], "needle: kubect", "{r}");
+    assert_eq!(item["truncated"], true);
+    assert_eq!(item["chars"], 42);
+
+    // The recent items, as a resource.
+    let r = mcp.request("resources/list", json!({}));
+    assert_eq!(
+        r["result"]["resources"][0]["uri"], "clipcraft://history/recent",
+        "{r}"
+    );
+    let r = mcp.request(
+        "resources/read",
+        json!({"uri": "clipcraft://history/recent"}),
+    );
+    let body: Value =
+        serde_json::from_str(r["result"]["contents"][0]["text"].as_str().expect("text")).unwrap();
+    assert_eq!(body["total"], 2, "{r}");
+
+    // The log has what was asked and the ids, and none of the text.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    for tool in ["history_search", "history_get"] {
+        assert!(
+            log.contains(&format!("\"tool\":\"{tool}\"")),
+            "{tool}: {log}"
+        );
+    }
+    assert!(log.contains("\"search\":\"needle\""), "{log}");
+    assert!(log.contains("\"refused\":true"), "the refused call: {log}");
+    // (The words that were searched for are in it: that is the log's job, decision 9.)
+    for content in [
+        "kubectl",
+        "meeting notes",
+        "hidden at copy time",
+        "4111 1111",
+        "ghp_abcdefghijklmnop1234",
+        "Restart the API",
+        "Terminal",
+    ] {
+        assert!(!log.contains(content), "{content} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }

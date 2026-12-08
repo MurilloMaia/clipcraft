@@ -42,6 +42,19 @@ build-provenance attestation for every file.
   excluded app or one a password manager marked). Never offered: secrets, hidden and temporary items, the
   history. The README shows how to add it to a tool; the program comes with the downloads. The page
   says what works today.
+- **AI tools can search and read your history, if you let them (#317).** With "Read history"
+  set to Always or a limited time (it starts on Never), a tool gets `history_search` (a preview of
+  200 characters, the time, the app, the language and the pin, found by text in ClipCraft's own
+  search modes, newest first), `history_get` (the text, 4000 characters by default and 16000 at
+  most, with the cut said) and the resource `clipcraft://history/recent`. It is never given, nor
+  told about: saved secrets, hidden and temporary items, text that looks like a password, a key
+  or a card number (checked again on every read, a long text a window at a time and each word on
+  its own), pictures and the text read from them, copies of files, and copies from the apps in
+  Exclude apps (an app you add later is withheld too). Counts and pages leave them out, "Pause
+  saving" does not stop reads, a pattern search is size- and time-limited, and every call is in
+  the activity log with its ids and search text and never the text. What a tool reads goes to its
+  provider: README and `docs/user/privacy.md` say so, and that tokens keep tools apart but not
+  other programs of your account.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named
   pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,

@@ -121,7 +121,7 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
 - **Scripts can reach it only as you.** While ClipCraft runs, `clipcraft-cli` can pause saving,
   skip a copy, clear the history or put text on the clipboard through a socket (or pipe) that
   only your own account can open. It can never read your history or your secrets back
-  ([From a script](#from-a-script)).
+  ([From a script](#from-a-script)); an AI tool can read history only with a grant you give it.
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
   apps, add your own ignore patterns, clear the history on a schedule or when you quit.
 - **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
@@ -133,12 +133,17 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited
   time** (1 hour, 1 day or 1 week), and removing the tool in Settings ends its access at once.
   Today a tool can read and fill in your snippets, see ClipCraft's status and pause or resume
-  saving; it can never read your history through MCP, and never a secret, a hidden or temporary
-  item, or a copy from the apps in Exclude apps. What each tool asked for is listed in the app
+  saving. Only if you give it **Read history** can it also search and read the text of your
+  history, and then what it reads is sent to that tool's provider; even then it is never given
+  a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
+  a picture, a copy of files, or a copy from the apps in Exclude apps, and it is not told that
+  such items exist. What each tool asked for is listed in the app
   for 7 days (which tool, when, how many items, the text it searched for, never the content of
   an item) and you can delete it. ClipCraft answers for its own boundaries: what it hands out,
   and to whom. Once you let a tool have something, what that tool and its provider do with it
-  (a snippet you let it read goes to its model provider) is outside ClipCraft's control. See
+  (a snippet or a copied text you let it read goes to its model provider) is outside ClipCraft's
+  control. Tokens keep the tools of different clients apart; they do not keep other programs of
+  your own account out, because those can read ClipCraft's data folder anyway. See
   [Connect an AI tool](#connect-an-ai-tool-mcp) and
   [docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp).
 - **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
@@ -339,18 +344,42 @@ turn on Settings → AI tools and approve the tool there.
    /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
 4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
    connect and ClipCraft opens that page: choose what it may do (status and pause, read snippets,
-   for an hour, a day, a week or always) and **Approve**. The tool then keeps a token of its own
+   and read history, which starts on Never; each for an hour, a day, a week or always) and **Approve**. The tool then keeps a token of its own
    (`mcp-clients.json` in the data folder, for your account only); ClipCraft keeps only a hash of
    it. **Remove** in Settings ends the pairing at once.
 
 The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
 (by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
 fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
-history", and what it could not fill is reported) and `capture_control` (pause, resume or skip
-the next copy). A tool sees only the tools its access allows. Text that comes from a snippet is
-marked as data the model should not obey; that lowers the chance a model follows what a snippet
-says, and does not prevent it. Reading the history, saving snippets and the clipboard are not
-offered through MCP yet, and secrets never will be.
+history", and what it could not fill is reported), `capture_control` (pause, resume or skip
+the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
+only the tools its access allows. Text that comes from a snippet or the history is marked as
+data the model should not obey; that lowers the chance a model follows what it says, and does
+not prevent it. Saving snippets and the clipboard are not offered through MCP yet, and secrets
+never will be.
+
+**What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
+time; it starts on Never, and when a limited time ends the answer is Never again).
+`history_search` finds items by text (exact, fuzzy or a pattern, as in ClipCraft's own search),
+time, app and pin, newest first, and returns only a 200-character preview with the time, the
+app, the language, whether it is pinned and its length. `history_get` returns the text of one
+item, 4000 characters by default and 16000 at most, and says when it cut it. The last ten
+previews are also offered as the resource `clipcraft://history/recent`. What is read is sent to
+the tool's provider. It is **never** shared, and a tool is not told it exists (an item that may
+not be shared is answered like one that is not there, and the counts and the pages leave it out):
+
+- saved secrets (not even their names), hidden and temporary items, and text that looks like a
+  password, a key or a card number. ClipCraft checks that again on every read, a long text a
+  window at a time and each word on its own, so it is stricter than what decides whether to
+  hide something when it is copied;
+- pictures, including the text read from them, and copies of files;
+- copies from the apps in Exclude apps (they were never saved, and what an app you added later
+  copied before is withheld too).
+
+"Pause saving" stops new copies; it does not stop a tool from reading what is already there.
+Detection is a heuristic: it does not catch a password made of words, a recovery phrase, an
+address or a private message. Give "Read history" only to tools you trust, and for a limited
+time.
 
 ### Paste one by one
 

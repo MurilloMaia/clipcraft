@@ -322,7 +322,7 @@ impl ShelfApp {
         group(ui, "Paired tools");
         note(
             ui,
-            "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” only lets it fill {clipboard} in a snippet; “Save snippets” and “Put text on the clipboard” are not used by any tool yet.",
+            "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” and “Put text on the clipboard” are not used by any tool yet.",
         );
         if st.ai_tools.clients.is_empty() {
             note(

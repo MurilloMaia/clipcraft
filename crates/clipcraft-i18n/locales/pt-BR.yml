@@ -1860,7 +1860,7 @@
 "Deny {}": "Negar {}"
 "Remove {}": "Remover {}"
 "Paired tools": "Ferramentas pareadas"
-"Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” only lets it fill {clipboard} in a snippet; “Save snippets” and “Put text on the clipboard” are not used by any tool yet.": "Hoje uma ferramenta pode ler e preencher seus snippets, ver o status do ClipCraft e pausar ou retomar o salvamento. “Ler o histórico” só deixa que ela preencha {clipboard} num snippet; “Salvar snippets” e “Colocar texto na área de transferência” ainda não são usados por nenhuma ferramenta."
+"Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” and “Put text on the clipboard” are not used by any tool yet.": "Hoje uma ferramenta pode ler e preencher seus snippets, ver o status do ClipCraft e pausar ou retomar o salvamento. “Ler o histórico” também deixa que ela pesquise e leia o texto do seu histórico, exceto itens ocultos e temporários, Secrets salvos, o que parece uma senha, uma chave ou um número de cartão, e imagens; o que ela lê vai para o provedor dessa ferramenta. “Salvar snippets” e “Colocar texto na área de transferência” ainda não são usados por nenhuma ferramenta."
 "No tool is paired yet. When one asks to connect, it appears here.": "Nenhuma ferramenta pareada ainda. Quando uma pedir para se conectar, ela aparece aqui."
 "Paired: {}": "Pareada: {}"
 "Status and pause": "Status e pausa"

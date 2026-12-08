@@ -1,0 +1,2 @@
+history_search
+{"query":"kubectl","mode":"pattern","since":"2026-12-01","until":"2026-12-08T10:00:00Z","source_app":"Terminal","pinned":true,"limit":20,"cursor":"h20"}

@@ -15,6 +15,7 @@ use crate::ai::{
     Answers, Credentials, GrantList, ListParams, PairStatus, Rendered, SnippetBody, SnippetPage,
     check_answers, claim_is_valid,
 };
+use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -102,6 +103,13 @@ pub enum Command {
     SnippetGet { id: u64 },
     /// One snippet, filled in with `answers` for its `{ask:Label}` fields.
     SnippetRender { id: u64, answers: Answers },
+    /// Search the history (`history:read`, #317): previews of the items that may be shared.
+    HistorySearch(HistorySearch),
+    /// One history item's text, cut to `max_chars` characters (`history:read`, #317).
+    HistoryGet { id: u64, max_chars: u32 },
+    /// The last few items that may be shared (`history:read`, #317): the resource
+    /// `clipcraft://history/recent`.
+    HistoryRecent,
     /// Approve every waiting pairing request with these scopes, always (test runs only: the
     /// app refuses it, and so does the authorizer outside `--headless`).
     TestApprove { scopes: Vec<Scope> },
@@ -189,6 +197,18 @@ struct IdParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct HistoryGetParams {
+    id: u64,
+    #[serde(default = "default_get_chars")]
+    max_chars: u32,
+}
+
+fn default_get_chars() -> u32 {
+    DEFAULT_GET_CHARS
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RenderParams {
     id: u64,
     #[serde(default)]
@@ -243,6 +263,9 @@ impl Command {
             Command::SnippetsList(_) => "snippets_list",
             Command::SnippetGet { .. } => "snippet_get",
             Command::SnippetRender { .. } => "snippet_render",
+            Command::HistorySearch(_) => "history_search",
+            Command::HistoryGet { .. } => "history_get",
+            Command::HistoryRecent => "history_recent",
             Command::TestApprove { .. } => "test_approve",
         }
     }
@@ -255,6 +278,9 @@ impl Command {
             Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
+            Command::HistorySearch(_) | Command::HistoryGet { .. } | Command::HistoryRecent => {
+                Some(Scope::HistoryRead)
+            }
             Command::AiPair { .. }
             | Command::AiPairStatus { .. }
             | Command::AiGrants
@@ -283,6 +309,8 @@ impl Command {
             Command::SnippetsList(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetGet { id } => json!({ "id": id }),
             Command::SnippetRender { id, answers } => json!({ "id": id, "answers": answers }),
+            Command::HistorySearch(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::HistoryGet { id, max_chars } => json!({ "id": id, "max_chars": max_chars }),
             Command::TestApprove { scopes } => json!({ "scopes": scope_names(scopes) }),
             _ => json!({}),
         }
@@ -371,6 +399,21 @@ impl Command {
                     answers: p.answers,
                 })
             }
+            "history_search" => {
+                let p: HistorySearch = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::HistorySearch(p))
+            }
+            "history_get" => {
+                let p: HistoryGetParams = parse(method, text)?;
+                check_max_chars(p.max_chars).map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::HistoryGet {
+                    id: p.id,
+                    max_chars: p.max_chars,
+                })
+            }
+            "history_recent" => none(Command::HistoryRecent),
             "test_approve" => {
                 let p: ScopesParams = parse(method, text)?;
                 Ok(Command::TestApprove {
@@ -484,6 +527,10 @@ pub enum Reply {
     Snippet(SnippetBody),
     /// `snippet_render`.
     Rendered(Rendered),
+    /// `history_search` and `history_recent`.
+    HistoryPage(HistoryPage),
+    /// `history_get`.
+    HistoryItem(HistoryBody),
     /// `test_approve`: how many requests were approved.
     Approved { count: u64 },
 }
@@ -788,6 +835,31 @@ mod tests {
                 id: 7,
                 answers: [("Name".to_string(), "Ana \u{1F511}".to_string())].into(),
             },
+            Command::HistorySearch(HistorySearch {
+                query: Some("select \"x\" \u{1F511}".into()),
+                mode: Some(crate::history::HistoryMode::Pattern),
+                since: Some("2026-12-01".into()),
+                until: Some("2026-12-08T10:00:00Z".into()),
+                source_app: Some("Terminal".into()),
+                pinned: Some(true),
+                limit: 20,
+                cursor: Some("h20".into()),
+            }),
+            Command::HistorySearch(HistorySearch {
+                query: None,
+                mode: None,
+                since: None,
+                until: None,
+                source_app: None,
+                pinned: None,
+                limit: 10,
+                cursor: None,
+            }),
+            Command::HistoryGet {
+                id: 7,
+                max_chars: 4_000,
+            },
+            Command::HistoryRecent,
             Command::TestApprove {
                 scopes: vec![Scope::Control, Scope::HistoryRead],
             },
@@ -876,6 +948,33 @@ mod tests {
                 chars_after_cursor: Some(2),
                 unfilled: vec!["clipboard".into()],
                 has_hidden_characters: true,
+            }),
+            Reply::HistoryPage(HistoryPage {
+                items: vec![crate::history::HistoryItem {
+                    id: 4,
+                    copied_at: "2026-12-08T10:00:00Z".into(),
+                    source_app: Some("Terminal".into()),
+                    lang: None,
+                    pinned: true,
+                    pin_title: Some("Deploy".into()),
+                    chars: 12,
+                    preview: "kubectl \u{1F511}".into(),
+                }],
+                next_cursor: Some("h1".into()),
+                total: 3,
+                incomplete: true,
+            }),
+            Reply::HistoryItem(HistoryBody {
+                id: 4,
+                copied_at: "2026-12-08T10:00:00Z".into(),
+                source_app: None,
+                lang: None,
+                pinned: false,
+                pin_title: None,
+                chars: 9,
+                text: "kubectl a".into(),
+                truncated: true,
+                has_hidden_characters: false,
             }),
             Reply::Approved { count: 1 },
         ];
@@ -1045,6 +1144,9 @@ mod tests {
                 Command::SnippetsList(_)
                 | Command::SnippetGet { .. }
                 | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
+                Command::HistorySearch(_) | Command::HistoryGet { .. } | Command::HistoryRecent => {
+                    Some(Scope::HistoryRead)
+                }
                 Command::AiPair { .. }
                 | Command::AiPairStatus { .. }
                 | Command::AiGrants
