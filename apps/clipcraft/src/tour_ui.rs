@@ -1523,7 +1523,12 @@ impl ShelfApp {
             && !compact
         {
             let h = r.height();
-            if (h - self.tours.full_h).abs() > 0.5 {
+            // A docked card is wider than one beside its anchor, so the same words make it
+            // shorter. That shorter height must not become the height the next frame places
+            // with: where the room beside the anchor lies between the two, the card would fit
+            // there again, grow, dock again, and jump between the two places on every frame.
+            let shorter_docked = placement.docked && h < self.tours.full_h;
+            if (h - self.tours.full_h).abs() > 0.5 && !shorter_docked {
                 self.tours.full_h = h;
                 ctx.request_repaint();
             }
