@@ -13,21 +13,60 @@
 
 use clipcraft_model::Rich;
 
+/// The clipboard as the formatting read needs it: the forms beside the text, and a number that
+/// changes whenever the clipboard does (#327).
+trait Board {
+    /// The change counter, or None where the system has none.
+    fn generation(&self) -> Option<u64>;
+    /// The formatting now on the clipboard.
+    fn read_rich(&mut self) -> Option<Rich>;
+}
+
+/// The system clipboard.
+struct System<'a>(&'a mut arboard::Clipboard);
+
+impl Board for System<'_> {
+    fn generation(&self) -> Option<u64> {
+        crate::platform::clipboard_generation()
+    }
+
+    fn read_rich(&mut self) -> Option<Rich> {
+        #[cfg(target_os = "macos")]
+        {
+            return objc2::rc::autoreleasepool(|_| {
+                read_from(&objc2_app_kit::NSPasteboard::generalPasteboard())
+            });
+        }
+        #[allow(
+            unreachable_code,
+            reason = "the fallback for the systems with no branch above; unreachable on macOS"
+        )]
+        Rich::new(self.0.get().html().ok(), None)
+    }
+}
+
 /// The formatting on the clipboard beside its text, within the size caps: None when it is
 /// plain text only, or the forms are too big or unusable (see [`Rich::new`]).
-pub fn read(cb: &mut arboard::Clipboard) -> Option<Rich> {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = cb;
-        return objc2::rc::autoreleasepool(|_| {
-            read_from(&objc2_app_kit::NSPasteboard::generalPasteboard())
-        });
+///
+/// `generation` is [`generation`] taken before the text was read. If the clipboard changed since,
+/// the text and these forms may belong to different copies, so the formatting is dropped for
+/// this pass; the next pass sees the new copy whole (#327).
+pub fn read(cb: &mut arboard::Clipboard, generation: Option<u64>) -> Option<Rich> {
+    read_if_unchanged(&mut System(cb), generation)
+}
+
+/// The clipboard's change counter now, to hand to [`read`] before reading the text.
+pub fn generation() -> Option<u64> {
+    crate::platform::clipboard_generation()
+}
+
+/// [`read`] on any [`Board`]: the formatting only when the counter is the same before and after.
+fn read_if_unchanged(board: &mut impl Board, before: Option<u64>) -> Option<Rich> {
+    let rich = board.read_rich();
+    match (before, board.generation()) {
+        (Some(b), Some(a)) if a != b => None,
+        _ => rich,
     }
-    #[allow(
-        unreachable_code,
-        reason = "the fallback for the systems with no branch above; unreachable on macOS"
-    )]
-    Rich::new(cb.get().html().ok(), None)
 }
 
 /// Put `text` and its formatting on the clipboard, replacing what was there. False when the
@@ -93,6 +132,63 @@ fn write_to(pb: &objc2_app_kit::NSPasteboard, text: &str, rich: &Rich) -> bool {
     ok
 }
 
+#[cfg(test)]
+mod generation_tests {
+    use super::*;
+
+    /// A clipboard whose copy changes while the formatting is being read.
+    struct Fake {
+        gen_now: Option<u64>,
+        /// The counter a copy leaves when it lands during the read.
+        lands: Option<u64>,
+        rich: Option<Rich>,
+    }
+
+    impl Board for Fake {
+        fn generation(&self) -> Option<u64> {
+            self.gen_now
+        }
+        fn read_rich(&mut self) -> Option<Rich> {
+            if let Some(g) = self.lands.take() {
+                self.gen_now = Some(g);
+            }
+            self.rich.clone()
+        }
+    }
+
+    fn rich() -> Option<Rich> {
+        Rich::new(Some("<b>old</b>".into()), None)
+    }
+
+    /// Formatting read after another copy landed is not stored with the text read before it.
+    #[test]
+    fn formatting_is_dropped_when_the_clipboard_moved() {
+        let mut b = Fake {
+            gen_now: Some(7),
+            lands: Some(8),
+            rich: rich(),
+        };
+        assert_eq!(read_if_unchanged(&mut b, Some(7)), None);
+    }
+
+    /// The same copy keeps its formatting; a system with no counter cannot tell, and keeps it.
+    #[test]
+    fn formatting_is_kept_when_the_clipboard_did_not_move() {
+        let mut b = Fake {
+            gen_now: Some(7),
+            lands: None,
+            rich: rich(),
+        };
+        assert_eq!(read_if_unchanged(&mut b, Some(7)), rich());
+        let mut b = Fake {
+            gen_now: None,
+            lands: None,
+            rich: rich(),
+        };
+        assert_eq!(read_if_unchanged(&mut b, None), rich());
+    }
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
@@ -117,6 +213,19 @@ mod tests {
             // Plain text only: nothing to keep.
             pb.clearContents();
             assert_eq!(read_from(&pb), None);
+        });
+    }
+
+    /// The change count of a private pasteboard moves with every write, which is what the
+    /// guard relies on.
+    #[test]
+    fn the_change_count_moves_with_each_write() {
+        objc2::rc::autoreleasepool(|_| {
+            let pb = NSPasteboard::pasteboardWithUniqueName();
+            let rich = Rich::new(Some("<i>x</i>".into()), None).unwrap();
+            let before = pb.changeCount();
+            assert!(write_to(&pb, "x", &rich));
+            assert_ne!(pb.changeCount(), before);
         });
     }
 }

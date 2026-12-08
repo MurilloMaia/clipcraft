@@ -236,6 +236,36 @@ fn run_quietly(program: &str, args: &[&str]) -> bool {
     true
 }
 
+/// A number the system bumps on every change of the clipboard, to tell whether two reads saw
+/// the same copy (#327): the general pasteboard's change count on macOS,
+/// `GetClipboardSequenceNumber` on Windows. None where the system offers none (X11 and
+/// Wayland have no such counter).
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "a Win32 call (FFI)")
+)]
+pub fn clipboard_generation() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        return Some(objc2::rc::autoreleasepool(|_| {
+            objc2_app_kit::NSPasteboard::generalPasteboard().changeCount() as u64
+        }));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        // SAFETY: takes no arguments and only returns a number.
+        let n = unsafe { GetClipboardSequenceNumber() };
+        // Zero means the call is not allowed for this window station: no number.
+        return (n != 0).then_some(u64::from(n));
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for the systems with no branch above"
+    )]
+    None
+}
+
 /// A short, soft sound for a saved copy (#232, off unless asked for): the system's own "Pop" on
 /// a Mac, the standard beep on Windows, the desktop's "message" sound on Linux when a sound
 /// player is installed. Best effort: with no sound or no player, nothing happens.
