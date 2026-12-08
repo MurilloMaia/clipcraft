@@ -36,8 +36,9 @@ build-provenance attestation for every file.
   release asset: the checksums, signature and attestations cover it through the installers.
 - **Settings → AI tools (#314).** Off by default. It holds the pairing requests that wait
   for your answer (you pick the access, or deny), the paired tools with a grant for each thing
-  they can do (status and pause, read or save snippets, read history, put text on the clipboard:
-  always, never, or for 1 hour, 1 day or 1 week, with the time left shown), and an activity log
+  they can do (status and pause, read snippets, save snippets, read history, put text on the
+  clipboard, pin and delete history items, use files in its folders: always, never, or for 1 hour,
+  1 day or 1 week, with the time left shown), and an activity log
   (the tool, the client, when, how many items and which, and the text searched for, never an
   item's content) kept 7 days and deletable. Exclude apps still applies. The log is the file
   `ai_activity.jsonl` in the data folder, outside `history.db`, backups and exports, and
@@ -52,9 +53,10 @@ build-provenance attestation for every file.
   Remove in Settings ends the tool's access at once, and every call, refused ones too, is in the
   activity log. Snippet text is marked as data. `{clipboard}` in a snippet is filled only if you
   also gave the tool "Read history", and only with text your history shows (never a copy from an
-  excluded app or one a password manager marked). Never offered: secrets, hidden and temporary items, the
-  history. The README shows how to add it to a tool; the program comes with the downloads. The page
-  says what works today.
+  excluded app or one a password manager marked). Never offered: secrets, hidden and temporary
+  items; the history only with its own grant (#317, below). The README shows how to add it to a
+  tool; the program comes with the downloads. There are 18 tools in all, listed in
+  `docs/dev/mcp.md`; the entries below describe the others.
 - **AI tools can search and read your history, if you let them (#317).** With "Read history"
   set to Always or a limited time (it starts on Never), a tool gets `history_search` (a preview of
   200 characters, the time, the app, the language and the pin, found by text in ClipCraft's own
@@ -63,8 +65,8 @@ build-provenance attestation for every file.
   told about: saved secrets, hidden and temporary items, text that looks like a password, a key
   or a card number (checked again on every read, a long text a window at a time and each word on
   its own), pictures and the text read from them, copies of files, and copies from the apps in
-  Exclude apps (an app you add later is withheld too), text matching an "Ignore text matching"
-  pattern (one added later too), a pinned item whose title looks like a key or a card number,
+  Exclude apps (an app you add later is withheld too), text a "Don't save text like this"
+  rule matches (one added later too), a pinned item whose title looks like a key or a card number,
   and texts over 256 KiB. Counts and pages leave them out, "Pause saving" does not stop reads, a
   pattern search is size- and time-limited and lets the window in every 10 ms, and every call is in
   the activity log with its ids and search text and never the text. What a tool reads goes to its
@@ -103,7 +105,8 @@ build-provenance attestation for every file.
   tools: `clipboard_copy` (some text, or an item `history_get` would give it, goes on the
   clipboard; the text is kept in the history, kept hidden for a while, or not kept, as the tool
   asks), `queue_load` (2 to 20 items or texts for "paste one by one"; refused while you run a
-  queue of your own), `history_pin` (also needs "Read history") and `secret_open`, which only
+  queue of your own), `history_pin` (it needs "Read history" and, since #319 above, "Pin and
+  delete history items" instead of this grant) and `secret_open`, which only
   shows a Secret's entry in ClipCraft, found by the name you gave it, with the value still hidden:
   the value never goes through MCP, and neither the reply nor the activity log holds the
   secret's name or id. **No tool presses the paste key, sends a key or types into another
@@ -119,8 +122,8 @@ build-provenance attestation for every file.
   `status` (saving or paused, and counts), `show`, `clear --keep-pinned`, or `copy --temporary`
   (the text from standard input goes on the clipboard and is kept as a temporary item, for
   copying a secret from a script). No command prints your history or a secret. With ClipCraft
-  closed it exits with status 2. It is built from source for now (`cargo build --release -p
-  clipcraft-cli`), not yet in the downloads. The channel is always on while ClipCraft runs
+  closed it exits with status 2. It comes with every download (#332, above), and `cargo build
+  --release -p clipcraft-cli` builds it from source. The channel is always on while ClipCraft runs
   and serves only your own account.
 
 ### Fixed
