@@ -403,6 +403,17 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
+### Draft pull requests
+
+Every workflow that runs on pull requests skips a draft: its jobs show as skipped and nothing
+is built or tested. "Ready for review" starts the run (the `ready_for_review` event), and from
+then on every push runs it as usual. Turning a pull request back into a draft starts nothing
+and leaves the last results in place; the next push is skipped again. Pushes to `main`, the
+scheduled runs and manual runs (`workflow_dispatch`) are not affected, so a manual run still
+works for a draft's branch where a workflow allows it. On a draft the skipped test job shows
+under its unexpanded name, `Build and test (${{ matrix.os }})`; the per-system checks that
+`main` requires appear once the pull request is ready.
+
 ## Large histories (#234)
 
 `apps/clipcraft/src/synthetic.rs` makes a repeatable history of any size. The benchmark (`CLIPCRAFT_BENCH_ITEMS` sets the number of items, default 100,000) times
