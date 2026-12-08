@@ -66,6 +66,17 @@ pub fn parse(id: &str) -> Option<Action> {
     })
 }
 
+/// The mark a setting with no stored choice means on this system: the monochrome ClipCraft
+/// mark on macOS (the system tints it for light and dark bars), the colour ClipCraft icon on
+/// Windows and Linux. The model crate takes it as an argument, so it stays platform-free.
+pub(crate) const fn default_mark() -> TrayIconMark {
+    if cfg!(target_os = "macos") {
+        TrayIconMark::AppMark
+    } else {
+        TrayIconMark::AppIcon
+    }
+}
+
 pub struct Tray {
     icon: TrayIcon,
     /// (history version, paused, ignore next, newer version) the menu was last built for.
@@ -165,7 +176,7 @@ impl Tray {
     /// Rebuild the menu when the history, snippets or settings changed, or a newer version
     /// (`newer`) was found.
     pub fn refresh(&mut self, store: &mut Store, newer: Option<&str>) {
-        let style = store.settings.effective_tray_icon_mark();
+        let style = store.settings.effective_tray_icon_mark(default_mark());
         if style != self.style {
             self.style = style;
             self.draw_icon();
@@ -615,7 +626,7 @@ fn glyph(style: TrayIconMark, n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
     let s = n as f32 / 44.0;
     match style {
-        TrayIconMark::ClipboardLines | TrayIconMark::AppIcon => {
+        TrayIconMark::ClipboardLines | TrayIconMark::AppIcon | TrayIconMark::AppMark => {
             // Keep the same open, monoline construction as the other tray marks. A filled
             // silhouette loses the familiar clipboard shape when macOS scales it down.
             rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
@@ -737,6 +748,7 @@ fn mark_png(style: TrayIconMark) -> Option<&'static [u8]> {
         TrayIconMark::Scissors => include_bytes!("../../../assets/icons/tray/scissors.png"),
         TrayIconMark::Stack => include_bytes!("../../../assets/icons/tray/tabs-outline.png"),
         TrayIconMark::TabsFilled => include_bytes!("../../../assets/icons/tray/tabs-filled.png"),
+        TrayIconMark::AppMark => include_bytes!("../../../assets/icons/tray/clipcraft-mark.png"),
         TrayIconMark::Bookmark | TrayIconMark::AppIcon => return None,
     })
 }
@@ -905,6 +917,64 @@ mod tests {
                 assert_ne!(pixels, other_pixels, "{mark:?} differs from {other:?}");
             }
         }
+    }
+
+    /// The monochrome ClipCraft mark is a 44 px canvas whose tile fills almost all of it, with
+    /// the clipboard and the check in its screen cut out (so it reads as one mark once macOS
+    /// tints it). The picker, the template icon and the blue Windows/Linux mask all use it.
+    #[test]
+    fn the_monochrome_clipcraft_mark_is_a_tile_with_the_clipboard_cut_out() {
+        let n = 44usize;
+        let image = image::load_from_memory(include_bytes!(
+            "../../../assets/icons/tray/clipcraft-mark.png"
+        ))
+        .expect("the committed mark decodes")
+        .to_rgba8();
+        assert_eq!((image.width(), image.height()), (44, 44));
+        let alpha = mark_alpha(TrayIconMark::AppMark, n);
+        assert_eq!(alpha.len(), n * n);
+        let at = |x: usize, y: usize| alpha[y * n + x];
+        // The opaque area spans nearly the whole canvas and sits in the middle of it.
+        let solid: Vec<usize> = (0..n).filter(|&x| at(x, n / 2 - 9) >= 128).collect();
+        let (first, last) = (solid[0], solid[solid.len() - 1]);
+        assert!(
+            last - first + 1 >= 36,
+            "the tile fills the canvas: {first}..{last}"
+        );
+        assert!(first <= 4 && last >= n - 5, "{first}..{last}");
+        assert!(
+            first.abs_diff(n - 1 - last) <= 1,
+            "centred: {first}..{last}"
+        );
+        // The clipboard is cut out, the tile around it is solid.
+        assert!(at(22, 35) < 64, "the clipboard body is clear");
+        assert!(at(6, 22) >= 200, "the tile beside it is solid");
+        // The screen box inside the clipboard is solid, with the check cut out of it.
+        assert!(at(24, 19) >= 200, "the screen box is solid");
+        assert!(at(16, 20) < 64, "the check is transparent inside it");
+        // It is black with transparency, so a template icon tints it from the shape alone.
+        assert!(
+            image.pixels().all(|p| p[3] == 0 || p.0[..3] == [0, 0, 0]),
+            "no colour in a monochrome mark"
+        );
+    }
+
+    /// Both ClipCraft icons draw: the colour one keeps its colours (not a mask), the monochrome
+    /// one is a mask, and the two differ.
+    #[test]
+    fn the_two_clipcraft_icons_differ_and_only_the_colour_one_has_colour() {
+        let colour = app_icon_rgba(44);
+        assert!(
+            colour
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] > 0 && p[..3] != [0, 0, 0])
+        );
+        assert_ne!(
+            mark_alpha(TrayIconMark::AppIcon, 44),
+            mark_alpha(TrayIconMark::AppMark, 44)
+        );
     }
 
     fn find<'a>(lines: &'a [Line], want: &str) -> Option<&'a Line> {

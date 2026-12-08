@@ -66,7 +66,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
-| 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus the colour ClipCraft icon as the default menu-bar and tray icon, and a picker of monochrome marks (#344) |
+| 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus a new default menu-bar and tray icon (a monochrome ClipCraft mark on macOS, the colour ClipCraft icon on Windows and Linux), and a picker of marks (#344) |
 | 0.13.0 | 2026-12-08 | (Tagged, not published; shipped as 0.13.1.) `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
 | 0.12.1 | 2026-12-08 | A smaller history file, text from pictures retried after an engine error, formatting kept only with its own text |
 | 0.12.0 | 2026-12-08 | Text from pictures (copy it, and find pictures by their text), copied files as an item kind, keep formatting, large histories (a full-text index, size on disk, clean-up by kind), a splash screen |

@@ -140,7 +140,7 @@ impl ShelfApp {
                 .real_store()
                 .lock_or_recover()
                 .settings
-                .effective_tray_icon_mark();
+                .effective_tray_icon_mark(crate::tray::default_mark());
             match crate::tray::Tray::new(style) {
                 Ok(t) => {
                     self.window.tray = Some(t);
