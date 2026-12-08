@@ -354,17 +354,10 @@ fn a_file_that_cannot_be_imported_is_refused_with_nothing_asked_or_added() {
     let long_folder = serde_json::json!([{"name": "x".repeat(61), "enabled": true, "snippets": [
         {"title": "T", "content": "c", "uses": 0}]}])
     .to_string();
-    let secret = serde_json::json!([{"name": "F", "enabled": true, "snippets": [
-        {"title": "T", "content": "correct horse battery staple", "uses": 0}]}])
-    .to_string();
     let empty = serde_json::json!([{"name": "F", "enabled": true, "snippets": []}]).to_string();
     let picture = serde_json::json!([{"name": "F", "enabled": true, "snippets": [
         {"title": "T", "content": "", "image": [2, 2], "uses": 0}]}])
     .to_string();
-    rig.store
-        .lock_or_recover()
-        .add_secret("Bank login", "correct horse battery staple")
-        .unwrap();
     let before = rig.snippet_count();
     for (what, text) in [
         ("more than a tool adds at a time", many),
@@ -372,7 +365,6 @@ fn a_file_that_cannot_be_imported_is_refused_with_nothing_asked_or_added() {
         ("hidden characters in a title", hidden_title),
         ("an escape code in a folder name", folder_name),
         ("a folder name that is too long", long_folder),
-        ("a saved secret's value", secret),
         ("no snippets", empty),
         ("only a picture", picture),
         (
@@ -394,6 +386,42 @@ fn a_file_that_cannot_be_imported_is_refused_with_nothing_asked_or_added() {
     }
     assert_eq!(rig.snippet_count(), before);
     assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+}
+
+/// Review of #319: a file with a saved secret's value adds nothing, and says so only after the
+/// person's yes. A plan, or a refusal before anyone is asked, would tell a tool whether a guess
+/// is a secret's value, hundreds of guesses a call with nobody seeing it.
+#[test]
+fn a_saved_secrets_value_is_never_added_and_is_not_told_before_the_persons_yes() {
+    let rig = Rig::new(&import_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Bank login", "correct horse battery staple")
+        .unwrap();
+    let file = |content: &str| {
+        serde_json::json!([{"name": "Guesses", "enabled": true, "snippets": [
+            {"title": "T", "content": content, "uses": 0}]}])
+        .to_string()
+    };
+    // A plan reads the same for the secret's value and for any other text.
+    let hit = rig.plan(import("g.json", &file("correct horse battery staple"), true));
+    let miss = rig.plan(import("g.json", &file("a wrong guess"), true));
+    assert_eq!(hit, miss);
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    // Adding asks the person first; after their yes it is refused and nothing is added.
+    let before = rig.snippet_count();
+    let answers = rig.person_answers(true);
+    let e = rig.error(import("g.json", &file("correct horse battery staple"), false));
+    assert_eq!(answers.join().unwrap(), 1, "the person was asked");
+    assert_eq!(e.code, ErrorCode::Denied, "{e}");
+    assert_eq!(rig.snippet_count(), before);
+    assert!(
+        !rig.store
+            .lock_or_recover()
+            .folders
+            .iter()
+            .any(|f| f.name == "Guesses")
+    );
 }
 
 // ---- import: asking, adding, Undo

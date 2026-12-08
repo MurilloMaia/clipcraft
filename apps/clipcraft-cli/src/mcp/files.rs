@@ -417,6 +417,11 @@ impl<A: App> ClipCraftMcp<A> {
             }
             FileCall::Import { path, dry_run } => {
                 let (name, text) = blocking(move || roots.read_file(&path)).await?;
+                // The name is only shown to the person: a long one is cut, not refused.
+                let name: String = name
+                    .chars()
+                    .take(clipcraft_bridge::files::MAX_NAME_CHARS)
+                    .collect();
                 let reply = self
                     .authed(who, import_command(name, text, dry_run))
                     .await?;

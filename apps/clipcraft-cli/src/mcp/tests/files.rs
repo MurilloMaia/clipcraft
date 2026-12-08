@@ -709,3 +709,77 @@ fn the_path_rules_name_what_is_wrong_in_words_a_tool_can_act_on() {
         assert!(!m.contains(&d.base.display().to_string()), "{m}");
     }
 }
+
+/// Review of #319: a root that is a home or project folder holds program settings in hidden
+/// folders (`.vscode/tasks.json`, `.claude/settings.json`); a new `.json` there would be read as
+/// settings, so no hidden folder below the write root is written in. One above it is the root's
+/// own business.
+#[test]
+fn an_export_never_goes_into_a_hidden_folder_below_the_write_root() {
+    let (d, roots) = roots_in("hidden");
+    for dir in [".vscode", ".claude", "project/.cursor"] {
+        std::fs::create_dir_all(d.write.join(dir)).unwrap();
+        let path = format!("{dir}/settings.json");
+        assert_eq!(
+            roots.plan_new_file(&path).unwrap_err(),
+            FileError::HiddenFolder,
+            "{path}"
+        );
+        assert_eq!(
+            roots.write_new_file(&path, b"[]").unwrap_err(),
+            FileError::HiddenFolder
+        );
+        let absolute = d.write.join(dir).join("tasks.json");
+        assert_eq!(
+            roots
+                .write_new_file(&absolute.display().to_string(), b"[]")
+                .unwrap_err(),
+            FileError::HiddenFolder
+        );
+        assert!(!d.write.join(&path).exists() && !absolute.exists());
+    }
+    // A folder that only has a dot inside its name is an ordinary one.
+    std::fs::create_dir_all(d.write.join("v1.2")).unwrap();
+    assert!(roots.write_new_file("v1.2/out.json", b"[]").is_ok());
+}
+
+/// Review of #319: the names Windows keeps for devices are refused whatever the case, the
+/// superscript ones and the console's too.
+#[test]
+fn device_names_are_never_written() {
+    let (_d, roots) = roots_in("devices");
+    for name in [
+        "CON.json",
+        "nul.json",
+        "com\u{b9}.json",
+        "LPT\u{b3}.json",
+        "conin$.json",
+        "CONOUT$.json",
+    ] {
+        assert!(
+            matches!(roots.plan_new_file(name), Err(FileError::BadName(_))),
+            "{name}"
+        );
+    }
+}
+
+/// Review of #319: on Windows a network or device path is refused before it is looked up (a
+/// lookup alone would make the system connect to the server and offer the person's sign-in).
+#[cfg(windows)]
+#[test]
+fn network_and_device_paths_are_refused_before_they_are_looked_up() {
+    let (_d, roots) = roots_in("unc");
+    for p in [
+        r"\\server\share\a.json",
+        r"\\?\UNC\server\share\a.json",
+        r"\\.\pipe\a.json",
+        r"\\?\GLOBALROOT\a.json",
+    ] {
+        assert_eq!(roots.read_file(p).unwrap_err(), FileError::BadPath, "{p}");
+        assert_eq!(
+            roots.plan_new_file(p).unwrap_err(),
+            FileError::BadPath,
+            "{p}"
+        );
+    }
+}

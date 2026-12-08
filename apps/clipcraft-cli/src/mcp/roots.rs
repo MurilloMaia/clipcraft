@@ -18,9 +18,18 @@
 //!   specially, or is a Windows device name is refused. So even a root that is a person's home
 //!   folder cannot be made to write `.zshrc` or `authorized_keys`.
 //! * A written file is made with `create_new`: it never replaces anything, and a link (even a
-//!   dangling one) with that name is an existing file, not a place to write through.
+//!   dangling one) with that name is an existing file, not a place to write through. No folder
+//!   on the way to it, below the write root, may be a hidden one (`.ssh`, `.vscode`, `.claude`):
+//!   a new `.json` file there can be a program's settings, which would run what the file says.
 //! * A read file must be a regular file of at most [`MAX_FILE_BYTES`], read from the handle that
 //!   was opened (never a pipe or a device).
+//! * The file system is asked twice: the path is resolved and checked, then the file is opened,
+//!   then the path is resolved again and must still name the file that was opened (and still be
+//!   inside the root). A swap of a folder for a link between the two is refused (a written file
+//!   is removed again), which leaves only a swap that is undone in the same instant.
+//! * On Windows, a path a tool gives is only ever on a drive (`C:\…`, or `\\?\C:\…`): a
+//!   network path (`\\server\share`) or a device path (`\\.\…`) is refused before anything is
+//!   opened, since even looking one up makes the system connect to that server.
 
 use clipcraft_bridge::files::MAX_FILE_BYTES;
 use std::io::{Read, Write};
@@ -138,6 +147,8 @@ pub enum FileError {
     NotText,
     #[error("there is a file with that name already: a tool never replaces a file")]
     Exists,
+    #[error("a tool never writes in a hidden folder (one whose name starts with a dot)")]
+    HiddenFolder,
     #[error("the file could not be read or written: {0}")]
     Io(String),
 }
@@ -147,7 +158,8 @@ const NAME_BAD: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 /// The names Windows treats as devices, whatever the extension.
 const DEVICES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "com\u{b9}",
+    "com\u{b2}", "com\u{b3}", "lpt\u{b9}", "lpt\u{b2}", "lpt\u{b3}", "conin$", "conout$",
 ];
 const MAX_PATH_CHARS: usize = 1_024;
 const MAX_NAME_CHARS: usize = 100;
@@ -162,6 +174,16 @@ fn named(root: &Path, path: &str) -> Result<PathBuf, FileError> {
     if p.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(FileError::DotDot);
     }
+    // Only a drive: a network or device path is reached by looking it up (Windows; on the other
+    // systems a path has no prefix).
+    if p.components().any(|c| {
+        matches!(c, Component::Prefix(pre) if !matches!(
+            pre.kind(),
+            std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+        ))
+    }) {
+        return Err(FileError::BadPath);
+    }
     Ok(if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -172,6 +194,20 @@ fn named(root: &Path, path: &str) -> Result<PathBuf, FileError> {
 /// Is `inside` the folder `root` or below it?
 fn within(inside: &Path, root: &Path) -> bool {
     inside.starts_with(root)
+}
+
+/// Do `a` and `b` name the same file? On Unix by device and inode; elsewhere the resolved paths
+/// were compared already, which is what is left to go by.
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        a.is_file() == b.is_file() && a.len() == b.len()
+    }
 }
 
 /// A file name a tool may write: `.json`, a plain name.
@@ -193,6 +229,11 @@ fn writable_name(name: &std::ffi::OsStr) -> Result<(), FileError> {
         return Err(bad);
     }
     Ok(())
+}
+
+/// The last part of a path, as it is (a planned target always has one).
+fn name_of(p: &Path) -> std::ffi::OsString {
+    p.file_name().map(std::ffi::OsStr::to_owned).unwrap_or_default()
 }
 
 impl Roots {
@@ -247,9 +288,17 @@ impl Roots {
             return Err(FileError::TooLarge);
         }
         let file = std::fs::File::open(&real).map_err(|e| FileError::Io(e.kind().to_string()))?;
-        // What was opened is checked again: it must still be a regular file.
-        if !file.metadata().is_ok_and(|m| m.is_file()) {
+        // What was opened is checked again: it must still be a regular file, and the path, looked
+        // up once more, must still be inside the root and name that same file. A folder swapped
+        // for a link in between is caught here.
+        let opened = file.metadata().map_err(|e| FileError::Io(e.kind().to_string()))?;
+        if !opened.is_file() {
             return Err(FileError::NotAFile);
+        }
+        let again = self.resolve_existing(&self.read, path, "read")?;
+        let now = std::fs::metadata(&again).map_err(|e| FileError::Io(e.kind().to_string()))?;
+        if again != real || !same_file(&opened, &now) {
+            return Err(FileError::Outside("read"));
         }
         let mut bytes = Vec::new();
         file.take(MAX_FILE_BYTES as u64 + 1)
@@ -268,6 +317,19 @@ impl Roots {
         let joined = named(&self.write, path)?;
         let name = joined.file_name().ok_or(FileError::BadPath)?.to_owned();
         writable_name(&name)?;
+        let parent = self.plan_parent(path)?;
+        let target = parent.join(&name);
+        // A link counts as a file that is there, even one that points at nothing.
+        if std::fs::symlink_metadata(&target).is_ok() {
+            return Err(FileError::Exists);
+        }
+        Ok(target)
+    }
+
+    /// The folder a new file named by `path` goes in, resolved and checked: inside the write
+    /// root, outside the data folder, and with no hidden folder on the way below the root.
+    fn plan_parent(&self, path: &str) -> Result<PathBuf, FileError> {
+        let joined = named(&self.write, path)?;
         let parent = joined.parent().ok_or(FileError::BadPath)?;
         let parent = parent.canonicalize().map_err(|_| {
             if within(parent, &self.write) {
@@ -282,12 +344,17 @@ impl Roots {
         if !within(&parent, &self.write) {
             return Err(FileError::Outside("write"));
         }
-        let target = parent.join(&name);
-        // A link counts as a file that is there, even one that points at nothing.
-        if std::fs::symlink_metadata(&target).is_ok() {
-            return Err(FileError::Exists);
+        // No hidden folder on the way, below the root: `.vscode/tasks.json`, `.claude/settings.json`
+        // and the like are a program's settings, not an export.
+        if parent
+            .strip_prefix(&self.write)
+            .unwrap_or(Path::new(""))
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
+            return Err(FileError::HiddenFolder);
         }
-        Ok(target)
+        Ok(parent)
     }
 
     /// A new file with these bytes, inside the write root; its path. Nothing is replaced, nothing
@@ -305,6 +372,22 @@ impl Roots {
             std::io::ErrorKind::AlreadyExists => FileError::Exists,
             k => FileError::Io(k.to_string()),
         })?;
+        // The file that was made must be the one planned: its folder, looked up again, still
+        // inside the root and outside the data folder, and the name there the file that is open.
+        // If a folder on the way was swapped for a link in between, nothing is written into the
+        // new file. It stays, empty: the name no longer surely leads to it, and removing by that
+        // name could remove a file that is not this one.
+        let made = file.metadata().ok();
+        let still = self.plan_parent(path).ok().map(|p| p.join(name_of(&target)));
+        let same = match (&made, &still) {
+            (Some(m), Some(p)) => {
+                *p == target && std::fs::symlink_metadata(p).is_ok_and(|n| same_file(m, &n))
+            }
+            _ => false,
+        };
+        if !same {
+            return Err(FileError::Outside("write"));
+        }
         if let Err(e) = file.write_all(bytes).and_then(|()| file.flush()) {
             drop(file);
             let _ = std::fs::remove_file(&target);

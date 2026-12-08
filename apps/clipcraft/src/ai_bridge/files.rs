@@ -303,11 +303,6 @@ fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody>
                     "a snippet in the file is longer than {MAX_CONTENT_CHARS} characters"
                 )));
             }
-            if s.find_secret(&sn.content).is_some() {
-                return Err(refuse(
-                    "A snippet in the file is the value of a secret saved in ClipCraft, which is never kept as a snippet.",
-                ));
-            }
         }
     }
     // The history a backup brings is never added by a tool: only counted, to say so.
@@ -378,6 +373,23 @@ fn import_draft(who: &Who, p: &ImportParams, r: &ImportReport) -> Draft {
     }
 }
 
+/// A snippet of the file that is the value of a saved secret is never added. This is checked only
+/// after the person's yes (`apply_import`): a plan, or a refusal before anyone is asked, would
+/// let a tool try hundreds of guesses at a secret's value per call, with nobody seeing it.
+fn check_no_secret_values(s: &Store, file: &SnippetsFile) -> Result<(), ErrorBody> {
+    let held = file
+        .folders
+        .iter()
+        .flat_map(|f| &f.snippets)
+        .any(|sn| s.find_secret(&sn.content).is_some());
+    if held {
+        return Err(refuse(
+            "A snippet in the file is the value of a secret saved in ClipCraft, which is never kept as a snippet. Nothing was added.",
+        ));
+    }
+    Ok(())
+}
+
 /// Step one of an import, on the connection's thread: read the file's text, say what it would
 /// add, and say whether the person must be asked (a `Draft`) before it is: not for a plan, and
 /// not when there is nothing to add.
@@ -413,6 +425,7 @@ pub(crate) fn apply_import(
             "Adding snippets from a file needs the person's yes in ClipCraft, and it was not asked.",
         ));
     }
+    check_no_secret_values(&s, &plan.file)?;
     let now = now_secs();
     // A safety backup first, as for any import. A store with no folder (sample data) has no
     // place for it and nothing to lose.
