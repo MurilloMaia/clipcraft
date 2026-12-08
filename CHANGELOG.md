@@ -15,6 +15,14 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **⇧⏎ says what it does when Settings → Advanced "⇧⏎ pastes and deletes" is on (#326).** The
+  History key list, the shortcut strip and Settings → Shortcuts called ⇧⏎ "Paste as plain text"
+  even though that setting keeps the key; they now say "Paste and delete" and list where the
+  plain-text paste is (More actions, or ⇧⌘A and then P). More actions no longer shows ⇧⏎ on
+  "Paste as plain text" then, and the notes in Settings say the same. The key itself behaves as
+  before.
+
 ## [0.12.0] - 2026-12-08
 
 ### Added

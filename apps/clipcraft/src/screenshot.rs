@@ -213,6 +213,10 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
+    // Settings → Advanced "⇧⏎ pastes and deletes" on, so ⇧⏎'s help says "Paste and delete" (#326).
+    if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
+        s.settings.shift_paste_deletes = true;
+    }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {
         s.settings.popup_preview = false;

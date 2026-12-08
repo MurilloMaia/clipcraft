@@ -1567,10 +1567,17 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
     );
-    note(
-        ui,
-        "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
-    );
+    if st.shift_paste_deletes {
+        note(
+            ui,
+            "With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.",
+        );
+    } else {
+        note(
+            ui,
+            "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
+        );
+    }
     // Text in pictures (#227): read on this computer, off by default.
     group(ui, "Text in pictures");
     if crate::ocr::system().is_some() {
@@ -2791,7 +2798,7 @@ impl ShelfApp {
 
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
         ui.add_space(16.0);
-        crate::keys::shortcut_reference(ui, st.auto_paste);
+        crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
     }
 
     fn privacy(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
@@ -3068,6 +3075,16 @@ impl ShelfApp {
                 "Works with Enter and clicks in the window (Shift with a double-click).",
             ),
         );
+        // ⇧⏎ was "Paste as plain text" (#220); say where that went (#326).
+        if st.shift_paste_deletes {
+            note(
+                ui,
+                th::per_os(
+                    "⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.",
+                    "Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.",
+                ),
+            );
+        }
     }
 }
 
