@@ -35,6 +35,7 @@ libfuzzer-sys = "0.4.13"
 # ClipCraft's own, as in ../apps/clipcraft/Cargo.toml (the crates are in ../crates).
 clipcraft-color = { path = "../crates/clipcraft-color" }
 clipcraft-i18n = { path = "../crates/clipcraft-i18n" }
+clipcraft-import = { path = "../crates/clipcraft-import" }
 clipcraft-model = { path = "../crates/clipcraft-model" }
 clipcraft-search = { path = "../crates/clipcraft-search" }
 clipcraft-selection = { path = "../crates/clipcraft-selection" }
@@ -103,15 +104,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 block2 = "0.6"
 
 [[bin]]
-name = "import_snippets"
-path = "fuzz_targets/import_snippets.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "settings_file"
-path = "fuzz_targets/settings_file.rs"
+name = "merge_snippets"
+path = "fuzz_targets/merge_snippets.rs"
 test = false
 doc = false
 bench = false
@@ -138,8 +132,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "import_sources"
-path = "fuzz_targets/import_sources.rs"
+name = "transfer_sources"
+path = "fuzz_targets/transfer_sources.rs"
 test = false
 doc = false
 bench = false

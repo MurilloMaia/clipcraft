@@ -1,7 +1,8 @@
 //! `settings.json`: every preference ClipCraft keeps, its defaults and how a file is read. The
 //! file is read on every start, so a field's name, its default and the leniency of its reader
 //! decide what older and newer builds can open: nothing here changes without a test that pins it
-//! (the round trip of the files under `testdata/` and `fuzz/corpus/settings_file/`).
+//! (the app's tests load the files under its `testdata/`, and the `settings_file` fuzz target,
+//! next to this crate in `fuzz/`, runs every seed under `fuzz/corpus/settings_file/`).
 
 use crate::{
     AppRef, ClearEvery, ConfidentialAction, Highlight, Lang, OpenMode, PopupPosition, SearchMode,

@@ -779,6 +779,7 @@ dependencies = [
  "block2 0.6.2",
  "clipcraft-color",
  "clipcraft-i18n",
+ "clipcraft-import",
  "clipcraft-model",
  "clipcraft-search",
  "clipcraft-selection",
@@ -831,6 +832,21 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
+]
+
+[[package]]
+name = "clipcraft-import"
+version = "0.11.0"
+dependencies = [
+ "base64",
+ "clipcraft-i18n",
+ "clipcraft-model",
+ "clipcraft-snippets",
+ "image",
+ "plist",
+ "rusqlite",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

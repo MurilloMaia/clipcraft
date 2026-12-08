@@ -18,14 +18,18 @@ pub use clipcraft_model::{
 // The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
 // reason.
 #[cfg(test)]
+pub use clipcraft_model::dates::parse_local_time;
+#[cfg(test)]
 use clipcraft_model::dates::{MONTHS, shown_date_at};
 pub(crate) use clipcraft_model::dates::{day_month_year, local_datetime, shown_date_seen_at};
-pub use clipcraft_model::dates::{local_time, local_zone, parse_local_time, shown_day};
+pub use clipcraft_model::dates::{local_time, local_zone, shown_day};
 // The content hashes saved in `history.db` (#127).
 pub use clipcraft_model::hash::{HASH_SCHEME, hash_image, hash_text, rehash_clips, secret_hash};
 // What is not as it should be after the move of the snippets to files (#273), and the snippets a
 // new install starts with.
 pub use clipcraft_snippets::{SnippetProblem, starter_folders};
+// A text a source brings for the history (see `Store::import_text`).
+pub use clipcraft_import::ImportText;
 
 /// Why a secret couldn't be added, read, changed or deleted.
 #[derive(Debug, thiserror::Error)]
@@ -137,21 +141,6 @@ pub struct ImportRoom {
     room: usize,
     /// The highest place a pin has now: imported pins that come with a place go after it.
     pin_base: u32,
-}
-
-/// A text to bring into the history (see [`Store::import_text`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ImportText {
-    pub text: String,
-    /// When it was copied (Unix seconds); None: now, in the order of the file.
-    pub copied: Option<u64>,
-    pub first_copied: Option<u64>,
-    pub copies: u32,
-    pub pinned: bool,
-    /// A pinned item's title.
-    pub title: Option<String>,
-    /// A pinned item's place among the pins in the file (1 is the first; 0: none).
-    pub pin_order: u32,
 }
 
 /// What an import does with one text.

@@ -24,6 +24,7 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
 | `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); the placeholders of a snippet's text (`placeholders`, #225); and what a new install starts with (`starter_folders`) and the `SnippetProblem` About reports after the move to files. |
+| `crates/clipcraft-import` | The reading side of the importers (`snippets_file`: ClipCraft's export, the snippets of a backup and Clipy's XML; `backup`: `parse_backup`; `sources`: Clipy, Maccy, text, CSV and JSON as `ImportSource`s; `clipy`: Clipy's preferences; `imported`: what an import reports), as plain functions of the file's text with limits and no panic. The one thing they do on the disk that has a rule of its own, the private folder Maccy's database is copied into, is asked through `sources::Host`. Adding the result to the store is the app's. |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
@@ -44,14 +45,20 @@ still in `store.rs`, with the clock (`now_secs`, which a `--screenshot` run pins
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
+`importer`, `sources` and `backup` are cut the same way: reading is in `clipcraft-import` and the modules
+re-export it (`importer::parse_snippets`, `sources::SOURCES`, `backup::parse_backup`, `store::ImportText`); what needs the
+`Store`, the vault or the shortcut rule stays: `merge_folders` and `turn_on_shortcuts` (`hotkeys::check_shortcut`), the export
+and `backup_json` (the pictures of the store), `transfer` (`preview`, `apply`), writing and restoring a backup, and
+`sources::AppHost`, which answers `Host` with `private::dir`. A trait for the store would have made the fuzz targets that
+merge into one fuzz a test double instead of the real `Store`, so those two stay in the app's fuzz crate.
 `snippet_files` is cut in two: the format and its rules are `clipcraft_snippets::files`, which
 reaches the app through the `Host` trait (private folders and files, `save::write_atomic`, `read_or_set_aside`, the content hash and
 the clock); `snippet_files.rs` in the app is that trait's implementation (`AppFiles`) and the four calls the rest of the app makes.
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
-(`crates/clipcraft-color/fuzz/`: the target sits next to the code it fuzzes; the root `Cargo.toml`
-lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
+(`crates/clipcraft-color/fuzz/`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
+it fuzzes; the root `Cargo.toml` lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
 translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
 and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 
@@ -112,10 +119,10 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
 | `snippet_files.rs` | Snippets on disk (#273), the app's side: `AppFiles` answers what `clipcraft_snippets::files` asks (`private::dir`, `save::write_atomic`, `read_or_set_aside`, `save::content_hash`, `now_secs`), and `load`, `save`, `migrate` and `copy_pictures` call it. Its tests start a `Store` on a data folder: loading, the move from `snippets.json` and the crash simulations. The format, the names, the plan and their tests are in `clipcraft-snippets`. |
-| `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
-| `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
+| `importer.rs` | The app's side of the importers: `merge_folders`, `turn_on_shortcuts` (the shortcut rule), the export (`folders_json`, `export_json`) and the JSON a backup is written as (`backup_json`), and where Clipy's preferences are. Reading a snippets file, Clipy's preferences and the report of an import (`imported_message`) are in `clipcraft-import`, re-exported here. |
+| `sources.rs` | Import from other tools (#217), in `clipcraft-import` (`sources`) and re-exported here: one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. `AppHost` is the app's answer to `Host` (`private::dir`). |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
-| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
+| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). `parse_backup` is in `clipcraft-import`, re-exported here. |
 | `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, `TourId`, `Progress`, read leniently record by record, are in `clipcraft-model` and re-exported here with `CATALOGUE_REV`; `Tour` implements `TourMeta` for it, and `record_effect` writes a run's outcome into it; `RETIRED` stays). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
