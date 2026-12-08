@@ -37,6 +37,16 @@ impl Choice {
 /// What the person is choosing for a request that waits, before approving it.
 pub(crate) type Draft = Vec<(Scope, Choice)>;
 
+/// What a request's picker starts on for a scope it asked for. Only the low-risk scopes start
+/// open (for an hour); the history, snippet writes and the clipboard start on Never, so that a
+/// single click on Approve never hands out the history (docs/dev/mcp.md §3.2).
+pub(crate) fn default_choice(s: Scope) -> Choice {
+    match s {
+        Scope::Control | Scope::SnippetsRead => Choice::For(Limited::Hour),
+        Scope::SnippetsWrite | Scope::HistoryRead | Scope::ClipboardWrite => Choice::Never,
+    }
+}
+
 /// A scope in words (the rows of a grant list).
 pub(crate) fn scope_label(s: Scope) -> &'static str {
     match s {
@@ -228,7 +238,7 @@ impl ShelfApp {
             let draft = self.settings.ai_drafts.entry(req.id).or_insert_with(|| {
                 req.scopes
                     .iter()
-                    .map(|s| (*s, Choice::For(Limited::Hour)))
+                    .map(|s| (*s, default_choice(*s)))
                     .collect()
             });
             card(ui, |ui| {
@@ -457,6 +467,20 @@ mod tests {
         }
         assert_eq!(Choice::Always.grant(5), Grant::Always);
         assert_eq!(Choice::Never.grant(5), Grant::Never);
+    }
+
+    #[test]
+    fn approving_without_changes_never_opens_the_history_or_a_write() {
+        for s in [
+            Scope::HistoryRead,
+            Scope::SnippetsWrite,
+            Scope::ClipboardWrite,
+        ] {
+            assert_eq!(default_choice(s), Choice::Never, "{s:?}");
+        }
+        for s in Scope::ALL {
+            assert!(!matches!(default_choice(s), Choice::Always), "{s:?}");
+        }
     }
 
     #[test]
