@@ -1828,3 +1828,8 @@
 "This is too big to undo.": "C'est trop volumineux pour être annulé."
 "{} item removed": "{} élément supprimé"
 "{} items removed": "{} éléments supprimés"
+"Paste and delete": "Coller et supprimer"
+"Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).": "Colle seulement le texte, sans gras, liens ni autre mise en forme. Les touches sont {} puis P, car ⇧⏎ colle et supprime (Préférences → Avancé)."
+"With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.": "Désactivé, Enter colle seulement le texte. « Coller en texte brut » et « Coller avec la mise en forme » dans Plus d’actions, ou P et F après « Coller en… », font toujours ce qu’ils disent. ⇧⏎ colle et supprime tant que c’est activé dans Avancé."
+"⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.": "⇧⏎ colle alors et supprime, au lieu de coller en texte brut. Pour coller en texte brut, utilisez Plus d’actions ou ⇧⌘A puis P."
+"Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.": "Shift+Enter colle alors et supprime, au lieu de coller en texte brut. Pour coller en texte brut, utilisez Plus d’actions ou Ctrl+Shift+A puis P."

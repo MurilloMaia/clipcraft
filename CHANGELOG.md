@@ -24,6 +24,12 @@ build-provenance attestation for every file.
   Linux) is not given pictures, so they keep their retries. Settings → Types, next to
   **Find pictures by their text**, and About → **Is everything working?** say whether it works,
   why it is not available, or what the last error was (#325).
+- **⇧⏎ says what it does when Settings → Advanced "⇧⏎ pastes and deletes" is on (#326).** The
+  History key list, the shortcut strip and Settings → Shortcuts called ⇧⏎ "Paste as plain text"
+  even though that setting keeps the key; they now say "Paste and delete" and list where the
+  plain-text paste is (More actions, or ⇧⌘A and then P). More actions no longer shows ⇧⏎ on
+  "Paste as plain text" then, and the notes in Settings say the same. The key itself behaves as
+  before.
 - **Formatting is kept only with its own text.** The clipboard watcher reads a copy's text and
   then its formatting; if another copy landed between the two reads, one copy's formatting could
   be saved with the other's text. It now checks the pasteboard's change count on macOS and the

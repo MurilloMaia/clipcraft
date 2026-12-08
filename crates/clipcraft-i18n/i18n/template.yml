@@ -1825,3 +1825,8 @@
 "This is too big to undo.": ""
 "{} item removed": ""
 "{} items removed": ""
+"Paste and delete": ""
+"Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).": ""
+"With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.": ""
+"⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.": ""
+"Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.": ""

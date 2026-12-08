@@ -1304,6 +1304,9 @@ impl ShelfApp {
             };
             (folders, colour, s.settings.last_transform)
         };
+        // ⇧⏎ is "Paste and delete" while that Advanced setting is on (#326): the plain-text item
+        // then carries no key hint, and ⇧⌘A, P is its key.
+        let shift_deletes = self.store.lock_or_recover().settings.shift_paste_deletes;
         // Text that is not hidden can be pasted changed (#224); a colour also in its spellings.
         let transforms = text && c.sensitive.is_none();
         let mut paste_as = None;
@@ -1333,12 +1336,17 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Paste),
                     "Paste as plain text",
-                    Some(&sc("⇧", "⏎")),
+                    (!shift_deletes).then(|| sc("⇧", "⏎")).as_deref(),
                     MenuFlags::default(),
                 )
-                .on_hover_text(t(
-                    "Paste the text only, without its bold, links and other formatting",
-                ))
+                .on_hover_text(if shift_deletes {
+                    crate::i18n::tf(
+                        "Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).",
+                        &[&sc("⇧⌘", "A")],
+                    )
+                } else {
+                    t("Paste the text only, without its bold, links and other formatting").to_string()
+                })
                 .clicked()
                 {
                     form = Some(crate::app::Format::Plain);

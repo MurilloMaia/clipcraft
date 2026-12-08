@@ -893,7 +893,7 @@ mod tests {
         }
         // The key is in the strip and in Settings → Shortcuts.
         assert!(
-            crate::keys::lines(crate::keys::KeyScreen::Window, true)
+            crate::keys::lines(crate::keys::KeyScreen::Window, true, false)
                 .iter()
                 .any(|(k, what)| *k == crate::keys::help_keys_label() && *what == "Help and tours")
         );
