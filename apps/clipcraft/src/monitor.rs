@@ -269,7 +269,7 @@ pub(crate) fn note_files_copy(
         .iter()
         .map(|p| p.to_str().map(str::to_string))
         .collect();
-    let paths = paths.and_then(|p| clipcraft_model::files::clean(p));
+    let paths = paths.and_then(clipcraft_model::files::clean);
     let fresh = !first
         || paths
             .as_ref()
