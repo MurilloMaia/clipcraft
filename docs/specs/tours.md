@@ -1,7 +1,7 @@
 # Tours: in-app help spec
 
-Status: built (T1–T9, #165–#185), documented (T10, #162); the audit (T11, #163) is still to
-come. Written against `main` at 0.6.2 (after #144 split `app.rs`). The owner settled every
+Status: built (T1–T9, #165–#185), documented (T10, #162) and audited (T11, #163; §12).
+Written against `main` at 0.6.2 (after #144 split `app.rs`). The owner settled every
 open question on 2026-11-27 (§11), and the rollout is tracked as issues #153–#163 in the "0.7
 In-app tours" milestone (§10). Where the code and this spec differ, the code wins: the "As
 built" notes below say where, and ARCHITECTURE.md ("In-app tours") describes the code.
@@ -996,7 +996,7 @@ store itself, at most once a second (`Sandbox::last_expire`):
 | `set_clipboard_text`, the picture writes, `monitor::paste_into_front_app` | `pick` never reaches them (above). Belt and braces: each also returns early, quietly, if practice mode is on. There is no `debug_assert!`, because other callers exist: About → "Copy support details" calls `set_clipboard_text`, and Settings is read-only in practice mode anyway (below). Today pictures are written inline with `cb.set_image` in `use_clip` and `use_snippet_id`. T3 moves both into one new `ShelfApp::set_clipboard_image`, so the guard sits in one place | The three functions |
 | Clear history: its clipboard branch | `clear_history` clears the store, then calls `cb.clear()` on the **system clipboard** when `clear_system_clipboard` is on. In practice mode that branch is skipped (`if wipe && !self.tours.practising()`). The clone's `clear_system_clipboard = false` is a second guard | `ShelfApp::clear_history` |
 | Clear history (the list part), delete, undo, pin, make temporary, keep, show as code, format, rename a picture, new snippet or folder, edit, save to Secrets, change value, delete a secret | **Real, on the practice store.** This is the point of practice mode: Undo, the Clear dialog and the in-place confirms all work as they will later. Undo can't cross a switch (`reset_item_state`, §4.2) | No guard needed: they act on `self.store` |
-| Import…, Export…, Export history…, Save a backup first…, Open the data folder, Import from another app…, Bring Clipy's settings over… | **Disabled**, with the tooltip "Not available while you practise" | A shared `widgets::practice_guard(ui, resp)` that disables and adds the tooltip |
+| Import…, Export…, Export history…, Save a backup first…, Open the data folder, Import from another app…, Bring Clipy's settings over… | **Disabled**, with the tooltip "Not available while you practise" | A shared `practice::guard(ui, practising, add)` that disables and adds the tooltip |
 | Restore factory settings…, Start fresh…, Start when I log in | **Disabled**, same tooltip | Same |
 | Settings | **Read-only.** Every section but Help draws inside `ui.add_enabled_ui(false, …)`, under a banner: "You're practising, so settings can't be changed. Leave the tour to change them." Leave tour is the banner's action. This covers every setting with effects outside the store: `show_tray` and `hide_dock_in_tray` (the tray icon and the Dock), shortcut recording (`hotkeys.apply`), "Start when I log in" (`platform::set_launch_at_login`), and About's buttons (Copy support details, Open the data folder, Check for updates). In Help the tour buttons stay enabled, and starting another tour leaves this one first. Help reads and writes `tours` through `real_store()` in practice mode (the states, the offers switch, Reset tour progress), never the practice clone. "Show the welcome again" is disabled with the practice tooltip, since the sheet records shortcuts and can bring Clipy settings over. Practice tours have no settings steps | `settings_tab`, first line |
 | Global shortcuts the step waits for (`HotkeyPressed(History)`) | Handled in practice mode. The pop-up opens on the practice store | `handle_global_hotkeys` |
@@ -2415,6 +2415,15 @@ Where it and sections 1 to 11 disagree, this section says what the app does.
   pop-up is the same window. Help is a screen of the full window, so F1 there turns the
   pop-up back into the window on Settings → Help, as ⌘, does for Settings. The pop-up's
   keys list shows it.
+
+**Since then**
+
+- **AI tools wait while a practice tour runs (0.13.0).** The window shows sample data with its
+  own Undo, so nothing an AI tool asks for may reach the real data or the real clipboard out
+  of sight: its snippet writes, imports, history deletions and clipboard tools are answered
+  `busy` until the tour ends, and a question waiting when a tour starts counts as a no
+  (`ConfirmQueue::held`, set on the real store in `practice.rs`; [dev/mcp.md](../dev/mcp.md)).
+  Reads are not held.
 
 **Gaps left**
 

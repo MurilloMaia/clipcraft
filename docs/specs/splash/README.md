@@ -1,8 +1,30 @@
 > **Decision (owner, 2026-12-07): direction A, Quiet.** The icon at 72 pt, "ClipCraft" and "Version x.y.z", centred on the card (mockups: [light](a-quiet-light.svg), [dark](a-quiet-dark.svg)). The rest of this spec (window, card, typography, colours, behaviour, motion, platform notes, accessibility, egui mapping, checks) applies to A; the status strip and its strings (sections 3 and 6) belong to direction B and are kept only for reference; their mockups are not in the repository. The open questions in section 13 are still open.
 
+> **Built in 0.12.0 (`apps/clipcraft/src/splash.rs`, `startup.rs`).** The text below is the
+> proposal as it was written, kept for its reasons; where it and the code differ, the code is
+> right. What was built differently, and how the open questions of section 13 ended:
+>
+> - "Ready" is the first frame of the main window. The startup refactor of §9 (Part 1) was not
+>   done: `ShelfApp::new` still loads the store inside eframe's creation callback, so the splash
+>   covers only a start that is still not ready 300 ms after the process began.
+> - The splash is an immediate viewport (`show_viewport_immediate`, as the paste-queue
+>   indicator), not a deferred one.
+> - Once shown it stays at least 400 ms (`MIN_ON_MS`) and at most 1.5 s (`MAX_ON_MS`); a click
+>   or Esc closes it at once (questions 2 and 6).
+> - A hidden start by hand ("Start hidden in the tray") shows no splash, like `--hidden`
+>   (question 5); with direction A there is no status line to say where ClipCraft went.
+> - It is centred over the main window, so on the screen that window opens on (question 3).
+> - On Linux (X11 and Wayland) the window is always the opaque 360 × 216 card, square, with no
+>   shadow; no compositor is looked for (question 4: it is shown on Wayland).
+> - The relaunch after an update is told by a marker file in the data folder
+>   (`startup::take_update_relaunch`), not an `--after-update` argument (question 8).
+> - The check-picture hook is `CLIPCRAFT_SPLASH=1` (`=opaque` for the Linux card), not
+>   `CLIPCRAFT_OPEN_SPLASH`; `CLIPCRAFT_STARTUP_TIMING=1` prints the start's timings
+>   ([docs/dev/testing.md](../../dev/testing.md)).
+
 # ClipCraft splash screen: design spec (issue #294)
 
-Status: design proposal, no app code changed. Owner decision already taken: **on by default**,
+Status when written: design proposal, no app code changed. Owner decision already taken: **on by default**,
 turned off in Settings → General. Recommended direction: **B, "Status"**. Directions A and C are
 kept as alternatives; everything below the "Directions" section describes B unless it says otherwise.
 
