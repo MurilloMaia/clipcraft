@@ -118,12 +118,39 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   hidden and, by default, become temporary. Temporary items are never written to disk. You can
   choose to skip them completely or keep them hidden instead. On macOS, copies that password
   managers mark as confidential or short-lived are handled too.
+- **Scripts can reach it only as you.** While ClipCraft runs, `clipcraft-cli` can pause saving,
+  skip a copy, clear the history or put text on the clipboard through a socket (or pipe) that
+  only your own account can open. It can never read your history or your secrets back
+  ([From a script](#from-a-script)); an AI tool can read history only with a grant you give it.
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
   apps, add your own ignore patterns, clear the history on a schedule or when you quit.
 - **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
   unavailable.
+- **AI tools only if you invite them.** Settings → AI tools is off until you turn it
+  on, and even then a tool has to ask to be paired and you approve it in the app. For each
+  paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited
+  time** (1 hour, 1 day or 1 week), and removing the tool in Settings ends its access at once.
+  A tool can read and fill in your snippets, see ClipCraft's status and pause or resume
+  saving; with "Save snippets" it can also save new snippets, which ClipCraft marks as made by AI,
+  and change its own, while changing any other snippet waits for your yes in the app. Only if you
+  give it **Read history** can it also search and read the text of your
+  history, and then what it reads is sent to that tool's provider; even then it is never given
+  a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
+  a picture, a copy of files, a copy from the apps in Exclude apps, or text a "Don't save text
+  like this" rule matches, and it is not told that such items exist. Three more grants, each on
+  Never until you change it, let a tool put text on your clipboard or load "paste one by one"
+  (it never pastes or types for you), export and import snippets inside two folders you name,
+  and pin history items or delete the ones you allow, with Undo. What each tool asked for is listed in the app
+  for 7 days (which tool, when, how many items, the text it searched for, never the content of
+  an item) and you can delete it. ClipCraft answers for its own boundaries: what it hands out,
+  and to whom. Once you let a tool have something, what that tool and its provider do with it
+  (a snippet or a copied text you let it read goes to its model provider) is outside ClipCraft's
+  control. Tokens keep the tools of different clients apart; they do not keep other programs of
+  your own account out, because those can read ClipCraft's data folder anyway. See
+  [Connect an AI tool](#connect-an-ai-tool-mcp) and
+  [docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp).
 - **One network request, and you can turn it off.** Once a day ClipCraft asks GitHub
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as
@@ -137,12 +164,12 @@ How detection, temporary items and secrets work, step by step:
 ## Install
 
 > [!IMPORTANT]
-> ClipCraft is young (version 0.8). Installers are published on the
+> ClipCraft is young (version 0.13). Installers are published on the
 > [Releases page](https://github.com/MurilloMaia/clipcraft/releases); you can also
 > [build it from source](#build-from-source).
 >
 > The macOS app is signed only with the project's own certificate, not with an Apple
-> Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and the Windows installer is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
+> Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and the Windows installer is not code-signed ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
 > will warn you the first time you open them. The steps below show how to get past that
 > warning. Only do it for files you downloaded from this repository's Releases page, and
 > [verify them](#verifying-downloads) first.
@@ -159,10 +186,10 @@ Requires macOS 11 Big Sur or later, on Apple Silicon or Intel.
    Accessibility** when it asks. Without this, choosing an item copies it and you paste it
    yourself with <kbd>⌘</kbd><kbd>V</kbd>.
 
-From this version on, releases are signed with the same project certificate
+Since 0.8.2, releases are signed with the same project certificate
 ([how to check it](docs/release/macos-signing.md#the-projects-release-identity)), so macOS should keep
-the Accessibility and keychain permissions across updates. The update from an earlier
-version asks for them once more.
+the Accessibility and keychain permissions across updates. The update from a version before
+that asks for them once more.
 
 ### Windows
 
@@ -234,6 +261,177 @@ permission to paste.
 | <kbd>⌘</kbd><kbd>⌫</kbd> / <kbd>Ctrl</kbd><kbd>Backspace</kbd> | Delete (<kbd>⌘</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Z</kbd> undoes it) |
 | <kbd>⌘</kbd><kbd>,</kbd> / <kbd>Ctrl</kbd><kbd>,</kbd> | Settings |
 | <kbd>⌘</kbd><kbd>?</kbd> / <kbd>F1</kbd> | Help and tours (<kbd>F1</kbd> works on macOS too) |
+
+### From a script
+
+`clipcraft-cli` controls a running ClipCraft from a shell or a script. It talks to the app over a
+channel only your own account can open (a socket in ClipCraft's data folder on macOS and Linux, a
+named pipe on Windows), so ClipCraft must be open: with it closed the command exits with status 2.
+
+```sh
+clipcraft-cli pause                  # stop saving new copies (the sidebar and tray show it)
+clipcraft-cli resume                 # save them again
+clipcraft-cli skip-next              # do not save the next copy
+clipcraft-cli status                 # saving or paused, and counts (--json for scripts)
+clipcraft-cli show                   # open ClipCraft the way its shortcut does
+clipcraft-cli clear --keep-pinned    # clear the history, keeping pinned items
+
+# Copy a secret from a script: it goes on the clipboard and is kept only as a temporary item
+# (hidden, never written to disk, gone after the temporary time):
+printf %s "$TOKEN" | clipcraft-cli copy --temporary
+my-password-tool get db | clipcraft-cli copy --temporary
+```
+
+No command prints your history or a secret, and the text you copy is never repeated in the
+output. `copy --temporary` drops one trailing newline, so `echo` does not paste a line break into
+a form. If saving is paused, or Settings leave such text out, the text still goes on the clipboard
+and the command says it was not kept. Exit status: 0 done, 1 refused or failed, 2 ClipCraft is
+not running, 64 wrong usage. Its messages are in English, because scripts read them.
+
+`clipcraft-cli` comes with every download, next to the app, and is not on your `PATH` by default
+(the installers do not change it). Where it is:
+
+| System | Path |
+| --- | --- |
+| macOS | `/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli` (a universal binary, signed like the app) |
+| Windows | `clipcraft-cli.exe` in the folder ClipCraft was installed to, next to `clipcraft.exe` (by default `%LOCALAPPDATA%\ClipCraft`) |
+| Linux, .deb | `/usr/bin/clipcraft-cli`, already on your `PATH` |
+| Linux, AppImage | inside the AppImage: run `./ClipCraft_<version>_x86_64.AppImage --appimage-extract 'usr/bin/clipcraft-cli'` and use `squashfs-root/usr/bin/clipcraft-cli` |
+
+To call it as `clipcraft-cli` on macOS, link it into a folder on your `PATH` (with `sudo` if
+that folder is not yours; `/usr/local/bin` may not exist yet on a new Mac):
+
+```sh
+ln -s /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli /usr/local/bin/clipcraft-cli
+```
+
+On Windows, add the install folder to your user `PATH`, or call it by its full path. Whatever
+program you give the full path to (for example an AI tool's MCP settings, below) uses the same file.
+Building from source also makes it: `cargo build --release -p clipcraft-cli` gives
+`target/release/clipcraft-cli`.
+
+### Connect an AI tool (MCP)
+
+`clipcraft-cli mcp` is an [MCP](https://modelcontextprotocol.io/) server over standard input and
+output, for an assistant in a chat app or a code editor. It speaks only the current MCP revision,
+2026-07-28 (an older client is told so and turned away), and it works only while ClipCraft is
+running: with ClipCraft closed, every call answers "Open ClipCraft". Nothing is shared until you
+turn on Settings → AI tools and approve the tool there.
+
+1. Find the program. It comes with every download, next to the app (the table under
+   [From a script](#from-a-script) says where it is on each system), and building from source makes
+   it too: `cargo build --release -p clipcraft-cli` gives `target/release/clipcraft-cli`.
+2. Make two empty folders of your own, one for reading and one for writing files. They are required
+   (`--automation-read-root` and `--automation-write-root`): the two tools that touch files
+   (`snippets_import` reads in the first, `snippets_export` writes in the second) can reach nothing
+   outside them, and only with the grant "Use files in its folders". Each must be an
+   existing folder that is not ClipCraft's data folder, inside it, or one that holds it.
+3. Add the server to the tool's MCP settings, with the full path of the program (the example is
+   the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop, Cursor and
+   others):
+
+   ```json
+   {
+     "mcpServers": {
+       "clipcraft": {
+         "command": "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
+         "args": [
+           "mcp",
+           "--automation-read-root", "/Users/you/clipcraft-mcp/read",
+           "--automation-write-root", "/Users/you/clipcraft-mcp/write"
+         ]
+       }
+     }
+   }
+   ```
+
+   For Claude Code: `claude mcp add clipcraft --
+   /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp --automation-read-root
+   /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
+4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
+   connect and ClipCraft opens that page: choose what it may do (status and pause and read snippets,
+   which start on one hour, and read history, which starts on Never; each can be Never, an hour, a
+   day, a week or Always) and **Approve**. The other grants are set afterwards, on the same page,
+   in the tool's own entry. The tool then keeps a token of its own
+   (`mcp-clients.json` in the data folder, for your account only); ClipCraft keeps only a hash of
+   it. **Remove** in Settings ends the pairing at once.
+
+The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
+(by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
+fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
+history", and what it could not fill is reported), `capture_control` (pause, resume or skip
+the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
+only the tools its access allows: there are 18 in all, and the rest are described below. Text that
+comes from a snippet or the history is marked as
+data the model should not obey; that lowers the chance a model follows what it says, and does
+not prevent it.
+
+**The clipboard.** With "Put text on the clipboard" (it starts on Never) a tool also has `clipboard_copy` and
+`queue_load` (they only load the clipboard or "paste one by one", with 2 to 20 items: no tool
+presses paste or types for you, you paste) and `secret_open`, which only
+shows you a Secret's entry in ClipCraft, found by the name you gave it, with the value hidden.
+A secret's value never goes through MCP. A toast names the tool each time, and a tool adds at most
+30 items to your history in 10 minutes.
+
+**Pins and deleting.** With "Pin and delete history items" and "Read history" together (both start
+on Never) a tool has `history_pin` (it never replaces a title you gave, and it unpins only what it
+pinned itself) and `history_delete` (up to 20 items it could read: ClipCraft shows them to you
+first, deletes only if you allow it, and Undo brings them back for a few seconds).
+
+**Files and tidy-up.** With "Use files in its folders" (it starts on Never) a tool has
+`snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file in the
+write folder, never over a file that is there, and never the history, secrets, shortcuts or
+pictures) and `snippets_import` (it also needs "Save snippets"; a ClipCraft export, the snippets of
+a backup or Clipy's XML from the read folder, 1 MiB at most: the tool gets a plan first, and adding
+asks you in ClipCraft, writes a safety backup, marks the snippets as made by AI and can be undone).
+A path with `..`, a link that leads out of the two folders and anything in ClipCraft's data folder
+are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
+folders, snippets never used. No tool deletes a snippet or a folder.
+
+**What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
+time; it starts on Never, and when a limited time ends the answer is Never again).
+`history_search` finds items by text (exact, fuzzy or a pattern, as in ClipCraft's own search),
+time, app and pin, newest first, and returns only a 200-character preview with the time, the
+app, the language, whether it is pinned and its length. `history_get` returns the text of one
+item, 4000 characters by default and 16000 at most, and says when it cut it. The last ten
+previews are also offered as the resource `clipcraft://history/recent`. What is read is sent to
+the tool's provider. It is **never** shared, and a tool is not told it exists (an item that may
+not be shared is answered like one that is not there, and the counts and the pages leave it out):
+
+- saved secrets (not even their names), hidden and temporary items, and text that looks like a
+  password, a key or a card number. ClipCraft checks that again on every read, a long text a
+  window at a time and each word on its own, so it is stricter than what decides whether to
+  hide something when it is copied;
+- pictures, including the text read from them, and copies of files;
+- copies from the apps in Exclude apps (they were never saved, and what an app you added later
+  copied before is withheld too), and text a "Don't save text like this" rule matches;
+- a pinned item whose title looks like a key or a card number, and a text over 256 KiB.
+
+"Pause saving" stops new copies; it does not stop a tool from reading what is already there.
+Detection is a heuristic: it does not catch a password made of words, a recovery phrase, an
+address or a private message. Give "Read history" only to tools you trust, and for a limited
+time.
+
+**Saving snippets** needs the grant "Save snippets" (it starts on Never; change it in Settings →
+AI tools). Then a tool has `snippet_create` (a title, the text, and optionally a folder, a
+description and a language), `snippet_update` and, with "Read history" as well,
+`snippet_from_history` (the text of one history item that `history_get` would give the tool, by
+the same rule as below, so never anything "Read history" withholds):
+
+- A snippet a tool makes is **marked as made by AI**: an "AI" badge in the Snippets list and "Made
+  by AI" in the editor, with the tool's name and the date. If you edit it, it keeps the mark and
+  says you edited it. The mark is saved in the snippet's file (`origin`); snippets you made have
+  none.
+- It goes to the folder the tool names, which is made if it is not there (two levels at most, and
+  never in a folder you switched off).
+- Saving a new snippet asks nothing. **Changing** a snippet the tool did not make, or one you have
+  edited since, asks you first in ClipCraft's window: it shows what changes, **Deny** is selected, Esc
+  denies, and no answer in 30 seconds is a no.
+- **Undo** (⌘Z, or the toast) takes back what a tool saved or changed, for a few seconds (unless
+  an Undo of your own is still offered: a tool never takes that away). While you take a practice
+  tour, nothing is saved for a tool.
+- A tool may save at most 30 snippets in 10 minutes. Text with hidden or control characters, and
+  the value of a saved secret, are refused. Every call is in the activity log (ids, never text).
 
 ### Paste one by one
 
@@ -314,6 +512,10 @@ system's data directory:
 | `settings.json` | Your settings |
 | `secrets.json` | Secret names, dates and fingerprints only, never the values |
 | `fingerprint.key` | The random key for those fingerprints, readable only by you |
+| `backups/` | Your backups, unless you chose another folder |
+| `control.sock` | While ClipCraft runs, on macOS and Linux: the socket `clipcraft-cli` talks to (on Windows, `control.pipe` names the pipe) |
+| `ai_activity.jsonl` | What AI tools asked for in the last 7 days, if you use Settings → AI tools (never an item's content) |
+| `mcp-clients.json` | The tokens of the AI tools you paired, written by `clipcraft-cli mcp`; ClipCraft itself keeps only their hashes, in `settings.json` |
 
 Secret values are in the system keychain under the service name `ClipCraft`. Settings →
 Privacy & secrets shows the folder and can export or clear the history; Settings → Advanced →
@@ -341,8 +543,12 @@ Settings → **Backup & import** has three parts.
   are never replaced, and a lower history limit in the backup never removes items you have.
   Snippet shortcuts that come along stay off until you turn them on in the dialog. Backups
   from every earlier version restore.
-- **Import from another app.** Pick a source, then its file. The same safety applies: a preview,
-  a backup first, additions only.
+- **Import from another app.** One button, then any file. ClipCraft looks at what is in the file
+  (not only its name), says what it read it as, and, when two readers fit (text lines or CSV),
+  lets you pick. A ClipCraft backup goes to Restore; a file it can't read gets a list of what it
+  can read and how to export each. The same safety applies: a preview, a backup first, additions
+  only. On a Mac with Clipy, *Bring Clipy's settings over…* beside it lets you tick which of
+  Clipy's settings to take.
 
 | Source | File | What comes over |
 | --- | --- | --- |
@@ -407,7 +613,7 @@ described in [docs/release/packaging.md](docs/release/packaging.md).
 
 - **One native binary.** Rust 2024 and [egui](https://github.com/emilk/egui) (immediate-mode
   UI), SQLite for the history, the system keychain for secrets. No web view, no runtime.
-- **Tested on every system.** Over 900 tests run on macOS, Windows and Linux in
+- **Tested on every system.** Over 1,400 tests run on macOS, Windows and Linux in
   [CI](.github/workflows/ci.yml), together with rustfmt, Clippy, a build on the minimum
   supported Rust (1.95) and [cargo-deny](deny.toml) for licences, advisories and sources.
   Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes

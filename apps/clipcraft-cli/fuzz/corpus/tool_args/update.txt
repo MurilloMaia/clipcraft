@@ -1,0 +1,2 @@
+snippet_update
+{"id":4,"content":"new text","lang":"plain","folder":"A/B"}

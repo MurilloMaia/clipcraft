@@ -184,6 +184,395 @@ fn wide_nul(text: &str) -> Option<Vec<u16>> {
     (!text.contains('\0')).then(|| text.encode_utf16().chain(Some(0)).collect())
 }
 
+/// Windows: the named pipe of the control channel (#233, `control.rs`). Only the person who runs
+/// ClipCraft may open it (its security descriptor allows that one user's SID and nobody else),
+/// remote clients are refused, and the first instance is made with `FILE_FLAG_FIRST_PIPE_INSTANCE`
+/// so a program that already made a pipe of that name is noticed instead of being served.
+#[cfg(target_os = "windows")]
+#[allow(
+    unsafe_code,
+    reason = "Win32 named pipe and security calls (windows-sys)"
+)]
+pub(crate) mod pipe {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{
+        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+    };
+
+    /// The text form of the SID of the user this process runs as (`S-1-5-21-...`).
+    fn current_user_sid() -> io::Result<String> {
+        use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut raw: HANDLE = std::ptr::null_mut();
+        // SAFETY: GetCurrentProcess is a pseudo-handle that needs no closing; OpenProcessToken
+        // writes the new token handle to `raw`, which is a valid place for it.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut raw) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a token handle just opened and owned by nobody else; the wrapper closes it.
+        let token = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
+        let token = token.as_raw_handle() as HANDLE;
+        let mut len = 0u32;
+        // SAFETY: a null buffer of length 0 only asks for the size, which is written to `len`.
+        unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &raw mut len) };
+        if len == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // 8-byte units: the buffer holds a TOKEN_USER, which has a pointer and so needs that alignment.
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        // SAFETY: `buf` is at least `len` bytes, as the first call said, and aligned for TOKEN_USER.
+        let got = unsafe {
+            GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &raw mut len)
+        };
+        if got == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: GetTokenInformation filled `buf` with a TOKEN_USER (and the SID it points to,
+        // inside `buf`); `buf` outlives this read.
+        let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let mut wide: *mut u16 = std::ptr::null_mut();
+        // SAFETY: `sid` is a valid SID in `buf`; the call allocates a NUL-terminated string at `wide`.
+        if unsafe { ConvertSidToStringSidW(sid, &raw mut wide) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `wide` is the NUL-terminated string the call made; it is read up to the NUL,
+        // copied, and then freed with LocalFree as the API requires.
+        let text = unsafe {
+            let mut n = 0;
+            while *wide.add(n) != 0 {
+                n += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide, n));
+            LocalFree(wide.cast());
+            text
+        };
+        Ok(text)
+    }
+
+    /// One more instance of the pipe, for the current user only.
+    fn create_instance(name: &[u16], sddl: &[u16], first: bool) -> io::Result<OwnedHandle> {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+        };
+        use windows_sys::Win32::System::Pipes::{
+            CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+            PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        };
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `sddl` is a NUL-terminated UTF-16 string that outlives the call; the call
+        // allocates the descriptor at `descriptor`, freed below.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &raw mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if made == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let mut open_mode = PIPE_ACCESS_DUPLEX;
+        if first {
+            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
+        // SAFETY: `name` is a NUL-terminated UTF-16 string and `attributes` points at the valid
+        // descriptor, both alive for the call, which copies what it needs.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                open_mode,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                64 * 1024,
+                64 * 1024,
+                0,
+                &raw const attributes,
+            )
+        };
+        let error = io::Error::last_os_error();
+        // SAFETY: `descriptor` came from the conversion above and is no longer used.
+        unsafe { LocalFree(descriptor) };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(error);
+        }
+        // SAFETY: `handle` is a pipe handle just made and owned by nobody else.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) })
+    }
+
+    /// Wait for a client on `instance`.
+    fn connect(instance: &OwnedHandle) -> io::Result<()> {
+        use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
+        // SAFETY: `instance` is a pipe handle in the listening state; no OVERLAPPED is used, so the
+        // call waits.
+        let ok =
+            unsafe { ConnectNamedPipe(instance.as_raw_handle() as HANDLE, std::ptr::null_mut()) };
+        if ok != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // The client got there between the pipe's making and this call: connected all the same.
+        // One that came and already left (ERROR_NO_DATA: a second ClipCraft checking whether
+        // this one runs, or any program that opens and closes the pipe) is served as one that
+        // sends nothing: its first read is the end. Counted as a failure, enough of them in a row
+        // would close the channel for the run (`control::spawn_server`).
+        let raw = error.raw_os_error();
+        if raw == i32::try_from(ERROR_PIPE_CONNECTED).ok()
+            || raw == i32::try_from(ERROR_NO_DATA).ok()
+        {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    /// How long one read or write on a connected client may wait before it is given up. A pipe
+    /// has no time-out of its own; this is what the Unix socket's `IDLE` is (the whole request
+    /// has its own deadline too, `clipcraft_bridge::serve::REQUEST_BUDGET`).
+    const IO_WAIT: Duration = Duration::from_secs(10);
+    /// `ERROR_OPERATION_ABORTED`: what an I/O call that `CancelIoEx` cancelled fails with.
+    const ABORTED: i32 = 995;
+
+    /// What the watchdog of a connection looks at: when the call in progress must be given up.
+    struct WatchState {
+        deadline: Option<Instant>,
+        closed: bool,
+    }
+
+    struct Watch {
+        state: Mutex<WatchState>,
+        wake: Condvar,
+    }
+
+    fn locked(m: &Mutex<WatchState>) -> MutexGuard<'_, WatchState> {
+        m.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Cancel the read or write of `handle` that is still going on when its deadline passes. Runs
+    /// on a thread of its own per connection, until `closed`.
+    fn watchdog(watch: &Watch, handle: usize) {
+        use windows_sys::Win32::System::IO::CancelIoEx;
+        let mut state = locked(&watch.state);
+        loop {
+            if state.closed {
+                return;
+            }
+            let Some(deadline) = state.deadline else {
+                state = watch
+                    .wake
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            let now = Instant::now();
+            if now < deadline {
+                state = watch
+                    .wake
+                    .wait_timeout(state, deadline - now)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+                continue;
+            }
+            // Once. The lock is held through the call, so the connection cannot start another
+            // call (and set another deadline) in between, and the call that is cancelled is the
+            // one this deadline was set for.
+            state.deadline = None;
+            // SAFETY: `handle` is the pipe instance of the `PipeConn` that started this thread;
+            // it joins the thread (with `closed` set) before it lets go of the handle, so the
+            // handle is open here. A null OVERLAPPED cancels every I/O call on it, from any thread.
+            unsafe { CancelIoEx(handle as HANDLE, std::ptr::null()) };
+        }
+    }
+
+    /// A connected client. Dropping it disconnects it and makes the instance free. A read or write
+    /// that waits longer than [`IO_WAIT`] fails with `TimedOut`.
+    pub(crate) struct PipeConn {
+        file: File,
+        watch: Arc<Watch>,
+        thread: Option<std::thread::JoinHandle<()>>,
+        wait: Duration,
+    }
+
+    impl PipeConn {
+        fn new(file: File, wait: Duration) -> io::Result<Self> {
+            let watch = Arc::new(Watch {
+                state: Mutex::new(WatchState {
+                    deadline: None,
+                    closed: false,
+                }),
+                wake: Condvar::new(),
+            });
+            let handle = file.as_raw_handle() as usize;
+            let w = Arc::clone(&watch);
+            let thread = std::thread::Builder::new()
+                .name("control-watch".into())
+                .spawn(move || watchdog(&w, handle))?;
+            Ok(Self {
+                file,
+                watch,
+                thread: Some(thread),
+                wait,
+            })
+        }
+
+        /// Run one I/O call under a deadline of `wait` ([`IO_WAIT`] in the app).
+        fn timed<T>(&mut self, call: impl FnOnce(&mut File) -> io::Result<T>) -> io::Result<T> {
+            {
+                locked(&self.watch.state).deadline = Some(Instant::now() + self.wait);
+                self.watch.wake.notify_all();
+            }
+            let result = call(&mut self.file);
+            locked(&self.watch.state).deadline = None;
+            result.map_err(|e| {
+                if e.raw_os_error() == Some(ABORTED) {
+                    io::Error::new(io::ErrorKind::TimedOut, "the client took too long")
+                } else {
+                    e
+                }
+            })
+        }
+    }
+
+    impl Read for PipeConn {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.timed(|f| f.read(buf))
+        }
+    }
+
+    impl Write for PipeConn {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.timed(|f| f.write(buf))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.timed(std::io::Write::flush)
+        }
+    }
+
+    impl Drop for PipeConn {
+        fn drop(&mut self) {
+            use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
+            // What was written must be read before the client is cut off; on a pipe this waits
+            // until the client has read it, so it gets the same deadline as any other call (a
+            // client that never reads its answer must not hold the connection for ever).
+            let _ = self.timed(|f| f.sync_all());
+            // The watchdog stops (and is waited for) before the handle can be closed.
+            locked(&self.watch.state).closed = true;
+            self.watch.wake.notify_all();
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+            // SAFETY: the handle is the pipe instance this value owns, still open.
+            unsafe { DisconnectNamedPipe(self.file.as_raw_handle() as HANDLE) };
+        }
+    }
+
+    /// The listening side of the pipe.
+    pub(crate) struct PipeServer {
+        name: Vec<u16>,
+        sddl: Vec<u16>,
+        /// An instance already made and waiting for the next client, so the name never goes
+        /// without one while a client is being served.
+        next: Option<OwnedHandle>,
+        /// How long one read or write of a client may wait.
+        wait: Duration,
+    }
+
+    impl PipeServer {
+        /// Make the pipe `name` (the first instance: an error when one of that name exists).
+        pub(crate) fn new(name: &str) -> io::Result<Self> {
+            let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+            let sddl = wide(&format!("D:P(A;;GA;;;{})", current_user_sid()?));
+            let name = wide(name);
+            let first = create_instance(&name, &sddl, true)?;
+            Ok(Self {
+                name,
+                sddl,
+                next: Some(first),
+                wait: IO_WAIT,
+            })
+        }
+
+        /// The same pipe with another time-out for a client's reads and writes (the tests use a
+        /// short one).
+        #[cfg(test)]
+        pub(crate) fn with_wait(mut self, wait: Duration) -> Self {
+            self.wait = wait;
+            self
+        }
+
+        /// Wait for the next client.
+        pub(crate) fn accept(&mut self) -> io::Result<PipeConn> {
+            let instance = match self.next.take() {
+                Some(i) => i,
+                None => create_instance(&self.name, &self.sddl, false)?,
+            };
+            connect(&instance)?;
+            // A failure here is tried again by the next accept.
+            self.next = create_instance(&self.name, &self.sddl, false).ok();
+            PipeConn::new(File::from(instance), self.wait)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::SystemTime;
+
+        /// A client that connects and sends nothing does not hold a connection for ever: its
+        /// read ends with `TimedOut` at the deadline (the watchdog cancels it), and the answer
+        /// to a client that does talk is not delayed.
+        #[test]
+        fn a_client_that_sends_nothing_loses_its_connection_at_the_deadline() {
+            let nonce = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let name = format!(r"\\.\pipe\clipcraft-test-{}-{nonce}", std::process::id());
+            let mut server = PipeServer::new(&name)
+                .expect("a pipe")
+                .with_wait(Duration::from_millis(300));
+            let client = std::thread::spawn({
+                let name = name.clone();
+                move || {
+                    let mut f = std::fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(&name)
+                        .expect("open the pipe");
+                    // Says hello first, then goes quiet for much longer than the deadline.
+                    f.write_all(b"hi").expect("write");
+                    std::thread::sleep(Duration::from_secs(3));
+                }
+            });
+            let mut conn = server.accept().expect("a client");
+            let mut buf = [0u8; 8];
+            let n = conn.read(&mut buf).expect("the bytes that were sent");
+            assert_eq!(&buf[..n], b"hi");
+            let started = Instant::now();
+            let e = conn.read(&mut buf).expect_err("silence is not an answer");
+            assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+            assert!(started.elapsed() < Duration::from_secs(2));
+            drop(conn);
+            client.join().expect("the client thread");
+        }
+    }
+}
+
 /// Windows: open a link, folder or file with its default handler through `ShellExecuteW`, the
 /// call behind Explorer's own "open". The caller has already restricted what may be opened.
 /// False when it fails (a return value of 32 or less is an error code).

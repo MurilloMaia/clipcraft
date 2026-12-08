@@ -208,6 +208,15 @@ pub struct Settings {
     /// (or, for one tour's record, its raw value) and never fails the settings file.
     #[serde(deserialize_with = "crate::tours::lenient_state")]
     pub tours: crate::tours::ToursState,
+    /// Settings → AI tools (MCP) (#314, added in 0.13): off by default, the clients paired and
+    /// what each may do. Left out of the file while it is the default, so a settings file from
+    /// before it is written back unchanged; a value this build can't read reads as the default
+    /// (off, nobody paired), never as a grant.
+    #[serde(
+        deserialize_with = "crate::ai_tools::lenient",
+        skip_serializing_if = "crate::ai_tools::AiTools::is_default"
+    )]
+    pub ai_tools: crate::ai_tools::AiTools,
 }
 
 impl Settings {
@@ -383,6 +392,7 @@ impl Default for Settings {
             update_last_check: 0,
             update_known: None,
             tours: crate::tours::ToursState::default(),
+            ai_tools: crate::ai_tools::AiTools::default(),
         }
     }
 }

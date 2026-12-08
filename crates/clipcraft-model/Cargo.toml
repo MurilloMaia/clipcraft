@@ -32,3 +32,5 @@ serde_json.workspace = true
 # Kept formatting (`Rich`): deflated when large, written as base64.
 flate2.workspace = true
 base64.workspace = true
+# The pairing queue's errors.
+thiserror.workspace = true

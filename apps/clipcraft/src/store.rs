@@ -231,6 +231,15 @@ pub struct Store {
     pub last_copy: LastCopy,
     /// The newest copy the tray icon may react to (#232); not saved.
     pub copy_feedback: crate::feedback::Last,
+    /// Clients asking to pair with AI tools, waiting for an answer in Settings (#314); not saved.
+    pub ai_pairing: clipcraft_model::ai_tools::PairingQueue,
+    /// Changes of snippets an AI tool asked for and the person has not answered yet (#316); not
+    /// saved.
+    pub ai_confirm: crate::ai_bridge::ConfirmQueue,
+    /// What the clipboard tools of AI tools added and pinned, for their limits (#318); not saved.
+    pub ai_marks: crate::ai_bridge::ToolMarks,
+    /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
+    pub ai_activity: crate::ai_activity::ActivityLog,
     /// The history database and what is known of the files on disk, behind their own lock so
     /// a save writes with the store unlocked (see `save.rs`).
     pub(crate) disk: Arc<std::sync::Mutex<crate::save::Disk>>,
@@ -312,6 +321,10 @@ impl Store {
             ignore_next: false,
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
+            ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
+            ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
+            ai_marks: crate::ai_bridge::ToolMarks::default(),
+            ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),
             text_index: None,
             history_open: false,
@@ -402,6 +415,7 @@ impl Store {
                 s.settings.tours.start_rev = Some(crate::tours::start_rev_for(s.first_run));
                 s.touch();
             }
+            s.ai_activity = crate::ai_activity::ActivityLog::load(Some(dir), now_secs());
             s.load_history(dir);
             // Starter snippets come in the computer's language.
             crate::i18n::set_language(s.settings.language);
@@ -973,7 +987,7 @@ impl Store {
     }
 
     /// Which saved secret this text is, if any (its index), and through which scheme.
-    fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
+    pub(crate) fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
         let key = self.fp_key?;
         if self.secrets.is_empty() {
             return None;
@@ -983,6 +997,16 @@ impl Store {
             .iter()
             .enumerate()
             .find_map(|(i, x)| x.matches(&key, &mac, text).map(|m| (i, m)))
+    }
+
+    /// Does the history show this text as an item of its own: a text item that is neither hidden
+    /// (sensitive) nor temporary? An MCP render (#315) hands the clipboard over only then, so a
+    /// copy the history never kept (from an app in Exclude apps, marked confidential or
+    /// short-lived by its app, made while saving was paused) is never handed over either.
+    pub(crate) fn shows_text(&self, text: &str) -> bool {
+        self.clips
+            .iter()
+            .any(|c| clip_is_shown(c) && c.text() == Some(text))
     }
 
     /// Which saved secret this text is, if any (without upgrading a 0.6.0 fingerprint).
@@ -1279,6 +1303,8 @@ impl Store {
             return Ok(false);
         }
         sn.content = new;
+        // The person formatted it: a snippet an AI tool made says it was changed since.
+        sn.mark_edited();
         self.touch();
         Ok(true)
     }
@@ -1619,6 +1645,69 @@ impl Store {
         );
         self.trim();
         self.enforce_rich_budget();
+        self.touch();
+        true
+    }
+
+    /// Keep `text` as a temporary item (hidden, gone after the temporary time) whatever
+    /// "Confidential copies" says: the copy of a secret from a script (`clipcraft-cli copy
+    /// --temporary`, #233). Left out, like any other copy, while saving is paused, when "Text"
+    /// is off, or when "Don't save text like this" matches. A text that is already a temporary
+    /// item gets its time and its place at the top again; one that is already an ordinary item
+    /// is left as it is (it is not made hidden behind the person's back). True when the text is
+    /// now a temporary item.
+    pub fn add_temporary_text(&mut self, text: String) -> bool {
+        if self.paused
+            || text.trim().is_empty()
+            || !self.settings.save_text
+            || self.ignored_by_pattern(&text)
+        {
+            return false;
+        }
+        // A saved secret shows up by its name with a padlock, as it does when it is copied.
+        if let Some(sid) = self.recognize_secret(&text) {
+            self.add_secret_ref(sid);
+            return true;
+        }
+        let hash = hash_text(&text);
+        let now = now_secs();
+        let expires_at = Some(now + self.settings.sensitive_ttl_secs as u64);
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            if self.clips[pos].sensitive.is_none() || self.clips[pos].expires_at.is_none() {
+                return false;
+            }
+            let mut c = self.clips.remove(pos);
+            c.created = now;
+            c.expires_at = expires_at;
+            self.clips.insert(0, c);
+            self.touch();
+            return true;
+        }
+        let id = self.new_id();
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Text(text),
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: Some(Sensitive::Manual),
+                expires_at,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: None,
+                lang: None,
+                pin_order: 0,
+                rich: None,
+                ocr_text: None,
+                ocr_failed: None,
+            },
+        );
+        self.trim();
         self.touch();
         true
     }
@@ -2072,6 +2161,37 @@ impl Store {
         false
     }
 
+    /// AI tools (#314): a client asks to pair. It waits in Settings → AI tools until the person
+    /// answers; the id it gets back is read with `ai_pairing.status_for`. Refused while AI tools
+    /// are off and when too many wait. The bridge's door: `ai_bridge::pair_request` (#315).
+    pub fn request_ai_pairing(
+        &mut self,
+        client_name: &str,
+        scopes: &[clipcraft_model::ai_tools::Scope],
+        now: u64,
+    ) -> Result<u64, clipcraft_model::ai_tools::PairingError> {
+        self.ai_pairing
+            .request(&self.settings.ai_tools, client_name, scopes, now)
+    }
+
+    /// AI tools (#314): write down what a call asked for (`Entry` never holds content). A
+    /// failure to write is said on stderr; the call is not held up by it.
+    pub fn record_ai_call(&mut self, entry: clipcraft_model::ai_tools::activity::Entry) {
+        if let Err(e) = self.ai_activity.record(entry) {
+            eprintln!("ai_activity.jsonl couldn't be written ({e})");
+        }
+    }
+
+    /// AI tools (#314), about once an hour and when the window asks: drop activity older than 7
+    /// days and requests nobody answered. True if the Settings page has something new to show.
+    pub fn ai_housekeeping(&mut self, now: u64) -> bool {
+        let mut changed = self.ai_pairing.expire(now);
+        if self.ai_activity.prune_due(now) {
+            changed |= self.ai_activity.prune(now);
+        }
+        changed
+    }
+
     /// Does the text match one of the "ignore text matching" patterns in Settings?
     pub fn ignored_by_pattern(&mut self, text: &str) -> bool {
         let src = self.settings.ignore_patterns.join("\n");
@@ -2270,6 +2390,12 @@ pub fn shown_date(secs: u64) -> String {
 }
 
 // ---------------------------------------------------------------- sensitive detection
+
+/// Does the history show this item as an item of its own: not hidden (sensitive) and not
+/// temporary? The rule behind [`Store::shows_text`] (and the first test of `ai_bridge::history`).
+fn clip_is_shown(c: &Clip) -> bool {
+    c.sensitive.is_none() && c.expires_at.is_none()
+}
 
 pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
     let t = text.trim();
@@ -4970,6 +5096,63 @@ pub(crate) mod tests {
         assert!(s.clips[0].expires_at.is_some());
         s.settings.confidential = ConfidentialAction::Ignore;
         assert!(!s.add_text_marked("other words".into(), true));
+    }
+
+    /// #233: a script's `copy --temporary` is kept hidden and temporary whatever "Confidential
+    /// copies" says, and left out when saving is paused or the text is excluded.
+    #[test]
+    fn a_temporary_text_is_hidden_and_expires_whatever_confidential_copies_says() {
+        for action in [
+            ConfidentialAction::Temporary,
+            ConfidentialAction::Ignore,
+            ConfidentialAction::Record,
+        ] {
+            let mut s = Store::empty(None);
+            s.settings.confidential = action;
+            s.settings.sensitive_ttl_secs = 60;
+            assert!(
+                s.add_temporary_text("hunter2 for the build".into()),
+                "{action:?}"
+            );
+            let c = &s.clips[0];
+            assert!(c.sensitive.is_some(), "{action:?}: hidden");
+            assert!(
+                c.expires_at.is_some_and(|t| t > now_secs()),
+                "{action:?}: temporary"
+            );
+            assert!(!c.pinned);
+        }
+        let mut s = Store::empty(None);
+        s.paused = true;
+        assert!(!s.add_temporary_text("not while paused".into()));
+        s.paused = false;
+        s.settings.save_text = false;
+        assert!(!s.add_temporary_text("text is off".into()));
+        s.settings.save_text = true;
+        s.settings.ignore_patterns = vec!["^private ".into()];
+        assert!(!s.add_temporary_text("private thing".into()));
+        assert!(!s.add_temporary_text("   ".into()));
+        assert!(s.clips.is_empty());
+    }
+
+    #[test]
+    fn a_temporary_text_that_is_already_there_is_refreshed_or_left_alone() {
+        let mut s = Store::empty(None);
+        s.add_text("plain words".into());
+        // An ordinary item stays ordinary: it is not hidden behind the person's back.
+        assert!(!s.add_temporary_text("plain words".into()));
+        assert!(s.clips[0].sensitive.is_none() && s.clips.len() == 1);
+        assert!(s.add_temporary_text("a token".into()));
+        s.add_text("newer words".into());
+        s.clips
+            .iter_mut()
+            .find(|c| c.text() == Some("a token"))
+            .unwrap()
+            .expires_at = Some(1);
+        assert!(s.add_temporary_text("a token".into()));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.clips[0].text(), Some("a token"));
+        assert!(s.clips[0].expires_at.is_some_and(|t| t > now_secs()));
     }
 
     #[test]

@@ -1,0 +1,31 @@
+WEBVTT
+
+NOTE
+Descrições em texto do filme do ClipCraft (site/media/clipcraft-film.mp4), em português (Brasil).
+O filme não tem som e o texto na tela está em inglês: estas legendas dizem o que aparece, para
+tecnologias assistivas que leem faixas de descrição. O mesmo texto está na página, em "Ler o
+que o filme mostra". Keep the times in step with clipcraft-film.en.vtt (site/check.py compares them).
+
+00:00:00.000 --> 00:00:03.200
+Copie uma vez. Cole quando quiser. O ícone do ClipCraft, uma prancheta desenhada à mão sobre um quadrado coral.
+
+00:00:03.200 --> 00:00:09.000
+Capturar: tudo o que você copia fica guardado. Em um app de notas, uma frase, um link e um comando de shell são copiados com Command C. Cada um vai para o topo da lista Histórico do ClipCraft.
+
+00:00:09.000 --> 00:00:13.500
+Encontrar: um atalho, poucas letras. Shift Command V abre o pop-up rápido. Ao digitar "launch", a lista se reduz ao único item que contém essa palavra.
+
+00:00:13.500 --> 00:00:17.000
+Colar: Enter, e o texto vai para onde você estava. O pop-up se fecha e a frase aparece no cursor, na nota.
+
+00:00:17.000 --> 00:00:22.500
+Snippets: texto que você reutiliza, com atalho próprio. Option Command S escreve o snippet Thanks em um e-mail, com a data preenchida.
+
+00:00:22.500 --> 00:00:29.500
+Secrets: cópias sensíveis somem sozinhas. Um número de cartão copiado é mascarado, faz a contagem regressiva a partir de 60 segundos e some. Um secret salvo mostra só um cadeado e um nome; o valor fica no cofre do seu sistema.
+
+00:00:29.500 --> 00:00:32.200
+Sem conta. Sem sincronização. Sem telemetria.
+
+00:00:32.200 --> 00:00:35.000
+ClipCraft. Copie uma vez. Cole quando quiser. Gratuito e de código aberto, para macOS, Windows e Linux.

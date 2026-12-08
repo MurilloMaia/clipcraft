@@ -1,9 +1,15 @@
 // ClipCraft website: small progressive enhancements. The page works fully without this file.
-// Nothing here makes a network request. The only thing stored is the light/dark choice made
-// with the header button (localStorage, in this browser only).
+// Nothing here makes a network request. Two things are stored, in this browser only
+// (localStorage, no cookie): the light/dark choice made with the header button, and that the
+// visitor closed the language hint or picked a language.
+//
+// Nothing is translated here either: the texts this file shows are written into the page by
+// the build, in the page's language, as data-* attributes of <body> (site/render.py).
 "use strict";
 
 (function () {
+  var texts = document.body.dataset;
+
   // Guess the visitor's system from the browser, to name the right installer on the Download
   // button and highlight its install steps. The button always links to the latest release.
   function detectOs() {
@@ -23,15 +29,16 @@
   }
 
   var labels = {
-    mac: { label: "Download for macOS", note: "Universal .dmg for Apple Silicon and Intel, macOS 11 or later." },
-    windows: { label: "Download for Windows", note: "64-bit installer (-setup.exe), no administrator rights needed." },
-    linux: { label: "Download for Linux", note: ".deb for Debian and Ubuntu, or an .AppImage for anything else." }
+    mac: { label: texts.downloadMac, note: texts.noteMac },
+    windows: { label: texts.downloadWindows, note: texts.noteWindows },
+    linux: { label: texts.downloadLinux, note: texts.noteLinux }
   };
 
   function applyOs() {
     var os = detectOs();
     if (!os) return;
     var info = labels[os];
+    if (!info.label || !info.note) return;
     var label = document.getElementById("download-label");
     var note = document.getElementById("download-note");
     if (label) label.textContent = info.label;
@@ -39,7 +46,7 @@
       note.textContent = info.note + " ";
       var other = document.createElement("a");
       other.href = "#install";
-      other.textContent = "Other systems";
+      other.textContent = texts.otherSystems;
       note.appendChild(other);
     }
     var card = document.querySelector('.install-card[data-os="' + os + '"]');
@@ -49,7 +56,7 @@
       if (heading) {
         var badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = "Your system";
+        badge.textContent = texts.yourSystem;
         heading.appendChild(badge);
       }
     }
@@ -66,23 +73,23 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "copy-button";
-      button.textContent = "Copy";
-      button.setAttribute("aria-label", "Copy the commands");
+      button.textContent = texts.copy;
+      button.setAttribute("aria-label", texts.copyLabel);
       var status = document.createElement("span");
       status.className = "visually-hidden";
       status.setAttribute("role", "status");
       button.addEventListener("click", function () {
         navigator.clipboard.writeText(code.textContent).then(
           function () {
-            button.textContent = "Copied";
-            status.textContent = "Commands copied to the clipboard";
+            button.textContent = texts.copied;
+            status.textContent = texts.copyStatus;
             setTimeout(function () {
-              button.textContent = "Copy";
+              button.textContent = texts.copy;
               status.textContent = "";
             }, 2000);
           },
           function () {
-            button.textContent = "Copy failed";
+            button.textContent = texts.copyFailed;
           }
         );
       });
@@ -99,8 +106,8 @@
   // The light/dark button in the header. Without a saved choice the page follows the system;
   // a click flips what is showing and remembers it in this browser (localStorage, no cookie).
   function addThemeToggle() {
-    var nav = document.querySelector(".site-header nav");
-    if (!nav) return;
+    var tools = document.querySelector(".header-tools");
+    if (!tools) return;
     var root = document.documentElement;
     var media = window.matchMedia("(prefers-color-scheme: light)");
     var button = document.createElement("button");
@@ -121,8 +128,8 @@
     function paint() {
       var light = current() === "light";
       path.setAttribute("d", light ? moon : sun);
-      button.setAttribute("aria-label", light ? "Switch to the dark theme" : "Switch to the light theme");
-      button.title = light ? "Dark theme" : "Light theme";
+      button.setAttribute("aria-label", light ? texts.toDark : texts.toLight);
+      button.title = light ? texts.dark : texts.light;
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute("content", light ? "#fbf8f3" : "#0d0e11");
     }
@@ -137,8 +144,83 @@
       paint();
     });
     if (media.addEventListener) media.addEventListener("change", paint);
-    nav.appendChild(button);
+    tools.appendChild(button);
     paint();
+  }
+
+  // The language menu is a <details> with a plain list of links, so it works without this file.
+  // Here it only learns to close: with Escape (focus goes back to its button), with a click
+  // outside it, and when focus leaves it.
+  function closeLanguageMenu() {
+    var menu = document.querySelector(".lang-menu");
+    if (!menu) return;
+    var summary = menu.querySelector("summary");
+    menu.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !menu.open) return;
+      menu.open = false;
+      if (summary) summary.focus();
+    });
+    document.addEventListener("click", function (event) {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    menu.addEventListener("focusout", function (event) {
+      if (menu.open && event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+  }
+
+  // The language hint. The page never changes language by itself. When the browser's first
+  // language that the site has is not the page's, one line offers it, in that language, with a
+  // button to close it. Closing it, or picking any language from the menu, is remembered in
+  // this browser, and the hint is not shown again. Without storage it is never shown, because
+  // it could not be closed for good.
+  var HINT_KEY = "clipcraft-lang-hint";
+  function rememberLanguageChoice() {
+    try {
+      localStorage.setItem(HINT_KEY, "dismissed");
+    } catch (e) {
+      // Not saved.
+    }
+  }
+  function suggestLanguage() {
+    var links = document.querySelectorAll(".lang-menu a, .lang-list a, .lang-suggest a");
+    Array.prototype.forEach.call(links, function (link) {
+      link.addEventListener("click", rememberLanguageChoice);
+    });
+    var box = document.getElementById("lang-suggest");
+    if (!box) return;
+    try {
+      if (localStorage.getItem(HINT_KEY) === "dismissed") return;
+    } catch (e) {
+      return;
+    }
+    var lines = {};
+    Array.prototype.forEach.call(box.querySelectorAll("[data-lang]"), function (line) {
+      lines[line.getAttribute("data-lang").toLowerCase()] = line;
+    });
+    var tags = Object.keys(lines);
+    var wanted = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+    var offer = null;
+    for (var i = 0; i < wanted.length && !offer; i++) {
+      var tag = String(wanted[i]).toLowerCase();
+      var base = tag.split("-")[0];
+      for (var j = 0; j < tags.length && !offer; j++) {
+        if (tags[j] === tag) offer = tags[j];
+      }
+      for (var k = 0; k < tags.length && !offer; k++) {
+        if (tags[k].split("-")[0] === base) offer = tags[k];
+      }
+    }
+    if (!offer || offer === (document.documentElement.lang || "").toLowerCase()) return;
+    var line = lines[offer];
+    var close = line.querySelector("button");
+    if (close) {
+      close.addEventListener("click", function () {
+        rememberLanguageChoice();
+        box.hidden = true;
+      });
+    }
+    line.hidden = false;
+    box.hidden = false;
   }
 
   var motion = document.documentElement.classList.contains("motion");
@@ -248,6 +330,8 @@
     applyOs();
     addCopyButtons();
     addThemeToggle();
+    closeLanguageMenu();
+    suggestLanguage();
     revealOnScroll();
     followChapters();
     playFilmInView();

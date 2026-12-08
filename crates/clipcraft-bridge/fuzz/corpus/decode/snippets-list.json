@@ -1,0 +1,1 @@
+{"v":1,"id":23,"client":{"name":"t"},"auth":{"client_id":"c1","token":"t"},"method":"snippets_list","params":{"folder":"Support/Mail","query":"refund","limit":50,"cursor":"s20"}}

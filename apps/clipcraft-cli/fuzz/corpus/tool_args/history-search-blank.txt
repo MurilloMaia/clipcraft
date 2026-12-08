@@ -1,0 +1,2 @@
+history_search
+{"query":"  ","since":"","limit":3}

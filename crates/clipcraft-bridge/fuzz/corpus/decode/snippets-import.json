@@ -1,0 +1,1 @@
+{"v":1,"id":34,"client":{"name":"t"},"auth":{"client_id":"c1","token":"t"},"method":"snippets_import","params":{"name":"snippets.json","text":"[{\"name\":\"A\",\"snippets\":[]}]","dry_run":true}}

@@ -467,7 +467,11 @@ impl ShelfApp {
         // The pop-up is put back on the store it was opened on.
         self.restore_full_layout(ctx);
         let (practice, samples, seen) = {
-            let real = self.store.lock_or_recover();
+            let mut real = self.store.lock_or_recover();
+            // An AI tool's writes wait while the tour runs (#316): they would change the real
+            // snippets out of sight, with no Undo. A question that waits is a no.
+            real.ai_confirm.held = true;
+            real.ai_confirm.answer_all(false);
             let (practice, samples) = tour_store(&real);
             (practice, samples, CopyMark::of(&real))
         };
@@ -512,6 +516,7 @@ impl ShelfApp {
         let Some(sandbox) = self.practice.take() else {
             return;
         };
+        sandbox.real.lock_or_recover().ai_confirm.held = false;
         self.store = sandbox.real;
         self.reset_item_state(&ctx);
         CopyGuard::set(&ctx, false);
@@ -680,7 +685,7 @@ impl ShelfApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::Tab;
     use crate::app::tests::{app_frame, test_app};
@@ -2079,7 +2084,7 @@ mod tests {
     }
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
-    fn functions() -> Vec<(String, String, String)> {
+    pub(crate) fn functions() -> Vec<(String, String, String)> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
         for e in std::fs::read_dir(&dir).unwrap() {
@@ -2104,6 +2109,7 @@ mod tests {
     /// `practising()` check in the function, and a new one changes the count: look at it, make
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
+        ("ai_clipboard.rs", "ai_copy", 1),
         ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
@@ -2150,6 +2156,11 @@ mod tests {
         // Each press, resolved by `handle_global_hotkeys`.
         ("hotkeys.rs", "on_global_hotkey", 0),
         ("window.rs", "handle_tray", 0),
+        // A script's `copy` (#233): practice mode is left first (`leave_practice_keeping_place`),
+        // so the clipboard it writes is the real one, on purpose. (What an AI tool asks, #315,
+        // reads the real store and never ends practice mode: `run_control` hands only the window
+        // commands to this one.)
+        ("control.rs", "run_window_control", 1),
         // Download and install an update (#75): each starts what `update_install` writes.
         ("app.rs", "download_update", 0),
         ("app.rs", "restart_to_update", 0),
@@ -2159,6 +2170,18 @@ mod tests {
     /// Places that may make those calls without a check of their own, how many they make, and
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
+        (
+            "ai_activity.rs",
+            "record",
+            1,
+            "appends to the activity log's own file; the practice store has no data folder (its log has no file), and Settings → AI tools is read-only in practice mode",
+        ),
+        (
+            "ai_activity.rs",
+            "clear",
+            1,
+            "deletes the activity log's own file; the practice store has no data folder (its log has no file), and Settings → AI tools is read-only in practice mode",
+        ),
         (
             "backup.rs",
             "save_backup_text",
@@ -2176,6 +2199,18 @@ mod tests {
             "open_import",
             1,
             "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
+        ),
+        (
+            "control.rs",
+            "listen",
+            3,
+            "makes (or finds out about) the control channel's socket or `control.pipe` in the data folder when the app starts, before any window or practice mode exists",
+        ),
+        (
+            "control.rs",
+            "cleanup",
+            1,
+            "removes that socket or `control.pipe` when the app quits",
         ),
         (
             "startup.rs",

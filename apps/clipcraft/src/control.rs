@@ -1,0 +1,1742 @@
+//! The control channel (#233): what a script (`clipcraft-cli`, later the MCP server, docs/dev/mcp.md)
+//! may ask the running app to do, over a channel only the person can open.
+//!
+//! * The channel is a Unix domain socket in the data folder (0700; the socket 0600) on macOS and
+//!   Linux, and a named pipe for the current user on Windows (`platform::pipe`); where each is
+//!   and why is in `clipcraft_bridge::endpoint`. It always runs while the app does, and never in
+//!   a `--screenshot` run. It serves the local user's control commands, and the MCP commands of
+//!   a paired AI tool under its grants (`ai_bridge`): both pass the one `Authorizer`
+//!   ([`authorizer`]).
+//! * The protocol, framing and the authorization point are the `clipcraft-bridge` crate, shared
+//!   with the CLI. This file is the app's half: the listener, the server thread, and the
+//!   [`Executor`] that does what the commands say.
+//! * Threads. The server thread accepts, and each connection has its own short-lived thread.
+//!   The commands that only change the store (`pause`, `resume`, `skip_next`, `status`) run on
+//!   the connection's thread, with the store locked for a moment and never across any I/O.
+//!   `show`, `clear` and `copy` need the window or the clipboard, so they are handed to the UI
+//!   thread over a channel ([`Link`]), which answers them in `logic` (`ShelfApp::handle_control`);
+//!   the connection waits at most [`UI_WAIT`] and then says `busy` (and the request is dropped if
+//!   the UI gets to it too late).
+//! * The `--headless` test run (`headless.rs`) has no window: it serves the same protocol with
+//!   its own executor over the store alone.
+//!
+//! The control commands answer states and counts. The MCP commands (`ai_bridge`) also answer
+//! snippets, and history items only under the history grant and the sharing rule of
+//! `ai_bridge::history`; never a secret's value.
+
+use crate::ai_bridge;
+use crate::store::{Store, hash_text, now_secs};
+use crate::sync::LockExt;
+use clipcraft_bridge::auth::{Authorizer, Caller, Transport};
+use clipcraft_bridge::frame::write_frame;
+use clipcraft_bridge::protocol::{
+    Command, ErrorBody, ErrorCode, Keep, Reply, Response, Status, encode_response,
+};
+use clipcraft_bridge::serve::{Executor, serve_connection};
+use eframe::egui;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// How long a connection waits for the UI thread to answer `show`, `clear` or `copy`.
+const UI_WAIT: Duration = Duration::from_secs(5);
+/// How many connections are served at once; one more is told `busy`.
+const MAX_CONNECTIONS: usize = 8;
+
+/// The one authorizer of the control channel (`ai_bridge::AppAuthorizer`): the local user's
+/// control commands as before, and the grants of each paired AI tool for the MCP commands.
+pub(crate) fn authorizer(store: &Arc<Mutex<Store>>, headless: bool) -> Arc<dyn Authorizer> {
+    Arc::new(ai_bridge::AppAuthorizer::new(Arc::clone(store), headless))
+}
+
+/// A connected client, whatever the system: bytes both ways.
+pub(crate) trait Conn: Read + Write + Send {}
+impl<T: Read + Write + Send> Conn for T {}
+
+/// Why there is no channel.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ListenError {
+    /// Another ClipCraft (with the same data folder) already serves it.
+    #[error("another ClipCraft already serves the control channel")]
+    AlreadyRunning,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// What to remove when the app quits: the socket file (Unix) or `control.pipe` (Windows) this
+/// process made.
+static OWNED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Remove the channel's file, if this process made it. Called when the app quits; a file that is
+/// left behind (a crash) is found out at the next start, which connects before it replaces it.
+pub(crate) fn cleanup() {
+    if let Some(path) = OWNED.get() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(unix)]
+mod transport {
+    use super::{Conn, ListenError, OWNED};
+    use clipcraft_bridge::endpoint;
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub(crate) struct Listener(UnixListener);
+
+    /// How long one read or write may wait before its connection is dropped. A whole request has
+    /// its own deadline too (`serve::REQUEST_BUDGET`), since this one starts again with every
+    /// byte a slow client sends.
+    const IDLE: Duration = Duration::from_secs(10);
+
+    /// Make the socket in `dir` (made owner-only if it was not), unless one is being served there.
+    pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
+        crate::private::dir(dir)?;
+        let path = endpoint::socket_path(dir);
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_socket() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("{} exists and is not a socket", path.display()),
+                )
+                .into());
+            }
+            if UnixStream::connect(&path).is_ok() {
+                return Err(ListenError::AlreadyRunning);
+            }
+            // Left by an app that was killed.
+            std::fs::remove_file(&path)?;
+        }
+        let listener = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        let _ = OWNED.set(path);
+        Ok(Listener(listener))
+    }
+
+    impl Listener {
+        pub(crate) fn accept(&mut self) -> std::io::Result<Box<dyn Conn>> {
+            let (stream, _) = self.0.accept()?;
+            stream.set_read_timeout(Some(IDLE))?;
+            stream.set_write_timeout(Some(IDLE))?;
+            Ok(Box::new(stream))
+        }
+    }
+}
+
+#[cfg(windows)]
+mod transport {
+    use super::{Conn, ListenError, OWNED};
+    use clipcraft_bridge::endpoint;
+    use std::path::Path;
+
+    pub(crate) struct Listener(crate::platform::pipe::PipeServer);
+
+    /// Make the pipe, with a name nobody can guess, and write it to `control.pipe` in `dir`,
+    /// unless a pipe named there is being served.
+    pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
+        crate::private::dir(dir)?;
+        let file = endpoint::pipe_file(dir);
+        if let Ok(old) = std::fs::read_to_string(&file)
+            && endpoint::is_pipe_name(old.trim())
+            && std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(old.trim())
+                .is_ok()
+        {
+            return Err(ListenError::AlreadyRunning);
+        }
+        let mut nonce = [0u8; endpoint::NONCE_HEX_LEN / 2];
+        getrandom::fill(&mut nonce).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+        let name = endpoint::pipe_name(&hex);
+        let server = crate::platform::pipe::PipeServer::new(&name)?;
+        crate::private::write(&file, &name)?;
+        let _ = OWNED.set(file);
+        Ok(Listener(server))
+    }
+
+    impl Listener {
+        pub(crate) fn accept(&mut self) -> std::io::Result<Box<dyn Conn>> {
+            Ok(Box::new(self.0.accept()?))
+        }
+    }
+}
+
+pub(crate) use transport::{Listener, listen};
+
+/// Count of connections being served; a slot is given back when its connection ends, however.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Serve `listener` on a thread of its own, forever (the process ending is what stops it).
+pub(crate) fn spawn_server(
+    mut listener: Listener,
+    auth: Arc<dyn Authorizer>,
+    exec: Arc<dyn Executor>,
+) -> std::io::Result<()> {
+    let active = Arc::new(AtomicUsize::new(0));
+    std::thread::Builder::new()
+        .name("control".into())
+        .spawn(move || {
+            let mut failures = 0u32;
+            loop {
+                let mut conn = match listener.accept() {
+                    Ok(c) => {
+                        failures = 0;
+                        c
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        eprintln!("the control channel could not accept a client: {e}");
+                        if failures >= 50 {
+                            eprintln!("the control channel is closed for this run");
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                        continue;
+                    }
+                };
+                if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    let busy = Response::error(None, ErrorCode::Busy, "too many connections");
+                    let _ = write_frame(&mut conn, &encode_response(&busy));
+                    continue;
+                }
+                let slot = Slot(Arc::clone(&active));
+                let (auth, exec) = (Arc::clone(&auth), Arc::clone(&exec));
+                let spawned = std::thread::Builder::new()
+                    .name("control-conn".into())
+                    .spawn(move || {
+                        let _slot = slot;
+                        // A client that goes away or sends nonsense ends only its own connection.
+                        let _ = serve_connection(conn, &*auth, &*exec, Transport::LocalSocket);
+                    });
+                if let Err(e) = spawned {
+                    // The closure (with the slot and the connection) was dropped with the error.
+                    eprintln!("the control channel could not serve a client: {e}");
+                }
+            }
+        })
+        .map(|_| ())
+}
+
+/// What the commands do to the store alone. Shared by the app and the headless run; the
+/// app adds what needs the window and the clipboard.
+pub(crate) mod ops {
+    use super::*;
+
+    fn state(s: &Store) -> Reply {
+        Reply::State {
+            saving: !s.paused,
+            skip_next: s.ignore_next,
+        }
+    }
+
+    pub(crate) fn set_paused(store: &Mutex<Store>, paused: bool) -> Reply {
+        let mut s = store.lock_or_recover();
+        s.paused = paused;
+        state(&s)
+    }
+
+    /// Idempotent, unlike the tray's item, which toggles: a script asks for the state it wants.
+    pub(crate) fn skip_next(store: &Mutex<Store>) -> Reply {
+        let mut s = store.lock_or_recover();
+        s.ignore_next = true;
+        state(&s)
+    }
+
+    /// States and counts. Temporary and hidden items are not counted: not even their number is
+    /// told (docs/dev/mcp.md).
+    pub(crate) fn status(store: &Mutex<Store>) -> Reply {
+        let s = store.lock_or_recover();
+        let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
+        Reply::Status(Status {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            saving: !s.paused,
+            skip_next: s.ignore_next,
+            items: shown().count() as u64,
+            pinned: shown().filter(|c| c.pinned).count() as u64,
+            snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+        })
+    }
+
+    /// Clear the history, keeping pinned items. A script does not clear pinned items: that is
+    /// `unsupported`, not a quiet "kept".
+    pub(crate) fn clear(store: &Mutex<Store>, keep_pinned: bool) -> Result<Reply, ErrorBody> {
+        if !keep_pinned {
+            return Err(unsupported("clear is only done with the pinned items kept"));
+        }
+        let mut s = store.lock_or_recover();
+        let before = s.clips.len();
+        s.clear(true);
+        Ok(Reply::Cleared {
+            removed: before.saturating_sub(s.clips.len()) as u64,
+        })
+    }
+
+    /// Keep `text` as a temporary item, and say whether it was kept.
+    pub(crate) fn keep_temporary(store: &Mutex<Store>, text: &str) -> bool {
+        store.lock_or_recover().add_temporary_text(text.to_string())
+    }
+
+    pub(crate) fn unsupported(message: &str) -> ErrorBody {
+        ErrorBody::new(ErrorCode::Unsupported, message)
+    }
+
+    pub(crate) fn failed(message: &str) -> ErrorBody {
+        ErrorBody::new(ErrorCode::Failed, message)
+    }
+}
+
+fn not_paired() -> ErrorBody {
+    ErrorBody::new(
+        ErrorCode::NotPaired,
+        "This tool is not paired with ClipCraft.",
+    )
+}
+
+/// A command the UI thread has to run, and where to send what it says.
+pub(crate) struct UiRequest {
+    command: Command,
+    reply: Sender<Result<Reply, ErrorBody>>,
+    /// After this the connection has given up, so the UI must not do it any more.
+    expires: Instant,
+    /// A `snippet_render` of a client that holds `history:read`: the UI reads the clipboard for
+    /// `{clipboard}`. Nothing else reads it.
+    allow_clipboard: bool,
+    /// The paired tool a snippet write is for (`snippet_create` and the others, #316): what
+    /// `origin` and the question name.
+    who: Option<ai_bridge::Who>,
+    /// The person allowed this write in the question (`ai_bridge::apply_write` refuses a change
+    /// that needs their yes without it).
+    asked: bool,
+}
+
+/// The UI thread's end of the channel to the server: empty when there is no server (a
+/// `--screenshot` run, or a channel that could not be made).
+#[derive(Default)]
+pub(crate) struct Link {
+    requests: Option<Receiver<UiRequest>>,
+    /// When a tool last had a secret opened for the person (`secret_open`, #318): they are not
+    /// opened again at once.
+    pub(crate) last_open: Option<Instant>,
+}
+
+impl Link {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> (Self, Sender<UiRequest>) {
+        let (tx, rx) = channel();
+        (
+            Self {
+                requests: Some(rx),
+                last_open: None,
+            },
+            tx,
+        )
+    }
+}
+
+/// The app's executor: the store commands here, the others through the UI thread.
+struct AppExecutor {
+    store: Arc<Mutex<Store>>,
+    ui: Sender<UiRequest>,
+    ctx: egui::Context,
+}
+
+impl Executor for AppExecutor {
+    fn execute(&self, caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+        let reply = match command {
+            Command::AiPair { scopes, claim } => {
+                let (result, fresh) = ai_bridge::pair_request(&self.store, caller, &scopes, &claim);
+                if fresh {
+                    // A request that was not waiting yet: the window comes to Settings → AI tools,
+                    // where the person answers. Nobody waits for this answer.
+                    let notice = UiRequest {
+                        command: Command::AiPair {
+                            scopes: Vec::new(),
+                            claim: String::new(),
+                        },
+                        reply: channel().0,
+                        expires: Instant::now() + UI_WAIT,
+                        allow_clipboard: false,
+                        who: None,
+                        asked: false,
+                    };
+                    let _ = self.ui.send(notice);
+                }
+                self.ctx.request_repaint();
+                return result;
+            }
+            Command::SnippetRender { .. } if ai_bridge::may_read_clipboard(&self.store, caller) => {
+                return self.through_the_ui(command, true);
+            }
+            // A write: checked first, so a request that is wrong asks no one; the person is asked
+            // when the snippet is not the tool's own; the change itself is made by the window's
+            // thread, which offers Undo.
+            Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_) => {
+                let asked = match ai_bridge::prepare_write(&self.store, caller, &command)? {
+                    Some(draft) => {
+                        let ctx = self.ctx.clone();
+                        ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                        true
+                    }
+                    None => false,
+                };
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
+                    ErrorBody::new(
+                        ErrorCode::NotPaired,
+                        "This tool is not paired with ClipCraft.",
+                    )
+                })?;
+                return self.through_the_ui_as(command, Some(who), asked);
+            }
+            // Adding the snippets of a file (#319): a plan is answered here; adding asks the
+            // person (what they see is what the file would add), then the window does it.
+            Command::SnippetsImport(ref p) if !p.dry_run => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (_, draft) = ai_bridge::prepare_import(&self.store, &who, p)?;
+                let asked = match draft {
+                    Some(draft) => {
+                        let ctx = self.ctx.clone();
+                        ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                        true
+                    }
+                    None => false,
+                };
+                return self.through_the_ui_as(command, Some(who), asked);
+            }
+            // Deleting history items (#319): only the ones the tool could read, shown to the
+            // person, who allows exactly those; the window deletes them and offers Undo.
+            Command::HistoryDelete(ref p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (draft, ids) = ai_bridge::prepare_delete(&self.store, &who, p)?;
+                let ctx = self.ctx.clone();
+                ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                let approved =
+                    Command::HistoryDelete(clipcraft_bridge::files::DeleteParams { ids });
+                return self.through_the_ui_as(approved, Some(who), true);
+            }
+            // The clipboard tools (#318): checked first, so a wrong request never wakes the
+            // window; then the window loads the clipboard or the queue, pins, or shows the
+            // secret's entry. None of them pastes.
+            Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_) => {
+                ai_bridge::prepare_clipboard(&self.store, caller, &command)?;
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
+                    ErrorBody::new(
+                        ErrorCode::NotPaired,
+                        "This tool is not paired with ClipCraft.",
+                    )
+                })?;
+                return self.through_the_ui_as(command, Some(who), false);
+            }
+            Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => {
+                return ai_bridge::handle(&self.store, caller, &command, false)
+                    .unwrap_or_else(|| Err(ops::unsupported("not for an AI tool")));
+            }
+            Command::Pause => ops::set_paused(&self.store, true),
+            Command::Resume => ops::set_paused(&self.store, false),
+            Command::SkipNext => ops::skip_next(&self.store),
+            Command::Status => return Ok(ops::status(&self.store)),
+            Command::Show | Command::Clear { .. } | Command::Copy { .. } => {
+                return self.through_the_ui(command, false);
+            }
+            Command::Shutdown => {
+                return Err(ops::unsupported("only a --headless run ends this way"));
+            }
+        };
+        // The tray and the sidebar show the change now, not at the next copy.
+        self.ctx.request_repaint();
+        Ok(reply)
+    }
+}
+
+impl AppExecutor {
+    fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
+        self.hand_to_the_ui(command, allow_clipboard, None, false)
+    }
+
+    fn through_the_ui_as(
+        &self,
+        command: Command,
+        who: Option<ai_bridge::Who>,
+        asked: bool,
+    ) -> Result<Reply, ErrorBody> {
+        self.hand_to_the_ui(command, false, who, asked)
+    }
+
+    fn hand_to_the_ui(
+        &self,
+        command: Command,
+        allow_clipboard: bool,
+        who: Option<ai_bridge::Who>,
+        asked: bool,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        let request = UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + UI_WAIT,
+            allow_clipboard,
+            who,
+            asked,
+        };
+        self.ui
+            .send(request)
+            .map_err(|_| ops::failed("ClipCraft is closing"))?;
+        self.ctx.request_repaint();
+        answer
+            .recv_timeout(UI_WAIT)
+            .map_err(|_| ErrorBody::new(ErrorCode::Busy, "ClipCraft did not answer in time"))?
+    }
+}
+
+/// Start the control channel of the running app. The result is the UI's end of it, and, when
+/// the channel could not be made, the reason (the app tells the person: scripts would say
+/// "not running" otherwise). Another ClipCraft already serving the folder is not an error: it
+/// keeps the channel.
+pub(crate) fn start(
+    store: &Arc<Mutex<Store>>,
+    ctx: &egui::Context,
+) -> (Link, Option<std::io::Error>) {
+    let Some(dir) = store.lock_or_recover().data_dir.clone() else {
+        return (Link::default(), None);
+    };
+    match start_in(&dir, store, ctx) {
+        Ok(link) => (link, None),
+        Err(ListenError::AlreadyRunning) => {
+            eprintln!("another ClipCraft already serves the control channel; this one has none");
+            (Link::default(), None)
+        }
+        Err(ListenError::Io(e)) => {
+            eprintln!("the control channel could not be made: {e}");
+            (Link::default(), Some(e))
+        }
+    }
+}
+
+fn start_in(
+    dir: &Path,
+    store: &Arc<Mutex<Store>>,
+    ctx: &egui::Context,
+) -> Result<Link, ListenError> {
+    let listener = listen(dir)?;
+    let (ui, requests) = channel();
+    let exec = Arc::new(ai_bridge::Logged {
+        inner: AppExecutor {
+            store: Arc::clone(store),
+            ui,
+            ctx: ctx.clone(),
+        },
+        store: Arc::clone(store),
+    });
+    spawn_server(listener, authorizer(store, false), exec)?;
+    Ok(Link {
+        requests: Some(requests),
+        last_open: None,
+    })
+}
+
+impl crate::app::ShelfApp {
+    /// Run what the server handed over, once a frame (`logic`).
+    pub(crate) fn handle_control(&mut self, ctx: &egui::Context) {
+        let Some(requests) = &self.control.requests else {
+            return;
+        };
+        let pending: Vec<UiRequest> = requests.try_iter().collect();
+        for request in pending {
+            let outcome = if Instant::now() > request.expires {
+                Err(ErrorBody::new(
+                    ErrorCode::Busy,
+                    "ClipCraft did not answer in time",
+                ))
+            } else {
+                self.run_control(
+                    ctx,
+                    request.command,
+                    request.allow_clipboard,
+                    request.who,
+                    request.asked,
+                )
+            };
+            let _ = request.reply.send(outcome);
+        }
+        // A tool asks to change a snippet: the window comes forward, where the question is.
+        if self.real_store().lock_or_recover().ai_confirm.take_news() {
+            self.show_full(ctx);
+        }
+    }
+
+    /// The commands that need the window or the clipboard. A tour's practice mode is left first,
+    /// as the tray's items do: what a script asks is about the real data.
+    fn run_control(
+        &mut self,
+        ctx: &egui::Context,
+        command: Command,
+        allow_clipboard: bool,
+        who: Option<ai_bridge::Who>,
+        asked: bool,
+    ) -> Result<Reply, ErrorBody> {
+        // What an AI tool asks does not end a practice tour: it reads the real data, which the
+        // tour keeps aside (`real_store`), or only brings Settings forward.
+        match command {
+            Command::AiPair { .. } => {
+                self.tab = crate::app::Tab::Settings;
+                self.settings.section = crate::settings_ui::Section::AiTools;
+                self.show_full(ctx);
+                Ok(Reply::Done)
+            }
+            Command::SnippetRender { id, answers } => {
+                let text = if allow_clipboard {
+                    self.clipboard
+                        .system
+                        .as_mut()
+                        .and_then(|c| c.get_text().ok())
+                } else {
+                    None
+                };
+                let clip = if allow_clipboard {
+                    ai_bridge::Clip::On(text.as_deref())
+                } else {
+                    ai_bridge::Clip::Off
+                };
+                ai_bridge::render(self.real_store(), id, &answers, clip)
+            }
+            Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                let (reply, change) =
+                    ai_bridge::apply_write(self.real_store(), &who, &command, asked)?;
+                // Undo for a few seconds, as for a deletion. Their snippet list still shows what
+                // the tool did when none is offered.
+                self.offer_ai_undo(ctx, change);
+                Ok(reply)
+            }
+            Command::SnippetsImport(p) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                // The question promised Undo: an import that could not offer it is not made
+                // (in a practice tour, or while the person's own Undo is open).
+                if !p.dry_run && (self.practising() || self.persons_undo_open(ctx)) {
+                    return Err(ErrorBody::new(
+                        ErrorCode::Busy,
+                        "ClipCraft cannot import right now without a way to undo it. Nothing was added: try again in a few seconds.",
+                    ));
+                }
+                let (reply, change) = ai_bridge::apply_import(self.real_store(), &who, &p, asked)?;
+                self.offer_ai_undo(ctx, change);
+                Ok(reply)
+            }
+            Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
+            Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to act for"))?;
+                self.run_ai_clipboard(ctx, &who, &command)
+            }
+            command => self.run_window_control(ctx, command),
+        }
+    }
+
+    /// Offer Undo for what an AI tool added: not in a practice tour (its Undo belongs to the
+    /// sample data; writes wait there anyway), and never in place of an Undo the person can still
+    /// use for something they did: a tool must not take that away.
+    fn offer_ai_undo(&mut self, ctx: &egui::Context, change: Option<ai_bridge::AiChange>) {
+        let persons_undo = self.persons_undo_open(ctx);
+        if let (Some(change), false, false) = (change, self.practising(), persons_undo) {
+            let deleted = crate::undo::Deleted::Ai(change);
+            crate::widgets::announce(ctx, deleted.label());
+            self.offer_undo(ctx, deleted);
+        }
+    }
+
+    /// An Undo is open for something the person did (not for a tool's own earlier change).
+    fn persons_undo_open(&self, ctx: &egui::Context) -> bool {
+        self.undo_open(ctx)
+            && !matches!(
+                self.toasts.undo.as_ref().map(|u| &u.deleted),
+                Some(crate::undo::Deleted::Ai(_))
+            )
+    }
+
+    /// `history_delete`, after the person allowed it: delete the items and offer Undo. A deletion
+    /// that cannot be undone is not made: while the person's own Undo is still open (it would be
+    /// taken away) or a practice tour runs, the tool is told to try again.
+    fn delete_for_ai(
+        &mut self,
+        ctx: &egui::Context,
+        p: &clipcraft_bridge::files::DeleteParams,
+        asked: bool,
+    ) -> Result<Reply, ErrorBody> {
+        if !asked {
+            return Err(ai_bridge::refuse_write(
+                "Deleting history items needs the person's yes in ClipCraft, and it was not asked.",
+            ));
+        }
+        if self.practising() || self.undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot delete right now without a way to undo it. Nothing was deleted: try again in a few seconds.",
+            ));
+        }
+        let mut taken = ai_bridge::apply_delete(self.real_store(), p, asked)?;
+        for id in &p.ids {
+            self.history.reveal.remove(id);
+        }
+        self.history.picks.clear();
+        self.history.announced.clear();
+        let n = taken.len();
+        let deleted = match taken.pop() {
+            Some(one) if n == 1 => crate::undo::Deleted::Clip(one),
+            Some(last) => {
+                taken.push(last);
+                crate::undo::Deleted::Clips(taken)
+            }
+            None => return Err(ops::failed("nothing was deleted")),
+        };
+        crate::widgets::announce(ctx, deleted.label());
+        self.offer_undo(ctx, deleted);
+        Ok(ai_bridge::deleted_reply(n))
+    }
+
+    fn run_window_control(
+        &mut self,
+        ctx: &egui::Context,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
+        if self.practising() {
+            self.leave_practice_keeping_place();
+        }
+        match command {
+            Command::Show => {
+                self.show_for_control(ctx);
+                Ok(Reply::Done)
+            }
+            Command::Clear { keep_pinned } => {
+                if !keep_pinned {
+                    return Err(ops::unsupported(
+                        "clear is only done with the pinned items kept",
+                    ));
+                }
+                // No question first, whatever Settings → "Ask before clearing" says: the script
+                // asked on purpose, and nobody is at the window to answer.
+                let before = self.store.lock_or_recover().clips.len();
+                self.clear_history(true);
+                let removed = before.saturating_sub(self.store.lock_or_recover().clips.len());
+                self.toasts
+                    .success(ctx, crate::i18n::t("History cleared (pinned items kept)"));
+                Ok(Reply::Cleared {
+                    removed: removed as u64,
+                })
+            }
+            Command::Copy {
+                text,
+                keep: Keep::Temporary,
+            } => {
+                if !self.set_clipboard_text(&text, true) {
+                    self.toasts.clipboard_error(ctx);
+                    return Err(ops::failed("the clipboard did not take the text"));
+                }
+                let mut s = self.store.lock_or_recover();
+                let saved = s.add_temporary_text(text.clone());
+                // As a saved secret is: the clipboard is wiped again after the temporary time
+                // (when Settings say so), whether or not the history keeps the item.
+                if s.settings.clear_clipboard_on_expire {
+                    let at = now_secs() + u64::from(s.settings.sensitive_ttl_secs);
+                    s.clipboard_wipes.push((hash_text(&text), at));
+                }
+                Ok(Reply::Copied {
+                    clipboard: true,
+                    saved,
+                })
+            }
+            // The store commands never come here.
+            Command::Pause
+            | Command::Resume
+            | Command::SkipNext
+            | Command::Status
+            | Command::Shutdown
+            | Command::AiPair { .. }
+            | Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
+            | Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_)
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
+            | Command::HistoryDelete(_)
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_)
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => Err(ops::unsupported("not a window command")),
+        }
+    }
+
+    /// `show`: what the open shortcut does: the pop-up when Settings open it that way, else the
+    /// window on History.
+    fn show_for_control(&mut self, ctx: &egui::Context) {
+        let popup =
+            self.store.lock_or_recover().settings.open_mode == crate::store::OpenMode::Popup;
+        if popup {
+            self.open_popup(ctx, crate::popup::PopupTab::History);
+        } else {
+            self.tab = crate::app::Tab::History;
+            self.history.search.clear();
+            self.history.selected = None;
+            self.history.focus_search = true;
+            self.show_full(ctx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{ClipData, OpenMode};
+    use clipcraft_bridge::protocol::ClientInfo;
+
+    fn store() -> Arc<Mutex<Store>> {
+        Arc::new(Mutex::new(Store::empty(None)))
+    }
+
+    fn state_of(reply: &Reply) -> (bool, bool) {
+        match reply {
+            Reply::State { saving, skip_next } => (*saving, *skip_next),
+            other => panic!("not a state: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pause_resume_and_skip_next_set_the_state_they_name() {
+        let s = store();
+        assert_eq!(state_of(&ops::set_paused(&s, true)), (false, false));
+        assert!(s.lock_or_recover().paused);
+        assert_eq!(state_of(&ops::skip_next(&s)), (false, true));
+        // Asking twice leaves it as it is: the tray's item toggles, a script's command does not.
+        assert_eq!(state_of(&ops::skip_next(&s)), (false, true));
+        assert_eq!(state_of(&ops::set_paused(&s, false)), (true, true));
+        assert!(!s.lock_or_recover().paused);
+    }
+
+    /// Counts and states only; temporary and hidden items are not even counted.
+    #[test]
+    fn status_counts_what_is_shown_and_nothing_else() {
+        let s = store();
+        {
+            let mut st = s.lock_or_recover();
+            st.add_text("one".into());
+            st.add_text("two".into());
+            st.add_temporary_text("a hidden token".into());
+            let id = st
+                .clips
+                .iter()
+                .find(|c| c.text() == Some("one"))
+                .map(|c| c.id)
+                .unwrap();
+            st.clips.iter_mut().find(|c| c.id == id).unwrap().pinned = true;
+            st.paused = true;
+        }
+        let Reply::Status(status) = ops::status(&s) else {
+            panic!("not a status")
+        };
+        assert_eq!((status.items, status.pinned), (2, 1));
+        assert!(!status.saving && !status.skip_next);
+        assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
+        let wire = String::from_utf8(clipcraft_bridge::protocol::encode_response(&Response::ok(
+            1,
+            Reply::Status(status),
+        )))
+        .unwrap();
+        assert!(!wire.contains("one") && !wire.contains("token"), "{wire}");
+    }
+
+    #[test]
+    fn clear_removes_the_unpinned_and_refuses_to_remove_the_pinned() {
+        let s = store();
+        {
+            let mut st = s.lock_or_recover();
+            for t in ["a", "b", "c"] {
+                st.add_text(t.into());
+            }
+            st.clips[0].pinned = true;
+        }
+        assert_eq!(
+            ops::clear(&s, false).map_err(|e| e.code),
+            Err(ErrorCode::Unsupported)
+        );
+        assert_eq!(
+            s.lock_or_recover().clips.len(),
+            3,
+            "a refusal changes nothing"
+        );
+        assert_eq!(ops::clear(&s, true), Ok(Reply::Cleared { removed: 2 }));
+        let st = s.lock_or_recover();
+        assert_eq!(st.clips.len(), 1);
+        assert!(st.clips[0].pinned);
+    }
+
+    #[test]
+    fn a_command_that_the_app_cannot_run_through_the_store_is_not_run_there() {
+        let s = store();
+        let (ui, _requests) = channel();
+        let exec = AppExecutor {
+            store: s,
+            ui,
+            ctx: egui::Context::default(),
+        };
+        let client = ClientInfo::new("t", None);
+        let caller = Caller {
+            client: &client,
+            credentials: None,
+            transport: Transport::LocalSocket,
+        };
+        // The app never ends on a request, and `shutdown` is refused before it gets here too.
+        let e = exec.execute(&caller, Command::Shutdown).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Unsupported);
+    }
+
+    /// Nobody answers the window's side: the connection says `busy` instead of waiting forever,
+    /// and the request is not left to run later.
+    #[test]
+    fn a_window_command_with_no_window_answer_is_busy() {
+        let (ui, requests) = channel();
+        let exec = AppExecutor {
+            store: store(),
+            ui,
+            ctx: egui::Context::default(),
+        };
+        // The wait is long; the test checks the request instead of waiting it out.
+        exec.ui
+            .send(UiRequest {
+                command: Command::Show,
+                reply: channel().0,
+                expires: Instant::now() - Duration::from_secs(1),
+                allow_clipboard: false,
+                who: None,
+                asked: false,
+            })
+            .unwrap();
+        let request = requests.try_recv().unwrap();
+        assert!(Instant::now() > request.expires);
+        // And a closed window end is an error, not a hang.
+        drop(requests);
+        let e = exec.through_the_ui(Command::Show, false).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+    }
+
+    fn app_with_link() -> (crate::app::ShelfApp, Sender<UiRequest>, egui::Context) {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        let (link, tx) = Link::for_test();
+        app.control = link;
+        (app, tx, ctx)
+    }
+
+    fn ask(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
+        ask_with(app, ctx, tx, command, false)
+    }
+
+    fn ask_with(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+        allow_clipboard: bool,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard,
+            who: None,
+            asked: false,
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    fn ask_as(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+        who: Option<ai_bridge::Who>,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard: false,
+            who,
+            asked: false,
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    fn who() -> ai_bridge::Who {
+        ai_bridge::Who {
+            id: "c1".into(),
+            name: "Claude Desktop".into(),
+            paired_at: 0,
+        }
+    }
+
+    /// #316: a snippet an AI tool makes is written by the window's thread, which offers the
+    /// toast's Undo; Undo takes it back, and takes the folder it made back too.
+    #[test]
+    fn a_snippet_a_tool_makes_offers_undo_in_the_window() {
+        use clipcraft_bridge::write::SnippetCreate;
+        let (mut app, tx, ctx) = app_with_link();
+        let count = |app: &crate::app::ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .map(|f| f.snippets.len())
+                .sum::<usize>()
+        };
+        let (snippets, folders) = (
+            count(&app),
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .filter(|f| !f.loose)
+                .count(),
+        );
+        let command = Command::SnippetCreate(SnippetCreate {
+            title: "From a tool".into(),
+            content: "text".into(),
+            folder: Some("Made for it".into()),
+            description: None,
+            lang: None,
+        });
+        let Ok(Reply::Saved(saved)) = ask_as(&mut app, &ctx, &tx, command, Some(who())) else {
+            panic!("not saved");
+        };
+        assert_eq!(count(&app), snippets + 1);
+        {
+            let s = app.store.lock_or_recover();
+            let (folder, sn) = s.snippet(saved.id).unwrap();
+            assert_eq!(folder.name, "Made for it");
+            assert!(sn.made_by_ai());
+        }
+        assert!(app.undo_open(&ctx), "the Undo toast is offered");
+        assert!(
+            app.toasts
+                .undo
+                .as_ref()
+                .unwrap()
+                .deleted
+                .label()
+                .contains("AI tool"),
+            "it says what it undoes"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(count(&app), snippets);
+        assert_eq!(
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .filter(|f| !f.loose)
+                .count(),
+            folders
+        );
+        // A write with no tool to write for is refused, and nothing is offered.
+        let e = ask_as(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::SnippetCreate(SnippetCreate {
+                title: "t".into(),
+                content: "c".into(),
+                folder: None,
+                description: None,
+                lang: None,
+            }),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+    }
+
+    /// A request from a tool that the person has allowed (`asked`), as the executor hands it to
+    /// the window after the question.
+    fn ask_allowed(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard: false,
+            who: Some(who()),
+            asked: true,
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    fn delete_command(ids: &[u64]) -> Command {
+        Command::HistoryDelete(clipcraft_bridge::files::DeleteParams { ids: ids.to_vec() })
+    }
+
+    /// #319: a deletion a tool asks for is made by the window after the person said yes, and
+    /// Undo brings the item back; without the yes, nothing is deleted whatever else is true.
+    #[test]
+    fn a_history_deletion_by_a_tool_is_made_by_the_window_and_undo_brings_it_back() {
+        let (mut app, tx, ctx) = app_with_link();
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("an item a tool may delete".into());
+            s.clips[0].id
+        };
+        let has = |app: &crate::app::ShelfApp| {
+            app.store.lock_or_recover().clips.iter().any(|c| c.id == id)
+        };
+        // Not asked: refused, nothing deleted, no Undo offered.
+        let e = ask_as(&mut app, &ctx, &tx, delete_command(&[id]), Some(who())).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert!(has(&app) && !app.undo_open(&ctx));
+        // Allowed: deleted, and the toast's Undo is offered.
+        let r = ask_allowed(&mut app, &ctx, &tx, delete_command(&[id]));
+        assert!(
+            matches!(r, Ok(Reply::Deleted(d)) if d.deleted == 1),
+            "{r:?}"
+        );
+        assert!(!has(&app));
+        assert!(
+            app.undo_open(&ctx),
+            "Undo is offered for what a tool deleted"
+        );
+        app.undo_delete(&ctx);
+        assert!(has(&app), "it is back");
+        // Something that may not be shared is not deleted even when asked and allowed.
+        let hidden = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("hidden by hand".into());
+            s.clips[0].sensitive = Some(crate::store::Sensitive::Manual);
+            s.clips[0].id
+        };
+        let e = ask_allowed(&mut app, &ctx, &tx, delete_command(&[hidden])).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == hidden)
+        );
+    }
+
+    /// #319: a deletion that could not be undone is not made: while the person's own Undo is
+    /// open the tool is told to try again, and nothing is deleted.
+    #[test]
+    fn a_tools_deletion_waits_while_the_persons_own_undo_is_open() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (clip, snippet) = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("another item".into());
+            let clip = s.clips[0].id;
+            (
+                clip,
+                s.add_text_snippet(None, "Mine", "the person wrote this"),
+            )
+        };
+        app.delete_snippet(&ctx, snippet);
+        assert!(app.undo_open(&ctx));
+        let e = ask_allowed(&mut app, &ctx, &tx, delete_command(&[clip])).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == clip)
+        );
+        // The person's own Undo is still theirs.
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(snippet).is_some());
+    }
+
+    /// #319: the snippets a tool imports are added by the window, marked, and Undo takes them
+    /// out again with the folder that was made for them.
+    #[test]
+    fn imported_snippets_offer_undo_and_undo_takes_them_and_their_folder_out() {
+        let (mut app, tx, ctx) = app_with_link();
+        let text = serde_json::json!([{"id": 1, "name": "Imported for the test", "enabled": true,
+            "snippets": [{"id": 2, "title": "One", "content": "one", "uses": 0}]}])
+        .to_string();
+        let command = Command::SnippetsImport(clipcraft_bridge::files::ImportParams {
+            name: "a.json".into(),
+            text,
+            dry_run: false,
+        });
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::ImportPlan(p)) if p.applied && p.add == 1),
+            "{r:?}"
+        );
+        let here = |app: &crate::app::ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .any(|f| f.name == "Imported for the test")
+        };
+        assert!(here(&app));
+        assert!(app.undo_open(&ctx));
+        assert!(
+            app.toasts
+                .undo
+                .as_ref()
+                .unwrap()
+                .deleted
+                .label()
+                .contains("imported"),
+            "it says what it undoes"
+        );
+        app.undo_delete(&ctx);
+        assert!(!here(&app), "the folder made for it went too");
+    }
+
+    /// The import question promises Undo; while the person's own Undo is open (a tool must not
+    /// take it away) the import is not made, and the person's Undo still works.
+    #[test]
+    fn an_import_waits_while_the_persons_own_undo_is_open() {
+        let (mut app, tx, ctx) = app_with_link();
+        let mine =
+            app.store
+                .lock_or_recover()
+                .add_text_snippet(None, "Mine", "the person wrote this");
+        app.delete_snippet(&ctx, mine);
+        assert!(app.undo_open(&ctx));
+        let text = serde_json::json!([{"id": 1, "name": "Imported while busy", "enabled": true,
+            "snippets": [{"id": 2, "title": "One", "content": "one", "uses": 0}]}])
+        .to_string();
+        let command = Command::SnippetsImport(clipcraft_bridge::files::ImportParams {
+            name: "a.json".into(),
+            text,
+            dry_run: false,
+        });
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(matches!(&r, Err(e) if e.code == ErrorCode::Busy), "{r:?}");
+        assert!(
+            !app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .any(|f| f.name == "Imported while busy"),
+            "nothing was added"
+        );
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(mine).is_some());
+    }
+
+    /// Review of #316: a tool's write never takes away the Undo of something the person did
+    /// (here a deletion they may still want back); with no Undo of theirs open, it offers its own.
+    #[test]
+    fn a_tools_write_keeps_the_persons_own_undo() {
+        use clipcraft_bridge::write::SnippetCreate;
+        let (mut app, tx, ctx) = app_with_link();
+        let id =
+            app.store
+                .lock_or_recover()
+                .add_text_snippet(None, "Mine", "the person wrote this");
+        app.delete_snippet(&ctx, id);
+        assert!(app.undo_open(&ctx));
+        let command = Command::SnippetCreate(SnippetCreate {
+            title: "From a tool".into(),
+            content: "text".into(),
+            folder: None,
+            description: None,
+            lang: None,
+        });
+        assert!(matches!(
+            ask_as(&mut app, &ctx, &tx, command, Some(who())),
+            Ok(Reply::Saved(_))
+        ));
+        assert!(matches!(
+            app.toasts.undo.as_ref().map(|u| &u.deleted),
+            Some(crate::undo::Deleted::Snippet(_))
+        ));
+        app.undo_delete(&ctx);
+        assert!(
+            app.store.lock_or_recover().snippet(id).is_some(),
+            "it came back"
+        );
+    }
+
+    /// #316: the whole path of a change to a snippet the tool did not make: checked, the window
+    /// brought forward and the question shown, the answer, then the change by the window.
+    #[test]
+    fn a_change_to_a_snippet_waits_for_the_person_then_goes_through_the_window() {
+        use clipcraft_bridge::auth::{Caller, Transport};
+        use clipcraft_bridge::write::SnippetUpdate;
+        let (mut app, tx, ctx) = app_with_link();
+        let (id, creds) = {
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            let client = s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[
+                    (
+                        clipcraft_model::ai_tools::Scope::SnippetsRead,
+                        clipcraft_model::ai_tools::Grant::Always,
+                    ),
+                    (
+                        clipcraft_model::ai_tools::Scope::SnippetsWrite,
+                        clipcraft_model::ai_tools::Grant::Always,
+                    ),
+                ],
+                jiff::Timestamp::from_second(1_000).unwrap(),
+            );
+            let id = s.add_text_snippet(None, "Mine", "the person wrote this");
+            (
+                id,
+                clipcraft_bridge::ai::Credentials {
+                    client_id: client,
+                    token: "t".into(),
+                },
+            )
+        };
+        let exec = AppExecutor {
+            store: Arc::clone(&app.store),
+            ui: tx,
+            ctx: ctx.clone(),
+        };
+        let store = Arc::clone(&app.store);
+        let answer = std::thread::spawn(move || {
+            let client = ClientInfo::new("t", None);
+            let caller = Caller {
+                client: &client,
+                credentials: Some(&creds),
+                transport: Transport::LocalSocket,
+            };
+            exec.execute(
+                &caller,
+                Command::SnippetUpdate(SnippetUpdate {
+                    id,
+                    title: None,
+                    content: Some("rewritten".into()),
+                    description: None,
+                    lang: None,
+                    folder: None,
+                }),
+            )
+        });
+        // The question waits in the store; nothing has changed while it does.
+        let mut asked = false;
+        for _ in 0..400 {
+            if store.lock_or_recover().ai_confirm.first().is_some() {
+                asked = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(asked, "the person was asked");
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "the person wrote this"
+        );
+        // The window comes forward for it (the frame that sees a new question).
+        assert!(store.lock_or_recover().ai_confirm.take_news());
+        assert!(!store.lock_or_recover().ai_confirm.take_news(), "once");
+        store.lock_or_recover().ai_confirm.answer_all(true);
+        let mut reply = None;
+        for _ in 0..400 {
+            app.handle_control(&ctx);
+            if answer.is_finished() {
+                reply = Some(answer.join().unwrap());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(matches!(reply, Some(Ok(Reply::Saved(_)))), "{reply:?}");
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "rewritten"
+        );
+        // Undo brings the person's words back.
+        assert!(app.undo_open(&ctx));
+        app.undo_delete(&ctx);
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "the person wrote this"
+        );
+    }
+
+    #[test]
+    fn the_window_clears_copies_and_shows_what_a_script_asked_for() {
+        let (mut app, tx, ctx) = app_with_link();
+        // Sample data: a few items, some pinned.
+        let (before, pinned) = {
+            let s = app.store.lock_or_recover();
+            (s.clips.len(), s.clips.iter().filter(|c| c.pinned).count())
+        };
+        assert!(before > pinned && pinned > 0, "the sample has both");
+        app.store.lock_or_recover().settings.confirm_clear = true;
+        let cleared = ask(&mut app, &ctx, &tx, Command::Clear { keep_pinned: true });
+        assert_eq!(
+            cleared,
+            Ok(Reply::Cleared {
+                removed: (before - pinned) as u64
+            })
+        );
+        assert_eq!(app.store.lock_or_recover().clips.len(), pinned);
+        assert!(
+            !app.dialogs.confirm_clear,
+            "a script is never asked to confirm"
+        );
+        assert_eq!(
+            ask(&mut app, &ctx, &tx, Command::Clear { keep_pinned: false }).map_err(|e| e.code),
+            Err(ErrorCode::Unsupported)
+        );
+
+        let copied = ask(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::Copy {
+                text: "a script's secret".into(),
+                keep: Keep::Temporary,
+            },
+        );
+        assert_eq!(
+            copied,
+            Ok(Reply::Copied {
+                clipboard: true,
+                saved: true
+            })
+        );
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some("a script's secret")
+        );
+        let s = app.store.lock_or_recover();
+        let kept = s
+            .clips
+            .iter()
+            .find(|c| matches!(&c.data, ClipData::Text(t) if t == "a script's secret"));
+        assert!(kept.is_some_and(|c| c.sensitive.is_some() && c.expires_at.is_some()));
+        assert!(
+            s.clipboard_wipes
+                .iter()
+                .any(|(h, _)| *h == hash_text("a script's secret"))
+                || !s.settings.clear_clipboard_on_expire
+        );
+    }
+
+    /// A new pairing request brings the page where the person answers it forward.
+    #[test]
+    fn a_pairing_request_brings_settings_ai_tools_forward() {
+        let (mut app, tx, ctx) = app_with_link();
+        app.tab = crate::app::Tab::History;
+        let r = ask(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::AiPair {
+                scopes: Vec::new(),
+                claim: String::new(),
+            },
+        );
+        assert_eq!(r, Ok(Reply::Done));
+        assert_eq!(app.tab, crate::app::Tab::Settings);
+        assert_eq!(app.settings.section, crate::settings_ui::Section::AiTools);
+    }
+
+    /// What an AI tool asks reads the real data and does not end a tour's practice mode; the
+    /// clipboard is read only when the request says the client may.
+    #[test]
+    fn a_render_for_an_ai_tool_leaves_practice_alone_and_reads_the_clipboard_only_when_allowed() {
+        let (mut app, tx, ctx) = app_with_link();
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.folders = vec![clipcraft_model::Folder {
+                id: 1,
+                name: "F".into(),
+                enabled: true,
+                snippets: vec![clipcraft_model::Snippet {
+                    id: 5,
+                    title: "T".into(),
+                    content: "Clip: {clipboard}".into(),
+                    ..clipcraft_model::Snippet::default()
+                }],
+                ..clipcraft_model::Folder::default()
+            }];
+            5
+        };
+        let render = |app: &mut crate::app::ShelfApp, allow: bool| {
+            ask_with(
+                app,
+                &ctx,
+                &tx,
+                Command::SnippetRender {
+                    id,
+                    answers: Default::default(),
+                },
+                allow,
+            )
+        };
+        for allow in [false, true] {
+            let Ok(Reply::Rendered(r)) = render(&mut app, allow) else {
+                panic!("not a render")
+            };
+            // The test app has no system clipboard: with or without the grant, `{clipboard}` is
+            // left as written (the grant is what lets a real one be read).
+            assert_eq!(r.text, "Clip: {clipboard}");
+            assert_eq!(r.unfilled, ["clipboard"]);
+        }
+        assert!(!app.practising());
+    }
+
+    #[test]
+    fn show_opens_the_popup_or_the_window_as_settings_say() {
+        let (mut app, tx, ctx) = app_with_link();
+        app.store.lock_or_recover().settings.open_mode = OpenMode::Popup;
+        assert_eq!(ask(&mut app, &ctx, &tx, Command::Show), Ok(Reply::Done));
+        assert!(app.popup.open.is_some());
+        let (mut app, tx, ctx) = app_with_link();
+        app.store.lock_or_recover().settings.open_mode = OpenMode::Window;
+        app.tab = crate::app::Tab::Settings;
+        assert_eq!(ask(&mut app, &ctx, &tx, Command::Show), Ok(Reply::Done));
+        assert!(app.popup.open.is_none());
+        assert_eq!(app.tab, crate::app::Tab::History);
+    }
+
+    #[test]
+    fn a_request_the_connection_gave_up_on_is_not_run() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command: Command::Clear { keep_pinned: true },
+            reply,
+            expires: Instant::now() - Duration::from_secs(1),
+            allow_clipboard: false,
+            who: None,
+            asked: false,
+        })
+        .unwrap();
+        let before = app.store.lock_or_recover().clips.len();
+        app.handle_control(&ctx);
+        assert_eq!(
+            answer.try_recv().unwrap().map_err(|e| e.code),
+            Err(ErrorCode::Busy)
+        );
+        assert_eq!(app.store.lock_or_recover().clips.len(), before);
+    }
+
+    // ---- the real socket ------------------------------------------------------------
+
+    #[cfg(unix)]
+    mod socket {
+        use super::*;
+        use clipcraft_bridge::client::call;
+        use clipcraft_bridge::endpoint;
+        use clipcraft_bridge::protocol::Request;
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixStream;
+
+        /// A short folder: a socket's path has a limit of about 100 bytes.
+        fn dir(name: &str) -> PathBuf {
+            let d = std::env::temp_dir().join(format!("cc-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            d
+        }
+
+        fn mode(p: &Path) -> u32 {
+            std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+        }
+
+        /// Answers each window command on its own thread, as the UI would, with no window.
+        fn serve_ui(requests: Receiver<UiRequest>) {
+            std::thread::spawn(move || {
+                while let Ok(r) = requests.recv() {
+                    let _ = r.reply.send(Ok(Reply::Done));
+                }
+            });
+        }
+
+        #[test]
+        fn only_the_owner_can_open_the_socket_and_the_folder() {
+            let d = dir("modes");
+            let s = store();
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let exec = Arc::new(AppExecutor {
+                store: Arc::clone(&s),
+                ui,
+                ctx: egui::Context::default(),
+            });
+            let l = listen(&d).unwrap();
+            spawn_server(l, authorizer(&s, false), exec).unwrap();
+            assert_eq!(mode(&d), 0o700);
+            assert_eq!(mode(&endpoint::socket_path(&d)), 0o600);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn the_commands_run_over_a_real_socket_and_the_store_changes() {
+            let d = dir("run");
+            let s = store();
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let exec = Arc::new(AppExecutor {
+                store: Arc::clone(&s),
+                ui,
+                ctx: egui::Context::default(),
+            });
+            spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
+            let send = |command: Command| {
+                let stream = UnixStream::connect(endpoint::socket_path(&d)).unwrap();
+                call(
+                    stream,
+                    &Request::new(7, ClientInfo::new("tests", None), command),
+                )
+                .unwrap()
+            };
+            assert_eq!(
+                send(Command::Pause).outcome,
+                Ok(Reply::State {
+                    saving: false,
+                    skip_next: false
+                })
+            );
+            assert!(s.lock_or_recover().paused);
+            assert_eq!(
+                send(Command::SkipNext).outcome,
+                Ok(Reply::State {
+                    saving: false,
+                    skip_next: true
+                })
+            );
+            assert_eq!(
+                send(Command::Resume).outcome,
+                Ok(Reply::State {
+                    saving: true,
+                    skip_next: true
+                })
+            );
+            // Through the UI link.
+            assert_eq!(send(Command::Show).outcome, Ok(Reply::Done));
+            // The app is never ended from outside.
+            assert_eq!(
+                send(Command::Shutdown).outcome.map_err(|e| e.code),
+                Err(ErrorCode::Denied)
+            );
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_second_listener_is_refused_and_a_stale_socket_is_replaced() {
+            let d = dir("twice");
+            let first = listen(&d).unwrap();
+            assert!(matches!(listen(&d), Err(ListenError::AlreadyRunning)));
+            drop(first);
+            // Nobody listens any more, but the file is still there: an app that was killed.
+            assert!(endpoint::socket_path(&d).exists());
+            assert!(UnixStream::connect(endpoint::socket_path(&d)).is_err());
+            assert!(listen(&d).is_ok());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn something_that_is_not_a_socket_is_left_alone() {
+            let d = dir("file");
+            std::fs::create_dir_all(&d).unwrap();
+            let path = endpoint::socket_path(&d);
+            std::fs::write(&path, b"mine").unwrap();
+            assert!(matches!(listen(&d), Err(ListenError::Io(_))));
+            assert_eq!(std::fs::read(&path).unwrap(), b"mine");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_client_that_hangs_up_or_sends_nonsense_does_not_stop_the_server() {
+            use std::io::Write;
+            let d = dir("junk");
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let s = store();
+            let exec = Arc::new(AppExecutor {
+                store: Arc::clone(&s),
+                ui,
+                ctx: egui::Context::default(),
+            });
+            spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
+            let path = endpoint::socket_path(&d);
+            drop(UnixStream::connect(&path).unwrap());
+            let mut junk = UnixStream::connect(&path).unwrap();
+            junk.write_all(b"\xff\xfe not json at all\n").unwrap();
+            drop(junk);
+            let stream = UnixStream::connect(&path).unwrap();
+            let reply = call(
+                stream,
+                &Request::new(1, ClientInfo::new("tests", None), Command::Status),
+            )
+            .unwrap();
+            assert!(matches!(reply.outcome, Ok(Reply::Status(_))));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}

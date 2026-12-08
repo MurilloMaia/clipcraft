@@ -853,7 +853,7 @@ mod tests {
 
     /// §3.7: ⌥⌘↑ ↓ walks 11 sections, Help just before About; F1 opens Help from any screen.
     #[test]
-    fn f1_opens_help_and_the_sections_are_eleven() {
+    fn f1_opens_help_and_the_sections_are_thirteen() {
         english();
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
@@ -870,14 +870,14 @@ mod tests {
         );
         let am = egui::Modifiers::ALT | egui::Modifiers::COMMAND;
         let mut seen = vec![app.settings.section];
-        for _ in 0..12 {
+        for _ in 0..13 {
             frame(&ctx, &mut app, SIZE, vec![key(egui::Key::ArrowDown, am)]);
             seen.push(app.settings.section);
         }
         assert_eq!(seen[1], Section::About, "Help is just before About");
-        assert_eq!(seen[12], Section::Help, "round in 12");
+        assert_eq!(seen[13], Section::Help, "round in 13");
         let distinct: std::collections::HashSet<_> = seen.iter().collect();
-        assert_eq!(distinct.len(), 12);
+        assert_eq!(distinct.len(), 13);
         if cfg!(target_os = "macos") {
             app.tab = Tab::History;
             frame(

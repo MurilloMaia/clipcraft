@@ -6,9 +6,11 @@ describes the shape of the code, not every detail; the module comments (`//!` at
 each file) go deeper. If something here no longer matches the code, the code wins, and a fix
 to this page is welcome.
 
-ClipCraft is a Cargo workspace (Rust 2024, MSRV 1.95) with one binary, built on
-[eframe/egui](https://github.com/emilk/egui) 0.37. There is no web view, no server and no
-async runtime: one UI thread, a few plain background threads, and one shared `Store`.
+ClipCraft is a Cargo workspace (Rust 2024, MSRV 1.95) with two binaries: the app, built on
+[eframe/egui](https://github.com/emilk/egui) 0.37, and `clipcraft-cli`, a small command line
+that talks to the running app. The app has no web view, no network server and no async runtime:
+one UI thread, a few plain background threads, and one shared `Store`. (`clipcraft-cli mcp`
+alone uses `tokio`, for the MCP library.)
 
 ## Workspace layout
 
@@ -20,9 +22,11 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | Member | What it is |
 | --- | --- |
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
+| `apps/clipcraft-cli` | The binary `clipcraft-cli` (#233): `pause`, `resume`, `skip-next`, `status`, `show`, `clear --keep-pinned` and `copy --temporary` for scripts, sent to the running app over its control channel. `clipcraft-cli mcp` (#315 to #319) is an MCP server over stdio (`rmcp`, revision 2026-07-28 only; `mcp/`: `server`, `tools` with `history`, `clipboard` and `files` for the 18 tools, `link`, `clients` for the token file, `roots` for every path rule) that holds no policy and asks the app for everything; it is the only code that opens a path a tool names. A library (`args`, `connect`, `run`, `guard`, `mcp`) and a thin `main`. No egui, eframe or keyring; tokio only here, for `rmcp`. |
+| `crates/clipcraft-bridge` | The protocol between the app and `clipcraft-cli`: the messages (`protocol`: versioned JSON, `v`, `id`, `client`, `method`, `params`), the newline framing with its size limit (`frame`), where the socket or pipe is named (`endpoint`), the one authorization point every request passes (`auth`: `Authorizer`, `Caller`, `Scope`, `LocalUser`), the server side of a connection (`serve`: `Executor`, `serve_connection`) and the caller's side (`client`). No socket, no file: the app and the CLI bring the stream. The MCP types (`ai`: `Credentials`, the pairing handshake, the snippet requests and answers; `history`, `write`, `clipboard` and `files`: the parameters, limits and answers of the other tools) are plain data, and `protocol::Scope` names the seven scopes; the app's `Authorizer` (`ai_bridge.rs`) is where grants plug in. A request has one deadline (`REQUEST_BUDGET`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
-| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`; the AI tools' switch, paired clients, grants and pairing queue in `ai_tools`, with the form of an activity entry), `Origin` (who made a snippet, for the ones an AI tool saved), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
 | `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); the placeholders of a snippet's text (`placeholders`, #225); and what a new install starts with (`starter_folders`) and the `SnippetProblem` About reports after the move to files. |
 | `crates/clipcraft-import` | The reading side of the importers (`snippets_file`: ClipCraft's export, the snippets of a backup and Clipy's XML; `backup`: `parse_backup`; `sources`: Clipy, Maccy, text, CSV and JSON as `ImportSource`s; `clipy`: Clipy's preferences; `imported`: what an import reports), as plain functions of the file's text with limits and no panic. The one thing they do on the disk that has a rule of its own, the private folder Maccy's database is copied into, is asked through `sources::Host`. Adding the result to the store is the app's. |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
@@ -57,8 +61,8 @@ the clock); `snippet_files.rs` in the app is that trait's implementation (`AppFi
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
-(`crates/clipcraft-color/fuzz/`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
-it fuzzes; the root `Cargo.toml` lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
+(`crates/clipcraft-bridge/fuzz/`, `-color/fuzz`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
+it fuzzes; the root `Cargo.toml` lists `crates/*/fuzz` under `exclude`), `apps/clipcraft-cli/fuzz/` (the arguments of the MCP tools) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
 translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
 and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 
@@ -89,11 +93,14 @@ and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 
 ## Module map
 
-All modules of the app sit directly under `apps/clipcraft/src/` (see `main.rs` for the list;
-`i18n_check.rs` is a test module of `i18n`). There are no subfolders on purpose: the source
+The modules of the app sit directly under `apps/clipcraft/src/` (see `main.rs` for the list;
+`i18n_check.rs` is a test module of `i18n`). That is on purpose: the source
 scans in `hooks.rs` and `i18n_check.rs` read `apps/clipcraft/src/*.rs` (and `i18n_check.rs` and
-the glyph test in `fonts.rs` also `crates/*/src/*.rs`), so a module in a subfolder would escape
-them. `color`, `link`, `selection` and `transform` are not in this map: they are the crates above.
+the glyph test in `fonts.rs` also `crates/*/src/*.rs`), so a module in a subfolder escapes
+them. There is one subfolder with code, `ai_bridge/` (`history.rs`, `writes.rs`, `clipboard.rs`,
+`files.rs` and their tests): it draws nothing, shows no text of its own and reads no
+`CLIPCRAFT_*` variable, and it must stay that way while those scans do not read it. The other
+subfolders hold only tests. `color`, `link`, `selection` and `transform` are not in this map: they are the crates above.
 
 **Start-up and the frame loop**
 
@@ -104,6 +111,16 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `app.rs` | `ShelfApp`, the `eframe::App`: the store and one state struct per screen (see "State and screens"), `ShelfApp::new`, the frame loop (`logic` and `ui`), and the glue several screens share: using an item (`pick`), deleting with "Undo", clearing the history, the keys that work on every screen, saving on quit. |
 | `screenshot.rs` | `--screenshot` runs: the sample store, the `CLIPCRAFT_*` hooks that pick the screen, state, selection and dialog (read through `hooks.rs`), the demo toasts, and taking the picture (`CheckRun`). |
 | `window.rs` | The window and the tray (`WindowState`): the smallest window size, hiding the window, "keep running" when it is closed, the title bar following the theme, the tray icon and its menu. |
+| `control.rs` | The control channel of `clipcraft-cli` (#233), the app's half: the user-only socket (Unix) or named pipe (Windows, `platform::pipe`), the `control` server thread and a short-lived thread per connection, the `Executor` that does the store commands on the connection's thread and hands `show`, `clear` and `copy` to the UI thread (`Link`, `ShelfApp::handle_control`, answered once a frame), and `authorizer` (`ai_bridge::AppAuthorizer`: the local user's control commands, and a paired AI tool's MCP commands under its grants; with `ai_bridge::Logged` it writes the activity log). Never started in a `--screenshot` run. |
+| `ai_bridge.rs` | The app's half of MCP (#315): the authorizer (token hash, constant-time compare, `AiTools::decide`, refused calls logged), pairing (`ai_pair`, the claim code, the token made at approval), the snippet and status answers (`snippets_list`, `snippet_get`, `snippet_render`, cleaned previews, `{clipboard}` only with `history:read`), and `Logged`, which writes one activity row per call. Never reaches the vault; the history is read only in `ai_bridge/history.rs`. |
+| `ai_bridge/history.rs` | What an AI tool may read of the history (#317): `history_search`, `history_get` and the recent items, all through `shared_text`, the one rule for what may leave (not hidden, temporary, excluded, ignored, a saved secret, detector-flagged, a picture, files or over 256 KiB), with the search's time budget. |
+| `ai_bridge/writes.rs`, `ai_confirm_ui.rs` | What an AI tool may write (#316): `snippet_create`, `snippet_update`, `snippet_from_history` (`prepare` checks a request and says whether the person must be asked, `apply` writes through the `Store`), the folders a tool names, `origin` on the snippets it makes, the queue of questions (`ConfirmQueue`, answered in `ai_confirm_ui.rs`: Deny focused, a timeout is a no), and `AiChange`, which Undo takes back (`undo::Deleted::Ai`). Reads the history only through `Store::shareable_text`. |
+| `ai_bridge/files.rs` (and `clipcraft-cli`'s `mcp/files.rs`, `mcp/roots.rs`) | The file and tidy-up tools (#319): `snippets_export`, `snippets_import` (plan, question, safety backup, `AiChange::Imported`), `cleanup_plan` (read-only) and `history_delete` (`take_clips`, the window offers Undo). The app never sees a path: the CLI checks it against the roots and reads or writes the file. |
+| `ai_bridge/clipboard.rs`, `ai_clipboard.rs` | The clipboard tools (#318): `clipboard_copy`, `queue_load`, `history_pin` and `secret_open`. The first file has the checks and the store's part; the second is the window's half (the clipboard, the paste queue, the toast). Nothing in them presses a key, and a test follows every call to prove it. |
+| `ai_activity.rs` | The AI tools' activity log, `ai_activity.jsonl` in the data folder: one row per call, a 7-day clean-up, "Clear activity". |
+| `cli.rs`, `guard.rs` | The app's command line (`--screenshot`, `--hidden`, `--headless`, `--version`, read as `OsString`), and the data guard: a debug build refuses the real data folder (#288). |
+| `splash.rs`, `startup.rs` | The splash screen (#294, docs/specs/splash/README.md) and what it needs to know about the start: the time since the process began, and whether this is the relaunch after an update. |
+| `headless.rs` | `--headless` (tests only): serves the same channel with no window, watcher or system vault, over a store loaded from `CLIPCRAFT_DATA_DIR`, until a `shutdown` request or a timeout. |
 | `hotkeys.rs` | Global shortcuts (`HotkeysState`): registering them from Settings, dropping them while a box records one, and acting on a press. |
 | `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip (`ShellState`). |
 | `views.rs` | The undo toast, the Clear and set-aside dialogs (`Dialogs`), the picture cache (`Media`), the demo data used by `--screenshot` and tests, small drawing helpers. |
@@ -119,6 +136,10 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `text_index.rs` | Search's side of that index: candidates for a text of 3+ characters (verified by the usual search), which texts match a search (`text_hits`, `HitsCache`). `storage.rs`: size on disk and "Free up space…" (plan = what is removed). `synthetic.rs`: a made-up history for tests and the benchmark. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
+| `private.rs` | Files and folders only their owner may open: the data folder (0700 on Unix) and what is written in it, exports and backups (0600). |
+| `storage.rs` | Size on disk and "Free up space…" (#234): how much the database, the pictures and the snippets take, and clean-up by kind, age or size, as a plan first. |
+| `pins.rs`, `queue.rs`, `reorder.rs` | Pins with a title and an order (#228); "paste one by one" (`PasteQueue`, #257); moving snippets within and between folders (#249). |
+| `synthetic.rs` | A made-up history of any size, for the tests and the benchmark of large histories. |
 | `snippet_files.rs` | Snippets on disk (#273), the app's side: `AppFiles` answers what `clipcraft_snippets::files` asks (`private::dir`, `save::write_atomic`, `read_or_set_aside`, `save::content_hash`, `now_secs`), and `load`, `save`, `migrate` and `copy_pictures` call it. Its tests start a `Store` on a data folder: loading, the move from `snippets.json` and the crash simulations. The format, the names, the plan and their tests are in `clipcraft-snippets`. |
 | `importer.rs` | The app's side of the importers: `merge_folders`, `turn_on_shortcuts` (the shortcut rule), the export (`folders_json`, `export_json`) and the JSON a backup is written as (`backup_json`), and where Clipy's preferences are. Reading a snippets file, Clipy's preferences and the report of an import (`imported_message`) are in `clipcraft-import`, re-exported here. |
 | `sources.rs` | Import from other tools (#217), in `clipcraft-import` (`sources`) and re-exported here: one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. `AppHost` is the app's answer to `Host` (`private::dir`). |
@@ -140,9 +161,12 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | --- | --- |
 | `history_ui.rs` | The History screen (`HistoryState`): filters, the list (laid out only where it is in view), rows, search box, banners, empty states, its keys, and what its rows and detail panel do to an item. |
 | `detail.rs` | The detail panel shared by History and the pop-up. |
+| `history_pick.rs`, `files_ui.rs`, `smart_ui.rs`, `marks.rs` | Parts of History and the detail panel: picking several items (#223), copied files and their actions (#221), smart details of common text (#226), and the marks for spaces and invisible characters (#232). |
+| `transform_ui.rs`, `ask_ui.rs` | "Paste as ▸" (#224), and the sheet that asks for a snippet's `{ask:Label}` fields (#225). |
 | `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
 | `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs (`SnippetsState`, `SecretsState`). |
-| `settings_ui.rs`, `about_ui.rs` | The ten Settings sections (`SettingsState`); About includes the update check UI. |
+| `settings_ui.rs`, `about_ui.rs` | The 13 Settings sections (`SettingsState`, `Section::ALL`); About includes the update check UI. Backup & import is `data_ui.rs`, Help is `help_ui.rs`. |
+| `ai_tools_ui.rs`, `ai_confirm_ui.rs` | Settings → AI tools (#314): the switch, the pairing requests, each paired tool's grants, the activity log; and the question a tool's change or deletion puts to the person. |
 | `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
 | `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
 | `toast.rs` | Success, info and error messages at the bottom of the window, and the "Undo" after a deletion (`ToastState`). |
@@ -171,6 +195,8 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `x11_front.rs` | Linux only: the active window from `_NET_ACTIVE_WINDOW`. |
 | `ocr.rs`, `ocr_native.rs` | Text from pictures (#227), on this computer only: the `Engine` trait the tests fake, the limits, what may be kept, the background reader and "Copy text" (`ocr.rs`); the system's own recognisers and the battery check (`ocr_native.rs`). See "Text from pictures". |
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
+| `feedback.rs` | A quiet sign that a copy was seen (#232): the tray icon changes for a moment, and a sound on request. |
+| `linux_clip.rs` | Linux: the data types on the clipboard, for password managers' marks. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check. |
 | `update_install.rs` | "Download and install" (#75): picks the installer from the release's assets (one table, `RULES`), checks it against `SHA256SUMS.txt`, downloads it with progress and Cancel (HTTPS to GitHub's hosts only), and gets it ready for "Restart to update". Everything that touches the system (mounting the .dmg, staging the new copy, the swap helper, the Windows installer) is behind the `Installer` trait, so the tests use a fake one and a local fake server. See docs/user/updates.md. |
@@ -212,6 +238,7 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | UI (main) | eframe | Every frame, and for every user action. |
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
 | `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
+| `control`, `control-conn` | `control::spawn_server` (not in a `--screenshot` run) | `control` only accepts. Each `control-conn` thread locks the store briefly for `pause`, `resume`, `skip_next` and `status`, never across I/O; `show`, `clear` and `copy` go to the UI thread over an `mpsc` channel (`control::Link`), which answers in `logic`, and the connection waits at most 5 s. At most 8 connections at once. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
 | `ocr-index` | `ocr::spawn_indexer` (not in a `--screenshot` run) | Briefly, to pick the next picture and to keep what was read; the reading itself (on a thread of its own, `ocr`) runs with the store unlocked. Idle while "Find pictures by their text" is off. |
 | `ocr-copy` | `ocr::OnDemand::start` | Never: it hands the text back through a channel the UI polls. |
@@ -312,6 +339,45 @@ history aside…", so no older snapshot lands in the new `history.db`. A result 
 already recorded still says which pictures and key are on disk, but not whether saving works,
 so an old failure can't show the error toast after a newer save worked. The save thread
 survives a panic while writing and while recording a result.
+
+## The control channel and AI tools
+
+`clipcraft-cli` and the AI tools behind `clipcraft-cli mcp` reach the app one way only:
+
+```
+script ──────────────► clipcraft-cli <command> ─┐
+                                                 ├─ control.sock / named pipe ─► control.rs ─► Store
+AI tool ── stdio (MCP) ─► clipcraft-cli mcp ─────┘        (one JSON line each way)
+```
+
+1. **The channel.** `control::spawn_server` makes `control.sock` in the data folder (0600, the
+   folder 0700) or, on Windows, a named pipe for the account, and accepts on the `control`
+   thread. A `--screenshot` run never opens it. The wire format, the framing and the commands
+   are `clipcraft-bridge`.
+2. **One authorization point.** Every request passes `ai_bridge::AppAuthorizer` before anything
+   runs. A request with no credentials is the local user's: it may use the seven control
+   commands and nothing else. A request with `auth: {client_id, token}` is a paired AI tool's:
+   the switch in Settings → AI tools must be on, the token must match the hash in
+   `settings.json`, and the tool's grant for the command's scope (and for a second scope, where
+   `Command::also_needs` names one) must be Always or a time not yet run out
+   (`AiTools::decide`). A refusal is logged too.
+3. **Who does it.** What only reads or changes the store runs on the connection's thread, with
+   the store locked briefly. What needs the window goes to the UI thread through
+   `control::Link` and is answered in `ShelfApp::handle_control`: `show`, `clear`, `copy`, the
+   clipboard tools, and every write that can be undone, so the toast's Undo is offered. A change
+   that needs the person's yes waits in `ConfirmQueue` while `ai_confirm_ui.rs` asks; no answer
+   in 30 seconds is a no.
+4. **What may leave.** History text leaves only through `ai_bridge::history::shared_text`, and
+   the tools that name a history item (`snippet_from_history`, `clipboard_copy`, `queue_load`,
+   `history_pin`, `history_delete`) accept only an id that rule would share. Nothing in
+   `ai_bridge/` reaches the vault. Files are never opened by the app for a tool:
+   `clipcraft-cli` checks the path against its two roots and sends or receives the text.
+5. **The log.** `ai_bridge::Logged` writes one row per call to `ai_activity.jsonl` (the tool,
+   the client, the time, counts, ids and the search text; never an item's text).
+
+A practice tour holds all of a tool's writes and clipboard calls (`busy`): the window shows
+sample data then. [docs/dev/mcp.md](docs/dev/mcp.md) has the decisions and every tool's rules;
+[docs/user/privacy.md](docs/user/privacy.md#6-ai-tools-mcp) says the same for users.
 
 ## State and screens
 
@@ -493,6 +559,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
   costs only that field, never the whole file. In `tours`, a single tour's record this build
   can't read is kept as written and saved back unchanged.
+- **The control channel and AI tools.** `control.sock` (Unix) or `control.pipe` (Windows, the pipe's name) exists while the app runs. `ai_activity.jsonl` is the activity log, one JSON entry per line, outside `history.db`, backups and exports. The paired tools, their token hashes and grants are in `settings.json` (`Settings.ai_tools`); a restore never brings them in. `mcp-clients.json` holds the tools' tokens and belongs to `clipcraft-cli`: the app never reads it.
 - **Never written:** temporary (sensitive) items, and secret values.
 
 ## Errors
@@ -827,7 +894,8 @@ sends no personal data. The User-Agent is only the app name, version and system.
 "nothing published yet". Other failures show only after a check you asked for, and never as a
 pop-up. Only this repository's release pages can be opened (`update::is_release_page`).
 `--screenshot` runs never check; `CLIPCRAFT_UPDATE=…` fakes each state instead. Downloading and
-installing is planned in #75.
+installing is `update_install.rs` (#75); [docs/user/updates.md](docs/user/updates.md) has what is
+sent and what is verified.
 
 ## Languages (i18n)
 
@@ -860,8 +928,11 @@ tables are in [docs/wireframes/](docs/wireframes/README.md).
 ## Testing strategy
 
 `cargo test --locked` runs everything, in every workspace member. Tests are
-`#[cfg(test)]` modules next to the code, with one exception: `apps/clipcraft/tests/data_guard.rs`
-starts the debug binary to check that it refuses the real data folder (#288).
+`#[cfg(test)]` modules next to the code, with three exceptions that start a binary:
+`apps/clipcraft/tests/data_guard.rs` starts the debug app to check that it refuses the real data
+folder (#288), and `apps/clipcraft-cli/tests/headless.rs` and `mcp.rs` start the app with
+`--headless` in a temporary folder and drive it with the real `clipcraft-cli` (the commands, and
+an MCP session from pairing to every tool).
 (`apps/clipcraft/examples/` holds two developer tools, not tests.)
 
 - **Unit tests** for the store (adding, expiring, duplicates, loading broken or old files,
@@ -886,7 +957,7 @@ starts the debug binary to check that it refuses the real data folder (#288).
   do nothing (#129). The test
   `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans
   `apps/clipcraft/src/`. It fails on any direct read of a `CLIPCRAFT_*` variable that isn't a real option
-  (`hooks::OPTIONS`, only `CLIPCRAFT_DATA_DIR`). It also fails on any variable not listed in
+  (`hooks::OPTIONS`: `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT_ALLOW_REAL_DATA` and `CLIPCRAFT_STARTUP_TIMING`). It also fails on any variable not listed in
   docs/dev/testing.md.
 - **Tours.** The state machine, placement and offer rules are pure and tested directly
   (`tours.rs`, `tour_ui.rs`). Headless `ShelfApp` tests start each tour at each step and check
@@ -907,7 +978,7 @@ starts the debug binary to check that it refuses the real data folder (#288).
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `store.rs` (with `#[serde(default)]`), its row in the matching section of `settings_ui.rs`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section of `settings_ui.rs`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
@@ -915,7 +986,8 @@ starts the debug binary to check that it refuses the real data folder (#288).
 | Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/dev/testing.md](docs/dev/testing.md). |
-| Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the Portuguese. |
+| Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the four translations. |
 | Add something that reaches outside the window (clipboard, files, browser, keychain) | "The guard scan, and adding a guarded call" under "In-app tours". |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
+| Add a `clipcraft-cli` command or an MCP tool | "The control channel and AI tools" above: the `Command` and its scope in `crates/clipcraft-bridge`, the answer in `control.rs` or `ai_bridge/`, the tool's schema in `apps/clipcraft-cli/src/mcp/`, the fuzz seeds, and [docs/dev/mcp.md](docs/dev/mcp.md). |
 | Change packaging or releases | [docs/release/packaging.md](docs/release/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |

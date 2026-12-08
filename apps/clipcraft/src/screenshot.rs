@@ -178,6 +178,162 @@ pub(crate) fn start_watchdog(finish: Arc<Finish>) {
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
+/// What `CLIPCRAFT_AI_TOOLS=on|empty` sets up (see docs/dev/testing.md).
+fn sample_ai_tools(s: &mut Store, mode: &str) {
+    use clipcraft_model::ai_tools::{Grant, Scope, activity::Entry};
+    if mode != "on" && mode != "empty" {
+        return;
+    }
+    let now = crate::store::now_secs();
+    let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
+    s.settings.ai_tools.enabled = true;
+    if mode == "empty" {
+        return;
+    }
+    let ai = &mut s.settings.ai_tools;
+    ai.add_client(
+        "Claude Desktop",
+        &[
+            (Scope::Control, Grant::Always),
+            (Scope::SnippetsRead, Grant::Always),
+            (Scope::SnippetsWrite, Grant::Never),
+            // 1 day, 2 hours, 5 minutes left.
+            (Scope::HistoryRead, Grant::Until(now + 26 * 3_600 + 5 * 60)),
+        ],
+        ts,
+    );
+    ai.add_client(
+        "Cursor",
+        &[(Scope::SnippetsRead, Grant::Until(now + 40 * 60))],
+        ts,
+    );
+    let _ = s.request_ai_pairing(
+        "Claude Code",
+        &[
+            Scope::SnippetsRead,
+            Scope::HistoryRead,
+            Scope::ClipboardWrite,
+        ],
+        now,
+    );
+    for (ago, tool, client, count, ids, search) in [
+        (7_200, "snippet_render", "c1", 1, &[3u64][..], None),
+        (
+            3_700,
+            "snippets_list",
+            "c1",
+            2,
+            &[41, 38][..],
+            Some("kubectl rollout"),
+        ),
+        (600, "snippets_list", "c2", 12, &[1, 2, 3, 4][..], None),
+        (95, "snippets_list", "c1", 0, &[][..], Some("invoice 4411")),
+    ] {
+        let name = if client == "c1" {
+            "Claude Desktop"
+        } else {
+            "Cursor"
+        };
+        s.record_ai_call(Entry::new(
+            now - ago,
+            tool,
+            client,
+            name,
+            count,
+            ids,
+            search,
+        ));
+    }
+}
+
+/// What `CLIPCRAFT_AI_SNIPPETS=1` sets up (#316): the first sample snippets are marked as made
+/// by AI tools, one of them edited by the person since, and the second folder gets a sub-folder
+/// an AI tool made.
+fn sample_ai_snippets(s: &mut Store) {
+    let now = crate::store::now_secs();
+    let marks = [
+        ("Claude Desktop", "c1", now - 7_200, false),
+        ("Cursor", "c2", now - 90_000, true),
+    ];
+    let mut marked = 0;
+    for f in &mut s.folders {
+        for sn in f.snippets.iter_mut().filter(|sn| sn.image.is_none()) {
+            let Some((client, id, at, edited)) = marks.get(marked) else {
+                return;
+            };
+            let mut origin = clipcraft_model::Origin::ai(client, id, *at);
+            origin.edited = *edited;
+            sn.origin = Some(origin);
+            marked += 1;
+        }
+    }
+}
+
+/// What `CLIPCRAFT_AI_CONFIRM` sets up (#316, #319): the question an AI tool puts to the person.
+/// `1` (or anything else) is a change of a snippet, with a text that changes and a move to
+/// another folder; `import` is the snippets of a file; `delete` is history items.
+fn sample_ai_confirm(s: &mut Store, what: &str) {
+    use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
+    let draft = match what.trim() {
+        "import" => Draft {
+            kind: AskKind::Import,
+            client: "Claude Desktop".into(),
+            title: "snippets.json".into(),
+            facts: [
+                ("File", "snippets.json"),
+                ("Snippets to add", "12"),
+                ("New folders", "2"),
+                ("Already in ClipCraft", "3"),
+                ("Look like passwords or keys", "1"),
+            ]
+            .map(|(what, text)| Fact {
+                what,
+                text: text.into(),
+                block: false,
+            })
+            .into(),
+            ..Draft::default()
+        },
+        "delete" => Draft {
+            kind: AskKind::Delete,
+            client: "Claude Desktop".into(),
+            facts: [
+                "2026-12-08 09:41 · Safari\nhttps://example.com/pricing?plan=team",
+                "2026-12-08 09:12 · Notes\nMeeting notes: move the review to Thursday and send the agenda to the whole team.",
+                "2026-12-07 17:30 · Terminal\ngit commit -m \"Fix the export\"",
+            ]
+            .map(|text| Fact {
+                what: "Item",
+                text: text.into(),
+                block: true,
+            })
+            .into(),
+            ..Draft::default()
+        },
+        _ => Draft {
+            client: "Claude Desktop".into(),
+            title: "Refund approved".into(),
+            folder: "Support".into(),
+            lines: vec![
+                ChangeLine {
+                    what: "Text",
+                    before: "Hi {ask:Name}, order {ask:Order} is refunded.".into(),
+                    after: "Hi {ask:Name},\n\nyour refund for order {ask:Order} was approved and will reach you in 3 to 5 days.\n\nBest,\nSupport".into(),
+                    block: true,
+                },
+                ChangeLine {
+                    what: "Folder",
+                    before: "Support".into(),
+                    after: "Support › Mail".into(),
+                    block: false,
+                },
+            ],
+            ..Draft::default()
+        },
+    };
+    s.ai_confirm.sample(draft);
+}
+
 /// The store a check picture draws: sample data, never the person's own, with the hooks that
 /// change it applied.
 pub(crate) fn check_store() -> Store {
@@ -216,6 +372,18 @@ pub(crate) fn check_store() -> Store {
     // Settings → Advanced "⇧⏎ pastes and deletes" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
+    }
+    // Settings → AI tools (#314): `on` has two paired clients, a request waiting and some
+    // activity; `empty` is on with nobody paired; anything else leaves it off.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
+        sample_ai_tools(&mut s, mode.trim());
+    }
+    // Snippets an AI tool made show their badge (#316); the question for a change of one.
+    if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
+        sample_ai_snippets(&mut s);
+    }
+    if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
+        sample_ai_confirm(&mut s, &what);
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {
@@ -592,6 +760,19 @@ impl ShelfApp {
                     self.tab = Tab::Settings;
                     self.settings.section = crate::settings_ui::Section::Data;
                     self.open_data_demo(d == "import");
+                }
+                // #342: "ClipCraft couldn't recognise this file", and Clipy's settings picker
+                // with made-up settings (never Clipy's real preferences file).
+                Some(d @ ("unrecognized" | "clipy-settings")) => {
+                    self.tab = Tab::Settings;
+                    self.settings.section = crate::settings_ui::Section::Data;
+                    if d == "unrecognized" {
+                        self.dialogs.data = Some(crate::data_ui::DataDialog::NotRecognized(
+                            "holiday-photo.png".into(),
+                        ));
+                    } else {
+                        self.open_clipy_settings_demo();
+                    }
                 }
                 // "Edit text…" for the selected item (#228).
                 Some("edit-text") => {

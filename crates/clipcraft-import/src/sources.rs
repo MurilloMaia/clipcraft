@@ -144,8 +144,6 @@ pub trait ImportSource: Sync {
     fn how(&self) -> &'static str;
     /// The file types the picker offers.
     fn extensions(&self) -> &'static [&'static str];
-    /// Does this look like one of its files? From the file's name and its first bytes.
-    fn detect(&self, name: &str, head: &[u8]) -> bool;
     /// The file's text, parsed. Never panics.
     fn parse_text(&self, text: &str) -> Result<Parsed, ImportError>;
     /// The file at `path`, read (up to `MAX_IMPORT_BYTES`) and parsed. `host` is for a source that
@@ -165,10 +163,131 @@ pub fn source(id: &str) -> Option<&'static dyn ImportSource> {
     SOURCES.iter().copied().find(|s| s.id() == id)
 }
 
-/// The source whose files this looks like (the first that says so), for a file of unknown
-/// origin; its name and first bytes.
-pub fn detect(name: &str, head: &[u8]) -> Option<&'static dyn ImportSource> {
-    SOURCES.iter().copied().find(|s| s.detect(name, head))
+/// What a picked file is, decided from its content (the name's extension only breaks a tie).
+#[derive(Clone, Copy)]
+pub enum Detected {
+    /// One source reads it.
+    Source(&'static dyn ImportSource),
+    /// A ClipCraft backup: it goes to Restore, not to a source.
+    Backup,
+    /// Nothing here reads it.
+    Unrecognized,
+}
+
+impl std::fmt::Debug for Detected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Detected::Source(s) => write!(f, "Source({})", s.id()),
+            Detected::Backup => f.write_str("Backup"),
+            Detected::Unrecognized => f.write_str("Unrecognized"),
+        }
+    }
+}
+
+/// The answer of [`detect`]: what the file most likely is, and the other sources that could also
+/// read the same file (the person picks between them; ClipCraft never guesses silently).
+#[derive(Debug)]
+pub struct Detection {
+    pub found: Detected,
+    pub also: Vec<&'static dyn ImportSource>,
+}
+
+impl Detection {
+    fn only(found: Detected) -> Self {
+        Detection {
+            found,
+            also: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for dyn ImportSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// A SQLite file's first bytes.
+const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
+/// How much of a database is looked at: its schema is on the first page (at most 64 KB).
+const SQLITE_SCHEMA_BYTES: usize = 64 * 1024;
+
+/// Which source reads a file, from its `name` and its `bytes` (the whole file; for a SQLite
+/// file the first 64 KB are enough). In this order:
+/// 1. SQLite with Maccy's tables is Maccy; any other SQLite file is not recognised.
+/// 2. Valid JSON: a ClipCraft backup is [`Detected::Backup`], any other JSON is the JSON source.
+/// 3. XML in Clipy's export shape is Clipy (other XML is not recognised).
+/// 4. A `.csv` or `.tsv` name whose content reads as CSV is CSV (and text lines could read it).
+/// 5. Any other UTF-8 text is text lines (and CSV could read it, when it has columns).
+/// 6. Anything else is not recognised.
+///
+/// Never panics, whatever the bytes.
+pub fn detect(name: &str, bytes: &[u8]) -> Detection {
+    if bytes.starts_with(SQLITE_MAGIC) {
+        let schema = &bytes[..bytes.len().min(SQLITE_SCHEMA_BYTES)];
+        let at = |needle: &'static [u8]| {
+            schema
+                .windows(needle.len())
+                .enumerate()
+                .filter(move |(_, w)| *w == needle)
+                .map(|(i, _)| i)
+        };
+        // Both tables: `ZHISTORYITEM` on its own, not only as the start of the other's name.
+        let item = at(b"ZHISTORYITEM")
+            .any(|i| !schema[i + b"ZHISTORYITEM".len()..].starts_with(b"CONTENT"));
+        return Detection::only(if item && at(b"ZHISTORYITEMCONTENT").next().is_some() {
+            Detected::Source(&Maccy)
+        } else {
+            Detected::Unrecognized
+        });
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Detection::only(Detected::Unrecognized);
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() || text.contains('\0') {
+        return Detection::only(Detected::Unrecognized);
+    }
+    if matches!(
+        serde_json::from_str::<Value>(text),
+        Ok(Value::Array(_) | Value::Object(_))
+    ) {
+        return Detection::only(if crate::backup::parse_backup(text).is_ok() {
+            Detected::Backup
+        } else {
+            Detected::Source(&Json)
+        });
+    }
+    let first = text.trim_start();
+    // Markup starts with `<` and a name, `?` or `!`; a line like "<3 thanks" is plain text.
+    let markup = first.strip_prefix('<').is_some_and(|rest| {
+        rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '?' || c == '!')
+    });
+    if markup {
+        let clipy = first.contains("<folders") && first.contains("<snippet");
+        return Detection::only(if clipy && Clipy.parse_text(text).is_ok() {
+            Detected::Source(&Clipy)
+        } else {
+            Detected::Unrecognized
+        });
+    }
+    let delimiter = csv_delimiter(text);
+    let columns = text.lines().any(|l| l.contains(delimiter));
+    let csv_ok = Csv.parse_text(text).is_ok();
+    if matches!(ext_of(name).as_str(), "csv" | "tsv") && csv_ok {
+        return Detection {
+            found: Detected::Source(&Csv),
+            also: vec![&TextLines],
+        };
+    }
+    Detection {
+        found: Detected::Source(&TextLines),
+        also: if csv_ok && columns {
+            vec![&Csv]
+        } else {
+            Vec::new()
+        },
+    }
 }
 
 fn ext_of(name: &str) -> String {
@@ -177,13 +296,6 @@ fn ext_of(name: &str) -> String {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase()
-}
-
-fn head_text(head: &[u8]) -> String {
-    String::from_utf8_lossy(&head[..head.len().min(512)])
-        .trim_start_matches('\u{feff}')
-        .trim_start()
-        .to_string()
 }
 
 // ------------------------------------------------------------------ Clipy
@@ -206,10 +318,6 @@ impl ImportSource for Clipy {
     }
     fn extensions(&self) -> &'static [&'static str] {
         &["xml"]
-    }
-    fn detect(&self, name: &str, head: &[u8]) -> bool {
-        let h = head_text(head);
-        h.starts_with('<') && (h.contains("<folders") || ext_of(name) == "xml")
     }
     fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
         if !text
@@ -258,10 +366,6 @@ impl ImportSource for Maccy {
     }
     fn extensions(&self) -> &'static [&'static str] {
         &["sqlite", "db"]
-    }
-    fn detect(&self, name: &str, head: &[u8]) -> bool {
-        head.starts_with(b"SQLite format 3\0")
-            && (name.to_ascii_lowercase().contains("storage") || ext_of(name) == "sqlite")
     }
     fn parse_text(&self, _text: &str) -> Result<Parsed, ImportError> {
         // A database is binary: it is read from its file (`parse_file`), never as text.
@@ -441,9 +545,6 @@ impl ImportSource for TextLines {
     fn extensions(&self) -> &'static [&'static str] {
         &["txt", "text"]
     }
-    fn detect(&self, name: &str, _head: &[u8]) -> bool {
-        matches!(ext_of(name).as_str(), "txt" | "text")
-    }
     fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
         let mut out = Parsed::default();
         for line in text.trim_start_matches('\u{feff}').lines() {
@@ -593,9 +694,6 @@ impl ImportSource for Csv {
     fn extensions(&self) -> &'static [&'static str] {
         &["csv", "tsv"]
     }
-    fn detect(&self, name: &str, _head: &[u8]) -> bool {
-        matches!(ext_of(name).as_str(), "csv" | "tsv")
-    }
     fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
         let rows = csv_records(text, csv_delimiter(text), MAX_ITEMS + 1);
         let mut out = Parsed::default();
@@ -709,9 +807,6 @@ impl ImportSource for Json {
     }
     fn extensions(&self) -> &'static [&'static str] {
         &["json"]
-    }
-    fn detect(&self, name: &str, head: &[u8]) -> bool {
-        ext_of(name) == "json" || matches!(head_text(head).chars().next(), Some('[' | '{'))
     }
     fn parse_text(&self, text: &str) -> Result<Parsed, ImportError> {
         let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
@@ -863,8 +958,6 @@ mod tests {
         assert_eq!(p.folders.folders[0].snippets[0].title, "Greeting");
         assert_eq!(p.folders.folders[0].snippets[0].content, "Hello & welcome");
         assert!(p.history.is_empty());
-        assert!(Clipy.detect("snippets.xml", CLIPY.as_bytes()));
-        assert!(!Clipy.detect("a.csv", b"a,b"));
         assert!(matches!(
             Clipy.parse_text("not xml"),
             Err(ImportError::NotFormat("Clipy"))
@@ -873,10 +966,6 @@ mod tests {
             Clipy.parse_text("<other/>"),
             Err(ImportError::NotFormat("Clipy"))
         ));
-        assert_eq!(
-            detect("snippets.xml", CLIPY.as_bytes()).unwrap().id(),
-            "clipy"
-        );
     }
 
     #[test]
@@ -1002,9 +1091,7 @@ mod tests {
         let db = dir.join("Storage.sqlite");
         maccy_fixture(&db);
         let before = std::fs::read(&db).unwrap();
-        let head = &before[..16];
-        assert!(Maccy.detect("Storage.sqlite", head));
-        assert!(!Maccy.detect("Storage.sqlite", b"<xml"));
+        assert_eq!(found_id("Storage.sqlite", &before), Some("maccy"));
         let p = Maccy.parse_file(&db, &PlainHost).unwrap();
         // Newest first: beta (787000000), then alpha (786000000); the picture and the item
         // whose text isn't UTF-8 are counted, not imported.
@@ -1045,11 +1132,128 @@ mod tests {
             .unwrap()
             .execute_batch("CREATE TABLE t (x);")
             .unwrap();
+        assert_eq!(
+            found_id("other.sqlite", &std::fs::read(&other).unwrap()),
+            None,
+            "a SQLite file with another schema is not recognised"
+        );
         assert!(matches!(
             Maccy.parse_file(&other, &PlainHost),
             Err(ImportError::NotFormat("Maccy"))
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The id of the source `detect` picks; `None` for not recognised and for a backup.
+    fn found_id(name: &str, bytes: &[u8]) -> Option<&'static str> {
+        match detect(name, bytes).found {
+            Detected::Source(s) => Some(s.id()),
+            _ => None,
+        }
+    }
+
+    fn also_ids(name: &str, bytes: &[u8]) -> Vec<&'static str> {
+        detect(name, bytes).also.iter().map(|s| s.id()).collect()
+    }
+
+    /// Each rule of `detect`, in its order, and the ties (#342).
+    #[test]
+    fn detection_follows_the_rules_in_order() {
+        // 2. JSON: a backup goes to Restore, other JSON to the JSON source, by content not name.
+        let backup = br#"{"app":"ClipCraft","version":"0.8.2","settings":{"max_history":9}}"#;
+        assert!(matches!(detect("x.txt", backup).found, Detected::Backup));
+        assert_eq!(found_id("export.txt", br#"["a","b"]"#), Some("json"));
+        assert_eq!(
+            found_id("no-extension", br#"{"title":"t","text":"x"}"#),
+            Some("json")
+        );
+        // A JSON file named .csv is still JSON.
+        assert_eq!(found_id("a.csv", br#"[{"text":"x"}]"#), Some("json"));
+        // A bare number is text, not JSON.
+        assert_eq!(found_id("n.json", b"42"), Some("text"));
+        // 3. Clipy's XML, whatever the name; other XML is not recognised.
+        assert_eq!(found_id("snippets.txt", CLIPY.as_bytes()), Some("clipy"));
+        assert!(also_ids("snippets.xml", CLIPY.as_bytes()).is_empty());
+        assert!(matches!(
+            detect("a.xml", b"<other/>").found,
+            Detected::Unrecognized
+        ));
+        assert!(matches!(
+            detect("a.xml", b"<folders><folder></folders>").found,
+            Detected::Unrecognized
+        ));
+        // 4. CSV by extension and content; text lines could read it too.
+        let csv = b"title,text\nHi,Hello\n";
+        assert_eq!(found_id("a.csv", csv), Some("csv"));
+        assert_eq!(also_ids("a.csv", csv), ["text"]);
+        assert_eq!(found_id("a.tsv", b"title\ttext\nHi\tHello\n"), Some("csv"));
+        // 5. Other text is text lines; with columns, CSV is offered, never chosen silently.
+        assert_eq!(found_id("a.txt", b"one\ntwo\n"), Some("text"));
+        assert!(also_ids("a.txt", b"one\ntwo\n").is_empty());
+        assert_eq!(found_id("a.txt", csv), Some("text"));
+        assert_eq!(also_ids("a.txt", csv), ["csv"]);
+        assert_eq!(found_id("notes", b"hello"), Some("text"));
+        assert_eq!(found_id("a.csv", b"just one line\nanother\n"), Some("csv"));
+        // 6. Not recognised: binary, not UTF-8, empty, another SQLite schema.
+        for (name, bytes) in [
+            ("a.bin", &b"\xff\xfe\x00\x01"[..]),
+            ("a.txt", &b""[..]),
+            ("a.txt", &b"  \n "[..]),
+            ("a.txt", &b"ab\0cd"[..]),
+            ("a.sqlite", &b"SQLite format 3\0 and nothing else"[..]),
+            ("a.png", &b"\x89PNG\r\n\x1a\n"[..]),
+        ] {
+            assert!(
+                matches!(detect(name, bytes).found, Detected::Unrecognized),
+                "{name}"
+            );
+        }
+        // 1. SQLite with Maccy's tables, and only then.
+        let mut db = b"SQLite format 3\0".to_vec();
+        db.extend_from_slice(
+            b"CREATE TABLE ZHISTORYITEM (a); CREATE TABLE ZHISTORYITEMCONTENT (b);",
+        );
+        assert_eq!(found_id("whatever", &db), Some("maccy"));
+        db.truncate(16);
+        db.extend_from_slice(b"CREATE TABLE ZHISTORYITEM (a);");
+        assert_eq!(found_id("Storage.sqlite", &db), None);
+        db.truncate(16);
+        db.extend_from_slice(b"CREATE TABLE ZHISTORYITEMCONTENT (b);");
+        assert_eq!(
+            found_id("Storage.sqlite", &db),
+            None,
+            "the content table alone is not Maccy"
+        );
+        // Maccy's table names in a text, JSON or CSV file never make it Maccy (SQLite first).
+        let words = b"ZHISTORYITEM ZHISTORYITEMCONTENT\nsecond line\n";
+        assert_eq!(found_id("Storage.sqlite", words), Some("text"));
+        assert_eq!(
+            found_id("a.json", br#"["ZHISTORYITEM","ZHISTORYITEMCONTENT"]"#),
+            Some("json")
+        );
+        // Text that starts with `<` but is not markup is text lines.
+        assert_eq!(found_id("a.txt", b"<3 thanks\nsee you\n"), Some("text"));
+        assert!(matches!(
+            detect("a.txt", b"<?xml version=\"1.0\"?><a/>").found,
+            Detected::Unrecognized
+        ));
+        // A byte order mark does not hide the format.
+        assert_eq!(found_id("a.txt", b"\xef\xbb\xbf[\"x\"]"), Some("json"));
+    }
+
+    #[test]
+    fn detection_never_panics() {
+        for bytes in [
+            &b""[..],
+            b"\xef\xbb",
+            b"[",
+            b"<",
+            b"SQLite format 3",
+            &[0xff; 70_000],
+        ] {
+            let _ = detect("x", bytes);
+            let _ = detect("", bytes);
+        }
     }
 
     #[test]

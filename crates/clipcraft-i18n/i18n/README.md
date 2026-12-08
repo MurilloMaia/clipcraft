@@ -13,7 +13,8 @@ How to add a language: [CONTRIBUTING.md](../../../CONTRIBUTING.md#add-a-language
 ## Reviews
 
 Spanish, German and French were written with the Maccy and Clipy localizations as the reference
-for clipboard vocabulary, and have not been reviewed by a native speaker yet. Review is welcome
+for clipboard vocabulary. Spanish had a first review by a native speaker (#260); German and
+French have not been reviewed by one yet. Review is welcome
 (one issue per language, labelled `i18n` and `help wanted`): read the screens in
 `CLIPCRAFT_LANG=<code>` and send a pull request that changes the lines.
 

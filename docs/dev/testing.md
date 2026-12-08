@@ -30,7 +30,16 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
   `LOCALAPPDATA` and `XDG_*` set to a fresh folder and checks both cases create nothing; a test
   that starts the binary does the same.
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
-  in the system keychain) and never checks for updates.
+  in the system keychain) and never checks for updates. It never starts the control channel
+  either (below).
+- `--headless` (tests only, #233) starts the app with no window, no clipboard watcher, no
+  tray, no hotkeys and an in-memory vault. It loads `CLIPCRAFT_DATA_DIR`, never saves, serves
+  the control channel there and waits. It ends with status 0 when a `shutdown` request tells it
+  to (only a headless run accepts one), with status 3 when `--headless-timeout <seconds>` (60 by
+  default, at most 600) runs out, and with status 1 when the channel cannot be made. The guard
+  refuses it in every build without `CLIPCRAFT_DATA_DIR`, or with the real data folder, and
+  `CLIPCRAFT_ALLOW_REAL_DATA` does not lift that. Details below, in "Control channel and
+  `--headless`".
 
 The README pictures in [docs/images/](../images/) were made this way, at 2 pixels per point (on
 a Retina display; a 1x display gives 1x pictures), so they stay sharp on high-density
@@ -54,8 +63,8 @@ is ignored, so one left in your environment can't change a normal session (#129)
 read through `apps/clipcraft/src/hooks.rs`, and the test
 `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans the
 source to keep it that way: a `CLIPCRAFT_*` variable read anywhere else fails it, unless it is
-a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR` and `CLIPCRAFT_ALLOW_REAL_DATA`). Every variable must
-also be listed on this page.
+a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT_ALLOW_REAL_DATA` and
+`CLIPCRAFT_STARTUP_TIMING`, see "Startup time" below). Every variable must also be listed on this page.
 
 ## Window and look
 
@@ -76,8 +85,8 @@ also be listed on this page.
 ## Which screen and which state
 
 - `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
-  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `advanced`,
-  `about`).
+  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `aitools`, `data`, `advanced`,
+  `help`, `about`).
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
@@ -113,6 +122,19 @@ also be listed on this page.
 - `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
   states.
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_AI_SNIPPETS=1` marks the first two sample snippets as made by AI tools (#316), one of
+  them edited since, to check the "AI" badge in the Snippets list and "Made by AI" in the editor
+  (`CLIPCRAFT_START_TAB=snippets`).
+- `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
+  (#316): Deny has the focus, the text changes and the snippet moves to another folder.
+  `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
+  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
+- `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
+  `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
+  that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
+  waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
+  no request and no activity. Without the hook the page shows its default: off. Nothing is
+  written: the sample data has no data folder.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
   permission), as after choosing an item without it: the History banner, Settings → General
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
@@ -143,14 +165,17 @@ also be listed on this page.
 
 ## Dialogs, pop-overs, the pop-up and the welcome
 
-- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside|restore|import`
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside|restore|import|unrecognized|clipy-settings`
   opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
   saved value?" question, "Set the old history aside and start fresh?", which needs
   `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & import's preview of a
-  made-up backup and of a made-up Maccy history; `CLIPCRAFT_START_TAB=settings:data` shows the
-  section.
+  made-up backup and of a made-up Maccy history; `unrecognized` opens "ClipCraft couldn't recognise this file"; `clipy-settings` opens
+  "Bring Clipy's settings over" with made-up settings (it never reads Clipy's file; Settings →
+  Backup & import shows the button that opens it only on macOS when
+  `Library/Preferences/com.clipy-app.Clipy.plist` exists in `HOME`, so point `HOME` at a
+  temporary folder, never the real one); `CLIPCRAFT_START_TAB=settings:data` shows the section.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
@@ -345,11 +370,83 @@ use your data folder or the system keychain.
 
 Run them alone with `cargo test --locked practice` or `cargo test --locked tour`.
 
+## Control channel and `--headless`
+
+The running app serves a small channel for scripts (#233): a Unix domain socket,
+`control.sock` in the data folder (the folder 0700, the socket 0600), on macOS and Linux, and a
+named pipe for the current user on Windows (its name has a random part and is written to
+`control.pipe` in the data folder). `clipcraft-cli` is the client. The protocol, its framing and the
+authorization point are the `clipcraft-bridge` crate; the app's half is `apps/clipcraft/src/control.rs`.
+
+- It runs whenever the real app does, never in a `--screenshot` run. A `--headless` run serves
+  the same protocol with its own executor (`headless.rs`), over the store alone: `show` only
+  answers, and `copy` keeps the temporary item and says `clipboard: false` (it never touches
+  the system clipboard).
+- Most tests are in one process: `clipcraft-bridge` (messages, framing, the authorizer, a call
+  against a server over buffers), `control.rs` (the commands against a `Store`, the window's side
+  against `test_app`, a real socket in a temporary folder with its modes) and `clipcraft-cli`
+  (arguments, output, the guard). The decoder is fuzzed: `crates/clipcraft-bridge/fuzz`, target
+  `decode`.
+- `apps/clipcraft-cli/tests/headless.rs` starts the real app with `--headless` and drives every
+  command through the real `clipcraft-cli` binary, with `CLIPCRAFT_DATA_DIR`, `HOME`, `APPDATA`,
+  `LOCALAPPDATA` and the `XDG_*` folders in a fresh temporary folder. It builds the app itself
+  when `cargo test -p clipcraft-cli` runs alone, ends the app it started (never one it did not),
+  and checks the exit statuses (0, 1, 2, 64), that `status` counts hide temporary items, and the
+  modes of the folder and the socket.
+- MCP (#315): `ai_bridge/tests.rs` runs every command and every grant decision (off, not
+  paired, never, expired, a wrong token, removed) through the real authorizer and executor, with
+  the activity log checked for rows and for the absence of content. `apps/clipcraft-cli/src/mcp/tests.rs`
+  drives the MCP server with raw JSON-RPC over an in-memory stream against a fake app (the tool
+  list and its schemas, every output checked against its output schema, pairing, stale tokens,
+  "Open ClipCraft"). `apps/clipcraft-cli/tests/mcp.rs` is the two-process test: a headless app, the
+  real `clipcraft-cli mcp`, a pairing approved with the test-only `test_approve` command, the
+  token file's mode, the log, and that standard output holds only JSON-RPC.
+- `test_approve` approves every waiting pairing request. It exists only in a `--headless` run:
+  the authorizer refuses it everywhere else and the app's own executor does not implement it
+  (both are tested). A headless run reads its data folder only, so a test that needs AI tools on
+  or snippets writes `settings.json` (`{"ai_tools":{"enabled":true}}`) and `snippets/<Folder>.json`
+  before starting it. There is no clipboard in a headless run, so `{clipboard}` stays as written
+  there.
+- Snippet writes (#316): `ai_bridge/write_tests.rs` runs every write tool through the real
+  authorizer and the headless executor (grants, the question and its three answers, limits, Undo,
+  the log), `ai_confirm_ui.rs` drives the question's dialog by keyboard and by AccessKit, and
+  `tests/mcp.rs` has a second two-process test for them. `test_confirm` answers every waiting
+  question an AI tool's call put to the person (a change of a snippet, an import), yes or no; like `test_approve` it exists only in a
+  `--headless` run (a headless run has no window to ask in, so without it the question times out
+  after `ConfirmQueue::wait`, 30 s, as a no). The file-format tests are in
+  `crates/clipcraft-snippets/src/files/tests.rs`, with fixtures in `src/files/testdata/`.
+- History reads (#317): `ai_bridge/history/tests.rs` (what may leave, item by item, the search
+  modes and its time budget, paging past hidden items, the log) and `mcp/tests/history.rs` (the two
+  tools and the resource `clipcraft://history/recent`), with a two-process test in `tests/mcp.rs`.
+- The clipboard tools (#318): `ai_bridge/clipboard_tests.rs` (grants, one answer for every item
+  that may not be shared, limits, the log), `ai_clipboard.rs` (the window's half against the real
+  app, and the source test that no call of these tools can reach a key press), `mcp/tests/clipboard.rs`
+  and a two-process test.
+- Files and tidy-up (#319): `ai_bridge/file_tests.rs` (export, the import plan and its question,
+  `cleanup_plan`, `history_delete`), `mcp/roots.rs` (every path rule), `mcp/tests/files.rs` and a
+  two-process test that exports and imports only inside the two roots. A headless run has no
+  window and so no Undo: `history_delete` answers `unsupported` there.
+- The tool arguments are fuzzed: `apps/clipcraft-cli/fuzz`, target `tool_args`; the bridge's
+  `decode` seeds include the MCP methods and `auth`; and the history search an AI tool types is
+  fuzzed against a store with hidden items: `fuzz/`, target `history_search`.
+- To try it by hand:
+
+  ```bash
+  export CLIPCRAFT_DATA_DIR=$(mktemp -d)
+  target/debug/clipcraft --headless --headless-timeout 120 &
+  target/debug/clipcraft-cli status
+  target/debug/clipcraft-cli pause
+  ```
+
+  A debug `clipcraft-cli` refuses to run without `CLIPCRAFT_DATA_DIR`, or with the real folder,
+  as the app does, so a test run can never pause or clear your own ClipCraft.
+
 ## Which tests run where
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
-(`apps/clipcraft`) and those of `crates/clipcraft-color`, `-model` and `-import` (which also run their fuzz seeds),
-`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+(`apps/clipcraft`), those of `clipcraft-cli` (`apps/clipcraft-cli`, with its two-process tests in `tests/`),
+and those of `crates/clipcraft-color`, `-text`, `-model`, `-import` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
+`clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 

@@ -16,6 +16,136 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Changed
+- **One "Import from another app…" button, and Clipy's settings moved (#342).** Settings →
+  Backup & import no longer lists a source and a "Choose file…" button for each. You pick a file,
+  and ClipCraft decides from its content what it is: Maccy's database (only with Maccy's tables),
+  a ClipCraft backup (it opens Restore), other JSON, Clipy's snippets XML, a CSV or TSV, or plain
+  text lines. The preview says what it read the file as, and offers "Read it as…" when a second
+  reader fits (text lines or CSV); it never picks between two silently. A file nothing reads
+  gets a message that lists what ClipCraft can read and how to export each. Bringing Clipy's
+  *settings* over is now the separate action "Bring Clipy's settings over…" in the same place
+  (macOS, only when Clipy's preferences file exists); nothing is ticked until you tick it. The
+  "Bring over from Clipy" group in Settings → Advanced is gone; the welcome on first start is as
+  before.
+
+### Added
+- **`clipcraft-cli` is in every download (#332).** It sits next to the app: inside the .app on
+  macOS (`Contents/MacOS/clipcraft-cli`, universal, signed before the app with the same
+  certificate), in the install folder on Windows, in `/usr/bin` in the .deb and inside the
+  AppImage. It is not put on your `PATH`; the README says where it is and how to link it. No new
+  release asset: the checksums, signature and attestations cover it through the installers.
+- **Settings → AI tools (#314).** Off by default. It holds the pairing requests that wait
+  for your answer (you pick the access, or deny), the paired tools with a grant for each thing
+  they can do (status and pause, read snippets, save snippets, read history, put text on the
+  clipboard, pin and delete history items, use files in its folders: always, never, or for 1 hour,
+  1 day or 1 week, with the time left shown), and an activity log
+  (the tool, the client, when, how many items and which, and the text searched for, never an
+  item's content) kept 7 days and deletable. Exclude apps still applies. The log is the file
+  `ai_activity.jsonl` in the data folder, outside `history.db`, backups and exports, and
+  restoring a backup never turns AI tools on or pairs a tool. README and `docs/user/privacy.md`
+  explain it.
+- **An MCP server for AI tools: `clipcraft-cli mcp` (#315).** An assistant in a chat app or a
+  code editor can now read and fill in your snippets, see ClipCraft's status and pause or resume
+  saving, through MCP (the official `rmcp` SDK, over standard input and output, current
+  revision 2026-07-28 only). It needs ClipCraft to be running ("Open ClipCraft" otherwise), the
+  switch in Settings → AI tools, and your approval of each tool: the tool asks to connect, the
+  page opens, you choose what it may do. ClipCraft makes a token for it and keeps only a hash;
+  Remove in Settings ends the tool's access at once, and every call, refused ones too, is in the
+  activity log. Snippet text is marked as data. `{clipboard}` in a snippet is filled only if you
+  also gave the tool "Read history", and only with text your history shows (never a copy from an
+  excluded app or one a password manager marked). Never offered: secrets, hidden and temporary
+  items; the history only with its own grant (#317, below). The README shows how to add it to a
+  tool; the program comes with the downloads. There are 18 tools in all, listed in
+  `docs/dev/mcp.md`; the entries below describe the others.
+- **AI tools can search and read your history, if you let them (#317).** With "Read history"
+  set to Always or a limited time (it starts on Never), a tool gets `history_search` (a preview of
+  200 characters, the time, the app, the language and the pin, found by text in ClipCraft's own
+  search modes, newest first), `history_get` (the text, 4000 characters by default and 16000 at
+  most, with the cut said) and the resource `clipcraft://history/recent`. It is never given, nor
+  told about: saved secrets, hidden and temporary items, text that looks like a password, a key
+  or a card number (checked again on every read, a long text a window at a time and each word on
+  its own), pictures and the text read from them, copies of files, and copies from the apps in
+  Exclude apps (an app you add later is withheld too), text a "Don't save text like this"
+  rule matches (one added later too), a pinned item whose title looks like a key or a card number,
+  and texts over 256 KiB. Counts and pages leave them out, "Pause saving" does not stop reads, a
+  pattern search is size- and time-limited and lets the window in every 10 ms, and every call is in
+  the activity log with its ids and search text and never the text. What a tool reads goes to its
+  provider: README and `docs/user/privacy.md` say so, and that tokens keep tools apart but not
+  other programs of your account.
+- **AI tools can export and import snippets, suggest a tidy-up and delete history items, each
+  with your yes and Undo (#319).** Two new grants, both starting on Never: "Use files in its
+  folders" and "Pin and delete history items" (which `history_pin` now needs too, instead of the
+  clipboard grant). `snippets_export` writes your text snippets (never the
+  history, secrets, shortcuts or pictures; a snippet that is a saved secret or looks like a
+  password or key is left out and counted) as a new `.json` file, and `snippets_import` adds the
+  snippets of a ClipCraft export, a backup (its snippets only) or Clipy's XML. Both work only
+  inside the two folders the AI tool was started with (`--automation-read-root` and
+  `--automation-write-root`): no `..`, no link that leaves them, nothing in ClipCraft's data
+  folder, only `.json` for a new file, and never over a file that is there. An import is a plan
+  first; adding asks you in ClipCraft, makes a safety backup, marks the snippets as made by AI
+  and can be undone for a few seconds. `cleanup_plan` only suggests (copies of a snippet, empty
+  folders, snippets never used) and changes nothing. `history_delete` deletes only items the
+  tool could read, shows them to you, deletes only what you allow, and Undo brings them back.
+- **AI tools can save and change snippets, marked as made by AI (#316).** With the new grant
+  "Save snippets" (it starts on Never), a tool has three more MCP tools: `snippet_create`,
+  `snippet_update` and, with "Read history" as well, `snippet_from_history` (only an item
+  `history_get` would give the tool, by the same ids and the same rule). A snippet a tool
+  saves goes to the folder it names (made if it is not there, two levels at most) and carries an
+  `origin` in its file, with an "AI" badge in the Snippets list and "Made by AI" in the editor;
+  snippets you made have no `origin`, so older files load and are written back unchanged. Saving
+  asks nothing; **changing a snippet the tool did not make, or one you edited since, asks you in
+  ClipCraft first**, with Deny selected, Esc to deny, and no answer in 30 seconds counting as no.
+  Undo takes back what a tool saved or changed for a few seconds, never in place of an Undo of
+  your own, and nothing is saved for a tool while you take a practice tour. A tool without "Read
+  snippets" can change only the snippets it made. Text with hidden characters and a
+  saved secret's value are refused, a tool may save 30 snippets in 10 minutes, and every call is in
+  the activity log (ids only).
+- **AI tools can load the clipboard and the paste queue, pin, and ask you to open a Secret (#318).**
+  With the grant "Put text on the clipboard" (it starts on Never), a tool has four more MCP
+  tools: `clipboard_copy` (some text, or an item `history_get` would give it, goes on the
+  clipboard; the text is kept in the history, kept hidden for a while, or not kept, as the tool
+  asks), `queue_load` (2 to 20 items or texts for "paste one by one"; refused while you run a
+  queue of your own), `history_pin` (it needs "Read history" and, since #319 above, "Pin and
+  delete history items" instead of this grant) and `secret_open`, which only
+  shows a Secret's entry in ClipCraft, found by the name you gave it, with the value still hidden:
+  the value never goes through MCP, and neither the reply nor the activity log holds the
+  secret's name or id. **No tool presses the paste key, sends a key or types into another
+  program**: ClipCraft only loads, and you paste (a test follows every call these tools make and
+  proves no key press is reachable). A toast names the tool each time. An item is named only by
+  an id `history_get` would accept: anything else is answered like an id nobody has. Nothing is
+  done during a practice tour. A tool adds at most 30 items to the history in 10 minutes, and
+  unpins only what it pinned itself, never one of your pins. Settings → AI tools says what the
+  grant now allows.
+- **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
+  over a channel only you can open (a socket in the data folder on macOS and Linux, a named
+  pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,
+  `status` (saving or paused, and counts), `show`, `clear --keep-pinned`, or `copy --temporary`
+  (the text from standard input goes on the clipboard and is kept as a temporary item, for
+  copying a secret from a script). No command prints your history or a secret. With ClipCraft
+  closed it exits with status 2. It comes with every download (#332, above), and `cargo build
+  --release -p clipcraft-cli` builds it from source. The channel is always on while ClipCraft runs
+  and serves only your own account.
+
+### Fixed
+- **The macOS app icon no longer turns to coloured noise at small sizes.** Its 16 and 32 px
+  images were stored as PNGs in ICNS types that current macOS reads only as ARGB, so Finder's
+  list view and Force Quit showed garbage. The icon file is now laid out as Apple's `iconutil`
+  writes it.
+- **A slow or silent program can no longer hold the control channel for ever.** A request now has
+  one deadline of its own (30 seconds in all, not 30 seconds again with every byte), on Windows
+  too, where a connection had no time-out at all. A very large request is read without being
+  copied into a general JSON tree first.
+- **AI tools: "left" times and the pairing date are translated.** "1 d 2 h", "1 h 5 min" and
+  "40 min" use the language's own units, and the German, French, Spanish and Portuguese pages no
+  longer say "Pareada em Hoje 17:37".
+- **A backup with a blank history text no longer brings in a blank item.** Every other import
+  source already skipped one; a backup now counts it as unusable, the same way.
+- **Restoring a backup and restoring factory settings no longer share a word in Spanish and
+  French.** One English text served both actions, so Spanish showed *Restablecer* above
+  *Restaurar* and French *Rétablir* above *Restaurer*. The factory-settings button now reads
+  "Reset", and the backup section is *Restaurar* / *Restaurer*. Spanish also says
+  *Configuración* for the Settings section and *Copias e importación* for Backup & import,
+  after a review by a native speaker (#260).
 - **Clearer macOS menu-bar icon.** The clipboard mark uses a stronger silhouette and short lines
   so it reads as one clipboard at menu-bar size.
 

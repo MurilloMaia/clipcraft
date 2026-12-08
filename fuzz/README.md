@@ -8,7 +8,7 @@ app are here in `fuzz/`, with their functions in
 crate has its target next to it, in that crate's own `fuzz/` folder (`crates/<name>/fuzz`): its own
 cargo-fuzz crate and lockfile, outside the workspace (the root `Cargo.toml` lists `crates/*/fuzz`
 under `exclude`), with the function in the crate's `fuzz_api` module (built only for `cargo fuzz`
-and for the crate's tests).
+and for the crate's tests). `clipcraft-cli` has its own the same way, in `apps/clipcraft-cli/fuzz`.
 
 | Target             | Reads                                                                        |
 | ------------------ | ---------------------------------------------------------------------------- |
@@ -17,11 +17,14 @@ and for the crate's tests).
 | `release_json`     | GitHub's `releases/latest` answer, the asset choice and the link checks    |
 | `sha256sums`       | a release's `SHA256SUMS.txt`                                               |
 | `minisig`          | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
+| `history_search`   | what an AI tool with a history grant types as a search (any text, a pattern written to be slow or huge): nothing that may not be shared is listed, counted or found by id (needs the `Store`) |
 
 Next to a crate:
 
 | Target            | Folder                        | Reads                                                                       |
 | ----------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `decode`          | `crates/clipcraft-bridge/fuzz` | what any program of the user can send to the control channel: one request line, a stream of lines and a response, decoded, answered and written back |
+| `tool_args`       | `apps/clipcraft-cli/fuzz`     | the arguments of a call to any of the MCP tools, as an AI tool sends them, turned into a bridge command (the JSON-RPC around it is `rmcp`'s) |
 | `color`           | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
 | `smart`           | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
 | `settings_file`   | `crates/clipcraft-model/fuzz` | `settings.json` from any version (unknown fields, old values), saved and read back |
@@ -92,7 +95,8 @@ libFuzzer saves the input under `artifacts/<target>/` and prints how to run it a
 1. Fix the bug, with a unit test in the module it is in.
 2. Copy the input (renamed to say what it is) into `corpus/<target>/` of the fuzz folder the
    target is in. The test `fuzz_api::tests::the_fuzz_corpora_still_pass` (the targets here) or
-   the crate's own `fuzz_api::tests::the_fuzz_corpus_still_passes`, run by `cargo test`, runs
+   the crate's own `fuzz_api` test (`the_fuzz_corpus_still_passes`, `the_fuzz_corpora_still_pass`
+   or `the_seed_corpus_passes`), run by `cargo test`, runs
    every file there, so it stays fixed.
 
 Never put real data (your own snippets, settings or history) in the corpus: it is public.
