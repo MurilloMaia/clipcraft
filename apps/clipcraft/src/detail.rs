@@ -1275,7 +1275,9 @@ impl ShelfApp {
                     Some(&sc("⇧", "⏎")),
                     MenuFlags::default(),
                 )
-                .on_hover_text(t("Paste the text only, without its bold, links and other formatting"))
+                .on_hover_text(t(
+                    "Paste the text only, without its bold, links and other formatting",
+                ))
                 .clicked()
                 {
                     form = Some(crate::app::Format::Plain);
@@ -1300,7 +1302,9 @@ impl ShelfApp {
                     None,
                     MenuFlags::default(),
                 )
-                .on_hover_text(t("Forget the formatting this item was copied with. The text stays."))
+                .on_hover_text(t(
+                    "Forget the formatting this item was copied with. The text stays.",
+                ))
                 .clicked()
                 {
                     strip_rich = true;

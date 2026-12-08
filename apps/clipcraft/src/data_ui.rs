@@ -371,7 +371,7 @@ impl ShelfApp {
         src: &'static dyn ImportSource,
         path: &std::path::Path,
     ) {
-        match src.parse_file(path) {
+        match src.parse_file(path, &crate::sources::AppHost) {
             Ok(parsed) => {
                 let (plan, folder) = {
                     let mut s = self.store.lock_or_recover();

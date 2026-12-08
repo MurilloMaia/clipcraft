@@ -483,12 +483,22 @@ mod rich_tests {
             let mut s = app.store.lock_or_recover();
             s.add_text("no formatting".into());
             let plain = s.clips[0].id;
-            s.add_text_rich("Hi there".into(), false, Rich::new(Some("<b>Hi</b> there".into()), None));
+            s.add_text_rich(
+                "Hi there".into(),
+                false,
+                Rich::new(Some("<b>Hi</b> there".into()), None),
+            );
             (s.clips[0].id, plain)
         };
-        assert_eq!(app.formatted_clip_of(&Target::Clips(vec![rich])), Some(rich));
+        assert_eq!(
+            app.formatted_clip_of(&Target::Clips(vec![rich])),
+            Some(rich)
+        );
         assert_eq!(app.formatted_clip_of(&Target::Clips(vec![plain])), None);
-        assert_eq!(app.formatted_clip_of(&Target::Clips(vec![rich, plain])), None);
+        assert_eq!(
+            app.formatted_clip_of(&Target::Clips(vec![rich, plain])),
+            None
+        );
         assert_eq!(app.formatted_clip_of(&Target::Snippets(vec![rich])), None);
 
         app.dialogs.transform = Some(Target::Clips(vec![rich]));

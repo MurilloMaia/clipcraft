@@ -37,7 +37,11 @@ pub fn write(cb: &mut arboard::Clipboard, text: &str, rich: &Rich) -> bool {
     {
         let _ = cb;
         return objc2::rc::autoreleasepool(|_| {
-            write_to(&objc2_app_kit::NSPasteboard::generalPasteboard(), text, rich)
+            write_to(
+                &objc2_app_kit::NSPasteboard::generalPasteboard(),
+                text,
+                rich,
+            )
         });
     }
     #[allow(
@@ -147,7 +151,12 @@ mod paste_tests {
         (ctx, app, id)
     }
 
-    fn put(app: &mut crate::app::ShelfApp, ctx: &egui::Context, id: u64, f: Format) -> (String, bool) {
+    fn put(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        id: u64,
+        f: Format,
+    ) -> (String, bool) {
         app.clipboard.last_text = None;
         app.clipboard.last_rich = None;
         app.pick_as(ctx, Pick::Clip(id), How::CopyOnly, f);
@@ -161,17 +170,35 @@ mod paste_tests {
     #[test]
     fn the_setting_decides_enter_and_the_choices_decide_themselves() {
         let (ctx, mut app, id) = setup(true);
-        assert_eq!(put(&mut app, &ctx, id, Format::Default), ("Hello world".into(), true));
-        assert_eq!(put(&mut app, &ctx, id, Format::Plain), ("Hello world".into(), false));
-        assert_eq!(put(&mut app, &ctx, id, Format::Formatted), ("Hello world".into(), true));
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Default),
+            ("Hello world".into(), true)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Plain),
+            ("Hello world".into(), false)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Formatted),
+            ("Hello world".into(), true)
+        );
         // Both forms go together.
         let r = app.clipboard.last_rich.clone().unwrap();
         assert!(r.html.is_some() && r.rtf.is_some());
 
         app.store.lock_or_recover().settings.paste_formatting = false;
-        assert_eq!(put(&mut app, &ctx, id, Format::Default), ("Hello world".into(), false));
-        assert_eq!(put(&mut app, &ctx, id, Format::Plain), ("Hello world".into(), false));
-        assert_eq!(put(&mut app, &ctx, id, Format::Formatted), ("Hello world".into(), true));
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Default),
+            ("Hello world".into(), false)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Plain),
+            ("Hello world".into(), false)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, id, Format::Formatted),
+            ("Hello world".into(), true)
+        );
         // The item itself is as it was.
         assert!(app.store.lock_or_recover().clips[0].is_formatted());
     }
@@ -185,19 +212,37 @@ mod paste_tests {
             let mut s = app.store.lock_or_recover();
             s.add_text("just text".into());
             let plain = s.clips[0].id;
-            s.add_text_rich("secret words".into(), false, Rich::new(Some("<b>s</b>".into()), None));
+            s.add_text_rich(
+                "secret words".into(),
+                false,
+                Rich::new(Some("<b>s</b>".into()), None),
+            );
             let hidden = s.clips[0].id;
             // Formatting that was somehow still in memory when the item was hidden.
             s.set_clip_temporary(hidden, true);
             s.clips[0].rich = Rich::new(Some("<b>s</b>".into()), None);
             (plain, hidden)
         };
-        assert_eq!(put(&mut app, &ctx, plain, Format::Formatted), ("just text".into(), false));
-        assert_eq!(put(&mut app, &ctx, hidden, Format::Formatted), ("secret words".into(), false));
-        assert_eq!(put(&mut app, &ctx, hidden, Format::Default), ("secret words".into(), false));
+        assert_eq!(
+            put(&mut app, &ctx, plain, Format::Formatted),
+            ("just text".into(), false)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, hidden, Format::Formatted),
+            ("secret words".into(), false)
+        );
+        assert_eq!(
+            put(&mut app, &ctx, hidden, Format::Default),
+            ("secret words".into(), false)
+        );
         app.clipboard.last_rich = None;
         app.use_clips_joined(&ctx, &[id, plain], How::CopyOnly);
-        assert!(app.clipboard.last_text.as_deref().is_some_and(|t| t.contains("Hello world")));
+        assert!(
+            app.clipboard
+                .last_text
+                .as_deref()
+                .is_some_and(|t| t.contains("Hello world"))
+        );
         assert!(app.clipboard.last_rich.is_none(), "joined items are text");
     }
 

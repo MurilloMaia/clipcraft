@@ -13,101 +13,15 @@
 //!   and if that can't be written it stops with nothing changed. ClipCraft never deletes backups.
 //! * The shortcuts that come with snippets stay off until the person says yes, as for any import.
 
-use crate::importer::{self, ImportError, Imported, SnippetsFile};
+use crate::importer::{self, ImportError, Imported};
 use crate::sources::Parsed;
-use crate::store::{ImportText, Settings, Store};
+use crate::store::{Settings, Store};
 use crate::transfer::{self, HistoryPlan};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// A backup file, read.
-#[derive(Debug, Default)]
-pub struct Backup {
-    /// Its snippets (with pictures) and its history texts.
-    pub parsed: Parsed,
-    /// Its settings, as saved (None: the file has none).
-    pub settings: Option<Value>,
-    /// The names of the secrets it lists (the values are not in a backup).
-    pub secret_names: Vec<String>,
-    /// The ClipCraft version that wrote it.
-    pub app_version: Option<String>,
-}
-
-/// Read a backup. Fails for anything that isn't one: a list of folders (a snippets export), a
-/// Clipy file, or JSON that isn't ClipCraft's. Never panics.
-pub fn parse_backup(text: &str) -> Result<Backup, ImportError> {
-    let mut v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
-    let Some(o) = v.as_object_mut() else {
-        return Err(ImportError::NotFormat("ClipCraft backup"));
-    };
-    let ours = match o.get("app") {
-        Some(a) => a.as_str() == Some("ClipCraft"),
-        None => true,
-    };
-    if !ours
-        || !["settings", "snippets", "history"]
-            .iter()
-            .any(|k| o.contains_key(*k))
-    {
-        return Err(ImportError::NotFormat("ClipCraft backup"));
-    }
-    let mut out = Backup {
-        app_version: o.get("version").and_then(Value::as_str).map(str::to_string),
-        settings: o.remove("settings").filter(Value::is_object),
-        ..Default::default()
-    };
-    if let Some(Value::Array(list)) = o.remove("snippets") {
-        out.parsed.folders = importer::folders_from_json(list).or_else(|e| match e {
-            ImportError::Empty => Ok(SnippetsFile::default()),
-            e => Err(e),
-        })?;
-    }
-    if let Some(Value::Array(list)) = o.remove("history") {
-        for item in list {
-            match history_item(&item) {
-                Some(i) => out.parsed.history.push(i),
-                None => out.parsed.unusable += 1,
-            }
-        }
-    }
-    if let Some(Value::Array(names)) = o.remove("secret_names") {
-        out.secret_names = names
-            .into_iter()
-            .filter_map(|n| n.as_str().map(str::to_string))
-            .collect();
-    }
-    Ok(out)
-}
-
-/// One entry of a backup's history: `text`, `copied` (local time), `pinned`, and since pins can
-/// be named, `title`; and since formatting can be kept, `html` and `rtf`.
-fn history_item(v: &Value) -> Option<ImportText> {
-    let o = v.as_object()?;
-    let text = o.get("text")?.as_str()?;
-    if text.len() > crate::sources::MAX_TEXT_BYTES {
-        return None;
-    }
-    Some(ImportText {
-        text: text.to_string(),
-        copied: o
-            .get("copied")
-            .and_then(Value::as_str)
-            .and_then(crate::store::parse_local_time),
-        copies: 1,
-        pinned: o.get("pinned").and_then(Value::as_bool).unwrap_or(false),
-        title: o.get("title").and_then(Value::as_str).map(str::to_string),
-        pin_order: o
-            .get("pin_order")
-            .and_then(Value::as_u64)
-            .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32),
-        // The formatting, if the backup has it (#220): each form is checked as a copy's is.
-        rich: clipcraft_model::Rich::new(
-            o.get("html").and_then(Value::as_str).map(str::to_string),
-            o.get("rtf").and_then(Value::as_str).map(str::to_string),
-        ),
-        ..Default::default()
-    })
-}
+// Reading a backup is in `clipcraft-import`; writing one and restoring it need the store.
+pub use clipcraft_import::backup::{Backup, parse_backup};
 
 // ------------------------------------------------------------------ writing
 
@@ -884,7 +798,10 @@ mod rich_backup_tests {
             .iter()
             .find(|h| h["text"] == "plain words")
             .unwrap();
-        assert!(plain.get("html").is_none(), "a plain item writes nothing new");
+        assert!(
+            plain.get("html").is_none(),
+            "a plain item writes nothing new"
+        );
 
         // Restored into another history: the formatting is on the item.
         let mut t = Store::empty(None);
@@ -892,7 +809,11 @@ mod rich_backup_tests {
         for item in &b.parsed.history {
             t.import_text(item, &mut room, true);
         }
-        let got = t.clips.iter().find(|c| c.text() == Some("formatted words")).unwrap();
+        let got = t
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("formatted words"))
+            .unwrap();
         assert!(got.is_formatted());
     }
 
@@ -911,16 +832,29 @@ mod rich_backup_tests {
         );
         let b = parse_backup(&text).unwrap();
         assert_eq!(b.parsed.history.len(), 4);
-        assert!(b.parsed.history.iter().all(|h| h.rich.as_ref().is_none_or(|r| {
-            r.html.as_deref().is_none_or(|h| h.len() <= clipcraft_model::rich::MAX_FORM_BYTES)
-        })));
-        assert!(b.parsed.history[0].rich.is_none(), "over the cap: the text alone");
+        assert!(
+            b.parsed
+                .history
+                .iter()
+                .all(|h| h.rich.as_ref().is_none_or(|r| {
+                    r.html
+                        .as_deref()
+                        .is_none_or(|h| h.len() <= clipcraft_model::rich::MAX_FORM_BYTES)
+                }))
+        );
+        assert!(
+            b.parsed.history[0].rich.is_none(),
+            "over the cap: the text alone"
+        );
         let mut s = Store::empty(None);
         let mut room = s.import_room();
         for item in &b.parsed.history {
             s.import_text(item, &mut room, true);
         }
-        let card = s.clips.iter().find(|c| c.text() == Some("4111 1111 1111 1111"));
+        let card = s
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("4111 1111 1111 1111"));
         assert!(card.is_some_and(|c| c.sensitive.is_some() && c.rich.is_none()));
         assert!(s.clips.iter().any(|c| c.text() == Some("big one")));
         assert!(s.clips.iter().filter(|c| c.rich.is_some()).count() == 0);

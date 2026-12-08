@@ -605,7 +605,10 @@ mod rich_copy_tests {
             false,
         );
         let c = s.clips.iter().find(|c| c.text() == Some("from a manager"));
-        assert!(c.is_some_and(|c| c.rich.is_none()), "confidential: no formatting");
+        assert!(
+            c.is_some_and(|c| c.rich.is_none()),
+            "confidential: no formatting"
+        );
 
         let transient = crate::platform::Marks {
             transient: true,
@@ -630,7 +633,14 @@ mod rich_copy_tests {
         let mut s = Store::empty(None);
         let none = crate::platform::Marks::default();
         assert!(!note_text_copy_rich(
-            &mut s, "paused".into(), rich(), &none, None, None, true, false
+            &mut s,
+            "paused".into(),
+            rich(),
+            &none,
+            None,
+            None,
+            true,
+            false
         ));
         assert!(s.clips.is_empty());
     }

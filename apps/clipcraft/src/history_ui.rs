@@ -497,7 +497,8 @@ impl ShelfApp {
         });
         // ⇧⏎: use the item as plain text (#220). After the Advanced ⇧⏎ above, which has the key
         // while that setting is on; before the plain Enter below, which egui would also match.
-        let plain_enter = enter_ok && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
+        let plain_enter =
+            enter_ok && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
         crate::keys::take_find(ctx, history_search_id(), &self.history.search);
         // The pick keys (⇧↑↓ range, ⌘↑↓ move, ⇧Space toggle), before the plain arrows: egui
         // would match ↑ with ⇧ held too (#223).

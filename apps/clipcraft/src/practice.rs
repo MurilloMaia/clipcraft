@@ -237,7 +237,7 @@ fn not_saved(before: &CopyMark, real: &Store) -> NotSaved {
 /// What a copy seen in the real store came to.
 enum Seen {
     /// Saved, as this item (now the real top one), with its picture.
-    Saved(Clip, Option<Arc<(usize, usize, Vec<u8>)>>),
+    Saved(Box<Clip>, Option<Arc<(usize, usize, Vec<u8>)>>),
     NotSaved(NotSaved),
 }
 
@@ -264,7 +264,7 @@ impl Sandbox {
                     return;
                 };
                 let img = real.images.get(&c.id).cloned();
-                Seen::Saved(c, img)
+                Seen::Saved(Box::new(c), img)
             } else if second {
                 Seen::NotSaved(not_saved(&before, &real))
             } else {
@@ -275,7 +275,7 @@ impl Sandbox {
         let event = match seen {
             Seen::Saved(c, img) => {
                 let recopy = c.copies > 1;
-                self.mirror(&mut practice.lock_or_recover(), c, img);
+                self.mirror(&mut practice.lock_or_recover(), *c, img);
                 TourEvent::CopySeen {
                     saved: true,
                     recopy,
@@ -2103,11 +2103,11 @@ mod tests {
     /// `practising()` check in the function, and a new one changes the count: look at it, make
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
-        ("app.rs", "pick", 0),
+        ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
         ("data_ui.rs", "pick_import", 1),
-        ("app.rs", "set_clipboard_text", 2),
+        ("app.rs", "set_clipboard_text_rich", 4),
         ("app.rs", "set_clipboard_image", 1),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined_as", 1),
@@ -2167,21 +2167,15 @@ mod tests {
             "Choose folder only sets the backup folder's name; Settings is read-only in practice mode",
         ),
         (
-            "sources.rs",
-            "new",
-            2,
-            "copies the file the person picked to a folder of its own, to read it there",
-        ),
-        (
-            "sources.rs",
-            "drop",
+            "data_ui.rs",
+            "open_import",
             1,
-            "removes that folder of its own again",
+            "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
         ),
         (
             "fuzz_api.rs",
-            "import_sources",
-            2,
+            "transfer_sources",
+            3,
             "the fuzz target's own temporary file",
         ),
         (
@@ -2192,9 +2186,15 @@ mod tests {
         ),
         (
             "app.rs",
-            "put_clip",
+            "put_clip_as",
             2,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
+        ),
+        (
+            "app.rs",
+            "set_clipboard_text",
+            1,
+            "the plain form of `set_clipboard_text_rich`, which is guarded",
         ),
         (
             "app.rs",
@@ -2416,6 +2416,8 @@ mod tests {
     /// item and Restore factory settings.
     const OUTSIDE: &[&str] = &[
         "set_clipboard_text(",
+        "set_clipboard_text_rich(",
+        "clip_rich::write(",
         "set_clipboard_image(",
         "set_concealed_text(",
         ".set_image(",
@@ -2434,6 +2436,9 @@ mod tests {
         "OpenOptions::new(",
         "fs::rename(",
         "fs::copy(",
+        // Maccy's reader copies the file the person picked (`clipcraft-import`), so the call that
+        // reads a source's file is listed as the call that reaches outside.
+        ".parse_file(",
         // The folder files are written by `clipcraft_snippets::files`; the app reaches them only
         // through `snippet_files.rs`, which is listed above.
         "clipcraft_snippets::files::save(",
@@ -2588,10 +2593,11 @@ mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
-            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()))
+            let inside = file == "app.rs"
+                && (name == "pick_as" || name == "pick" || only_pick.contains(&name.as_str()))
                 || file == "ask_ui.rs" && name == "ask_finish";
             for f in only_pick {
                 if body.contains(&format!(".{f}(")) && !inside {

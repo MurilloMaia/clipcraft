@@ -21,6 +21,7 @@ authors = ["Murillo Maia"]
 # The members of this workspace.
 clipcraft-color = { path = "crates/clipcraft-color" }
 clipcraft-i18n = { path = "crates/clipcraft-i18n" }
+clipcraft-import = { path = "crates/clipcraft-import" }
 clipcraft-model = { path = "crates/clipcraft-model" }
 clipcraft-search = { path = "crates/clipcraft-search" }
 clipcraft-selection = { path = "crates/clipcraft-selection" }

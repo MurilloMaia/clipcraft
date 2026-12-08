@@ -233,7 +233,7 @@ mod tests {
             r#"{"z": 7}"#,
             r#"{"z": "!!not base64!!"}"#,
             r#"{"z": "AAAA"}"#,
-            r#"[1,2]"#,
+            r"[1,2]",
             r#""text""#,
             r#"{"future": true}"#,
             r#"{"html": ""}"#,

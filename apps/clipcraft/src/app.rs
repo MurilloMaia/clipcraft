@@ -110,7 +110,11 @@ pub enum Format {
 impl Format {
     /// The formatting to put back with `clip`'s text, if any: only a text item that kept some,
     /// is not hidden, and when `self` asks for it (`paste_formatting` is the setting).
-    pub fn rich_for(self, clip: &store::Clip, paste_formatting: bool) -> Option<&clipcraft_model::Rich> {
+    pub fn rich_for(
+        self,
+        clip: &store::Clip,
+        paste_formatting: bool,
+    ) -> Option<&clipcraft_model::Rich> {
         let wanted = match self {
             Format::Default => paste_formatting,
             Format::Plain => false,

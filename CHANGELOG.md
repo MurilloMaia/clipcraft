@@ -15,6 +15,21 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Keep formatting (#220).** A copy that comes with HTML (and, on a Mac, RTF) keeps it beside its
+  plain text, up to 256 KB per form (above that the item is saved as plain text, with no error;
+  larger texts are stored deflated). Using the item puts both back on the clipboard, so bold,
+  links and tables survive a paste into a word processor. Items show a "Formatted" badge, the
+  detail panel lists which forms are kept, and More actions has "Paste as plain text" (⇧⏎ in
+  History), "Paste with formatting" and "Remove formatting"; ⇧⌘A also offers P (plain text) and
+  F (with formatting). Settings → Types → Formatting has "Keep the formatting of copied text" and
+  "Paste with the formatting" (what Enter does). The list, the search and the detection of
+  passwords still use the plain text only; the formatting is never shown or rendered and nothing
+  it points to is loaded. Temporary items, copies marked confidential and saved secrets never
+  keep it, and backups carry it as `html` and `rtf`. `history.db` moves to schema 4: older builds
+  refuse the file instead of dropping the formatting. RTF is read and written on macOS only for
+  now; on Windows and Linux the HTML is kept.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

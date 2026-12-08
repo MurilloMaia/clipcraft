@@ -1351,7 +1351,11 @@ mod tests {
         drop(db);
         let after = rows(&path);
         // `rows` is by id: 5, 6, 7.
-        assert!(after[2].2.contains(r#""rich":{"html":"<b>meeting</b> notes"}"#));
+        assert!(
+            after[2]
+                .2
+                .contains(r#""rich":{"html":"<b>meeting</b> notes"}"#)
+        );
         assert!(
             after[1].2.contains(r#""z":"#) && after[1].2.len() < big.len() / 4,
             "a large one is stored deflated"
@@ -1369,7 +1373,11 @@ mod tests {
         assert_eq!(r6.html.as_deref(), Some(big.as_str()));
         assert_eq!(r6.rtf.as_deref(), Some(rtf));
         assert_eq!(rich(5), None);
-        assert_eq!(db.sync(&back, 40).unwrap(), 0, "read back, nothing to write");
+        assert_eq!(
+            db.sync(&back, 40).unwrap(),
+            0,
+            "read back, nothing to write"
+        );
     }
 
     /// A build that doesn't know the formatting (a 0.11 build: steps 1 to 3) refuses a database
@@ -1414,7 +1422,11 @@ mod tests {
         assert_eq!(c.text(), Some("old note"));
         assert!(c.rich.is_none());
         assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
-        assert_eq!(rows(&path)[1].2, good, "written as any item without formatting");
+        assert_eq!(
+            rows(&path)[1].2,
+            good,
+            "written as any item without formatting"
+        );
     }
 
     /// Formatting is part of the row, so everything that removes a row removes it too: a deleted
@@ -1423,13 +1435,9 @@ mod tests {
     fn removed_formatting_does_not_stay_in_the_files() {
         const MARK: &str = "QXZ-MARK-7731";
         let on_disk = |path: &Path| -> bool {
-            [path.to_path_buf(), sidecar(path, "-wal")]
-                .iter()
-                .any(|f| {
-                    std::fs::read(f).is_ok_and(|b| {
-                        b.windows(MARK.len()).any(|w| w == MARK.as_bytes())
-                    })
-                })
+            [path.to_path_buf(), sidecar(path, "-wal")].iter().any(|f| {
+                std::fs::read(f).is_ok_and(|b| b.windows(MARK.len()).any(|w| w == MARK.as_bytes()))
+            })
         };
         let path = fresh_db("rich-scrub");
         let mut db = HistoryDb::open(&path).unwrap();
@@ -1446,7 +1454,10 @@ mod tests {
         clips[0].rich = None;
         db.sync(&clips, 3).unwrap();
         assert!(db.scrub(Scrub::Checkpoint).unwrap());
-        assert!(!on_disk(&path), "removed formatting is not left in the files");
+        assert!(
+            !on_disk(&path),
+            "removed formatting is not left in the files"
+        );
 
         // "Clear history": the item and its formatting are overwritten.
         clips[0].rich = clipcraft_model::Rich::new(Some(format!("<i>{MARK}</i>")), None);
