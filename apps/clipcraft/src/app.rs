@@ -41,6 +41,9 @@ pub(crate) struct ClipboardState {
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
+    /// The formatting written with it, if any (tests only).
+    #[cfg(test)]
+    pub(crate) last_rich: Option<clipcraft_model::Rich>,
 }
 
 /// The screens of the full window, in the sidebar's order.
@@ -89,6 +92,35 @@ pub enum How {
     /// "Paste" in a right-click menu (and the second button when pasting isn't automatic):
     /// always pastes.
     Paste,
+}
+
+/// Which form of a text item goes on the clipboard (#220).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Format {
+    /// What Settings says (Settings → Types → "Paste with formatting"): Enter, a click, the
+    /// number keys, the pop-up.
+    #[default]
+    Default,
+    /// "Paste as plain text": the text only, whatever the setting.
+    Plain,
+    /// "Paste with formatting": the text with its formatting, whatever the setting.
+    Formatted,
+}
+
+impl Format {
+    /// The formatting to put back with `clip`'s text, if any: only a text item that kept some,
+    /// is not hidden, and when `self` asks for it (`paste_formatting` is the setting).
+    pub fn rich_for(self, clip: &store::Clip, paste_formatting: bool) -> Option<&clipcraft_model::Rich> {
+        let wanted = match self {
+            Format::Default => paste_formatting,
+            Format::Plain => false,
+            Format::Formatted => true,
+        };
+        if !wanted || clip.sensitive.is_some() || clip.text().is_none() {
+            return None;
+        }
+        clip.rich.as_ref()
+    }
 }
 
 /// What can be done with an item that is one web address (#222). None of them is the default
@@ -873,6 +905,17 @@ impl ShelfApp {
     /// `conceal` (secrets and sensitive items) marks the copy so other clipboard managers, the
     /// system's clipboard history and clipboard sync leave it alone.
     pub(crate) fn set_clipboard_text(&mut self, text: &str, conceal: bool) -> bool {
+        self.set_clipboard_text_rich(text, conceal, None)
+    }
+
+    /// `set_clipboard_text`, with the formatting that goes with the text (#220). If the system
+    /// won't take the formatting, the text alone is put there.
+    pub(crate) fn set_clipboard_text_rich(
+        &mut self,
+        text: &str,
+        conceal: bool,
+        rich: Option<&clipcraft_model::Rich>,
+    ) -> bool {
         if self.practising() {
             return false;
         }
@@ -880,6 +923,7 @@ impl ShelfApp {
         #[cfg(test)]
         {
             self.clipboard.last_text = Some(text.to_string());
+            self.clipboard.last_rich = rich.cloned();
         }
         let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
@@ -889,6 +933,8 @@ impl ShelfApp {
         let before = std::mem::replace(&mut self.store.lock_or_recover().last_seen, h);
         let ok = if conceal {
             crate::platform::set_concealed_text(cb, text)
+        } else if let Some(r) = rich {
+            crate::clip_rich::write(cb, text, r) || cb.set_text(text.to_string()).is_ok()
         } else {
             cb.set_text(text.to_string()).is_ok()
         };
@@ -928,9 +974,11 @@ impl ShelfApp {
     }
 
     /// Put a history item back on the clipboard, and optionally paste it.
-    pub(crate) fn use_clip(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
+    /// In a chosen form (#220): with its formatting or as plain text (`Format::Default`: as
+    /// Settings says).
+    pub(crate) fn use_clip_as(&mut self, ctx: &egui::Context, id: u64, paste: bool, fmt: Format) {
         self.history.flash = Some((id, ctx.input(|i| i.time)));
-        if self.put_clip(ctx, id) {
+        if self.put_clip_as(ctx, id, fmt) {
             self.after_use(ctx, paste, 0);
         }
     }
@@ -940,18 +988,25 @@ impl ShelfApp {
     /// False when the item is gone or the clipboard refused it (a toast says so, if the
     /// clipboard did).
     pub(crate) fn put_clip(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let (data, img, sensitive) = {
+        self.put_clip_as(ctx, id, Format::Default)
+    }
+
+    /// `put_clip` in a chosen form (#220). The formatting is cloned out of the store with the
+    /// item (it is shared, not copied) and written with the store unlocked.
+    pub(crate) fn put_clip_as(&mut self, ctx: &egui::Context, id: u64, fmt: Format) -> bool {
+        let (data, img, sensitive, rich) = {
             let mut s = self.store.lock_or_recover();
             let Some(c) = s.clips.iter().find(|c| c.id == id).cloned() else {
                 return false;
             };
             let img = if c.is_image() { s.image(id) } else { None };
-            (c.data, img, c.sensitive.is_some())
+            let rich = fmt.rich_for(&c, s.settings.paste_formatting).cloned();
+            (c.data, img, c.sensitive.is_some(), rich)
         };
         let ok = match &data {
             ClipData::Secret { secret_id } => return self.put_secret(ctx, *secret_id),
             ClipData::Text(t) => {
-                let ok = self.set_clipboard_text(t, sensitive);
+                let ok = self.set_clipboard_text_rich(t, sensitive, rich.as_ref());
                 self.store.lock_or_recover().mark_used(id);
                 ok
             }
@@ -1009,6 +1064,11 @@ impl ShelfApp {
 
     /// The one way every screen uses an item (see `How`).
     pub(crate) fn pick(&mut self, ctx: &egui::Context, item: Pick, how: How) {
+        self.pick_as(ctx, item, how, Format::Default);
+    }
+
+    /// `pick` with a chosen form of the text (#220); only a History item has one.
+    pub(crate) fn pick_as(&mut self, ctx: &egui::Context, item: Pick, how: How, fmt: Format) {
         // Practice mode only pretends: no clipboard, no key press (docs/specs/tours.md §4.3).
         if self.practising() {
             return self.practice_pick(ctx, item, how);
@@ -1019,7 +1079,7 @@ impl ShelfApp {
             How::Paste => true,
         };
         match item {
-            Pick::Clip(id) => self.use_clip(ctx, id, paste),
+            Pick::Clip(id) => self.use_clip_as(ctx, id, paste, fmt),
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
         }

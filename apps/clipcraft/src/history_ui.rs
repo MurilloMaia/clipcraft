@@ -495,6 +495,9 @@ impl ShelfApp {
                 enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
+        // ⇧⏎: use the item as plain text (#220). After the Advanced ⇧⏎ above, which has the key
+        // while that setting is on; before the plain Enter below, which egui would also match.
+        let plain_enter = enter_ok && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
         crate::keys::take_find(ctx, history_search_id(), &self.history.search);
         // The pick keys (⇧↑↓ range, ⌘↑↓ move, ⇧Space toggle), before the plain arrows: egui
         // would match ↑ with ⇧ held too (#223).
@@ -674,8 +677,9 @@ impl ShelfApp {
         {
             self.history.picks.toggle(c, Some(c));
         }
-        if enter {
+        if enter || plain_enter {
             if multi {
+                // Several items are joined as text: there is no formatting to choose.
                 use_many = Some(How::Use);
             } else {
                 use_sel = self.history.selected;
@@ -705,7 +709,12 @@ impl ShelfApp {
             let order = self.history.picks.ids().to_vec();
             self.use_clips_joined(ctx, &order, how);
         } else if let Some(id) = use_sel {
-            self.pick(ctx, Pick::Clip(id), How::Use);
+            let fmt = if plain_enter && !enter {
+                crate::app::Format::Plain
+            } else {
+                crate::app::Format::Default
+            };
+            self.pick_as(ctx, Pick::Clip(id), How::Use, fmt);
         }
         if del && multi {
             // Delete takes every picked item, with one Undo; the next row after them is selected.
@@ -1254,6 +1263,8 @@ impl ShelfApp {
         };
         let badge = match (c.lang, c.sensitive) {
             (Some(lang), None) => Some(lang.tag()),
+            // Kept formatting (#220); a code language's tag has the place before it.
+            (None, None) if c.is_formatted() => Some(crate::i18n::t("Formatted")),
             _ => None,
         };
         // Practice mode's sample items say so (docs/specs/tours.md §5.6).
@@ -1265,6 +1276,11 @@ impl ShelfApp {
         };
         let spoken = if sample {
             crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
+        };
+        let spoken = if c.is_formatted() && c.sensitive.is_none() {
+            crate::i18n::tf("{}, formatted", &[&spoken])
         } else {
             spoken
         };

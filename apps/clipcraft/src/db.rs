@@ -43,7 +43,12 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
+pub const MIGRATIONS: &[Migration] = &[
+    (1, create_tables),
+    (2, rehash_rows),
+    (3, pin_places),
+    (4, rich_formatting),
+];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -61,6 +66,16 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS clips_rank ON clips(rank);
          CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )
+}
+
+/// 4 (#220): a text item can keep the formatting it was copied with (its `rich` field: HTML, and
+/// RTF where the system gives it). Like step 3 it adds only a field of the item's JSON that an
+/// older row doesn't have (it loads with none, `serde(default)`) and a row without any is written
+/// as before, so no row is touched here. The step stamps the file: a build that doesn't know the
+/// field refuses a database that may have it (see [`OpenError::Newer`]) instead of opening it and
+/// writing every changed row back without the formatting.
+fn rich_formatting(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
 }
 
 /// 3 (#228): pinned items can have a title (the item's `name`) and a place among the pins
@@ -869,6 +884,7 @@ mod tests {
             source: None,
             lang: None,
             pin_order: 0,
+            rich: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -900,7 +916,7 @@ mod tests {
         }
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let (mut clips, next_id) = db.load().unwrap();
         assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
@@ -1251,5 +1267,193 @@ mod tests {
             Ok(_) => panic!("opened"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    // ---- Kept formatting (#220) ----
+
+    fn rich_clip(id: u64, text: &str, html: &str) -> Clip {
+        use crate::store::ClipData;
+        Clip {
+            id,
+            data: ClipData::Text(text.into()),
+            hash: crate::store::hash_text(text),
+            created: 100 + id,
+            last_used: 0,
+            uses: 0,
+            pinned: false,
+            sensitive: None,
+            expires_at: None,
+            name: None,
+            first_copied: 100 + id,
+            copies: 1,
+            source: None,
+            lang: None,
+            pin_order: 0,
+            rich: clipcraft_model::Rich::new(Some(html.into()), None),
+        }
+    }
+
+    /// A database at schema 3 as a 0.11 build left it: three items, serialised as that build did
+    /// (no `rich` key at all).
+    fn db_at_0_11(name: &str) -> std::path::PathBuf {
+        let path = fresh_db(name);
+        let mut clips = vec![
+            rich_clip(7, "meeting notes", "x"),
+            rich_clip(6, "old note", "x"),
+            rich_clip(5, "third", "x"),
+        ];
+        for c in &mut clips {
+            c.rich = None;
+        }
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = wal;
+             CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+             CREATE INDEX clips_rank ON clips(rank);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta (key, value) VALUES ('next_id', '40');
+             INSERT INTO meta (key, value) VALUES ('hash_scheme', '2');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        for (i, c) in clips.iter().enumerate() {
+            let json = serde_json::to_string(c).unwrap();
+            assert!(!json.contains("rich"));
+            conn.execute(
+                "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)",
+                params![c.id as i64, 30 - 10 * i as i64, json, c.text()],
+            )
+            .unwrap();
+        }
+        path
+    }
+
+    /// A database a 0.11 build wrote (schema 3, no formatting anywhere) opens at the newest
+    /// schema with every row as it was; nothing is rewritten by the upgrade or by the first save;
+    /// and formatting added later, small and packed, survives a restart.
+    #[test]
+    fn a_0_11_database_gets_formatting_and_keeps_it() {
+        let path = db_at_0_11("schema-v3-rich");
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        let (mut clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [7, 6, 5]);
+        assert!(clips.iter().all(|c| c.rich.is_none()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 0, "nothing is rewritten");
+        assert_eq!(rows(&path), before, "every row is as it was");
+
+        let big = format!("<p>{}</p>", "formatted words ".repeat(2000));
+        let rtf = "{\\rtf1\\ansi old {\\b note}}";
+        clips[0].rich = clipcraft_model::Rich::new(Some("<b>meeting</b> notes".into()), None);
+        clips[1].rich = clipcraft_model::Rich::new(Some(big.clone()), Some(rtf.into()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 2);
+        drop(db);
+        let after = rows(&path);
+        // `rows` is by id: 5, 6, 7.
+        assert!(after[2].2.contains(r#""rich":{"html":"<b>meeting</b> notes"}"#));
+        assert!(
+            after[1].2.contains(r#""z":"#) && after[1].2.len() < big.len() / 4,
+            "a large one is stored deflated"
+        );
+        assert_eq!(after[0], before[0], "the third item's row is untouched");
+
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let rich = |id: u64| back.iter().find(|c| c.id == id).unwrap().rich.clone();
+        assert_eq!(
+            rich(7).and_then(|r| r.html).as_deref(),
+            Some("<b>meeting</b> notes")
+        );
+        let r6 = rich(6).unwrap();
+        assert_eq!(r6.html.as_deref(), Some(big.as_str()));
+        assert_eq!(r6.rtf.as_deref(), Some(rtf));
+        assert_eq!(rich(5), None);
+        assert_eq!(db.sync(&back, 40).unwrap(), 0, "read back, nothing to write");
+    }
+
+    /// A build that doesn't know the formatting (a 0.11 build: steps 1 to 3) refuses a database
+    /// that has the new step, with the file untouched, instead of opening it and writing every
+    /// row it changes back without the formatting.
+    #[test]
+    fn an_older_build_refuses_a_database_with_formatting() {
+        let path = fresh_db("rich-older-build");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let clips = vec![rich_clip(1, "styled", "<b>styled</b>")];
+        db.sync(&clips, 2).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        match HistoryDb::open_with(&path, &MIGRATIONS[..3]) {
+            Err(OpenError::Newer { found, known }) => {
+                assert_eq!((found, known), (SCHEMA_VERSION, 3));
+            }
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("an older build opened it"),
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before, "not changed");
+        // And this build still reads it all.
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert!(db.load().unwrap().0[0].is_formatted());
+    }
+
+    /// A damaged `rich` value never fails the load: the item and its text come back, without
+    /// formatting, and the next save writes the row without the damaged value.
+    #[test]
+    fn a_damaged_formatting_value_keeps_the_text() {
+        let path = db_at_0_11("schema-damaged-rich");
+        let good = rows(&path)[1].2.clone();
+        let damaged = format!(r#"{},"rich":{{"z":"%%%"}}}}"#, &good[..good.len() - 1]);
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE clips SET data = ?1 WHERE id = 6", [&damaged])
+            .unwrap();
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.len(), 3, "every item loads");
+        let c = clips.iter().find(|c| c.id == 6).unwrap();
+        assert_eq!(c.text(), Some("old note"));
+        assert!(c.rich.is_none());
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        assert_eq!(rows(&path)[1].2, good, "written as any item without formatting");
+    }
+
+    /// Formatting is part of the row, so everything that removes a row removes it too: a deleted
+    /// item, and "Remove formatting" once the log is emptied; and a hidden item never has a row.
+    #[test]
+    fn removed_formatting_does_not_stay_in_the_files() {
+        const MARK: &str = "QXZ-MARK-7731";
+        let on_disk = |path: &Path| -> bool {
+            [path.to_path_buf(), sidecar(path, "-wal")]
+                .iter()
+                .any(|f| {
+                    std::fs::read(f).is_ok_and(|b| {
+                        b.windows(MARK.len()).any(|w| w == MARK.as_bytes())
+                    })
+                })
+        };
+        let path = fresh_db("rich-scrub");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut clips = vec![
+            rich_clip(1, "kept", &format!("<b>{MARK}</b>")),
+            rich_clip(2, "hidden", &format!("<b>{MARK}</b>")),
+        ];
+        clips[1].sensitive = Some(crate::store::Sensitive::Manual);
+        db.sync(&clips, 3).unwrap();
+        assert!(on_disk(&path), "the formatting is in the row (sanity)");
+        assert_eq!(rows(&path).len(), 1, "the hidden item has no row");
+
+        // "Remove formatting": the row is rewritten, and the old one is gone after the scrub.
+        clips[0].rich = None;
+        db.sync(&clips, 3).unwrap();
+        assert!(db.scrub(Scrub::Checkpoint).unwrap());
+        assert!(!on_disk(&path), "removed formatting is not left in the files");
+
+        // "Clear history": the item and its formatting are overwritten.
+        clips[0].rich = clipcraft_model::Rich::new(Some(format!("<i>{MARK}</i>")), None);
+        db.sync(&clips, 3).unwrap();
+        assert!(on_disk(&path));
+        db.sync(&[], 3).unwrap();
+        assert!(db.scrub(Scrub::Vacuum).unwrap());
+        assert!(!on_disk(&path), "a cleared history leaves nothing");
     }
 }

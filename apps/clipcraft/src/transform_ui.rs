@@ -7,7 +7,7 @@
 
 use eframe::egui::{self, Key, Modifiers};
 
-use crate::app::{How, ShelfApp};
+use crate::app::{Format, How, Pick, ShelfApp};
 use crate::icons::Icon;
 use crate::sync::LockExt as _;
 use crate::widgets::{self, MenuFlags};
@@ -93,6 +93,24 @@ impl ShelfApp {
         }
     }
 
+    /// The one History item of `target` that kept formatting (#220): the chooser then also
+    /// offers "Plain text" and "With formatting" for it. None for several items (they are joined
+    /// as text), snippets, and an item without any.
+    pub(crate) fn formatted_clip_of(&self, target: &Target) -> Option<u64> {
+        let Target::Clips(ids) = target else {
+            return None;
+        };
+        let [id] = ids.as_slice() else {
+            return None;
+        };
+        let s = self.store.lock_or_recover();
+        s.clips
+            .iter()
+            .find(|c| c.id == *id)
+            .is_some_and(|c| c.is_formatted() && c.sensitive.is_none())
+            .then_some(*id)
+    }
+
     /// Open the chooser for `target`, or say why not.
     pub(crate) fn open_transform_chooser(&mut self, ctx: &egui::Context, target: Target) {
         if self.can_paste_as(&target) {
@@ -136,7 +154,8 @@ impl ShelfApp {
             return;
         };
         let last = self.store.lock_or_recover().settings.last_transform;
-        let (chosen, esc) = ctx.input_mut(|i| {
+        let formatted = self.formatted_clip_of(&target);
+        let (chosen, esc, form) = ctx.input_mut(|i| {
             // Typed letters belong to the chooser, not to a search box behind it.
             i.events
                 .retain(|e| !matches!(e, egui::Event::Text(_) | egui::Event::Paste(_)));
@@ -151,6 +170,16 @@ impl ShelfApp {
             if i.consume_key(Modifiers::NONE, Key::Enter) {
                 chosen = transform::ordered(last).first().copied();
             }
+            // P and F: the text only, or the text with its formatting (#220).
+            let mut form = None;
+            if formatted.is_some() {
+                if i.consume_key(Modifiers::NONE, Key::P) {
+                    form = Some(Format::Plain);
+                }
+                if i.consume_key(Modifiers::NONE, Key::F) {
+                    form = Some(Format::Formatted);
+                }
+            }
             let esc = i.consume_key(Modifiers::NONE, Key::Escape);
             // The chooser is modal: no other plain key (j k h l with "Vim keys", ⌃N, arrows)
             // moves the list behind it (#231).
@@ -158,10 +187,13 @@ impl ShelfApp {
                 !matches!(e, egui::Event::Key { pressed: true, modifiers, .. }
                     if !modifiers.command && !modifiers.alt)
             });
-            (chosen, esc)
+            (chosen, esc, form)
         });
         if esc {
             self.dialogs.transform = None;
+        } else if let (Some(f), Some(id)) = (form, formatted) {
+            self.dialogs.transform = None;
+            self.pick_as(ctx, Pick::Clip(id), How::Paste, f);
         } else if let Some(tr) = chosen {
             self.dialogs.transform = None;
             self.use_transformed(ctx, &target, tr);
@@ -203,6 +235,8 @@ impl ShelfApp {
             return;
         };
         let last = self.store.lock_or_recover().settings.last_transform;
+        let formatted = self.formatted_clip_of(&target);
+        let mut form = None;
         let mut chosen = None;
         let mut close = false;
         let resp = th::dialog(ctx, egui::Id::unique("paste-as-chooser")).show(ctx, |ui| {
@@ -221,6 +255,18 @@ impl ShelfApp {
                     chosen = Some(tr);
                 }
             }
+            // The item kept its formatting (#220): paste it without or with it.
+            if formatted.is_some() {
+                w::menu_separator(ui);
+                if w::menu_item(ui, None, "Plain text", Some("P"), MenuFlags::default()).clicked() {
+                    form = Some(Format::Plain);
+                }
+                if w::menu_item(ui, None, "With formatting", Some("F"), MenuFlags::default())
+                    .clicked()
+                {
+                    form = Some(Format::Formatted);
+                }
+            }
             ui.spacing_mut().item_spacing.y = 6.0;
             if w::button(ui, Kind::Secondary, "Cancel")
                 .hint("", "esc")
@@ -232,7 +278,10 @@ impl ShelfApp {
         if resp.should_close() {
             close = true;
         }
-        if let Some(tr) = chosen {
+        if let (Some(f), Some(id)) = (form, formatted) {
+            self.dialogs.transform = None;
+            self.pick_as(ctx, Pick::Clip(id), How::Paste, f);
+        } else if let Some(tr) = chosen {
             self.dialogs.transform = None;
             self.use_transformed(ctx, &target, tr);
         } else if close {
@@ -400,5 +449,65 @@ mod tests {
             // Each letter is a key egui knows by name.
             assert!(egui::Key::from_name(&t.letter().to_string()).is_some());
         }
+    }
+}
+
+#[cfg(test)]
+mod rich_tests {
+    use super::*;
+    use crate::app::tests::test_app;
+    use clipcraft_model::Rich;
+
+    fn press(app: &mut ShelfApp, ctx: &egui::Context, k: Key) {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| app.transform_keys(ui.ctx()));
+        out.textures_delta.clear();
+    }
+
+    /// In "Paste as", P pastes the text only and F with its formatting, for the one item that
+    /// kept some; the keys do nothing for an item without, and Enter still takes a transform.
+    #[test]
+    fn the_chooser_offers_plain_text_and_formatting_for_a_formatted_item() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let (rich, plain) = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("no formatting".into());
+            let plain = s.clips[0].id;
+            s.add_text_rich("Hi there".into(), false, Rich::new(Some("<b>Hi</b> there".into()), None));
+            (s.clips[0].id, plain)
+        };
+        assert_eq!(app.formatted_clip_of(&Target::Clips(vec![rich])), Some(rich));
+        assert_eq!(app.formatted_clip_of(&Target::Clips(vec![plain])), None);
+        assert_eq!(app.formatted_clip_of(&Target::Clips(vec![rich, plain])), None);
+        assert_eq!(app.formatted_clip_of(&Target::Snippets(vec![rich])), None);
+
+        app.dialogs.transform = Some(Target::Clips(vec![rich]));
+        app.clipboard.last_text = None;
+        app.clipboard.last_rich = None;
+        press(&mut app, &ctx, Key::P);
+        assert_eq!(app.dialogs.transform, None);
+        assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi there"));
+        assert!(app.clipboard.last_rich.is_none());
+
+        app.dialogs.transform = Some(Target::Clips(vec![rich]));
+        press(&mut app, &ctx, Key::F);
+        assert!(app.clipboard.last_rich.is_some());
+
+        // Not offered: the letters do nothing and the chooser stays open.
+        app.dialogs.transform = Some(Target::Clips(vec![plain]));
+        app.clipboard.last_text = None;
+        press(&mut app, &ctx, Key::F);
+        assert_eq!(app.clipboard.last_text, None);
+        assert!(app.dialogs.transform.is_some());
     }
 }

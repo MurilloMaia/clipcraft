@@ -71,7 +71,7 @@ struct Watcher {
 impl Watcher {
     fn pass(&mut self) {
         let ctx = &self.ctx;
-        let (paused, save_images, last_seen, expired) = {
+        let (paused, save_images, keep_formatting, last_seen, expired) = {
             let mut s = self.store.lock_or_recover();
             let changed = s.expire(now_secs());
             let mut hashes = std::mem::take(&mut s.expired_hashes);
@@ -95,7 +95,13 @@ impl Watcher {
             if s.auto_clear_due(now_secs()) {
                 ctx.request_repaint();
             }
-            (s.paused, s.settings.save_images, s.last_seen, hashes)
+            (
+                s.paused,
+                s.settings.save_images,
+                s.settings.keep_formatting,
+                s.last_seen,
+                hashes,
+            )
         };
         if !expired.is_empty() {
             // Clear the system clipboard if it still holds an expired secret.
@@ -124,10 +130,18 @@ impl Watcher {
         {
             if hash_text(&text) != last_seen {
                 let marks = crate::platform::clipboard_marks();
+                // The formatting beside the text (#220), read with the store unlocked, and not
+                // at all for a copy its app marked confidential or short-lived.
+                let rich = if keep_formatting && !marks.confidential && !marks.transient {
+                    crate::clip_rich::read(&mut self.cb)
+                } else {
+                    None
+                };
                 let mut s = self.store.lock_or_recover();
-                if note_text_copy(
+                if note_text_copy_rich(
                     &mut s,
                     text,
+                    rich,
                     &marks,
                     front.as_ref(),
                     before.as_ref(),
@@ -165,9 +179,29 @@ impl Watcher {
 /// it, or (on the first pass) it is already the newest item. True when the window should look
 /// again. Practice mode's tests drive the real store through this, as the watcher does
 /// (docs/specs/tours.md §4.4).
+#[cfg(test)]
 pub(crate) fn note_text_copy(
     s: &mut Store,
     text: String,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+    first: bool,
+) -> bool {
+    note_text_copy_rich(s, text, None, marks, front, before, paused, first)
+}
+
+/// `note_text_copy` for a text that came with formatting (#220). Whether it is kept is the
+/// store's rule (`Store::add_text_rich`): never for a hidden or confidential item.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the watcher's one call: the copy, what came with it and what is known about the moment"
+)]
+pub(crate) fn note_text_copy_rich(
+    s: &mut Store,
+    text: String,
+    rich: Option<clipcraft_model::Rich>,
     marks: &crate::platform::Marks,
     front: Option<&AppRef>,
     before: Option<&AppRef>,
@@ -189,7 +223,7 @@ pub(crate) fn note_text_copy(
         s.copy_feedback.note(crate::feedback::Kind::Skipped);
     } else {
         s.copy_source = front.cloned();
-        let saved = s.add_text_marked(text, confidential);
+        let saved = s.add_text_rich(text, confidential, rich);
         s.copy_source = None;
         if !first {
             // A copy already in the history is left as it is and gets no mark; a copy the
@@ -525,5 +559,79 @@ mod image_tests {
         ));
         assert_eq!(s.clips.iter().filter(|c| c.is_image()).count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod rich_copy_tests {
+    use super::*;
+    use clipcraft_model::Rich;
+
+    fn rich() -> Option<Rich> {
+        Rich::new(Some("<b>styled</b> words".into()), None)
+    }
+
+    /// The watcher's path (#220): a copy with formatting is kept beside its text; one its app
+    /// marked confidential or short-lived keeps none (and a short-lived one is not saved).
+    #[test]
+    fn a_copy_keeps_its_formatting_unless_it_is_marked() {
+        let mut s = Store::empty(None);
+        let none = crate::platform::Marks::default();
+        assert!(note_text_copy_rich(
+            &mut s,
+            "styled words".into(),
+            rich(),
+            &none,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert!(s.clips[0].is_formatted());
+        assert_eq!(s.clips[0].text(), Some("styled words"));
+
+        let confidential = crate::platform::Marks {
+            confidential: true,
+            ..Default::default()
+        };
+        note_text_copy_rich(
+            &mut s,
+            "from a manager".into(),
+            rich(),
+            &confidential,
+            None,
+            None,
+            false,
+            false,
+        );
+        let c = s.clips.iter().find(|c| c.text() == Some("from a manager"));
+        assert!(c.is_some_and(|c| c.rich.is_none()), "confidential: no formatting");
+
+        let transient = crate::platform::Marks {
+            transient: true,
+            ..Default::default()
+        };
+        assert!(!note_text_copy_rich(
+            &mut s,
+            "one time code".into(),
+            rich(),
+            &transient,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert!(s.clips.iter().all(|c| c.text() != Some("one time code")));
+    }
+
+    /// Paused, or the first thing seen at start-up: nothing is kept, formatting included.
+    #[test]
+    fn a_paused_copy_keeps_nothing() {
+        let mut s = Store::empty(None);
+        let none = crate::platform::Marks::default();
+        assert!(!note_text_copy_rich(
+            &mut s, "paused".into(), rich(), &none, None, None, true, false
+        ));
+        assert!(s.clips.is_empty());
     }
 }

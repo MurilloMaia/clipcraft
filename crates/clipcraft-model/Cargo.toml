@@ -17,6 +17,7 @@ clipcraft-i18n.workspace = true
 # The date forms (`dates`).
 jiff.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
+# Kept formatting (`Rich`): the form it is written in, which is read leniently.
 serde_json.workspace = true
+flate2.workspace = true
+base64.workspace = true

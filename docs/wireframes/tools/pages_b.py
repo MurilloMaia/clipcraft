@@ -185,7 +185,7 @@ def menubar():
 def types():
     notes = ui.side_note("“Marked confidential”, opened", menu([(L("Keep it as temporary"), None, "check"), (L("Don't save it"), None, ""), (L("Save it like anything else"), None, "")], w=240), w=240)
     return settings(4, "Types",
-        group(L("Save to history"), check(L("Text (also links, rich text and HTML, kept as plain text)"), True), check(L("Pictures and screenshots"), True)),
+        group(L("Save to history"), check(L("Text (also links, rich text and HTML)"), True), check(L("Pictures and screenshots"), True)),
         group(L("Confidential copies"), srow(L("Marked confidential"), select(L("Keep it as temporary"), w=240),
               sub=L("Password managers and some other apps mark what they copy as confidential.") + (" " + L("Only macOS tells apps about this mark.") if lib.OS == "mac" else "")),
               check(L("Don't save what was copied on my other Apple devices"), False) if lib.OS == "mac" else None,

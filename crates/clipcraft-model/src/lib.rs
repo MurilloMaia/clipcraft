@@ -17,12 +17,14 @@ mod app_ref;
 mod clip;
 pub mod dates;
 mod lang;
+pub mod rich;
 mod settings;
 mod snippet;
 
 pub use app_ref::AppRef;
 pub use clip::{Clip, ClipData, Sensitive, default_picture_name};
 pub use lang::Lang;
+pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
     SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,

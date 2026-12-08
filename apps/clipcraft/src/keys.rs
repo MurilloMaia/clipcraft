@@ -68,6 +68,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
             (toggle_keys_label(), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
+            (sc("⇧", "⏎"), t("Paste as plain text")),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
             (sc("⌘", "P"), t("Pin / unpin")),

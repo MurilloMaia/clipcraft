@@ -29,6 +29,11 @@ clipcraft-text = { path = "crates/clipcraft-text" }
 
 # Local dates (#83): the system time zone, read through the OS on macOS and Windows.
 jiff = "1.0.3"
+# Kept formatting (#220): HTML and RTF above a few KB are stored deflated (pure Rust, already in
+# the tree through png).
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# The deflated bytes are written as text in the row's JSON.
+base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # Typed errors (#128, #281): a `thiserror` enum per module.

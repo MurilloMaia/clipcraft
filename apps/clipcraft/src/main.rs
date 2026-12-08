@@ -25,6 +25,7 @@ mod app_picker;
 mod ask_ui;
 mod backup;
 mod cli;
+mod clip_rich;
 mod code;
 mod data_ui;
 mod db;
