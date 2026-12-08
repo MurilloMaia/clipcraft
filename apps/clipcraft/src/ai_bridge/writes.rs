@@ -111,11 +111,11 @@ pub(crate) fn check_not_held(s: &Store) -> Result<(), ErrorBody> {
     Ok(())
 }
 
-fn refuse(message: &str) -> ErrorBody {
+pub(crate) fn refuse(message: &str) -> ErrorBody {
     ErrorBody::new(ErrorCode::Denied, message)
 }
 
-fn bad(message: impl Into<String>) -> ErrorBody {
+pub(super) fn bad(message: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorCode::BadRequest, message)
 }
 
@@ -133,13 +133,37 @@ pub(crate) struct ChangeLine {
     pub(crate) block: bool,
 }
 
+/// What a question is about (#319): the dialog says it in its own words, and its button too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AskKind {
+    /// A tool changes a snippet it did not make (#316): `lines` say what changes.
+    #[default]
+    Change,
+    /// A tool adds the snippets of a file (#319): `title` is the file's name, `facts` the counts.
+    Import,
+    /// A tool deletes history items (#319): `facts` list them.
+    Delete,
+}
+
+/// One thing a question states, as plain text (a count, or an item to delete).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Fact {
+    /// The English label (`File`, `Snippets to add`, ...); the window translates it.
+    pub(crate) what: &'static str,
+    pub(crate) text: String,
+    /// Text of several lines is shown in a box of its own.
+    pub(crate) block: bool,
+}
+
 /// What the person is asked to allow.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Draft {
+    pub(crate) kind: AskKind,
     pub(crate) client: String,
     pub(crate) title: String,
     pub(crate) folder: String,
     pub(crate) lines: Vec<ChangeLine>,
+    pub(crate) facts: Vec<Fact>,
 }
 
 /// A question that waits for the person.
@@ -254,6 +278,11 @@ pub(crate) fn ask_person(
     draft: Draft,
     wake: impl Fn(),
 ) -> Result<(), ErrorBody> {
+    let result = match draft.kind {
+        AskKind::Change => "the snippet was not changed",
+        AskKind::Import => "nothing was added",
+        AskKind::Delete => "nothing was deleted",
+    };
     let (id, rx, wait) = {
         let mut s = store.lock_or_recover();
         let wait = s.ai_confirm.wait;
@@ -268,14 +297,14 @@ pub(crate) fn ask_person(
     wake();
     match rx.recv_timeout(wait) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(refuse(
-            "The person said no in ClipCraft, so the snippet was not changed.",
-        )),
+        Ok(false) => Err(refuse(&format!(
+            "The person said no in ClipCraft, so {result}."
+        ))),
         Err(_) => {
             store.lock_or_recover().ai_confirm.forget(id);
-            Err(refuse(
-                "The person did not answer in ClipCraft in time, so the snippet was not changed. Nothing is waiting: ask again if it still matters.",
-            ))
+            Err(refuse(&format!(
+                "The person did not answer in ClipCraft in time, so {result}. Nothing is waiting: ask again if it still matters."
+            )))
         }
     }
 }
@@ -286,6 +315,11 @@ pub(crate) fn ask_person(
 pub(crate) enum AiChange {
     /// A snippet was made (and these folders for it).
     Created { id: u64, folders: Vec<u64> },
+    /// Snippets were added from a file (#319), and these folders made for them.
+    Imported {
+        snippets: Vec<u64>,
+        folders: Vec<u64>,
+    },
     /// A snippet was changed: how it was, and where.
     Updated {
         before: Box<Snippet>,
@@ -300,6 +334,11 @@ impl AiChange {
     pub(crate) fn is_new(&self) -> bool {
         matches!(self, AiChange::Created { .. })
     }
+
+    /// Were snippets added from a file?
+    pub(crate) fn is_import(&self) -> bool {
+        matches!(self, AiChange::Imported { .. })
+    }
 }
 
 impl Store {
@@ -312,6 +351,16 @@ impl Store {
                 let there = self.snippet(id).is_some();
                 self.remove_snippet(id);
                 (there, folders)
+            }
+            AiChange::Imported { snippets, folders } => {
+                let mut any = false;
+                for id in snippets {
+                    if self.snippet(id).is_some() {
+                        self.remove_snippet(id);
+                        any = true;
+                    }
+                }
+                (any, folders)
             }
             AiChange::Updated {
                 before,
@@ -777,7 +826,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
             client: clean(&who.name, TITLE_CHARS),
             title: clean(&sn.title, TITLE_CHARS),
             folder: path_of(s, folder.id),
-            lines: Vec::new(),
+            ..Draft::default()
         },
     };
     if let Some(t) = &p.title {

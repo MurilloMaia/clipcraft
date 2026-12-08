@@ -43,7 +43,11 @@ pub(crate) type Draft = Vec<(Scope, Choice)>;
 pub(crate) fn default_choice(s: Scope) -> Choice {
     match s {
         Scope::Control | Scope::SnippetsRead => Choice::For(Limited::Hour),
-        Scope::SnippetsWrite | Scope::HistoryRead | Scope::ClipboardWrite => Choice::Never,
+        Scope::SnippetsWrite
+        | Scope::HistoryRead
+        | Scope::ClipboardWrite
+        | Scope::HistoryWrite
+        | Scope::Files => Choice::Never,
     }
 }
 
@@ -55,6 +59,8 @@ pub(crate) fn scope_label(s: Scope) -> &'static str {
         Scope::SnippetsWrite => "Save snippets",
         Scope::HistoryRead => "Read history",
         Scope::ClipboardWrite => "Put text on the clipboard",
+        Scope::HistoryWrite => "Pin and delete history items",
+        Scope::Files => "Use files in its folders",
     }
 }
 
@@ -489,6 +495,8 @@ mod tests {
             Scope::HistoryRead,
             Scope::SnippetsWrite,
             Scope::ClipboardWrite,
+            Scope::HistoryWrite,
+            Scope::Files,
         ] {
             assert_eq!(default_choice(s), Choice::Never, "{s:?}");
         }

@@ -18,9 +18,14 @@ fn grants_for(scopes: &[Scope]) -> Vec<(Scope, Grant)> {
     scopes.iter().map(|s| (*s, Grant::Always)).collect()
 }
 
-/// Both grants the clipboard tools use together (`history_pin`, and an id in a copy or a queue).
+/// The grants the clipboard tools use together: `clipboard:write`, `history:read` (an id in a
+/// copy, a queue or a pin) and `history:write` (a pin changes the history, #319).
 fn both() -> Vec<(Scope, Grant)> {
-    grants_for(&[Scope::ClipboardWrite, Scope::HistoryRead])
+    grants_for(&[
+        Scope::ClipboardWrite,
+        Scope::HistoryRead,
+        Scope::HistoryWrite,
+    ])
 }
 
 struct Rig {
@@ -207,7 +212,13 @@ fn every_clipboard_tool_needs_the_clipboard_grant() {
         let method = command.method();
         let e = rig.error(command);
         assert_eq!(e.code, ErrorCode::Denied, "{method}: {}", e.message);
-        assert!(e.message.contains("clipboard:write"), "{method}");
+        // A pin is a change to the history (#319): its grant is `history:write`.
+        let grant = if method == "history_pin" {
+            "history:write"
+        } else {
+            "clipboard:write"
+        };
+        assert!(e.message.contains(grant), "{method}: {}", e.message);
     }
     // Nothing was pinned, kept or opened, and every refusal is a row.
     assert!(!rig.clip(ids.shown).unwrap().pinned);
@@ -218,7 +229,7 @@ fn every_clipboard_tool_needs_the_clipboard_grant() {
 
 #[test]
 fn a_tool_that_names_a_history_item_needs_history_read_too() {
-    let (rig, ids) = Rig::new(&grants_for(&[Scope::ClipboardWrite]));
+    let (rig, ids) = Rig::new(&grants_for(&[Scope::ClipboardWrite, Scope::HistoryWrite]));
     for command in [
         copy_item(ids.shown),
         queue_ids(&[ids.shown, ids.other]),
@@ -255,8 +266,9 @@ fn a_grant_that_ran_out_or_was_never_given_is_a_refusal_and_never_a_change() {
             .iter_mut()
             .find(|c| c.id == "c1")
         {
-            c.grants
-                .insert("clipboard:write".into(), Grant::Until(now_secs() - 5));
+            for scope in ["clipboard:write", "history:write"] {
+                c.grants.insert(scope.into(), Grant::Until(now_secs() - 5));
+            }
         }
     }
     for command in [pin(ids.shown, true, None), copy_text("late")] {

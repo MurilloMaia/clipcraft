@@ -13,6 +13,7 @@
 //! words the app's refusals for the model. `tools/list` shows the tools the client's grants allow.
 
 use super::clients::{Clients, Pending};
+use super::files;
 use super::history::{self, RECENT_URI};
 use super::link::{App, LinkError};
 use super::roots::Roots;
@@ -94,11 +95,7 @@ pub fn clean_name(name: &str) -> String {
 pub struct ClipCraftMcp<A: App> {
     app: Arc<A>,
     clients: Clients,
-    /// Required and checked at start; they gate the file tools a later version adds.
-    #[allow(
-        dead_code,
-        reason = "the file tools of a later version are scoped to these folders"
-    )]
+    /// Required and checked at start; the file tools (#319) work only inside them.
     roots: Roots,
     catalog: Arc<Vec<Spec>>,
     /// One pairing at a time: two calls that both find no token must not ask twice.
@@ -125,6 +122,11 @@ impl<A: App> ClipCraftMcp<A> {
         self.pair_wait = wait;
         self.pair_poll = poll;
         self
+    }
+
+    /// The folders the file tools are limited to.
+    pub(super) fn roots(&self) -> &Roots {
+        &self.roots
     }
 
     /// The tool list, in order (for the tests).
@@ -259,7 +261,11 @@ impl<A: App> ClipCraftMcp<A> {
 
     /// `command` as the paired tool `who`: pairing first if needed, and once more if ClipCraft
     /// has forgotten the token.
-    async fn authed(&self, who: &ClientInfo, command: Command) -> Result<Reply, Failure> {
+    pub(super) async fn authed(
+        &self,
+        who: &ClientInfo,
+        command: Command,
+    ) -> Result<Reply, Failure> {
         for attempt in 0..2 {
             let creds = self.credentials(who).await?;
             match self.send(who, Some(creds), command.clone()).await {
@@ -441,8 +447,17 @@ impl<A: App> ServerHandler for ClipCraftMcp<A> {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let name = request.name.to_string();
-        let command = tools::command_for(&name, request.arguments).map_err(args_error)?;
         let who = who_of(&context);
+        // The two tools that read or write a file: the path is checked against the roots here.
+        if files::is_file_tool(&name) {
+            let call = files::file_call(&name, request.arguments).map_err(args_error)?;
+            let result = match self.run_file_tool(&who, call).await {
+                Ok(r) => r,
+                Err(f) => CallToolResult::error(vec![ContentBlock::text(f.message())]),
+            };
+            return Ok(CallToolResponse::Complete(result));
+        }
+        let command = tools::command_for(&name, request.arguments).map_err(args_error)?;
         let result = match self.run_tool(&who, &name, command).await {
             Ok(r) => r,
             Err(f) => CallToolResult::error(vec![ContentBlock::text(f.message())]),

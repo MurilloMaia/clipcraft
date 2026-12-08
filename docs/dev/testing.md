@@ -127,6 +127,8 @@ also be listed on this page.
   (`CLIPCRAFT_START_TAB=snippets`).
 - `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
   (#316): Deny has the focus, the text changes and the snippet moves to another folder.
+  `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
+  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
 - `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request

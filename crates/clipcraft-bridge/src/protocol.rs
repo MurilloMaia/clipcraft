@@ -16,6 +16,10 @@ use crate::ai::{
     check_answers, claim_is_valid,
 };
 use crate::clipboard::{ClipboardCopy, HistoryPin, QueueLoad, SecretOpen};
+use crate::files::{
+    CleanupParams, CleanupReport, DeleteParams, Deleted, ExportParams, Exported, ImportParams,
+    ImportReport,
+};
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
 use crate::write::{Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate};
 use serde::{Deserialize, Serialize};
@@ -119,13 +123,24 @@ pub enum Command {
     /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
     /// `history:read` as well ([`Command::also_needs`]).
     SnippetFromHistory(SnippetFromHistory),
+    /// Make ClipCraft's own snippets export and hand back its text (`files` and `snippets:read`,
+    /// #319). The MCP process writes the file, inside its write root.
+    SnippetsExport(ExportParams),
+    /// Add the snippets of a file's text (`files` and `snippets:write`, #319). The MCP process
+    /// read the file, inside its read root. A plan first (`dry_run`); adding asks the person.
+    SnippetsImport(ImportParams),
+    /// Look for snippets and folders worth tidying and say so; changes nothing (#319).
+    CleanupPlan(CleanupParams),
+    /// Delete history items the tool could read (`history:write` and `history:read`, #319). The
+    /// person is asked, and Undo brings them back.
+    HistoryDelete(DeleteParams),
     /// Put text, or a history item the tool may read, on the clipboard (`clipboard:write`, #318).
     /// It never presses the paste key.
     ClipboardCopy(ClipboardCopy),
     /// Load the paste queue with history items or texts (`clipboard:write`, #318). The person
     /// advances it; nothing is pasted.
     QueueLoad(QueueLoad),
-    /// Pin or unpin a history item the tool may read (`clipboard:write` and `history:read`, #318).
+    /// Pin or unpin a history item the tool may read (`history:write` and `history:read`, #318).
     HistoryPin(HistoryPin),
     /// Show a saved secret's entry in the app (`clipboard:write`, #318). Never its value.
     SecretOpen(SecretOpen),
@@ -151,16 +166,22 @@ pub enum Scope {
     HistoryRead,
     /// Put text on the clipboard.
     ClipboardWrite,
+    /// Pin and delete history items.
+    HistoryWrite,
+    /// Export and import snippets as files, inside the MCP client's roots.
+    Files,
 }
 
 impl Scope {
     /// Every scope, in the order of Settings.
-    pub const ALL: [Scope; 5] = [
+    pub const ALL: [Scope; 7] = [
         Scope::Control,
         Scope::SnippetsRead,
         Scope::SnippetsWrite,
         Scope::HistoryRead,
         Scope::ClipboardWrite,
+        Scope::HistoryWrite,
+        Scope::Files,
     ];
 
     /// The name in grants and logs.
@@ -171,6 +192,8 @@ impl Scope {
             Scope::SnippetsWrite => "snippets:write",
             Scope::HistoryRead => "history:read",
             Scope::ClipboardWrite => "clipboard:write",
+            Scope::HistoryWrite => "history:write",
+            Scope::Files => "files",
         }
     }
 
@@ -297,6 +320,10 @@ impl Command {
             Command::SnippetCreate(_) => "snippet_create",
             Command::SnippetUpdate(_) => "snippet_update",
             Command::SnippetFromHistory(_) => "snippet_from_history",
+            Command::SnippetsExport(_) => "snippets_export",
+            Command::SnippetsImport(_) => "snippets_import",
+            Command::CleanupPlan(_) => "cleanup_plan",
+            Command::HistoryDelete(_) => "history_delete",
             Command::ClipboardCopy(_) => "clipboard_copy",
             Command::QueueLoad(_) => "queue_load",
             Command::HistoryPin(_) => "history_pin",
@@ -313,7 +340,6 @@ impl Command {
             Command::Copy { .. }
             | Command::ClipboardCopy(_)
             | Command::QueueLoad(_)
-            | Command::HistoryPin(_)
             | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
             Command::SnippetsList(_)
             | Command::SnippetGet { .. }
@@ -323,7 +349,12 @@ impl Command {
             }
             Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
-            | Command::SnippetFromHistory(_) => Some(Scope::SnippetsWrite),
+            | Command::SnippetFromHistory(_)
+            | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
+            Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
+            // A pin changes the history, as a deletion does (#318 had it under `clipboard:write`
+            // while `history:write` did not exist yet).
+            Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
             Command::AiPair { .. }
             | Command::AiPairStatus { .. }
             | Command::AiGrants
@@ -341,14 +372,18 @@ impl Command {
 
     /// A second scope the command needs besides [`Command::scope`]: both must be granted.
     /// `snippet_from_history` reads the history, so it needs `history:read` too; so does
-    /// anything that names a history item by its id (`history_pin`, `clipboard_copy` with a
-    /// `clip_id`, `queue_load` with `ids`): an id is only the tool's to use if it may read the
-    /// history.
+    /// `history_delete` (it deletes only what the tool could read), and anything that names a
+    /// history item by its id (`history_pin`, `clipboard_copy` with a `clip_id`, `queue_load`
+    /// with `ids`): an id is only the tool's to use if it may read the history. The two file
+    /// commands need `files`.
     pub fn also_needs(&self) -> Option<Scope> {
         match self {
-            Command::SnippetFromHistory(_) | Command::HistoryPin(_) => Some(Scope::HistoryRead),
+            Command::SnippetFromHistory(_) | Command::HistoryDelete(_) | Command::HistoryPin(_) => {
+                Some(Scope::HistoryRead)
+            }
             Command::ClipboardCopy(p) if p.clip_id.is_some() => Some(Scope::HistoryRead),
             Command::QueueLoad(p) if !p.ids.is_empty() => Some(Scope::HistoryRead),
+            Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
             _ => None,
         }
     }
@@ -372,6 +407,10 @@ impl Command {
             Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetsExport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetsImport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::CleanupPlan(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::HistoryDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::ClipboardCopy(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::QueueLoad(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::HistoryPin(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
@@ -497,6 +536,30 @@ impl Command {
                 p.check()
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetFromHistory(p))
+            }
+            "snippets_export" => {
+                let p: ExportParams = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetsExport(p))
+            }
+            "snippets_import" => {
+                let p: ImportParams = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetsImport(p))
+            }
+            "cleanup_plan" => {
+                let p: CleanupParams = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::CleanupPlan(p))
+            }
+            "history_delete" => {
+                let p: DeleteParams = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::HistoryDelete(p))
             }
             "clipboard_copy" => {
                 let p: ClipboardCopy = parse(method, text)?;
@@ -645,6 +708,14 @@ pub enum Reply {
     HistoryItem(HistoryBody),
     /// `snippet_create`, `snippet_update` and `snippet_from_history`: which snippet, and where.
     Saved(Saved),
+    /// `snippets_export`: the file's text and what it holds.
+    Exported(Exported),
+    /// `snippets_import`: the plan, or what was added.
+    ImportPlan(ImportReport),
+    /// `cleanup_plan`.
+    Cleanup(CleanupReport),
+    /// `history_delete`.
+    Deleted(Deleted),
     /// `queue_load`: how many items the paste queue holds now.
     Queued { items: u64 },
     /// `history_pin`: the item, and whether it is pinned now.
@@ -909,6 +980,7 @@ pub fn decode_response(line: &[u8]) -> Result<Response, serde_json::Error> {
 mod tests {
     use super::*;
     use crate::ai::SnippetItem;
+    use crate::files::{CleanupEntry, CleanupGroup};
 
     fn client() -> ClientInfo {
         ClientInfo::new("tests", Some("1"))
@@ -1004,6 +1076,24 @@ mod tests {
                 max_chars: 4_000,
             },
             Command::HistoryRecent,
+            Command::SnippetsExport(ExportParams {
+                folder: Some("DevOps/K8s".into()),
+            }),
+            Command::SnippetsExport(ExportParams { folder: None }),
+            Command::SnippetsImport(ImportParams {
+                name: "snippets \u{1F511}.json".into(),
+                text: "[{\"name\":\"A \\\"q\\\"\"}]\n".into(),
+                dry_run: true,
+            }),
+            Command::CleanupPlan(CleanupParams {
+                what: crate::files::CleanupWhat::UnusedSnippets,
+                days: Some(30),
+            }),
+            Command::CleanupPlan(CleanupParams {
+                what: crate::files::CleanupWhat::EmptyFolders,
+                days: None,
+            }),
+            Command::HistoryDelete(DeleteParams { ids: vec![3, 4] }),
             Command::SnippetCreate(SnippetCreate {
                 title: "Deploy \u{1F511}".into(),
                 content: "kubectl rollout \"status\"\n".into(),
@@ -1153,6 +1243,38 @@ mod tests {
                 truncated: true,
                 has_hidden_characters: false,
             }),
+            Reply::Exported(Exported {
+                json: "[]\n".into(),
+                snippets: 2,
+                folders: 1,
+                withheld: 1,
+            }),
+            Reply::ImportPlan(ImportReport {
+                applied: true,
+                in_file: 3,
+                add: 2,
+                new_folders: 1,
+                already_there: 1,
+                look_secret: 0,
+                history_left_out: 4,
+                unusable: 0,
+            }),
+            Reply::Cleanup(CleanupReport {
+                what: crate::files::CleanupWhat::DuplicateSnippets,
+                groups: vec![CleanupGroup {
+                    entries: vec![CleanupEntry {
+                        kind: crate::files::EntryKind::Snippet,
+                        id: 5,
+                        title: "Refund".into(),
+                        folder_path: "Support".into(),
+                        uses: 2,
+                        age_days: 40,
+                    }],
+                    keep: Some(5),
+                }],
+                total: 1,
+            }),
+            Reply::Deleted(Deleted { deleted: 2 }),
             Reply::Saved(Saved {
                 id: 7,
                 folder_id: 2,
@@ -1326,7 +1448,6 @@ mod tests {
                 Command::Copy { .. }
                 | Command::ClipboardCopy(_)
                 | Command::QueueLoad(_)
-                | Command::HistoryPin(_)
                 | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
                 Command::SnippetsList(_)
                 | Command::SnippetGet { .. }
@@ -1336,7 +1457,10 @@ mod tests {
                 }
                 Command::SnippetCreate(_)
                 | Command::SnippetUpdate(_)
-                | Command::SnippetFromHistory(_) => Some(Scope::SnippetsWrite),
+                | Command::SnippetFromHistory(_)
+                | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
+                Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
+                Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
                 Command::AiPair { .. }
                 | Command::AiPairStatus { .. }
                 | Command::AiGrants
@@ -1345,12 +1469,15 @@ mod tests {
                 _ => Some(Scope::Control),
             };
             assert_eq!(c.scope(), want, "{}", c.method());
-            // A second scope: whatever names a history item.
+            // A second scope: whatever names a history item, and the file tools.
             let also = match &c {
-                Command::SnippetFromHistory(_) | Command::HistoryPin(_) => Some(Scope::HistoryRead),
+                Command::SnippetFromHistory(_)
+                | Command::HistoryDelete(_)
+                | Command::HistoryPin(_) => Some(Scope::HistoryRead),
                 // Naming a history item by its id needs `history:read`; a text does not.
                 Command::ClipboardCopy(p) => p.clip_id.map(|_| Scope::HistoryRead),
                 Command::QueueLoad(p) => (!p.ids.is_empty()).then_some(Scope::HistoryRead),
+                Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
                 _ => None,
             };
             assert_eq!(c.also_needs(), also, "{}", c.method());
@@ -1360,13 +1487,82 @@ mod tests {
         for s in Scope::ALL {
             assert_eq!(Scope::from_name(s.name()), Some(s));
         }
-        assert_eq!(Scope::from_name("history:write"), None);
+        assert_eq!(Scope::from_name("history:write"), Some(Scope::HistoryWrite));
+        assert_eq!(Scope::from_name("files"), Some(Scope::Files));
+        assert_eq!(Scope::from_name("later:scope"), None);
     }
 
     fn params_error(method: &str, params: &str) -> (Option<u64>, ErrorCode) {
         code_of(&format!(
             r#"{{"v":1,"id":1,"client":{{"name":"t"}},"method":"{method}","params":{params}}}"#
         ))
+    }
+
+    /// #319: the app never takes a path from an AI tool (the MCP process holds the roots and
+    /// does the file work), so a request that names one is not a request.
+    #[test]
+    fn the_file_and_tidy_up_requests_take_no_path_and_keep_their_limits() {
+        use ErrorCode::*;
+        let bad = (Some(1), BadRequest);
+        for params in [
+            r#"{"path":"/etc/passwd"}"#,
+            r#"{"folder":"A","path":"/tmp/x.json"}"#,
+            r#"{"file":"x.json"}"#,
+        ] {
+            assert_eq!(params_error("snippets_export", params), bad, "{params}");
+        }
+        for params in [
+            r#"{"name":"a.json","text":"[]"}"#,
+            r#"{"name":"a.json","text":"[]","dry_run":true,"path":"/x"}"#,
+            r#"{"path":"/x","text":"[]","dry_run":true}"#,
+            r#"{"name":"","text":"[]","dry_run":true}"#,
+            r#"{"name":"a.json","text":"","dry_run":true}"#,
+            r#"{"name":"a.json","text":"[]","dry_run":"yes"}"#,
+        ] {
+            assert_eq!(params_error("snippets_import", params), bad, "{params}");
+        }
+        let huge = "x".repeat(crate::files::MAX_FILE_BYTES + 1);
+        assert_eq!(
+            params_error(
+                "snippets_import",
+                &format!(r#"{{"name":"a.json","text":"{huge}","dry_run":true}}"#)
+            ),
+            bad
+        );
+        for params in [
+            r"{}",
+            r#"{"what":"everything"}"#,
+            r#"{"what":"empty_folders","days":5}"#,
+            r#"{"what":"unused_snippets","days":0}"#,
+            r#"{"what":"unused_snippets","days":99999}"#,
+        ] {
+            assert_eq!(params_error("cleanup_plan", params), bad, "{params}");
+        }
+        let ids21 = format!("[{}]", vec!["1"; 21].join(","));
+        for params in [
+            r"{}",
+            r#"{"ids":[]}"#,
+            r#"{"ids":["1"]}"#,
+            r#"{"ids":[1],"all":true}"#,
+            &format!(r#"{{"ids":{ids21}}}"#),
+        ] {
+            assert_eq!(params_error("history_delete", params), bad, "{params}");
+        }
+        for (method, params) in [
+            ("snippets_export", r"{}"),
+            ("snippets_export", r#"{"folder":"A/B"}"#),
+            (
+                "snippets_import",
+                r#"{"name":"a.json","text":"[]","dry_run":false}"#,
+            ),
+            ("cleanup_plan", r#"{"what":"unused_snippets","days":30}"#),
+            ("history_delete", r#"{"ids":[1,2]}"#),
+        ] {
+            let line = format!(
+                r#"{{"v":1,"id":1,"client":{{"name":"t"}},"method":"{method}","params":{params}}}"#
+            );
+            assert!(decode_request(line.as_bytes()).is_ok(), "{method} {params}");
+        }
     }
 
     #[test]

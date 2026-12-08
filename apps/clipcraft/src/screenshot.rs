@@ -269,29 +269,69 @@ fn sample_ai_snippets(s: &mut Store) {
     }
 }
 
-/// What `CLIPCRAFT_AI_CONFIRM=1` sets up (#316): the question an AI tool's change of a snippet
-/// puts to the person, with a text that changes and a move to another folder.
-fn sample_ai_confirm(s: &mut Store) {
-    use crate::ai_bridge::{ChangeLine, Draft};
-    s.ai_confirm.sample(Draft {
-        client: "Claude Desktop".into(),
-        title: "Refund approved".into(),
-        folder: "Support".into(),
-        lines: vec![
-            ChangeLine {
-                what: "Text",
-                before: "Hi {ask:Name}, order {ask:Order} is refunded.".into(),
-                after: "Hi {ask:Name},\n\nyour refund for order {ask:Order} was approved and will reach you in 3 to 5 days.\n\nBest,\nSupport".into(),
-                block: true,
-            },
-            ChangeLine {
-                what: "Folder",
-                before: "Support".into(),
-                after: "Support › Mail".into(),
+/// What `CLIPCRAFT_AI_CONFIRM` sets up (#316, #319): the question an AI tool puts to the person.
+/// `1` (or anything else) is a change of a snippet, with a text that changes and a move to
+/// another folder; `import` is the snippets of a file; `delete` is history items.
+fn sample_ai_confirm(s: &mut Store, what: &str) {
+    use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
+    let draft = match what.trim() {
+        "import" => Draft {
+            kind: AskKind::Import,
+            client: "Claude Desktop".into(),
+            title: "snippets.json".into(),
+            facts: [
+                ("File", "snippets.json"),
+                ("Snippets to add", "12"),
+                ("New folders", "2"),
+                ("Already in ClipCraft", "3"),
+                ("Look like passwords or keys", "1"),
+            ]
+            .map(|(what, text)| Fact {
+                what,
+                text: text.into(),
                 block: false,
-            },
-        ],
-    });
+            })
+            .into(),
+            ..Draft::default()
+        },
+        "delete" => Draft {
+            kind: AskKind::Delete,
+            client: "Claude Desktop".into(),
+            facts: [
+                "2026-12-08 09:41 · Safari\nhttps://example.com/pricing?plan=team",
+                "2026-12-08 09:12 · Notes\nMeeting notes: move the review to Thursday and send the agenda to the whole team.",
+                "2026-12-07 17:30 · Terminal\ngit commit -m \"Fix the export\"",
+            ]
+            .map(|text| Fact {
+                what: "Item",
+                text: text.into(),
+                block: true,
+            })
+            .into(),
+            ..Draft::default()
+        },
+        _ => Draft {
+            client: "Claude Desktop".into(),
+            title: "Refund approved".into(),
+            folder: "Support".into(),
+            lines: vec![
+                ChangeLine {
+                    what: "Text",
+                    before: "Hi {ask:Name}, order {ask:Order} is refunded.".into(),
+                    after: "Hi {ask:Name},\n\nyour refund for order {ask:Order} was approved and will reach you in 3 to 5 days.\n\nBest,\nSupport".into(),
+                    block: true,
+                },
+                ChangeLine {
+                    what: "Folder",
+                    before: "Support".into(),
+                    after: "Support › Mail".into(),
+                    block: false,
+                },
+            ],
+            ..Draft::default()
+        },
+    };
+    s.ai_confirm.sample(draft);
 }
 
 /// The store a check picture draws: sample data, never the person's own, with the hooks that
@@ -342,8 +382,8 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
         sample_ai_snippets(&mut s);
     }
-    if crate::hooks::is_set("CLIPCRAFT_AI_CONFIRM") {
-        sample_ai_confirm(&mut s);
+    if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
+        sample_ai_confirm(&mut s, &what);
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {

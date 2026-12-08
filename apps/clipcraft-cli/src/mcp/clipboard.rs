@@ -1,6 +1,7 @@
 //! The clipboard tools (#318): `clipboard_copy`, `queue_load`, `history_pin` and `secret_open`.
-//! They need the `clipboard:write` grant (`history_pin` and anything that names a history item by
-//! its id also `history:read`), and the app decides that again on every call.
+//! They need the `clipboard:write` grant, except `history_pin`, which changes the history and so
+//! needs `history:write` (#319); it and anything that names a history item by its id also need
+//! `history:read`. The app decides that again on every call.
 //!
 //! None of them presses the paste key, sends a key or types into another program: ClipCraft only
 //! *loads* the clipboard or the paste queue, and the person pastes. `secret_open` only asks
@@ -140,8 +141,8 @@ pub fn specs() -> Vec<Spec> {
         spec::<HistoryPinInput, HistoryPinOutput>(
             "history_pin",
             "Pin or unpin a copied item",
-            "Pin a history item (so it stays and shows in the person's pinned list) or unpin it, by its id from history_search. Only an item `history_get` would give you can be pinned; any other id is answered like one that does not exist. An optional title never replaces one the person gave. You can unpin only an item you pinned yourself since ClipCraft started, never one the person pinned. Needs both the Put text on the clipboard and Read history grants.",
-            Scope::ClipboardWrite,
+            "Pin a history item (so it stays and shows in the person's pinned list) or unpin it, by its id from history_search. Only an item `history_get` would give you can be pinned; any other id is answered like one that does not exist. An optional title never replaces one the person gave. You can unpin only an item you pinned yourself since ClipCraft started, never one the person pinned. Needs both the Pin and delete history items and Read history grants.",
+            Scope::HistoryWrite,
             hints(false, false, true),
         )
         .and(Scope::HistoryRead),

@@ -16,10 +16,10 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use writes::{MAX_NEW, NEW_WINDOW_SECS};
 
-const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+pub(super) const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OTHER_TOKEN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
-fn folder(id: u64, name: &str, parent: Option<u64>, snippets: Vec<Snippet>) -> Folder {
+pub(super) fn folder(id: u64, name: &str, parent: Option<u64>, snippets: Vec<Snippet>) -> Folder {
     Folder {
         id,
         name: name.into(),
@@ -30,7 +30,7 @@ fn folder(id: u64, name: &str, parent: Option<u64>, snippets: Vec<Snippet>) -> F
     }
 }
 
-fn snippet(id: u64, title: &str, content: &str) -> Snippet {
+pub(super) fn snippet(id: u64, title: &str, content: &str) -> Snippet {
     Snippet {
         id,
         title: title.into(),
@@ -39,21 +39,21 @@ fn snippet(id: u64, title: &str, content: &str) -> Snippet {
     }
 }
 
-fn ai_snippet(id: u64, title: &str, client_id: &str) -> Snippet {
+pub(super) fn ai_snippet(id: u64, title: &str, client_id: &str) -> Snippet {
     Snippet {
         origin: Some(Origin::ai("Claude Code", client_id, 5_000)),
         ..snippet(id, title, "made by the tool")
     }
 }
 
-fn write_grants() -> Vec<(Scope, Grant)> {
+pub(super) fn write_grants() -> Vec<(Scope, Grant)> {
     vec![
         (Scope::SnippetsRead, Grant::Always),
         (Scope::SnippetsWrite, Grant::Always),
     ]
 }
 
-fn with_history() -> Vec<(Scope, Grant)> {
+pub(super) fn with_history() -> Vec<(Scope, Grant)> {
     let mut g = write_grants();
     g.push((Scope::HistoryRead, Grant::Always));
     g
@@ -62,7 +62,7 @@ fn with_history() -> Vec<(Scope, Grant)> {
 /// A store with AI tools on and two paired clients, `c1` (token [`TOKEN`], the `grants`) and `c2`
 /// (token [`OTHER_TOKEN`], the same grants); folders `Support` (10: a snippet of the person's, one of
 /// `c1`'s and one of `c2`'s), `Support/Mail` (20), and `Off` (30, switched off).
-fn store_with(grants: &[(Scope, Grant)]) -> Arc<Mutex<Store>> {
+pub(super) fn store_with(grants: &[(Scope, Grant)]) -> Arc<Mutex<Store>> {
     let mut s = Store::empty(None);
     s.folders = vec![
         folder(
@@ -106,25 +106,25 @@ fn store_with(grants: &[(Scope, Grant)]) -> Arc<Mutex<Store>> {
     Arc::new(Mutex::new(s))
 }
 
-fn ts(secs: i64) -> jiff::Timestamp {
+pub(super) fn ts(secs: i64) -> jiff::Timestamp {
     jiff::Timestamp::from_second(secs).unwrap()
 }
 
-fn creds(id: &str, token: &str) -> Credentials {
+pub(super) fn creds(id: &str, token: &str) -> Credentials {
     Credentials {
         client_id: id.into(),
         token: token.into(),
     }
 }
 
-struct Rig {
-    store: Arc<Mutex<Store>>,
+pub(super) struct Rig {
+    pub(super) store: Arc<Mutex<Store>>,
     auth: AppAuthorizer,
     exec: Logged<HeadlessExecutor>,
 }
 
 impl Rig {
-    fn new(grants: &[(Scope, Grant)]) -> Self {
+    pub(super) fn new(grants: &[(Scope, Grant)]) -> Self {
         let store = store_with(grants);
         Rig {
             auth: AppAuthorizer::new(Arc::clone(&store), true),
@@ -139,7 +139,7 @@ impl Rig {
         }
     }
 
-    fn call_as(&self, creds: Option<Credentials>, command: Command) -> Response {
+    pub(super) fn call_as(&self, creds: Option<Credentials>, command: Command) -> Response {
         let line = encode_request(&Request {
             id: 1,
             client: ClientInfo::new("Whatever it says", None),
@@ -152,7 +152,7 @@ impl Rig {
     }
 
     /// As `c1`.
-    fn call(&self, command: Command) -> Response {
+    pub(super) fn call(&self, command: Command) -> Response {
         self.call_as(Some(creds("c1", TOKEN)), command)
     }
 
@@ -163,21 +163,21 @@ impl Rig {
         }
     }
 
-    fn error(&self, command: Command) -> ErrorBody {
+    pub(super) fn error(&self, command: Command) -> ErrorBody {
         self.call(command).outcome.unwrap_err()
     }
 
-    fn snippet(&self, id: u64) -> Option<(String, Snippet)> {
+    pub(super) fn snippet(&self, id: u64) -> Option<(String, Snippet)> {
         let s = self.store.lock_or_recover();
         s.snippet(id).map(|(f, sn)| (f.name.clone(), sn.clone()))
     }
 
-    fn log(&self) -> Vec<Entry> {
+    pub(super) fn log(&self) -> Vec<Entry> {
         self.store.lock_or_recover().ai_activity.entries().to_vec()
     }
 
     /// Answer the next question that waits, as the person would, after `pause`.
-    fn person_answers(&self, allow: bool) -> std::thread::JoinHandle<usize> {
+    pub(super) fn person_answers(&self, allow: bool) -> std::thread::JoinHandle<usize> {
         let store = Arc::clone(&self.store);
         std::thread::spawn(move || {
             for _ in 0..200 {
@@ -780,6 +780,7 @@ fn too_many_questions_at_once_are_busy_not_a_queue_without_end() {
                 title: "t".into(),
                 folder: String::new(),
                 lines: Vec::new(),
+                ..Draft::default()
             };
             writes::ask_person(&store, draft, || {})
         }));
@@ -809,7 +810,7 @@ fn too_many_questions_at_once_are_busy_not_a_queue_without_end() {
 
 // ---- from the history
 
-fn history_rig(grants: &[(Scope, Grant)]) -> (Rig, [u64; 6]) {
+pub(super) fn history_rig(grants: &[(Scope, Grant)]) -> (Rig, [u64; 6]) {
     let rig = Rig::new(grants);
     let ids = {
         let mut s = rig.store.lock_or_recover();

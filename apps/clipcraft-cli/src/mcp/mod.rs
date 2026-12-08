@@ -3,6 +3,7 @@
 //! * [`server`]: the MCP handler (`rmcp`), the pairing, and the words of a refusal.
 //! * [`clipboard`]: the clipboard, paste queue, pin and secret tools (#318).
 //! * [`history`]: the history tools and the recent-items resource (#317).
+//! * [`files`]: the file and tidy-up tools (#319): the only code that touches a path a tool named.
 //! * [`tools`]: the tools, their schemas and what a call becomes on the bridge.
 //! * [`link`]: the way to the app (the control channel), behind a trait for the tests.
 //! * [`clients`]: `mcp-clients.json`, the tokens of the paired tools.
@@ -14,6 +15,7 @@
 
 pub mod clients;
 pub mod clipboard;
+pub mod files;
 pub mod history;
 pub mod link;
 pub mod roots;

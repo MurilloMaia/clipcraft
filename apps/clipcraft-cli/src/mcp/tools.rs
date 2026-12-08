@@ -13,7 +13,7 @@
 //! * A tool's output is checked against its own schema in the tests, and no tool takes or gives
 //!   a secret.
 
-use super::{clipboard, history};
+use super::{clipboard, files, history};
 use clipcraft_bridge::ai::{
     Answers, DEFAULT_LIST_LIMIT, GrantList, ListParams, Rendered, SnippetBody, SnippetItem,
     SnippetPage,
@@ -425,6 +425,8 @@ pub fn catalog() -> Vec<Spec> {
         .position(|s| s.tool.name == "snippet_render")
         .map_or(tools.len(), |i| i + 1);
     tools.splice(at..at, history::specs());
+    // The file and tidy-up tools (#319) come last.
+    tools.extend(files::specs());
     // The clipboard tools come last (#318).
     tools.extend(clipboard::specs());
     tools
@@ -523,11 +525,10 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
             p.check().map_err(invalid)?;
             Ok(Command::SnippetFromHistory(p))
         }
-        other => match history::command_for(other, args.clone()) {
-            Some(command) => command,
-            None => clipboard::command_for(other, args)
-                .unwrap_or_else(|| Err(ArgsError::UnknownTool(other.to_string()))),
-        },
+        other => history::command_for(other, args.clone())
+            .or_else(|| files::command_for(other, args.clone()))
+            .or_else(|| clipboard::command_for(other, args))
+            .unwrap_or_else(|| Err(ArgsError::UnknownTool(other.to_string()))),
     }
 }
 
@@ -655,6 +656,9 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
             true,
         ),
         ("history_search", Reply::HistoryPage(p)) => history::search_result(p),
+        ("snippets_import" | "cleanup_plan" | "history_delete", reply) => {
+            files::output(name, reply)
+        }
         ("history_get", Reply::HistoryItem(b)) => history::get_result(b),
         ("capture_control", Reply::State { saving, skip_next }) => {
             result(&CaptureControlOutput { saving, skip_next }, false)

@@ -10,7 +10,14 @@ use clipcraft_bridge::clipboard::{
 };
 
 const CLIPBOARD: [&str; 2] = ["control", "clipboard:write"];
-const CLIPBOARD_AND_HISTORY: [&str; 3] = ["control", "clipboard:write", "history:read"];
+/// Every grant the four tools use: `history_pin` changes the history, so it needs `history:write`
+/// (#319) besides `history:read`.
+const CLIPBOARD_AND_HISTORY: [&str; 4] = [
+    "control",
+    "clipboard:write",
+    "history:read",
+    "history:write",
+];
 
 fn args(v: Value) -> Option<rmcp::model::JsonObject> {
     v.as_object().cloned()
@@ -35,6 +42,9 @@ fn the_clipboard_tools_are_listed_with_the_grant_and_pin_also_needs_the_history(
             "secret_open"
         ]
     );
+    // Reading the history as well is still not enough for a pin: it changes the history (#319).
+    app.with(|a| a.grants = vec!["control", "clipboard:write", "history:read"]);
+    assert!(!names(&s.list()).contains(&"history_pin"));
     app.with(|a| a.grants = CLIPBOARD_AND_HISTORY.to_vec());
     let listed = s.list();
     let all = names(&listed);
@@ -42,6 +52,12 @@ fn the_clipboard_tools_are_listed_with_the_grant_and_pin_also_needs_the_history(
     // The history alone gives none of them.
     app.with(|a| a.grants = vec!["history:read"]);
     assert!(names(&s.list()).iter().all(|n| !TOOLS.contains(n)));
+    // Reading and changing the history gives the pin, without the clipboard grant.
+    app.with(|a| a.grants = vec!["history:read", "history:write"]);
+    let listed = s.list();
+    let all = names(&listed);
+    assert!(all.contains(&"history_pin"), "{all:?}");
+    assert!(!all.contains(&"clipboard_copy"), "{all:?}");
     // A call the list did not offer is refused by the app, whatever the list said.
     app.with(|a| a.grants = vec!["control"]);
     for (tool, args) in [
@@ -53,10 +69,16 @@ fn the_clipboard_tools_are_listed_with_the_grant_and_pin_also_needs_the_history(
         let r = s.call(tool, args);
         assert_eq!(r["result"]["isError"], true, "{tool}: {r}");
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("clipboard:write"), "{tool}: {text}");
+        let grant = if tool == "history_pin" {
+            "history:write"
+        } else {
+            "clipboard:write"
+        };
+        assert!(text.contains(grant), "{tool}: {text}");
     }
-    // A copy or a queue that names an item by id needs the history grant too.
-    app.with(|a| a.grants = CLIPBOARD.to_vec());
+    // A copy or a queue that names an item by id needs the history grant too, and so does a pin
+    // with `history:write`.
+    app.with(|a| a.grants = vec!["control", "clipboard:write", "history:write"]);
     for (tool, args) in [
         ("clipboard_copy", json!({"clip_id": 4})),
         ("queue_load", json!({"ids": [4, 5]})),
@@ -262,7 +284,12 @@ fn the_arguments_become_the_commands_the_app_reads() {
     assert_eq!(c.also_needs(), None);
     assert!(command_for("snippet_get", args(json!({"id": 1}))).is_none());
     for tool in TOOLS {
-        assert_eq!(c_scope(tool), Some(Scope::ClipboardWrite), "{tool}");
+        let want = if tool == "history_pin" {
+            Scope::HistoryWrite
+        } else {
+            Scope::ClipboardWrite
+        };
+        assert_eq!(c_scope(tool), Some(want), "{tool}");
     }
 }
 
