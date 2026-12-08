@@ -93,6 +93,8 @@ mod tests {
         "CLIPCRAFT_SYNTH_DIR",
         "CLIPCRAFT_SYNTH_CLIPS",
         "CLIPCRAFT_SYNTH_FOLDERS",
+        // text_index.rs: how many items the large-history benchmark makes (#234).
+        "CLIPCRAFT_BENCH_ITEMS",
     ];
 
     /// Environment reads whose name isn't a literal, outside this file: (file, argument).

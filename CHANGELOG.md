@@ -56,6 +56,17 @@ build-provenance attestation for every file.
   keep it, and backups carry it as `html` and `rtf`. `history.db` moves to schema 6 (4 is copied
   files, 5 picture text): older builds refuse the file instead of dropping the formatting. RTF is read and written on macOS only for
   now; on Windows and Linux the HTML is kept.
+- **Large histories (#234).** `history.db` moves to schema 7 (6 is kept formatting) and keeps a full-text index of the saved texts
+  (SQLite FTS5, three-letter pieces; the plain text only, never the formatting of a rich item, and not the words read from a picture, which the search checks as before), made again from the rows whenever it is missing or does
+  not match them, kept in step with every save, and never holding hidden or temporary text;
+  deleted text is removed from it too. With "Exact" search a long History asks the index
+  instead of reading every item, and a search in any mode is worked out once per change (on
+  several threads) instead of item by item every frame; results are the same as before. The
+  History limit can go up to 100,000 items. Settings → Backup & import → **Storage** shows
+  what the history database (and its search index), the pictures and the snippets take on disk,
+  and **Free up space…** removes pictures or texts older than N days or larger than a size,
+  showing what goes first. Pinned items, secrets and hidden items are never removed, and a
+  clean-up can be undone unless it is very large.
 
 ## [0.11.0] - 2026-12-07
 

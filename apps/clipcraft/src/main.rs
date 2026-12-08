@@ -76,8 +76,12 @@ mod snippets_ui;
 mod sources;
 mod splash;
 mod startup;
+mod storage;
 mod store;
 mod sync;
+#[cfg(test)]
+mod synthetic;
+mod text_index;
 mod theme;
 mod toast;
 mod tour_catalogue;
