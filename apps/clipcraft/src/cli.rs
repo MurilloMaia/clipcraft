@@ -1,7 +1,7 @@
 //! The command line (#283). Arguments stay `OsString`: a path or any other argument that isn't
 //! valid Unicode (a Unix file name with arbitrary bytes, a Windows name with a lone surrogate)
 //! must never make `std::env::args()` panic at startup, so `main` reads `args_os()` and nothing
-//! here converts an argument to `String`.
+//! here converts an argument to `String` (a number is read from the argument by reference).
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
@@ -15,6 +15,11 @@ pub struct Cli {
     pub screenshot: Option<PathBuf>,
     /// `--hidden`: start with the window hidden.
     pub hidden: bool,
+    /// `--headless`: a test run with no window, no clipboard watcher and no system vault, that
+    /// serves the control channel on `CLIPCRAFT_DATA_DIR` (`headless.rs`, docs/dev/testing.md).
+    pub headless: bool,
+    /// `--headless-timeout <seconds>`: how long a headless run lasts when nobody ends it.
+    pub headless_timeout: Option<u64>,
 }
 
 impl Cli {
@@ -29,6 +34,13 @@ impl Cli {
                 .and_then(|i| rest.get(i + 1))
                 .map(PathBuf::from),
             hidden: rest.iter().any(|a| a == "--hidden"),
+            headless: rest.iter().any(|a| a == "--headless"),
+            headless_timeout: rest
+                .iter()
+                .position(|a| a == OsStr::new("--headless-timeout"))
+                .and_then(|i| rest.get(i + 1))
+                .and_then(|v| v.to_str())
+                .and_then(|v| v.parse().ok()),
         }
     }
 }
@@ -52,6 +64,28 @@ mod tests {
     fn invalid() -> OsString {
         use std::os::windows::ffi::OsStringExt;
         OsString::from_wide(&[0x78, 0xD800, 0x79]) // a lone surrogate
+    }
+
+    #[test]
+    fn reads_the_headless_flags() {
+        let cli = Cli::parse(&args(&[
+            "clipcraft",
+            "--headless",
+            "--headless-timeout",
+            "20",
+        ]));
+        assert!(cli.headless && cli.screenshot.is_none());
+        assert_eq!(cli.headless_timeout, Some(20));
+        // No number, or not one: the default timeout.
+        assert_eq!(
+            Cli::parse(&args(&["c", "--headless-timeout"])).headless_timeout,
+            None
+        );
+        assert_eq!(
+            Cli::parse(&args(&["c", "--headless", "--headless-timeout", "x"])).headless_timeout,
+            None
+        );
+        assert!(!Cli::parse(&args(&["c"])).headless);
     }
 
     #[test]

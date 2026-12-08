@@ -1,0 +1,913 @@
+//! The control channel (#233): what a script (`clipcraft-cli`, later the MCP server, docs/dev/mcp.md)
+//! may ask the running app to do, over a channel only the person can open.
+//!
+//! * The channel is a Unix domain socket in the data folder (0700; the socket 0600) on macOS and
+//!   Linux, and a named pipe for the current user on Windows (`platform::pipe`); where each is
+//!   and why is in `clipcraft_bridge::endpoint`. It always runs while the app does, and never in
+//!   a `--screenshot` run. It serves the local user only; what a later phase adds (per-client
+//!   grants) plugs in at the one `Authorizer` ([`authorizer`]).
+//! * The protocol, framing and the authorization point are the `clipcraft-bridge` crate, shared
+//!   with the CLI. This file is the app's half: the listener, the server thread, and the
+//!   [`Executor`] that does what the commands say.
+//! * Threads. The server thread accepts, and each connection has its own short-lived thread.
+//!   The commands that only change the store (`pause`, `resume`, `skip_next`, `status`) run on
+//!   the connection's thread, with the store locked for a moment and never across any I/O.
+//!   `show`, `clear` and `copy` need the window or the clipboard, so they are handed to the UI
+//!   thread over a channel ([`Link`]), which answers them in `logic` (`ShelfApp::handle_control`);
+//!   the connection waits at most [`UI_WAIT`] and then says `busy` (and the request is dropped if
+//!   the UI gets to it too late).
+//! * The `--headless` test run (`headless.rs`) has no window: it serves the same protocol with
+//!   its own executor over the store alone.
+//!
+//! Nothing here sends history, a secret or any text back: the answers are states and counts.
+
+use crate::store::{Store, hash_text, now_secs};
+use crate::sync::LockExt;
+use clipcraft_bridge::auth::{Authorizer, Caller, LocalUser, Transport};
+use clipcraft_bridge::frame::write_frame;
+use clipcraft_bridge::protocol::{
+    Command, ErrorBody, ErrorCode, Keep, Reply, Response, Status, encode_response,
+};
+use clipcraft_bridge::serve::{Executor, serve_connection};
+use eframe::egui;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// How long a connection waits for the UI thread to answer `show`, `clear` or `copy`.
+const UI_WAIT: Duration = Duration::from_secs(5);
+/// How many connections are served at once; one more is told `busy`.
+const MAX_CONNECTIONS: usize = 8;
+
+/// The one authorizer of the control channel: the local user, always (docs: `clipcraft_bridge::auth`).
+/// The MCP phases return theirs here, per-client grants included.
+pub(crate) fn authorizer(headless: bool) -> Arc<dyn Authorizer> {
+    Arc::new(LocalUser { headless })
+}
+
+/// A connected client, whatever the system: bytes both ways.
+pub(crate) trait Conn: Read + Write + Send {}
+impl<T: Read + Write + Send> Conn for T {}
+
+/// Why there is no channel.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ListenError {
+    /// Another ClipCraft (with the same data folder) already serves it.
+    #[error("another ClipCraft already serves the control channel")]
+    AlreadyRunning,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// What to remove when the app quits: the socket file (Unix) or `control.pipe` (Windows) this
+/// process made.
+static OWNED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Remove the channel's file, if this process made it. Called when the app quits; a file that is
+/// left behind (a crash) is found out at the next start, which connects before it replaces it.
+pub(crate) fn cleanup() {
+    if let Some(path) = OWNED.get() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(unix)]
+mod transport {
+    use super::{Conn, ListenError, OWNED};
+    use clipcraft_bridge::endpoint;
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::Path;
+    use std::time::Duration;
+
+    pub(crate) struct Listener(UnixListener);
+
+    /// How long a client may take to send or take a message before its connection is dropped.
+    const IDLE: Duration = Duration::from_secs(30);
+
+    /// Make the socket in `dir` (made owner-only if it was not), unless one is being served there.
+    pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
+        crate::private::dir(dir)?;
+        let path = endpoint::socket_path(dir);
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if !meta.file_type().is_socket() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("{} exists and is not a socket", path.display()),
+                )
+                .into());
+            }
+            if UnixStream::connect(&path).is_ok() {
+                return Err(ListenError::AlreadyRunning);
+            }
+            // Left by an app that was killed.
+            std::fs::remove_file(&path)?;
+        }
+        let listener = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        let _ = OWNED.set(path);
+        Ok(Listener(listener))
+    }
+
+    impl Listener {
+        pub(crate) fn accept(&mut self) -> std::io::Result<Box<dyn Conn>> {
+            let (stream, _) = self.0.accept()?;
+            stream.set_read_timeout(Some(IDLE))?;
+            stream.set_write_timeout(Some(IDLE))?;
+            Ok(Box::new(stream))
+        }
+    }
+}
+
+#[cfg(windows)]
+mod transport {
+    use super::{Conn, ListenError, OWNED};
+    use clipcraft_bridge::endpoint;
+    use std::path::Path;
+
+    pub(crate) struct Listener(crate::platform::pipe::PipeServer);
+
+    /// Make the pipe, with a name nobody can guess, and write it to `control.pipe` in `dir`,
+    /// unless a pipe named there is being served.
+    pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
+        crate::private::dir(dir)?;
+        let file = endpoint::pipe_file(dir);
+        if let Ok(old) = std::fs::read_to_string(&file)
+            && endpoint::is_pipe_name(old.trim())
+            && std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(old.trim())
+                .is_ok()
+        {
+            return Err(ListenError::AlreadyRunning);
+        }
+        let mut nonce = [0u8; endpoint::NONCE_HEX_LEN / 2];
+        getrandom::fill(&mut nonce).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+        let name = endpoint::pipe_name(&hex);
+        let server = crate::platform::pipe::PipeServer::new(&name)?;
+        crate::private::write(&file, &name)?;
+        let _ = OWNED.set(file);
+        Ok(Listener(server))
+    }
+
+    impl Listener {
+        pub(crate) fn accept(&mut self) -> std::io::Result<Box<dyn Conn>> {
+            Ok(Box::new(self.0.accept()?))
+        }
+    }
+}
+
+pub(crate) use transport::{Listener, listen};
+
+/// Count of connections being served; a slot is given back when its connection ends, however.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Serve `listener` on a thread of its own, forever (the process ending is what stops it).
+pub(crate) fn spawn_server(
+    mut listener: Listener,
+    auth: Arc<dyn Authorizer>,
+    exec: Arc<dyn Executor>,
+) -> std::io::Result<()> {
+    let active = Arc::new(AtomicUsize::new(0));
+    std::thread::Builder::new()
+        .name("control".into())
+        .spawn(move || {
+            let mut failures = 0u32;
+            loop {
+                let mut conn = match listener.accept() {
+                    Ok(c) => {
+                        failures = 0;
+                        c
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        eprintln!("the control channel could not accept a client: {e}");
+                        if failures >= 50 {
+                            eprintln!("the control channel is closed for this run");
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                        continue;
+                    }
+                };
+                if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    let busy = Response::error(None, ErrorCode::Busy, "too many connections");
+                    let _ = write_frame(&mut conn, &encode_response(&busy));
+                    continue;
+                }
+                let slot = Slot(Arc::clone(&active));
+                let (auth, exec) = (Arc::clone(&auth), Arc::clone(&exec));
+                let spawned = std::thread::Builder::new()
+                    .name("control-conn".into())
+                    .spawn(move || {
+                        let _slot = slot;
+                        // A client that goes away or sends nonsense ends only its own connection.
+                        let _ = serve_connection(conn, &*auth, &*exec, Transport::LocalSocket);
+                    });
+                if let Err(e) = spawned {
+                    // The closure (with the slot and the connection) was dropped with the error.
+                    eprintln!("the control channel could not serve a client: {e}");
+                }
+            }
+        })
+        .map(|_| ())
+}
+
+/// What the commands do to the store alone. Shared by the app and the headless run; the
+/// app adds what needs the window and the clipboard.
+pub(crate) mod ops {
+    use super::*;
+
+    fn state(s: &Store) -> Reply {
+        Reply::State {
+            saving: !s.paused,
+            skip_next: s.ignore_next,
+        }
+    }
+
+    pub(crate) fn set_paused(store: &Mutex<Store>, paused: bool) -> Reply {
+        let mut s = store.lock_or_recover();
+        s.paused = paused;
+        state(&s)
+    }
+
+    /// Idempotent, unlike the tray's item, which toggles: a script asks for the state it wants.
+    pub(crate) fn skip_next(store: &Mutex<Store>) -> Reply {
+        let mut s = store.lock_or_recover();
+        s.ignore_next = true;
+        state(&s)
+    }
+
+    /// States and counts. Temporary and hidden items are not counted: not even their number is
+    /// told (docs/dev/mcp.md).
+    pub(crate) fn status(store: &Mutex<Store>) -> Reply {
+        let s = store.lock_or_recover();
+        let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
+        Reply::Status(Status {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            saving: !s.paused,
+            skip_next: s.ignore_next,
+            items: shown().count() as u64,
+            pinned: shown().filter(|c| c.pinned).count() as u64,
+            snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+        })
+    }
+
+    /// Clear the history, keeping pinned items. A script does not clear pinned items: that is
+    /// `unsupported`, not a quiet "kept".
+    pub(crate) fn clear(store: &Mutex<Store>, keep_pinned: bool) -> Result<Reply, ErrorBody> {
+        if !keep_pinned {
+            return Err(unsupported("clear is only done with the pinned items kept"));
+        }
+        let mut s = store.lock_or_recover();
+        let before = s.clips.len();
+        s.clear(true);
+        Ok(Reply::Cleared {
+            removed: before.saturating_sub(s.clips.len()) as u64,
+        })
+    }
+
+    /// Keep `text` as a temporary item, and say whether it was kept.
+    pub(crate) fn keep_temporary(store: &Mutex<Store>, text: &str) -> bool {
+        store.lock_or_recover().add_temporary_text(text.to_string())
+    }
+
+    pub(crate) fn unsupported(message: &str) -> ErrorBody {
+        ErrorBody::new(ErrorCode::Unsupported, message)
+    }
+
+    pub(crate) fn failed(message: &str) -> ErrorBody {
+        ErrorBody::new(ErrorCode::Failed, message)
+    }
+}
+
+/// A command the UI thread has to run, and where to send what it says.
+pub(crate) struct UiRequest {
+    command: Command,
+    reply: Sender<Result<Reply, ErrorBody>>,
+    /// After this the connection has given up, so the UI must not do it any more.
+    expires: Instant,
+}
+
+/// The UI thread's end of the channel to the server: empty when there is no server (a
+/// `--screenshot` run, or a channel that could not be made).
+#[derive(Default)]
+pub(crate) struct Link {
+    requests: Option<Receiver<UiRequest>>,
+}
+
+impl Link {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> (Self, Sender<UiRequest>) {
+        let (tx, rx) = channel();
+        (Self { requests: Some(rx) }, tx)
+    }
+}
+
+/// The app's executor: the store commands here, the others through the UI thread.
+struct AppExecutor {
+    store: Arc<Mutex<Store>>,
+    ui: Sender<UiRequest>,
+    ctx: egui::Context,
+}
+
+impl Executor for AppExecutor {
+    fn execute(&self, _caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+        let reply = match command {
+            Command::Pause => ops::set_paused(&self.store, true),
+            Command::Resume => ops::set_paused(&self.store, false),
+            Command::SkipNext => ops::skip_next(&self.store),
+            Command::Status => return Ok(ops::status(&self.store)),
+            Command::Show | Command::Clear { .. } | Command::Copy { .. } => {
+                return self.through_the_ui(command);
+            }
+            Command::Shutdown => {
+                return Err(ops::unsupported("only a --headless run ends this way"));
+            }
+        };
+        // The tray and the sidebar show the change now, not at the next copy.
+        self.ctx.request_repaint();
+        Ok(reply)
+    }
+}
+
+impl AppExecutor {
+    fn through_the_ui(&self, command: Command) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        let request = UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + UI_WAIT,
+        };
+        self.ui
+            .send(request)
+            .map_err(|_| ops::failed("ClipCraft is closing"))?;
+        self.ctx.request_repaint();
+        answer
+            .recv_timeout(UI_WAIT)
+            .map_err(|_| ErrorBody::new(ErrorCode::Busy, "ClipCraft did not answer in time"))?
+    }
+}
+
+/// Start the control channel of the running app. The result is the UI's end of it, and, when
+/// the channel could not be made, the reason (the app tells the person: scripts would say
+/// "not running" otherwise). Another ClipCraft already serving the folder is not an error: it
+/// keeps the channel.
+pub(crate) fn start(
+    store: &Arc<Mutex<Store>>,
+    ctx: &egui::Context,
+) -> (Link, Option<std::io::Error>) {
+    let Some(dir) = store.lock_or_recover().data_dir.clone() else {
+        return (Link::default(), None);
+    };
+    match start_in(&dir, store, ctx) {
+        Ok(link) => (link, None),
+        Err(ListenError::AlreadyRunning) => {
+            eprintln!("another ClipCraft already serves the control channel; this one has none");
+            (Link::default(), None)
+        }
+        Err(ListenError::Io(e)) => {
+            eprintln!("the control channel could not be made: {e}");
+            (Link::default(), Some(e))
+        }
+    }
+}
+
+fn start_in(
+    dir: &Path,
+    store: &Arc<Mutex<Store>>,
+    ctx: &egui::Context,
+) -> Result<Link, ListenError> {
+    let listener = listen(dir)?;
+    let (ui, requests) = channel();
+    let exec = Arc::new(AppExecutor {
+        store: Arc::clone(store),
+        ui,
+        ctx: ctx.clone(),
+    });
+    spawn_server(listener, authorizer(false), exec)?;
+    Ok(Link {
+        requests: Some(requests),
+    })
+}
+
+impl crate::app::ShelfApp {
+    /// Run what the server handed over, once a frame (`logic`).
+    pub(crate) fn handle_control(&mut self, ctx: &egui::Context) {
+        let Some(requests) = &self.control.requests else {
+            return;
+        };
+        let pending: Vec<UiRequest> = requests.try_iter().collect();
+        for request in pending {
+            let outcome = if Instant::now() > request.expires {
+                Err(ErrorBody::new(
+                    ErrorCode::Busy,
+                    "ClipCraft did not answer in time",
+                ))
+            } else {
+                self.run_control(ctx, request.command)
+            };
+            let _ = request.reply.send(outcome);
+        }
+    }
+
+    /// The commands that need the window or the clipboard. A tour's practice mode is left first,
+    /// as the tray's items do: what a script asks is about the real data.
+    fn run_control(&mut self, ctx: &egui::Context, command: Command) -> Result<Reply, ErrorBody> {
+        if self.practising() {
+            self.leave_practice_keeping_place();
+        }
+        match command {
+            Command::Show => {
+                self.show_for_control(ctx);
+                Ok(Reply::Done)
+            }
+            Command::Clear { keep_pinned } => {
+                if !keep_pinned {
+                    return Err(ops::unsupported(
+                        "clear is only done with the pinned items kept",
+                    ));
+                }
+                // No question first, whatever Settings → "Ask before clearing" says: the script
+                // asked on purpose, and nobody is at the window to answer.
+                let before = self.store.lock_or_recover().clips.len();
+                self.clear_history(true);
+                let removed = before.saturating_sub(self.store.lock_or_recover().clips.len());
+                self.toasts
+                    .success(ctx, crate::i18n::t("History cleared (pinned items kept)"));
+                Ok(Reply::Cleared {
+                    removed: removed as u64,
+                })
+            }
+            Command::Copy {
+                text,
+                keep: Keep::Temporary,
+            } => {
+                if !self.set_clipboard_text(&text, true) {
+                    self.toasts.clipboard_error(ctx);
+                    return Err(ops::failed("the clipboard did not take the text"));
+                }
+                let mut s = self.store.lock_or_recover();
+                let saved = s.add_temporary_text(text.clone());
+                // As a saved secret is: the clipboard is wiped again after the temporary time
+                // (when Settings say so), whether or not the history keeps the item.
+                if s.settings.clear_clipboard_on_expire {
+                    let at = now_secs() + u64::from(s.settings.sensitive_ttl_secs);
+                    s.clipboard_wipes.push((hash_text(&text), at));
+                }
+                Ok(Reply::Copied {
+                    clipboard: true,
+                    saved,
+                })
+            }
+            // The store commands never come here.
+            Command::Pause
+            | Command::Resume
+            | Command::SkipNext
+            | Command::Status
+            | Command::Shutdown => Err(ops::unsupported("not a window command")),
+        }
+    }
+
+    /// `show`: what the open shortcut does: the pop-up when Settings open it that way, else the
+    /// window on History.
+    fn show_for_control(&mut self, ctx: &egui::Context) {
+        let popup =
+            self.store.lock_or_recover().settings.open_mode == crate::store::OpenMode::Popup;
+        if popup {
+            self.open_popup(ctx, crate::popup::PopupTab::History);
+        } else {
+            self.tab = crate::app::Tab::History;
+            self.history.search.clear();
+            self.history.selected = None;
+            self.history.focus_search = true;
+            self.show_full(ctx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{ClipData, OpenMode};
+    use clipcraft_bridge::protocol::ClientInfo;
+
+    fn store() -> Arc<Mutex<Store>> {
+        Arc::new(Mutex::new(Store::empty(None)))
+    }
+
+    fn state_of(reply: &Reply) -> (bool, bool) {
+        match reply {
+            Reply::State { saving, skip_next } => (*saving, *skip_next),
+            other => panic!("not a state: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pause_resume_and_skip_next_set_the_state_they_name() {
+        let s = store();
+        assert_eq!(state_of(&ops::set_paused(&s, true)), (false, false));
+        assert!(s.lock_or_recover().paused);
+        assert_eq!(state_of(&ops::skip_next(&s)), (false, true));
+        // Asking twice leaves it as it is: the tray's item toggles, a script's command does not.
+        assert_eq!(state_of(&ops::skip_next(&s)), (false, true));
+        assert_eq!(state_of(&ops::set_paused(&s, false)), (true, true));
+        assert!(!s.lock_or_recover().paused);
+    }
+
+    /// Counts and states only; temporary and hidden items are not even counted.
+    #[test]
+    fn status_counts_what_is_shown_and_nothing_else() {
+        let s = store();
+        {
+            let mut st = s.lock_or_recover();
+            st.add_text("one".into());
+            st.add_text("two".into());
+            st.add_temporary_text("a hidden token".into());
+            let id = st
+                .clips
+                .iter()
+                .find(|c| c.text() == Some("one"))
+                .map(|c| c.id)
+                .unwrap();
+            st.clips.iter_mut().find(|c| c.id == id).unwrap().pinned = true;
+            st.paused = true;
+        }
+        let Reply::Status(status) = ops::status(&s) else {
+            panic!("not a status")
+        };
+        assert_eq!((status.items, status.pinned), (2, 1));
+        assert!(!status.saving && !status.skip_next);
+        assert_eq!(status.version, env!("CARGO_PKG_VERSION"));
+        let wire = String::from_utf8(clipcraft_bridge::protocol::encode_response(&Response::ok(
+            1,
+            Reply::Status(status),
+        )))
+        .unwrap();
+        assert!(!wire.contains("one") && !wire.contains("token"), "{wire}");
+    }
+
+    #[test]
+    fn clear_removes_the_unpinned_and_refuses_to_remove_the_pinned() {
+        let s = store();
+        {
+            let mut st = s.lock_or_recover();
+            for t in ["a", "b", "c"] {
+                st.add_text(t.into());
+            }
+            st.clips[0].pinned = true;
+        }
+        assert_eq!(
+            ops::clear(&s, false).map_err(|e| e.code),
+            Err(ErrorCode::Unsupported)
+        );
+        assert_eq!(
+            s.lock_or_recover().clips.len(),
+            3,
+            "a refusal changes nothing"
+        );
+        assert_eq!(ops::clear(&s, true), Ok(Reply::Cleared { removed: 2 }));
+        let st = s.lock_or_recover();
+        assert_eq!(st.clips.len(), 1);
+        assert!(st.clips[0].pinned);
+    }
+
+    #[test]
+    fn a_command_that_the_app_cannot_run_through_the_store_is_not_run_there() {
+        let s = store();
+        let (ui, _requests) = channel();
+        let exec = AppExecutor {
+            store: s,
+            ui,
+            ctx: egui::Context::default(),
+        };
+        let client = ClientInfo::new("t", None);
+        let caller = Caller {
+            client: &client,
+            transport: Transport::LocalSocket,
+        };
+        // The app never ends on a request, and `shutdown` is refused before it gets here too.
+        let e = exec.execute(&caller, Command::Shutdown).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Unsupported);
+    }
+
+    /// Nobody answers the window's side: the connection says `busy` instead of waiting forever,
+    /// and the request is not left to run later.
+    #[test]
+    fn a_window_command_with_no_window_answer_is_busy() {
+        let (ui, requests) = channel();
+        let exec = AppExecutor {
+            store: store(),
+            ui,
+            ctx: egui::Context::default(),
+        };
+        // The wait is long; the test checks the request instead of waiting it out.
+        exec.ui
+            .send(UiRequest {
+                command: Command::Show,
+                reply: channel().0,
+                expires: Instant::now() - Duration::from_secs(1),
+            })
+            .unwrap();
+        let request = requests.try_recv().unwrap();
+        assert!(Instant::now() > request.expires);
+        // And a closed window end is an error, not a hang.
+        drop(requests);
+        let e = exec.through_the_ui(Command::Show).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+    }
+
+    fn app_with_link() -> (crate::app::ShelfApp, Sender<UiRequest>, egui::Context) {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        let (link, tx) = Link::for_test();
+        app.control = link;
+        (app, tx, ctx)
+    }
+
+    fn ask(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    #[test]
+    fn the_window_clears_copies_and_shows_what_a_script_asked_for() {
+        let (mut app, tx, ctx) = app_with_link();
+        // Sample data: a few items, some pinned.
+        let (before, pinned) = {
+            let s = app.store.lock_or_recover();
+            (s.clips.len(), s.clips.iter().filter(|c| c.pinned).count())
+        };
+        assert!(before > pinned && pinned > 0, "the sample has both");
+        app.store.lock_or_recover().settings.confirm_clear = true;
+        let cleared = ask(&mut app, &ctx, &tx, Command::Clear { keep_pinned: true });
+        assert_eq!(
+            cleared,
+            Ok(Reply::Cleared {
+                removed: (before - pinned) as u64
+            })
+        );
+        assert_eq!(app.store.lock_or_recover().clips.len(), pinned);
+        assert!(
+            !app.dialogs.confirm_clear,
+            "a script is never asked to confirm"
+        );
+        assert_eq!(
+            ask(&mut app, &ctx, &tx, Command::Clear { keep_pinned: false }).map_err(|e| e.code),
+            Err(ErrorCode::Unsupported)
+        );
+
+        let copied = ask(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::Copy {
+                text: "a script's secret".into(),
+                keep: Keep::Temporary,
+            },
+        );
+        assert_eq!(
+            copied,
+            Ok(Reply::Copied {
+                clipboard: true,
+                saved: true
+            })
+        );
+        assert_eq!(
+            app.clipboard.last_text.as_deref(),
+            Some("a script's secret")
+        );
+        let s = app.store.lock_or_recover();
+        let kept = s
+            .clips
+            .iter()
+            .find(|c| matches!(&c.data, ClipData::Text(t) if t == "a script's secret"));
+        assert!(kept.is_some_and(|c| c.sensitive.is_some() && c.expires_at.is_some()));
+        assert!(
+            s.clipboard_wipes
+                .iter()
+                .any(|(h, _)| *h == hash_text("a script's secret"))
+                || !s.settings.clear_clipboard_on_expire
+        );
+    }
+
+    #[test]
+    fn show_opens_the_popup_or_the_window_as_settings_say() {
+        let (mut app, tx, ctx) = app_with_link();
+        app.store.lock_or_recover().settings.open_mode = OpenMode::Popup;
+        assert_eq!(ask(&mut app, &ctx, &tx, Command::Show), Ok(Reply::Done));
+        assert!(app.popup.open.is_some());
+        let (mut app, tx, ctx) = app_with_link();
+        app.store.lock_or_recover().settings.open_mode = OpenMode::Window;
+        app.tab = crate::app::Tab::Settings;
+        assert_eq!(ask(&mut app, &ctx, &tx, Command::Show), Ok(Reply::Done));
+        assert!(app.popup.open.is_none());
+        assert_eq!(app.tab, crate::app::Tab::History);
+    }
+
+    #[test]
+    fn a_request_the_connection_gave_up_on_is_not_run() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command: Command::Clear { keep_pinned: true },
+            reply,
+            expires: Instant::now() - Duration::from_secs(1),
+        })
+        .unwrap();
+        let before = app.store.lock_or_recover().clips.len();
+        app.handle_control(&ctx);
+        assert_eq!(
+            answer.try_recv().unwrap().map_err(|e| e.code),
+            Err(ErrorCode::Busy)
+        );
+        assert_eq!(app.store.lock_or_recover().clips.len(), before);
+    }
+
+    // ---- the real socket ------------------------------------------------------------
+
+    #[cfg(unix)]
+    mod socket {
+        use super::*;
+        use clipcraft_bridge::client::call;
+        use clipcraft_bridge::endpoint;
+        use clipcraft_bridge::protocol::Request;
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixStream;
+
+        /// A short folder: a socket's path has a limit of about 100 bytes.
+        fn dir(name: &str) -> PathBuf {
+            let d = std::env::temp_dir().join(format!("cc-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            d
+        }
+
+        fn mode(p: &Path) -> u32 {
+            std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+        }
+
+        /// Answers each window command on its own thread, as the UI would, with no window.
+        fn serve_ui(requests: Receiver<UiRequest>) {
+            std::thread::spawn(move || {
+                while let Ok(r) = requests.recv() {
+                    let _ = r.reply.send(Ok(Reply::Done));
+                }
+            });
+        }
+
+        #[test]
+        fn only_the_owner_can_open_the_socket_and_the_folder() {
+            let d = dir("modes");
+            let s = store();
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let exec = Arc::new(AppExecutor {
+                store: s,
+                ui,
+                ctx: egui::Context::default(),
+            });
+            let l = listen(&d).unwrap();
+            spawn_server(l, authorizer(false), exec).unwrap();
+            assert_eq!(mode(&d), 0o700);
+            assert_eq!(mode(&endpoint::socket_path(&d)), 0o600);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn the_commands_run_over_a_real_socket_and_the_store_changes() {
+            let d = dir("run");
+            let s = store();
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let exec = Arc::new(AppExecutor {
+                store: Arc::clone(&s),
+                ui,
+                ctx: egui::Context::default(),
+            });
+            spawn_server(listen(&d).unwrap(), authorizer(false), exec).unwrap();
+            let send = |command: Command| {
+                let stream = UnixStream::connect(endpoint::socket_path(&d)).unwrap();
+                call(
+                    stream,
+                    &Request {
+                        id: 7,
+                        client: ClientInfo::new("tests", None),
+                        command,
+                    },
+                )
+                .unwrap()
+            };
+            assert_eq!(
+                send(Command::Pause).outcome,
+                Ok(Reply::State {
+                    saving: false,
+                    skip_next: false
+                })
+            );
+            assert!(s.lock_or_recover().paused);
+            assert_eq!(
+                send(Command::SkipNext).outcome,
+                Ok(Reply::State {
+                    saving: false,
+                    skip_next: true
+                })
+            );
+            assert_eq!(
+                send(Command::Resume).outcome,
+                Ok(Reply::State {
+                    saving: true,
+                    skip_next: true
+                })
+            );
+            // Through the UI link.
+            assert_eq!(send(Command::Show).outcome, Ok(Reply::Done));
+            // The app is never ended from outside.
+            assert_eq!(
+                send(Command::Shutdown).outcome.map_err(|e| e.code),
+                Err(ErrorCode::Denied)
+            );
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_second_listener_is_refused_and_a_stale_socket_is_replaced() {
+            let d = dir("twice");
+            let first = listen(&d).unwrap();
+            assert!(matches!(listen(&d), Err(ListenError::AlreadyRunning)));
+            drop(first);
+            // Nobody listens any more, but the file is still there: an app that was killed.
+            assert!(endpoint::socket_path(&d).exists());
+            assert!(UnixStream::connect(endpoint::socket_path(&d)).is_err());
+            assert!(listen(&d).is_ok());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn something_that_is_not_a_socket_is_left_alone() {
+            let d = dir("file");
+            std::fs::create_dir_all(&d).unwrap();
+            let path = endpoint::socket_path(&d);
+            std::fs::write(&path, b"mine").unwrap();
+            assert!(matches!(listen(&d), Err(ListenError::Io(_))));
+            assert_eq!(std::fs::read(&path).unwrap(), b"mine");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_client_that_hangs_up_or_sends_nonsense_does_not_stop_the_server() {
+            use std::io::Write;
+            let d = dir("junk");
+            let (ui, requests) = channel();
+            serve_ui(requests);
+            let exec = Arc::new(AppExecutor {
+                store: store(),
+                ui,
+                ctx: egui::Context::default(),
+            });
+            spawn_server(listen(&d).unwrap(), authorizer(false), exec).unwrap();
+            let path = endpoint::socket_path(&d);
+            drop(UnixStream::connect(&path).unwrap());
+            let mut junk = UnixStream::connect(&path).unwrap();
+            junk.write_all(b"\xff\xfe not json at all\n").unwrap();
+            drop(junk);
+            let stream = UnixStream::connect(&path).unwrap();
+            let reply = call(
+                stream,
+                &Request {
+                    id: 1,
+                    client: ClientInfo::new("tests", None),
+                    command: Command::Status,
+                },
+            )
+            .unwrap();
+            assert!(matches!(reply.outcome, Ok(Reply::Status(_))));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}

@@ -1,6 +1,8 @@
 # MCP server: plan and decisions
 
-Status: planned, not built. The owner's decisions (2026-12-07) come first and override anything in the survey below that disagrees.
+Status: planned. The first piece is built (0.13.0, #233): `clipcraft-cli` with the control commands, over a user-only socket or pipe, and `--headless`. The rest is not. The owner's decisions (2026-12-07) come first and override anything in the survey below that disagrees.
+
+What the survey calls `clipcraft-control` is the crate `crates/clipcraft-bridge`: versioned JSON, one message per line, `v` / `id` / `client` / `method` / `params`, and one `Authorizer` (`auth.rs`) that every request passes, where the grants of #314 and #315 plug in (the commands already say their scope: `Command::scope`). The app's half is `apps/clipcraft/src/control.rs`; the control channel always runs for the local user, and only the MCP scopes will be gated. See docs/dev/testing.md, "Control channel and `--headless`".
 
 ## Decisions
 

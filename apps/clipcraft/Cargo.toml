@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 # The parts of ClipCraft that need no window (crates/).
+clipcraft-bridge.workspace = true
 clipcraft-color.workspace = true
 clipcraft-i18n.workspace = true
 clipcraft-import.workspace = true
@@ -78,7 +79,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 # Text from pictures (#227): Windows' own on-device recogniser, Windows.Media.Ocr (already in
 # the tree through other crates; MIT OR Apache-2.0).
 windows = { version = "0.62", default-features = false, features = ["Foundation", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_WinRT"] }
-windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }

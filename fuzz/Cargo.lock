@@ -757,6 +757,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipcraft-bridge"
+version = "0.12.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "clipcraft-color"
 version = "0.12.1"
 
@@ -768,6 +777,7 @@ dependencies = [
  "auto-launch",
  "base64",
  "block2 0.6.2",
+ "clipcraft-bridge",
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-import",

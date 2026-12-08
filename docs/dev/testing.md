@@ -30,7 +30,16 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) CLIPCRAFT_THEME=light CLIPCRAFT_SIZE=900x600 \
   `LOCALAPPDATA` and `XDG_*` set to a fresh folder and checks both cases create nothing; a test
   that starts the binary does the same.
 - A `--screenshot` run shows built-in sample data, keeps the sample secrets in memory (never
-  in the system keychain) and never checks for updates.
+  in the system keychain) and never checks for updates. It never starts the control channel
+  either (below).
+- `--headless` (tests only, #233) starts the app with no window, no clipboard watcher, no
+  tray, no hotkeys and an in-memory vault. It loads `CLIPCRAFT_DATA_DIR`, never saves, serves
+  the control channel there and waits. It ends with status 0 when a `shutdown` request tells it
+  to (only a headless run accepts one), with status 3 when `--headless-timeout <seconds>` (60 by
+  default, at most 600) runs out, and with status 1 when the channel cannot be made. The guard
+  refuses it in every build without `CLIPCRAFT_DATA_DIR`, or with the real data folder, and
+  `CLIPCRAFT_ALLOW_REAL_DATA` does not lift that. Details below, in "Control channel and
+  `--headless`".
 
 The README pictures in [docs/images/](../images/) were made this way, at 2 pixels per point (on
 a Retina display; a 1x display gives 1x pictures), so they stay sharp on high-density
@@ -350,6 +359,41 @@ use your data folder or the system keychain.
   ("The guard scan, and adding a guarded call") says how to add one.
 
 Run them alone with `cargo test --locked practice` or `cargo test --locked tour`.
+
+## Control channel and `--headless`
+
+The running app serves a small channel for scripts (#233): a Unix domain socket,
+`control.sock` in the data folder (the folder 0700, the socket 0600), on macOS and Linux, and a
+named pipe for the current user on Windows (its name has a random part and is written to
+`control.pipe` in the data folder). `clipcraft-cli` is the client. The protocol, its framing and the
+authorization point are the `clipcraft-bridge` crate; the app's half is `apps/clipcraft/src/control.rs`.
+
+- It runs whenever the real app does, never in a `--screenshot` run. A `--headless` run serves
+  the same protocol with its own executor (`headless.rs`), over the store alone: `show` only
+  answers, and `copy` keeps the temporary item and says `clipboard: false` (it never touches
+  the system clipboard).
+- Most tests are in one process: `clipcraft-bridge` (messages, framing, the authorizer, a call
+  against a server over buffers), `control.rs` (the commands against a `Store`, the window's side
+  against `test_app`, a real socket in a temporary folder with its modes) and `clipcraft-cli`
+  (arguments, output, the guard). The decoder is fuzzed: `crates/clipcraft-bridge/fuzz`, target
+  `decode`.
+- `apps/clipcraft-cli/tests/headless.rs` starts the real app with `--headless` and drives every
+  command through the real `clipcraft-cli` binary, with `CLIPCRAFT_DATA_DIR`, `HOME`, `APPDATA`,
+  `LOCALAPPDATA` and the `XDG_*` folders in a fresh temporary folder. It builds the app itself
+  when `cargo test -p clipcraft-cli` runs alone, ends the app it started (never one it did not),
+  and checks the exit statuses (0, 1, 2, 64), that `status` counts hide temporary items, and the
+  modes of the folder and the socket.
+- To try it by hand:
+
+  ```bash
+  export CLIPCRAFT_DATA_DIR=$(mktemp -d)
+  target/debug/clipcraft --headless --headless-timeout 120 &
+  target/debug/clipcraft-cli status
+  target/debug/clipcraft-cli pause
+  ```
+
+  A debug `clipcraft-cli` refuses to run without `CLIPCRAFT_DATA_DIR`, or with the real folder,
+  as the app does, so a test run can never pause or clear your own ClipCraft.
 
 ## Which tests run where
 

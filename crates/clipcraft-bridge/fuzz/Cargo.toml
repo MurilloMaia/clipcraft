@@ -1,0 +1,34 @@
+# The fuzz target of clipcraft-bridge (cargo-fuzz, libFuzzer): see fuzz/README.md at the top of the
+# repository. Not part of ClipCraft's build: its own package, workspace and Cargo.lock (and it
+# needs nightly), so `cargo build --locked` and cargo-deny at the top level never see it; the
+# root Cargo.toml lists `crates/*/fuzz` under `exclude`.
+#
+# The target calls `clipcraft_bridge::fuzz_api::decode`, which that crate builds under
+# `--cfg fuzzing` (cargo fuzz sets it) and for its own tests.
+[package]
+name = "clipcraft-bridge-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of anything above it.
+[workspace]
+members = ["."]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+clipcraft-bridge = { path = ".." }
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false

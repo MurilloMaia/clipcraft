@@ -6,10 +6,15 @@
 //!   [`hooks`], and only in such a run) choose what the picture shows.
 //! * `--version` (`-V`) prints the version and exits, starting nothing.
 //! * `--hidden` starts with the window hidden (used by "Open at login").
+//! * `--headless` (tests only) serves the control channel with no window, clipboard watcher or
+//!   system vault, on the folder `CLIPCRAFT_DATA_DIR` names, until it is told to stop or a timeout
+//!   ([`headless`]).
 //!
 //! A slow start by hand shows a small splash window ([`splash`], #294).
 //!
 //! A debug build refuses to start on the real data folder ([`guard`], #288).
+//!
+//! A running app serves the control channel of `clipcraft-cli` ([`control`], #233).
 //!
 //! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
 //! values in the system's secure store through [`secrets`]); [`monitor`] watches the clipboard
@@ -31,6 +36,7 @@ mod backup;
 mod cli;
 mod clip_rich;
 mod code;
+mod control;
 mod data_ui;
 mod db;
 mod detail;
@@ -40,6 +46,7 @@ mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 mod guard;
+mod headless;
 mod help_ui;
 mod history_pick;
 mod history_ui;
@@ -124,6 +131,9 @@ fn main() -> eframe::Result {
     if let Err(e) = guard::check(&args) {
         eprintln!("{e}");
         std::process::exit(2);
+    }
+    if cli.headless {
+        std::process::exit(headless::run(cli.headless_timeout));
     }
     let screenshot: Option<PathBuf> = cli.screenshot;
     let start_hidden = cli.hidden;

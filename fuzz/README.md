@@ -22,6 +22,7 @@ Next to a crate:
 
 | Target            | Folder                        | Reads                                                                       |
 | ----------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `decode`          | `crates/clipcraft-bridge/fuzz` | what any program of the user can send to the control channel: one request line, a stream of lines and a response, decoded, answered and written back |
 | `color`           | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
 | `smart`           | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
 | `settings_file`   | `crates/clipcraft-model/fuzz` | `settings.json` from any version (unknown fields, old values), saved and read back |

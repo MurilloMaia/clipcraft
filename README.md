@@ -118,6 +118,10 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   hidden and, by default, become temporary. Temporary items are never written to disk. You can
   choose to skip them completely or keep them hidden instead. On macOS, copies that password
   managers mark as confidential or short-lived are handled too.
+- **Scripts can reach it only as you.** While ClipCraft runs, `clipcraft-cli` can pause saving,
+  skip a copy, clear the history or put text on the clipboard through a socket (or pipe) that
+  only your own account can open. It can never read your history or your secrets back
+  ([From a script](#from-a-script)).
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
   apps, add your own ignore patterns, clear the history on a schedule or when you quit.
 - **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
@@ -246,6 +250,35 @@ permission to paste.
 | <kbd>⌘</kbd><kbd>⌫</kbd> / <kbd>Ctrl</kbd><kbd>Backspace</kbd> | Delete (<kbd>⌘</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Z</kbd> undoes it) |
 | <kbd>⌘</kbd><kbd>,</kbd> / <kbd>Ctrl</kbd><kbd>,</kbd> | Settings |
 | <kbd>⌘</kbd><kbd>?</kbd> / <kbd>F1</kbd> | Help and tours (<kbd>F1</kbd> works on macOS too) |
+
+### From a script
+
+`clipcraft-cli` controls a running ClipCraft from a shell or a script. It talks to the app over a
+channel only your own account can open (a socket in ClipCraft's data folder on macOS and Linux, a
+named pipe on Windows), so ClipCraft must be open: with it closed the command exits with status 2.
+
+```sh
+clipcraft-cli pause                  # stop saving new copies (the sidebar and tray show it)
+clipcraft-cli resume                 # save them again
+clipcraft-cli skip-next              # do not save the next copy
+clipcraft-cli status                 # saving or paused, and counts (--json for scripts)
+clipcraft-cli show                   # open ClipCraft the way its shortcut does
+clipcraft-cli clear --keep-pinned    # clear the history, keeping pinned items
+
+# Copy a secret from a script: it goes on the clipboard and is kept only as a temporary item
+# (hidden, never written to disk, gone after the temporary time):
+printf %s "$TOKEN" | clipcraft-cli copy --temporary
+my-password-tool get db | clipcraft-cli copy --temporary
+```
+
+No command prints your history or a secret, and the text you copy is never repeated in the
+output. `copy --temporary` drops one trailing newline, so `echo` does not paste a line break into
+a form. If saving is paused, or Settings leave such text out, the text still goes on the clipboard
+and the command says it was not kept. Exit status: 0 done, 1 refused or failed, 2 ClipCraft is
+not running, 64 wrong usage. Its messages are in English, because scripts read them.
+
+`clipcraft-cli` is not in the downloads yet: build it with `cargo build --release -p
+clipcraft-cli` (it is `target/release/clipcraft-cli`; put it on your `PATH`).
 
 ### Paste one by one
 

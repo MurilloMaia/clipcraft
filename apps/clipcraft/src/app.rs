@@ -264,6 +264,9 @@ pub struct ShelfApp {
     /// The splash screen of a slow start by hand (#294).
     pub(crate) splash: crate::splash::Splash,
 
+    /// What scripts asked for through the control channel (#233), waiting for this thread.
+    pub(crate) control: crate::control::Link,
+
     /// Practice mode (docs/specs/tours.md §4.2): while a practice tour runs, `store` is a
     /// memory-only copy with sample items, and this holds the real one.
     pub(crate) practice: Option<crate::practice::Sandbox>,
@@ -395,6 +398,7 @@ impl ShelfApp {
             queue: Default::default(),
             tours: Default::default(),
             splash: Default::default(),
+            control: Default::default(),
             practice: None,
         };
         app.start_offers();
@@ -438,6 +442,19 @@ impl ShelfApp {
                 && let Err(e) = crate::ocr::spawn_indexer(store.clone(), engine, ctx.clone())
             {
                 eprintln!("the picture reader could not start: {e}");
+            }
+            // Scripts reach the running app through the control channel (#233); not in a check
+            // picture, whose data is sample data.
+            let (link, failed) = crate::control::start(&store, &ctx);
+            app.control = link;
+            if let Some(e) = failed {
+                app.toasts.error(
+                    &ctx,
+                    crate::i18n::t(
+                        "Couldn't open the channel for clipcraft-cli. Scripts can't reach ClipCraft until you restart it.",
+                    ),
+                    Some(e.to_string()),
+                );
             }
             if let Err(e) = crate::monitor::spawn(store, ctx.clone()) {
                 app.clipboard_watcher_failed(&ctx, &e);
@@ -525,6 +542,8 @@ impl ShelfApp {
         }
         // A staged update nobody restarted into goes (a restart's helper still needs its own).
         crate::update_install::forget_unused(&self.install, &crate::update_install::System);
+        // The channel's file goes with the app (a crash leaves it; the next start finds out).
+        crate::control::cleanup();
         // Before a clear on quit takes the temporary items with it.
         self.wipe_clipboard_on_quit();
         {
@@ -1765,6 +1784,7 @@ impl eframe::App for ShelfApp {
         crate::startup::first_frame();
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
+        self.handle_control(ctx);
         self.apply_capture_hiding();
         // Practice mode: the real store's flags and copies, and the samples' own expiry.
         self.practice_logic();
