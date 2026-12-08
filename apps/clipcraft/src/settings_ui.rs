@@ -1528,7 +1528,7 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
 }
 
 /// Settings → Types.
-fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
+fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&crate::ocr::State>) {
     anchored(ui, crate::tours::SettingKey::SaveText, |ui| {
         group(ui, "Save to history");
         checkbox(
@@ -1567,10 +1567,17 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
     );
-    note(
-        ui,
-        "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
-    );
+    if st.shift_paste_deletes {
+        note(
+            ui,
+            "With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.",
+        );
+    } else {
+        note(
+            ui,
+            "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
+        );
+    }
     // Text in pictures (#227): read on this computer, off by default.
     group(ui, "Text in pictures");
     if crate::ocr::system().is_some() {
@@ -1579,11 +1586,15 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
             ui,
             "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.",
         );
-    } else {
-        note(
-            ui,
-            "This computer has no way to read text from pictures. On Linux, install tesseract.",
-        );
+    }
+    // Whether it works, or why not (#325).
+    if let Some(s) = ocr {
+        let kind = if s.ok {
+            StatusKind::Success
+        } else {
+            StatusKind::Warning
+        };
+        w::status(ui, kind, &s.text);
     }
 
     group(ui, "Confidential copies");
@@ -2153,7 +2164,10 @@ impl ShelfApp {
                                     Section::Menu => {
                                         menu(ui, &mut st, self.window.tray_error.as_deref());
                                     }
-                                    Section::Types => types(ui, &mut st),
+                                    Section::Types => {
+                                        let ocr = self.store.lock_or_recover().ocr_state();
+                                        types(ui, &mut st, ocr.as_ref());
+                                    }
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
                                     Section::Privacy => self.privacy(ui, &mut st),
@@ -2791,7 +2805,7 @@ impl ShelfApp {
 
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
         ui.add_space(16.0);
-        crate::keys::shortcut_reference(ui, st.auto_paste);
+        crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
     }
 
     fn privacy(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
@@ -3068,6 +3082,16 @@ impl ShelfApp {
                 "Works with Enter and clicks in the window (Shift with a double-click).",
             ),
         );
+        // ⇧⏎ was "Paste as plain text" (#220); say where that went (#326).
+        if st.shift_paste_deletes {
+            note(
+                ui,
+                th::per_os(
+                    "⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.",
+                    "Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.",
+                ),
+            );
+        }
     }
 }
 
@@ -3959,7 +3983,7 @@ mod tests {
             ),
             (
                 "types",
-                Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| types(ui, st)),
+                Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| types(ui, st, None)),
             ),
             (
                 "search",
@@ -4160,7 +4184,7 @@ mod tests {
                 popup_settings(ui, st);
             }),
             ("menu", &|ui, st| menu(ui, st, None)),
-            ("types", &|ui, st| types(ui, st)),
+            ("types", &|ui, st| types(ui, st, None)),
             ("search", &|ui, st| search_mode(ui, st)),
             ("appearance", &|ui, st| appearance(ui, st)),
         ];
@@ -4266,7 +4290,7 @@ mod tests {
             shown(&nodes, &crate::i18n::tf("{} s", &[&4])),
             "4 s is shown"
         );
-        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| types(ui, st));
+        let nodes = probe(&ctx, vec![], &mut st, &|ui, st| types(ui, st, None));
         assert!(
             shown(&nodes, &crate::i18n::tf("{} spaces", &[&3])),
             "3 spaces is shown"

@@ -109,6 +109,7 @@ pub fn history(n: usize, seed: u64) -> Vec<Clip> {
             lang: None,
             pin_order: 0,
             ocr_text: None,
+            ocr_failed: None,
             rich: None,
         });
     }

@@ -1770,7 +1770,13 @@
 "Text in pictures": "Texto en imágenes"
 "Find pictures by their text": "Encontrar imágenes por su texto"
 "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.": "Las imágenes nuevas se leen de una en una, en segundo plano, solo en este equipo y no mientras funciona con batería. No se envía nada a ninguna parte. El texto que parece un secreto no se guarda. Al desactivarlo, el texto se olvida."
-"This computer has no way to read text from pictures. On Linux, install tesseract.": "Este equipo no puede leer texto de imágenes. En Linux, instala tesseract."
+"Text from pictures is not available: {}.": "El texto de imágenes no está disponible: {}."
+"Text from pictures is on; no picture has been read since ClipCraft started.": "El texto de imágenes está activado; no se ha leído ninguna imagen desde que se inició ClipCraft."
+"Text from pictures is working.": "El texto de imágenes funciona."
+"The last reading failed: {}. Pictures that failed are tried again later.": "La última lectura falló: {}. Las imágenes que fallaron se intentarán de nuevo más tarde."
+"the tesseract program is not installed": "el programa tesseract no está instalado"
+"this computer has no way to read text from pictures": "este equipo no puede leer texto de imágenes"
+"Windows has no text recognition language installed (Settings, Time & language)": "Windows no tiene ningún idioma de reconocimiento de texto instalado (Configuración, Hora e idioma)"
 
 # Copied files (#221)
 "Ask the system which of these files are still there, with their size and date": "Pregunta al sistema cuáles de estos archivos siguen ahí, con su tamaño y fecha"
@@ -1823,3 +1829,8 @@
 "This is too big to undo.": "Es demasiado grande para deshacerlo."
 "{} item removed": "{} elemento quitado"
 "{} items removed": "{} elementos quitados"
+"Paste and delete": "Pegar y eliminar"
+"Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).": "Pega solo el texto, sin negrita, enlaces ni otro formato. Las teclas son {} y luego P, porque ⇧⏎ pega y elimina (Preferencias → Avanzado)."
+"With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.": "Desactivado, Enter pega solo el texto. «Pegar como texto sin formato» y «Pegar con formato» en Más acciones, o P y F después de «Pegar como…», siempre hacen lo que dicen. ⇧⏎ pega y elimina mientras eso esté activado en Avanzado."
+"⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.": "⇧⏎ pasa a pegar y eliminar, no a pegar como texto sin formato. Para pegar como texto sin formato, usa Más acciones o ⇧⌘A y luego P."
+"Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.": "Shift+Enter pasa a pegar y eliminar, no a pegar como texto sin formato. Para pegar como texto sin formato, usa Más acciones o Ctrl+Shift+A y luego P."

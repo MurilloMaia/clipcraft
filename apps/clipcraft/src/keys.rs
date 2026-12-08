@@ -41,9 +41,25 @@ impl KeyScreen {
     }
 }
 
+/// What ⇧⏎ does in History (#326): "Paste as plain text" (#220), or, when Settings → Advanced
+/// "⇧⏎ pastes and deletes" owns the key, "Paste and delete".
+pub fn shift_enter_label(shift_deletes: bool) -> &'static str {
+    if shift_deletes {
+        "Paste and delete"
+    } else {
+        "Paste as plain text"
+    }
+}
+
 /// The shortcuts of one screen: (keys as shown on this computer, what they do). Enter is
 /// "Paste" or "Copy", as on the main button, by the "Paste automatically" setting (#27).
-pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)> {
+/// `shift_deletes` is Settings → Advanced "⇧⏎ pastes and deletes": ⇧⏎ then says so, and the
+/// way to paste as plain text is listed under ⇧⌘A instead (#326).
+pub fn lines(
+    screen: KeyScreen,
+    auto_paste: bool,
+    shift_deletes: bool,
+) -> Vec<(String, &'static str)> {
     let t = crate::i18n::t;
     let enter = t(crate::app::enter_label(auto_paste));
     let quick = if auto_paste {
@@ -68,7 +84,7 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
             (toggle_keys_label(), t("Add or remove from the selection")),
             ("⏎".to_string(), enter),
-            (sc("⇧", "⏎"), t("Paste as plain text")),
+            (sc("⇧", "⏎"), t(shift_enter_label(shift_deletes))),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
             (sc("⌘", "P"), t("Pin / unpin")),
@@ -157,6 +173,14 @@ pub fn lines(screen: KeyScreen, auto_paste: bool) -> Vec<(String, &'static str)>
             ("esc".to_string(), t("Close")),
         ],
     };
+    // ⇧⏎ is "Paste and delete" (#326): the plain-text paste is in the "Paste as" chooser (P),
+    // listed right after its opening key.
+    if screen == KeyScreen::History
+        && shift_deletes
+        && let Some(at) = out.iter().position(|(_, what)| *what == t("Paste as…"))
+    {
+        out.insert(at + 1, (sc("⇧⌘", "A P"), t("Paste as plain text")));
+    }
     // Moving with the keys beside the arrows (#231): right after the search line.
     let mut extra = Vec::new();
     if screen == KeyScreen::Popup {
@@ -184,9 +208,10 @@ pub fn strip_lines(
     tab: crate::app::Tab,
     popup: bool,
     auto_paste: bool,
+    shift_deletes: bool,
 ) -> Vec<(String, &'static str)> {
     if popup {
-        return lines(KeyScreen::Popup, auto_paste);
+        return lines(KeyScreen::Popup, auto_paste, shift_deletes);
     }
     let own = match tab {
         crate::app::Tab::History => KeyScreen::History,
@@ -194,8 +219,8 @@ pub fn strip_lines(
         crate::app::Tab::Secrets => KeyScreen::Secrets,
         crate::app::Tab::Settings => KeyScreen::Settings,
     };
-    let mut out = lines(own, auto_paste);
-    out.extend(lines(KeyScreen::Window, auto_paste));
+    let mut out = lines(own, auto_paste, shift_deletes);
+    out.extend(lines(KeyScreen::Window, auto_paste, shift_deletes));
     out
 }
 
@@ -295,7 +320,7 @@ const REFERENCE_TWO_COLUMNS: f32 = 520.0;
 /// The full list for Settings → Shortcuts: every screen, read-only, in two columns (spec §6.4,
 /// `04-07`): the group title in `Heading`, then each key in `Body` `text_primary` and what it
 /// does in `text_secondary`.
-pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
+pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool, shift_deletes: bool) {
     use th::{Step, Weight};
     let pal = th::pal(ui.ctx());
     ui.label(
@@ -329,7 +354,7 @@ pub fn shortcut_reference(ui: &mut egui::Ui, auto_paste: bool) {
                 .min_col_width(96.0)
                 .spacing([16.0, 4.0])
                 .show(ui, |ui| {
-                    for (keys, what) in lines(screen, auto_paste) {
+                    for (keys, what) in lines(screen, auto_paste, shift_deletes) {
                         ui.label(
                             RichText::new(keys)
                                 .font(body.clone())
@@ -1034,7 +1059,7 @@ mod tests {
         // The letters j k h l and ⌃N ⌃P never appear among the ⌘ keys in the reference.
         for screen in KeyScreen::ALL {
             let mut seen = std::collections::HashSet::new();
-            for (keys, _) in lines(screen, true) {
+            for (keys, _) in lines(screen, true, false) {
                 assert!(
                     seen.insert(keys.clone()),
                     "{screen:?}: {keys} is listed twice"
@@ -1350,7 +1375,7 @@ mod tests {
     #[test]
     fn every_screen_lists_its_shortcuts_once() {
         for screen in KeyScreen::ALL {
-            let l = lines(screen, true);
+            let l = lines(screen, true, false);
             assert!(!l.is_empty());
             let mut keys: Vec<&str> = l.iter().map(|(k, _)| k.as_str()).collect();
             keys.sort_unstable();
@@ -1363,8 +1388,8 @@ mod tests {
     #[test]
     fn window_and_popup_share_the_item_keys() {
         // #31: one set of keys for the same actions.
-        let popup = lines(KeyScreen::Popup, true);
-        let history = lines(KeyScreen::History, true);
+        let popup = lines(KeyScreen::Popup, true, false);
+        let history = lines(KeyScreen::History, true, false);
         for what in [
             "Pin / unpin",
             "Delete",
@@ -1384,6 +1409,66 @@ mod tests {
         }
     }
 
+    /// #326: ⇧⏎ is listed as what it does: "Paste as plain text" (#220), or "Paste and delete"
+    /// while Settings → Advanced "⇧⏎ pastes and deletes" owns the key, with the plain-text paste
+    /// then listed under ⇧⌘A. The strip and the full list read the same lines.
+    #[test]
+    fn shift_enter_is_listed_as_what_it_does() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        fn what_of<'a>(l: &[(String, &'a str)], keys: String) -> Option<&'a str> {
+            l.iter().find(|(k, _)| *k == keys).map(|(_, w)| *w)
+        }
+        let shift_enter = sc("⇧", "⏎");
+        let plain_keys = sc("⇧⌘", "A P");
+        let off = lines(KeyScreen::History, true, false);
+        assert_eq!(
+            what_of(&off, shift_enter.clone()),
+            Some("Paste as plain text")
+        );
+        assert_eq!(
+            what_of(&off, plain_keys.clone()),
+            None,
+            "listed twice when off"
+        );
+        let on = lines(KeyScreen::History, true, true);
+        assert_eq!(what_of(&on, shift_enter.clone()), Some("Paste and delete"));
+        assert_eq!(
+            what_of(&on, plain_keys.clone()),
+            Some("Paste as plain text"),
+            "where plain text lives when Advanced has ⇧⏎"
+        );
+        // Nothing else changes, and no key is listed twice.
+        assert_eq!(on.len(), off.len() + 1);
+        let mut keys: Vec<_> = on.iter().map(|(k, _)| k.clone()).collect();
+        keys.sort_unstable();
+        let n = keys.len();
+        keys.dedup();
+        assert_eq!(keys.len(), n);
+        // The strip (⌘ held) says the same; the other screens do not list ⇧⏎ differently.
+        for (shift_deletes, what) in [(false, "Paste as plain text"), (true, "Paste and delete")] {
+            let strip = strip_lines(crate::app::Tab::History, false, true, shift_deletes);
+            assert_eq!(what_of(&strip, shift_enter.clone()), Some(what));
+        }
+        assert_eq!(shift_enter_label(false), "Paste as plain text");
+        assert_eq!(shift_enter_label(true), "Paste and delete");
+    }
+
+    /// #326: both labels are translated in every language (no English left over).
+    #[test]
+    fn shift_enter_labels_are_translated() {
+        for lang in crate::i18n::Language::CONCRETE.iter().copied() {
+            if lang == crate::i18n::Language::English {
+                continue;
+            }
+            crate::i18n::set_language(lang);
+            for on in [false, true] {
+                let l = shift_enter_label(on);
+                assert_ne!(crate::i18n::t(l), l, "{lang:?}: {l}");
+            }
+        }
+        crate::i18n::set_language(crate::i18n::Language::English);
+    }
+
     #[test]
     fn enter_follows_the_paste_setting() {
         // #27's wording: "Paste" or "Copy", never "Use".
@@ -1397,7 +1482,7 @@ mod tests {
                 KeyScreen::Secrets,
                 KeyScreen::Popup,
             ] {
-                let l = lines(screen, auto);
+                let l = lines(screen, auto, false);
                 assert!(
                     l.iter()
                         .any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)),
@@ -1423,7 +1508,7 @@ mod tests {
     #[test]
     fn the_strip_leaves_the_list_its_room() {
         // History at 900 × 600: its lines in four columns, all shown.
-        let n = strip_lines(crate::app::Tab::History, false, true).len();
+        let n = strip_lines(crate::app::Tab::History, false, true, false).len();
         assert_eq!(
             strip_body_height(n, 872.0, 240.0),
             (n.div_ceil(4)) as f32 * STRIP_ROW_H

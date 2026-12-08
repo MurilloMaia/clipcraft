@@ -15,9 +15,10 @@
 //!   never while the computer runs on battery, never blocking the window;
 //! - "Copy text" ([`OnDemand`]) and the search side ([`matching_line`]).
 
-use crate::store::{AppRef, Clip, Store, detect_sensitive};
+use crate::i18n::{t, tf};
+use crate::store::{AppRef, Clip, Store, detect_sensitive, now_secs};
 use crate::sync::LockExt;
-use clipcraft_model::Sensitive;
+use clipcraft_model::{OcrFailure, Sensitive};
 use clipcraft_search::Query;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -36,6 +37,12 @@ const IDLE_WAIT: Duration = Duration::from_secs(3);
 const REST: Duration = Duration::from_secs(1);
 /// ...and this long when the computer runs on battery.
 const BATTERY_WAIT: Duration = Duration::from_secs(60);
+
+/// How many readings of one picture may fail before it is given up on (#325).
+pub const MAX_ATTEMPTS: u8 = 4;
+/// A picture that failed twice or more waits this long (a day) after its last failure; one that
+/// failed once waits for the next start of the app.
+const RETRY_AFTER: u64 = 24 * 60 * 60;
 
 /// A decoded picture as the store holds it: width, height, RGBA.
 pub type Pixels = Arc<(usize, usize, Vec<u8>)>;
@@ -65,8 +72,91 @@ pub trait Engine: Send + Sync {
     /// The text in the picture, lines separated by `\n` (empty when there is none). It runs on a
     /// thread of its own, which [`read`] stops waiting for after [`TIME_LIMIT`].
     fn recognise(&self, pic: &Picture<'_>) -> Result<String, OcrError>;
+
+    /// Why this recogniser can't work right now (English; shown translated), or `None` when it
+    /// can: Windows with no recognition language installed. Asked before pictures are given to
+    /// it, so a missing language does not use up their retries (#325).
+    fn unavailable(&self) -> Option<&'static str> {
+        None
+    }
 }
 
+/// Why there is no recogniser at all on this computer (#325).
+pub fn missing_reason() -> &'static str {
+    if cfg!(target_os = "linux") {
+        "the tesseract program is not installed"
+    } else {
+        "this computer has no way to read text from pictures"
+    }
+}
+
+/// How the reading of text from pictures last went (#325).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum OcrStatus {
+    /// Nothing has been read since the app started.
+    #[default]
+    Idle,
+    /// The last reading worked.
+    Working,
+    /// The last reading failed, in the recogniser's words.
+    Failed(String),
+}
+
+/// The state of the recogniser as Settings and About show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct State {
+    /// `false` when something is wrong (not available, or the last reading failed).
+    pub ok: bool,
+    /// The sentence, translated.
+    pub text: String,
+}
+
+/// What to tell about the recogniser: `unavailable` is [`Engine::unavailable`] (or
+/// [`missing_reason`]), `on` is Settings → "Find pictures by their text". `None` when there is
+/// nothing to say (the setting is off and nothing is wrong).
+pub fn state(unavailable: Option<&str>, status: &OcrStatus, on: bool) -> Option<State> {
+    if let Some(why) = unavailable {
+        return Some(State {
+            ok: false,
+            text: tf("Text from pictures is not available: {}.", &[&t(why)]),
+        });
+    }
+    if !on {
+        return None;
+    }
+    Some(match status {
+        OcrStatus::Idle => State {
+            ok: true,
+            text: t("Text from pictures is on; no picture has been read since ClipCraft started.")
+                .to_string(),
+        },
+        OcrStatus::Working => State {
+            ok: true,
+            text: t("Text from pictures is working.").to_string(),
+        },
+        OcrStatus::Failed(why) => State {
+            ok: false,
+            text: tf(
+                "The last reading failed: {}. Pictures that failed are tried again later.",
+                &[why],
+            ),
+        },
+    })
+}
+
+/// Is a picture that failed ready to be tried again (#325)? After the first failure it waits for
+/// the next start of the app (`tried_now`: it was given to the recogniser during this run);
+/// after later ones, a day since the last; after [`MAX_ATTEMPTS`] it is given up on.
+pub fn due(f: OcrFailure, now: u64, tried_now: bool) -> bool {
+    match f.attempts {
+        0 => true,
+        1 => !tried_now,
+        n if n < MAX_ATTEMPTS => now >= f.at.saturating_add(RETRY_AFTER),
+        _ => false,
+    }
+}
+
+/// A decoded picture as
 /// The recogniser of this system, when it has one (found once).
 pub fn system() -> Option<Arc<dyn Engine>> {
     static ENGINE: OnceLock<Option<Arc<dyn Engine>>> = OnceLock::new();
@@ -217,10 +307,15 @@ impl Store {
         Kept::Text(text.to_string())
     }
 
-    /// The next picture to read for the search: the newest one nobody has looked at yet, when
-    /// Settings asks for it, the picture may be read (it is not hidden, its app is not
-    /// excluded) and its file is there. Returns the id and the picture.
+    /// The next picture to read for the search: the newest one nobody has looked at yet (or one
+    /// whose failed reading is due again, see [`due`]), when Settings asks for it, the picture
+    /// may be read (it is not hidden, its app is not excluded) and its file is there. Returns
+    /// the id and the picture.
     pub fn ocr_next(&mut self) -> Option<(u64, Pixels)> {
+        self.ocr_next_at(now_secs())
+    }
+
+    fn ocr_next_at(&mut self, now: u64) -> Option<(u64, Pixels)> {
         if !self.settings.ocr_index {
             return None;
         }
@@ -228,6 +323,10 @@ impl Store {
             .clips
             .iter()
             .filter(|c| c.is_image() && c.ocr_text.is_none() && c.sensitive.is_none())
+            .filter(|c| {
+                c.ocr_failed
+                    .is_none_or(|f| due(f, now, self.ocr_tried.contains(&c.id)))
+            })
             .map(|c| c.id)
             .collect();
         for id in ids {
@@ -242,6 +341,7 @@ impl Store {
                 continue;
             }
             if let Some(img) = self.image(id) {
+                self.ocr_tried.insert(id);
                 return Some((id, img));
             }
         }
@@ -251,17 +351,38 @@ impl Store {
     fn ocr_mark(&mut self, id: u64, text: &str) {
         if let Some(c) = self.clips.iter_mut().find(|c| c.id == id && c.is_image()) {
             c.ocr_text = Some(text.to_string());
+            c.ocr_failed = None;
             self.touch();
         }
+    }
+
+    /// The recogniser failed on picture `id` (#325): count it, and keep the picture unread so it
+    /// is tried again when [`due`]. The last allowed failure gives up on it instead: it is
+    /// marked as looked at (`""`), the failure stays so it can be told from "no text".
+    fn ocr_fail(&mut self, id: u64, now: u64) {
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id && c.is_image()) else {
+            return;
+        };
+        let attempts = c.ocr_failed.map_or(0, |f| f.attempts).saturating_add(1);
+        c.ocr_failed = Some(OcrFailure { attempts, at: now });
+        if attempts >= MAX_ATTEMPTS {
+            c.ocr_text = Some(String::new());
+        }
+        self.touch();
     }
 
     /// Keep what was read from picture `id`, if the rules allow it: the picture must still be
     /// there, Settings must still ask for the search, its app must not be excluded, and the text
     /// must pass [`Store::ocr_vet`]. Otherwise an empty text is kept, which means "looked at,
-    /// nothing kept". An error is kept the same way (too large, too slow, the recogniser's
-    /// complaint), so a picture that cannot be read is not tried again and again. Returns what
-    /// was kept.
+    /// nothing kept". A picture that is too large is kept the same way (it never will be read).
+    /// A recogniser's complaint or a reading that took too long is not: it is counted as a
+    /// failure and the picture is tried again later, up to [`MAX_ATTEMPTS`] times (#325), and
+    /// the state shown in Settings says what went wrong. Returns what was kept.
     pub fn ocr_record(&mut self, id: u64, outcome: Result<String, OcrError>) -> Kept {
+        self.ocr_record_at(id, outcome, now_secs())
+    }
+
+    fn ocr_record_at(&mut self, id: u64, outcome: Result<String, OcrError>, now: u64) -> Kept {
         let Some(source) = self
             .clips
             .iter()
@@ -274,8 +395,20 @@ impl Store {
             return Kept::Nothing;
         }
         let kept = match outcome {
-            Ok(text) if self.ocr_source_allowed(source.as_ref()) => self.ocr_vet(&tidy(&text)),
-            Ok(_) | Err(_) => Kept::Nothing,
+            Ok(text) => {
+                self.ocr_status = OcrStatus::Working;
+                if self.ocr_source_allowed(source.as_ref()) {
+                    self.ocr_vet(&tidy(&text))
+                } else {
+                    Kept::Nothing
+                }
+            }
+            Err(OcrError::TooLarge) => Kept::Nothing,
+            Err(e @ (OcrError::TimedOut | OcrError::Engine(_))) => {
+                self.ocr_status = OcrStatus::Failed(e.to_string());
+                self.ocr_fail(id, now);
+                return Kept::Nothing;
+            }
         };
         match &kept {
             Kept::Text(t) => self.ocr_mark(id, t),
@@ -284,15 +417,27 @@ impl Store {
         kept
     }
 
+    /// What to tell about the reading of text from pictures now (see [`state`]).
+    pub fn ocr_state(&self) -> Option<State> {
+        let unavailable = if system().is_none() {
+            Some(missing_reason())
+        } else {
+            self.ocr_unavailable
+        };
+        state(unavailable, &self.ocr_status, self.settings.ocr_index)
+    }
+
     /// Forget every text read from a picture (Settings → "Find pictures by their text" turned
     /// off). Returns how many pictures had some.
     pub fn clear_ocr_text(&mut self) -> usize {
         let mut n = 0;
         for c in &mut self.clips {
+            c.ocr_failed = None;
             if c.ocr_text.take().is_some_and(|t| !t.is_empty()) {
                 n += 1;
             }
         }
+        self.ocr_tried.clear();
         self.touch();
         // The text may still be in history.db's log.
         self.request_scrub(crate::db::Scrub::Checkpoint);
@@ -306,6 +451,16 @@ impl Store {
 /// [`Store::ocr_next`]) with the store locked, read it with the store unlocked, and keep what
 /// the rules allow. Returns the id of the picture it looked at, if there was one.
 pub fn index_one(store: &Mutex<Store>, engine: &Arc<dyn Engine>, limit: Duration) -> Option<u64> {
+    {
+        // A recogniser that can't work (no language installed) is not given pictures: they
+        // would use up their retries.
+        let why = engine.unavailable();
+        let mut s = store.lock_or_recover();
+        s.ocr_unavailable = why;
+        if why.is_some() {
+            return None;
+        }
+    }
     let (id, img) = store.lock_or_recover().ocr_next()?;
     let outcome = read(engine, img, limit);
     store.lock_or_recover().ocr_record(id, outcome);
@@ -326,6 +481,7 @@ pub fn spawn_indexer(
         .spawn(move || {
             loop {
                 std::thread::sleep(IDLE_WAIT);
+                store.lock_or_recover().ocr_unavailable = engine.unavailable();
                 if !store.lock_or_recover().settings.ocr_index {
                     continue;
                 }
@@ -490,10 +646,16 @@ impl crate::app::ShelfApp {
                     .info(ctx, t("The picture is too large to read."));
             }
             Err(OcrError::TimedOut) => {
+                self.store
+                    .lock_or_recover()
+                    .ocr_record(id, Err(OcrError::TimedOut));
                 self.toasts
                     .info(ctx, t("Reading the picture took too long."));
             }
             Err(OcrError::Engine(why)) => {
+                self.store
+                    .lock_or_recover()
+                    .ocr_record(id, Err(OcrError::Engine(why.clone())));
                 self.toasts
                     .error(ctx, t("Couldn't read the text in this picture."), Some(why));
             }
@@ -772,12 +934,209 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_reading_is_not_tried_again() {
+    fn a_picture_too_large_is_not_tried_again() {
         let (mut s, id) = store_with_picture();
         assert!(s.ocr_next().is_some());
-        assert_eq!(s.ocr_record(id, Err(OcrError::TimedOut)), Kept::Nothing);
+        assert_eq!(s.ocr_record(id, Err(OcrError::TooLarge)), Kept::Nothing);
         assert_eq!(text_of(&s, id).as_deref(), Some(""));
+        assert_eq!(s.clips[0].ocr_failed, None, "it is not a failure");
         assert!(s.ocr_next().is_none());
+    }
+
+    const DAY: u64 = RETRY_AFTER;
+
+    /// A recogniser that can be broken and mended, and that may say it can't work at all.
+    struct Flaky {
+        working: std::sync::atomic::AtomicBool,
+        unavailable: Option<&'static str>,
+        calls: AtomicUsize,
+    }
+
+    impl Flaky {
+        fn new(working: bool) -> Arc<Flaky> {
+            Arc::new(Flaky {
+                working: working.into(),
+                unavailable: None,
+                calls: AtomicUsize::new(0),
+            })
+        }
+    }
+
+    impl Engine for Flaky {
+        fn recognise(&self, _: &Picture<'_>) -> Result<String, OcrError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.working.load(Ordering::SeqCst) {
+                Ok("Receipt 7".into())
+            } else {
+                Err(OcrError::Engine("broken install".into()))
+            }
+        }
+
+        fn unavailable(&self) -> Option<&'static str> {
+            self.unavailable
+        }
+    }
+
+    #[test]
+    fn an_engine_error_is_a_failure_not_a_reading_with_no_text() {
+        let (mut s, id) = store_with_picture();
+        assert!(s.ocr_next().is_some());
+        let err = Err(OcrError::Engine("no".into()));
+        assert_eq!(s.ocr_record_at(id, err, 1000), Kept::Nothing);
+        assert_eq!(text_of(&s, id), None, "not marked as looked at");
+        assert_eq!(
+            s.clips[0].ocr_failed,
+            Some(OcrFailure {
+                attempts: 1,
+                at: 1000
+            })
+        );
+        assert_eq!(s.ocr_status, OcrStatus::Failed("no".into()));
+        // "Read, no text" is something else.
+        let (mut s, id) = store_with_picture();
+        s.ocr_record(id, Ok(String::new()));
+        assert_eq!(text_of(&s, id).as_deref(), Some(""));
+        assert_eq!(s.clips[0].ocr_failed, None);
+        assert_eq!(s.ocr_status, OcrStatus::Working);
+    }
+
+    #[test]
+    fn a_failed_picture_is_read_after_the_next_start_without_toggling_the_setting() {
+        let (mut s, id) = store_with_picture();
+        let fake = Flaky::new(false);
+        let (id2, img) = s.ocr_next_at(1000).unwrap();
+        assert_eq!(id2, id);
+        let out = read(&(fake.clone() as Arc<dyn Engine>), img, TIME_LIMIT);
+        s.ocr_record_at(id, out, 1000);
+        // Not again in this run, however long it lasts...
+        assert!(s.ocr_next_at(1000).is_none());
+        assert!(s.ocr_next_at(1000 + 10 * DAY).is_none());
+        // ...but after a restart (the set of pictures given out is empty), with the engine mended.
+        s.ocr_tried.clear();
+        fake.working.store(true, Ordering::SeqCst);
+        let shared = Mutex::new(s);
+        assert_eq!(
+            index_one(&shared, &(fake as Arc<dyn Engine>), TIME_LIMIT),
+            Some(id)
+        );
+        let s = shared.lock_or_recover();
+        assert_eq!(text_of(&s, id).as_deref(), Some("Receipt 7"));
+        assert_eq!(s.clips[0].ocr_failed, None, "the failure is forgotten");
+        assert_eq!(s.ocr_status, OcrStatus::Working);
+    }
+
+    #[test]
+    fn retries_wait_a_day_and_stop_after_the_cap() {
+        let (mut s, id) = store_with_picture();
+        let mut now = 1000;
+        let fail = |s: &mut Store, now| {
+            s.ocr_record_at(id, Err(OcrError::Engine("x".into())), now);
+        };
+        // First failure: waits for the next start.
+        assert!(s.ocr_next_at(now).is_some());
+        fail(&mut s, now);
+        s.ocr_tried.clear();
+        // Second failure (on the next start): now a day must pass.
+        assert!(s.ocr_next_at(now).is_some());
+        now += 5;
+        fail(&mut s, now);
+        s.ocr_tried.clear();
+        assert!(s.ocr_next_at(now + DAY - 1).is_none(), "too early");
+        now += DAY;
+        assert!(s.ocr_next_at(now).is_some(), "a day later");
+        fail(&mut s, now);
+        // Third failure: a day again, even without a restart.
+        assert!(s.ocr_next_at(now + DAY - 1).is_none());
+        now += DAY;
+        assert!(s.ocr_next_at(now).is_some());
+        fail(&mut s, now);
+        // The fourth failure is the last: given up on, and it says so.
+        assert_eq!(s.clips[0].ocr_failed.unwrap().attempts, MAX_ATTEMPTS);
+        assert_eq!(text_of(&s, id).as_deref(), Some(""));
+        assert!(s.ocr_next_at(now + 100 * DAY).is_none());
+    }
+
+    #[test]
+    fn due_follows_the_schedule() {
+        let f = |attempts, at| OcrFailure { attempts, at };
+        assert!(due(f(1, 5), 5, false) && !due(f(1, 5), 9_999_999, true));
+        assert!(!due(f(2, 100), 100 + DAY - 1, false) && due(f(2, 100), 100 + DAY, true));
+        assert!(!due(f(MAX_ATTEMPTS, 0), u64::MAX, false));
+        // A clock that went back does not make it due.
+        assert!(!due(f(3, 1_000_000), 10, false));
+    }
+
+    #[test]
+    fn a_recogniser_that_cannot_work_is_not_given_pictures() {
+        let (s, _) = store_with_picture();
+        let shared = Mutex::new(s);
+        let fake = Arc::new(Flaky {
+            working: true.into(),
+            unavailable: Some("no language"),
+            calls: AtomicUsize::new(0),
+        });
+        assert_eq!(
+            index_one(&shared, &(fake.clone() as Arc<dyn Engine>), TIME_LIMIT),
+            None
+        );
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
+        let s = shared.lock_or_recover();
+        assert_eq!(s.ocr_unavailable, Some("no language"));
+        assert_eq!(s.clips[0].ocr_failed, None, "no retry was used up");
+        assert_eq!(s.clips[0].ocr_text, None);
+    }
+
+    #[test]
+    fn the_state_text_says_what_is_wrong() {
+        let working = state(None, &OcrStatus::Working, true).unwrap();
+        assert!(working.ok && working.text.contains("working"));
+        let idle = state(None, &OcrStatus::Idle, true).unwrap();
+        assert!(idle.ok);
+        let failed = state(None, &OcrStatus::Failed("broken install".into()), true).unwrap();
+        assert!(
+            !failed.ok && failed.text.contains("broken install"),
+            "{}",
+            failed.text
+        );
+        // Off, and nothing wrong: nothing to say.
+        assert_eq!(state(None, &OcrStatus::Working, false), None);
+        // Can't work: said even with the setting off, with the reason.
+        let gone = state(
+            Some("the tesseract program is not installed"),
+            &OcrStatus::Idle,
+            false,
+        )
+        .unwrap();
+        assert!(!gone.ok && gone.text.contains("tesseract"), "{}", gone.text);
+        assert!(!missing_reason().is_empty());
+    }
+
+    #[test]
+    fn a_failure_survives_a_round_trip_and_older_rows_have_none() {
+        let (mut s, id) = store_with_picture();
+        s.ocr_record_at(id, Err(OcrError::TimedOut), 77);
+        let json = serde_json::to_string(&s.clips[0]).unwrap();
+        let back: Clip = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            back.ocr_failed,
+            Some(OcrFailure {
+                attempts: 1,
+                at: 77
+            })
+        );
+        let old = r#"{"id":7,"data":{"Image":{"width":3,"height":2}},"hash":3,"created":80}"#;
+        let old: Clip = serde_json::from_str(old).unwrap();
+        assert_eq!(old.ocr_failed, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("ocr_failed"));
+    }
+
+    #[test]
+    fn turning_the_setting_off_forgets_failures_too() {
+        let (mut s, id) = store_with_picture();
+        s.ocr_record_at(id, Err(OcrError::TimedOut), 77);
+        s.clear_ocr_text();
+        assert_eq!(s.clips[0].ocr_failed, None);
+        assert!(s.ocr_tried.is_empty());
     }
 
     #[test]

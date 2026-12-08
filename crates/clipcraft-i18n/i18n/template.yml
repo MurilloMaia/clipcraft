@@ -1766,7 +1766,13 @@
 "Text in pictures": ""
 "Find pictures by their text": ""
 "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.": ""
-"This computer has no way to read text from pictures. On Linux, install tesseract.": ""
+"Text from pictures is not available: {}.": ""
+"Text from pictures is on; no picture has been read since ClipCraft started.": ""
+"Text from pictures is working.": ""
+"The last reading failed: {}. Pictures that failed are tried again later.": ""
+"the tesseract program is not installed": ""
+"this computer has no way to read text from pictures": ""
+"Windows has no text recognition language installed (Settings, Time & language)": ""
 
 # Copied files (#221)
 "Ask the system which of these files are still there, with their size and date": ""
@@ -1819,3 +1825,8 @@
 "This is too big to undo.": ""
 "{} item removed": ""
 "{} items removed": ""
+"Paste and delete": ""
+"Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).": ""
+"With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.": ""
+"⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.": ""
+"Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.": ""

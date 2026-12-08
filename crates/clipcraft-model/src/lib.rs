@@ -34,7 +34,7 @@ pub mod tours;
 pub mod update;
 
 pub use app_ref::AppRef;
-pub use clip::{Clip, ClipData, Sensitive, default_picture_name};
+pub use clip::{Clip, ClipData, OcrFailure, Sensitive, default_picture_name};
 pub use lang::Lang;
 pub use rich::Rich;
 pub use settings::{

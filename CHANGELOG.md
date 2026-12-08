@@ -15,6 +15,40 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **Text from pictures is retried after an engine error, and its state is shown.** A recogniser
+  error (a broken `tesseract`, a Vision failure) was kept like "read, no text", so the picture
+  was never read again until the setting was turned off and on. It is now kept as a failure:
+  the picture is tried again on the next start, then at most once a day, up to four times. A
+  recogniser that can't work at all (no text recognition language on Windows, no `tesseract` on
+  Linux) is not given pictures, so they keep their retries. Settings → Types, next to
+  **Find pictures by their text**, and About → **Is everything working?** say whether it works,
+  why it is not available, or what the last error was (#325).
+- **⇧⏎ says what it does when Settings → Advanced "⇧⏎ pastes and deletes" is on (#326).** The
+  History key list, the shortcut strip and Settings → Shortcuts called ⇧⏎ "Paste as plain text"
+  even though that setting keeps the key; they now say "Paste and delete" and list where the
+  plain-text paste is (More actions, or ⇧⌘A and then P). More actions no longer shows ⇧⏎ on
+  "Paste as plain text" then, and the notes in Settings say the same. The key itself behaves as
+  before.
+- **Formatting is kept only with its own text.** The clipboard watcher reads a copy's text and
+  then its formatting; if another copy landed between the two reads, one copy's formatting could
+  be saved with the other's text. It now checks the pasteboard's change count on macOS and the
+  clipboard sequence number on Windows around the reads, and drops the formatting for that pass
+  (the text is kept, and the next pass sees the new copy whole). Linux has no such counter
+  (#327).
+
+### Changed
+- **A smaller history file (#324).** The search index of 0.12.0 kept every text a third time
+  (lowercased, in a column of its own); it now keeps only what it needs to find a text, so
+  `history.db` at 10,000 items of about 1 KB each is about 22% smaller (43 MB to 34 MB). The
+  first save after the update rebuilds the file once, on the save thread and not at start-up,
+  to give the space back (about 0.2 seconds at 10,000 items, a few seconds at 100,000). A deleted
+  text's pieces now also leave the search index when the file is tidied (Save to Secrets, Make
+  temporary, quit, Clear history), which merges the index first (about 0.15 seconds at 10,000
+  items, and only when something was deleted or edited since the last time). `history.db` moves to schema 8 (7 was the index): the file keeps opening
+  in this build only, older builds refuse it, and no item, pin or setting changes. Search
+  finds the same items as before.
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
