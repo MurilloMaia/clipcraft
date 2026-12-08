@@ -27,5 +27,13 @@ path = "src/main.rs"
 clipcraft-bridge.workspace = true
 # The data folder, as the app finds it.
 dirs = "7.0.0"
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+# `clipcraft-cli mcp` (#315, docs/dev/mcp.md decisions 4 and 10): the official MCP SDK over stdio
+# and the async runtime it needs. Only this crate has them: the app never links tokio.
+# `chrono` (rmcp's default) is left out: RUSTSEC-2026-0543.
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-io"] }
+schemars = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "io-std", "io-util", "sync", "time"] }

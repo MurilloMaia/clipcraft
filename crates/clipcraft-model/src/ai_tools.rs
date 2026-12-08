@@ -20,8 +20,8 @@ pub mod activity;
 mod pairing;
 
 pub use pairing::{
-    MAX_PENDING, PENDING_TTL_SECS, PairingError, PairingOutcome, PairingQueue, PairingRequest,
-    PairingStatus,
+    ClaimStatus, MAX_PENDING, PENDING_TTL_SECS, PairingError, PairingOutcome, PairingQueue,
+    PairingRequest, PairingStatus, TOKEN_TTL_SECS,
 };
 
 /// What a client can be allowed to do. The names are the scopes of docs/dev/mcp.md; `history:write`
@@ -190,6 +190,13 @@ pub struct Client {
     /// build doesn't know are kept as they are and never allow anything.
     #[serde(default, deserialize_with = "lenient_grants")]
     pub grants: BTreeMap<String, Grant>,
+    /// SHA-256 of the token the client proves itself with (#315), in lowercase hex. The token
+    /// itself is made at approval, handed to the program that asked and never kept here. A
+    /// client with none (paired before the bridge existed, or a file written by hand) can't
+    /// prove itself, so it can do nothing. Removing the client removes the hash: that is how
+    /// a client is revoked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub token_hash: String,
 }
 
 impl Client {
@@ -304,6 +311,7 @@ impl AiTools {
             name: name.trim().to_string(),
             paired_at: u64::try_from(now.as_second()).unwrap_or(0),
             grants: BTreeMap::new(),
+            token_hash: String::new(),
         };
         for (s, g) in grants {
             client.set_grant(*s, *g);

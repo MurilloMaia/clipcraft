@@ -1,0 +1,721 @@
+//! The app's half of MCP (#315, docs/dev/mcp.md): who may ask, and what the answers are.
+//!
+//! `clipcraft-cli mcp` holds no policy. Every request it sends passes [`AppAuthorizer`], which
+//! is the one `Authorizer` of the control channel (`control::authorizer`):
+//!
+//! * A request with no credentials is the local user's: the control commands of `clipcraft-cli`
+//!   run as before (#233). The commands that belong to a paired AI tool are refused to it.
+//! * Pairing (`ai_pair`, `ai_pair_status`) needs no credentials, since it is how a client gets
+//!   them, and only works while "Allow AI tools" is on. The request waits in Settings → AI tools
+//!   for the person; the token is made when they approve, only its SHA-256 is kept
+//!   (`Client::token_hash`), and the asker collects the token with the claim code it made up
+//!   (`PairingQueue::status_for`).
+//! * A request with credentials is checked in this order, and every refusal is written to the
+//!   activity log: the switch is on, the client exists, its token hashes to the stored hash
+//!   (compared in constant time; a wrong token and an unknown id answer the same), and
+//!   `AiTools::decide` allows the command's scope. Removing the client in Settings is what
+//!   revokes it.
+//!
+//! What is answered is only what the commands name: counts and states, snippets (text snippets
+//! of folders that are switched on), and snippets filled in. Nothing here reaches the secrets
+//! vault or the history: a test reads this file's source to pin that. Text from a snippet is
+//! only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
+//! reaches a preview is cleaned of control, direction and invisible characters.
+
+use crate::store::{Store, local_datetime, now_secs};
+use crate::sync::LockExt;
+use clipcraft_bridge::ai::{
+    Answers, Credentials, GrantList, ListParams, PairState, PairStatus, Rendered, SnippetBody,
+    SnippetItem, SnippetPage,
+};
+use clipcraft_bridge::auth::{Authorizer, Caller, Decision, LocalUser};
+use clipcraft_bridge::protocol::{Command, ErrorBody, ErrorCode, Reply, Scope as WireScope};
+use clipcraft_bridge::serve::Executor;
+use clipcraft_model::ai_tools::{
+    self, AiTools, ClaimStatus, Denied, PairingError, Scope, activity::Entry,
+};
+use std::sync::{Arc, Mutex};
+
+/// The longest title, description and preview a list shows, in characters.
+const TITLE_CHARS: usize = 100;
+const DESCRIPTION_CHARS: usize = 200;
+const PREVIEW_CHARS: usize = 160;
+/// The longest clipboard text `{clipboard}` is filled from (the history's limit for one item).
+const MAX_CLIPBOARD_CHARS: usize = 16_000;
+
+// ---------------------------------------------------------------------------- tokens
+
+/// SHA-256 of `text`, as lowercase hex: what a token or a claim code is kept as.
+pub(crate) fn hash_text(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A new token: 256 random bits from the system, as 64 lowercase hex digits. None if the system
+/// has no random source.
+pub(crate) fn new_token() -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Are the two equal? The time it takes does not depend on where they first differ (the length
+/// is not a secret: both are hex digests).
+pub(crate) fn same_hash(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
+}
+
+/// The grants of this client, once it is approved by the person (or by a headless test): the
+/// token is made here, the hash goes with the client, the token waits for the asker to collect it.
+/// None when the request is gone, AI tools are off, or there is no random source.
+pub(crate) fn approve_request(
+    queue: &mut ai_tools::PairingQueue,
+    ai: &mut AiTools,
+    id: u64,
+    grants: &[(Scope, ai_tools::Grant)],
+    now: jiff::Timestamp,
+) -> Option<String> {
+    let token = new_token()?;
+    queue.approve_paired(ai, id, grants, now, &hash_text(&token), &token)
+}
+
+// ---------------------------------------------------------------------------- scopes
+
+/// The model's name for a bridge scope. An exhaustive match: a new scope on either side fails
+/// to build here until the other has it (and the test below pins that the names agree).
+pub(crate) fn model_scope(s: WireScope) -> Scope {
+    match s {
+        WireScope::Control => Scope::Control,
+        WireScope::SnippetsRead => Scope::SnippetsRead,
+        WireScope::SnippetsWrite => Scope::SnippetsWrite,
+        WireScope::HistoryRead => Scope::HistoryRead,
+        WireScope::ClipboardWrite => Scope::ClipboardWrite,
+    }
+}
+
+// ---------------------------------------------------------------------------- authorizing
+
+/// Why a request of a paired client is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    Off,
+    /// No such client, or its token is not the one ClipCraft made: one answer for both.
+    NotPaired,
+    /// The grant for the scope is Never or ran out.
+    Scope(Scope, Denied),
+    /// A command that no AI tool does (`show`, `clear`, `copy`, `shutdown`).
+    NotForAi,
+}
+
+impl Refusal {
+    fn message(self) -> String {
+        match self {
+            Refusal::Off => "AI tools are turned off in ClipCraft. Turn them on in Settings → AI tools.".into(),
+            Refusal::NotPaired => "This tool is not paired with ClipCraft, or it was removed. Ask it to connect again, then approve it in ClipCraft's Settings → AI tools.".into(),
+            Refusal::Scope(scope, Denied::Expired) => format!("This tool's access to \"{}\" has ended. You can allow it again in ClipCraft's Settings → AI tools.", scope.id()),
+            Refusal::Scope(scope, _) => format!("ClipCraft does not let this tool use \"{}\". You can change that in Settings → AI tools.", scope.id()),
+            Refusal::NotForAi => "ClipCraft does not offer this to AI tools.".into(),
+        }
+    }
+}
+
+/// May the client named by `creds` run `command` at `now`? The client it is, if so.
+fn judge<'a>(
+    ai: &'a AiTools,
+    creds: &Credentials,
+    command: &Command,
+    now: jiff::Timestamp,
+) -> Result<&'a ai_tools::Client, Refusal> {
+    if !ai.enabled {
+        return Err(Refusal::Off);
+    }
+    // The hash is worked out before the lookup is looked at, so a wrong id and a wrong token
+    // take the same time.
+    let presented = hash_text(&creds.token);
+    let client = ai.client(&creds.client_id).filter(|c| {
+        !c.token_hash.is_empty() && same_hash(&presented, &c.token_hash)
+    });
+    let client = client.ok_or(Refusal::NotPaired)?;
+    match command {
+        // Which tools to offer: any paired client may ask what it holds.
+        Command::AiGrants => Ok(client),
+        Command::Show | Command::Clear { .. } | Command::Copy { .. } | Command::Shutdown => {
+            Err(Refusal::NotForAi)
+        }
+        _ => {
+            let Some(wire) = command.scope() else {
+                return Err(Refusal::NotForAi);
+            };
+            let scope = model_scope(wire);
+            match ai.decide(&client.id, scope, now) {
+                ai_tools::Decision::Allowed => Ok(client),
+                ai_tools::Decision::Denied(d) => Err(Refusal::Scope(scope, d)),
+            }
+        }
+    }
+}
+
+/// The name an activity row says for a command that is a tool of the MCP server; None for the
+/// ones that are not tools (pairing, and the control commands of a script).
+fn tool_name(command: &Command) -> Option<&'static str> {
+    Some(match command {
+        Command::Status => "status",
+        Command::Pause | Command::Resume | Command::SkipNext => "capture_control",
+        Command::SnippetsList(_) => "snippets_list",
+        Command::SnippetGet { .. } => "snippet_get",
+        Command::SnippetRender { .. } => "snippet_render",
+        Command::AiGrants => "tools_list",
+        _ => return None,
+    })
+}
+
+/// The search text of a command, for the log.
+fn search_of(command: &Command) -> Option<&str> {
+    match command {
+        Command::SnippetsList(p) => p.query.as_deref(),
+        _ => None,
+    }
+}
+
+/// The id a command is about, for the log.
+fn id_of(command: &Command) -> Option<u64> {
+    match command {
+        Command::SnippetGet { id } | Command::SnippetRender { id, .. } => Some(*id),
+        _ => None,
+    }
+}
+
+/// The client id of a log row: what the caller sent, cut short (an unknown id is what it said).
+fn logged_id(creds: &Credentials) -> String {
+    creds.client_id.chars().take(64).collect()
+}
+
+/// The authorizer of the control channel. See the module's text.
+pub(crate) struct AppAuthorizer {
+    store: Arc<Mutex<Store>>,
+    local: LocalUser,
+}
+
+impl AppAuthorizer {
+    pub(crate) fn new(store: Arc<Mutex<Store>>, headless: bool) -> Self {
+        Self {
+            store,
+            local: LocalUser { headless },
+        }
+    }
+
+    fn pairing(&self) -> Decision {
+        if self.store.lock_or_recover().settings.ai_tools.enabled {
+            Decision::Allow
+        } else {
+            Decision::Deny(Refusal::Off.message())
+        }
+    }
+
+    fn client_call(
+        &self,
+        caller: &Caller<'_>,
+        creds: &Credentials,
+        command: &Command,
+    ) -> Decision {
+        let now = now_secs();
+        let at = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
+        let mut s = self.store.lock_or_recover();
+        let refusal = match judge(&s.settings.ai_tools, creds, command, at) {
+            Ok(_) => return Decision::Allow,
+            Err(r) => r,
+        };
+        // Every call is written down, a refused one too: with the name the person gave the
+        // client when it is one, else the one the caller declared (never trusted for more).
+        let tool = tool_name(command).unwrap_or("request");
+        let name = s
+            .settings
+            .ai_tools
+            .client(&creds.client_id)
+            .map_or_else(|| caller.client.name.clone(), |c| c.name.clone());
+        let mut entry = Entry::new(
+            now,
+            tool,
+            &logged_id(creds),
+            &name,
+            0,
+            &[],
+            search_of(command),
+        );
+        entry.refused = true;
+        s.record_ai_call(entry);
+        Decision::Deny(refusal.message())
+    }
+}
+
+impl Authorizer for AppAuthorizer {
+    fn authorize(&self, caller: &Caller<'_>, command: &Command) -> Decision {
+        match command {
+            Command::AiPair { .. } | Command::AiPairStatus { .. } => return self.pairing(),
+            Command::TestApprove { .. } => {
+                return if self.local.headless {
+                    Decision::Allow
+                } else {
+                    Decision::Deny("this is only for test runs (--headless)".to_string())
+                };
+            }
+            _ => {}
+        }
+        match caller.credentials {
+            Some(creds) => self.client_call(caller, creds, command),
+            None => self.local.authorize(caller, command),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- logging
+
+/// Wraps an executor and writes one activity row for every call of a paired client that was
+/// allowed: the tool, the client, how many items and which, and the search text; never content.
+/// (A call that was refused is written by the authorizer.)
+pub(crate) struct Logged<E> {
+    pub(crate) inner: E,
+    pub(crate) store: Arc<Mutex<Store>>,
+}
+
+impl<E: Executor> Executor for Logged<E> {
+    fn execute(&self, caller: &Caller<'_>, command: Command) -> Result<Reply, ErrorBody> {
+        let tool = tool_name(&command);
+        let search = search_of(&command).map(str::to_string);
+        let id = id_of(&command);
+        // `tools/list` asks what the client holds; it is not a tool call, so it is not a row
+        // (a refusal is, written by the authorizer).
+        let listing = matches!(command, Command::AiGrants);
+        let result = self.inner.execute(caller, command);
+        if let (Some(creds), Some(tool), false) = (caller.credentials, tool, listing) {
+            let (count, ids): (u32, Vec<u64>) = match &result {
+                Ok(Reply::Snippets(page)) => (
+                    u32::try_from(page.items.len()).unwrap_or(u32::MAX),
+                    page.items.iter().map(|i| i.id).collect(),
+                ),
+                Ok(Reply::Snippet(_) | Reply::Rendered(_)) => (1, id.into_iter().collect()),
+                _ => (0, Vec::new()),
+            };
+            let mut s = self.store.lock_or_recover();
+            let name = s
+                .settings
+                .ai_tools
+                .client(&creds.client_id)
+                .map_or_else(|| caller.client.name.clone(), |c| c.name.clone());
+            let entry = Entry::new(
+                now_secs(),
+                tool,
+                &logged_id(creds),
+                &name,
+                count,
+                &ids,
+                search.as_deref(),
+            );
+            s.record_ai_call(entry);
+        }
+        result
+    }
+}
+
+// ---------------------------------------------------------------------------- the commands
+
+/// What `{clipboard}` may be filled from in a render.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Clip<'a> {
+    /// The client has no `history:read`: the placeholder stays as written.
+    Off,
+    /// It has: the clipboard's text now, if there is some the app could read.
+    On(Option<&'a str>),
+}
+
+/// Does this client hold `history:read` now (so a render may look at the clipboard)?
+pub(crate) fn may_read_clipboard(store: &Mutex<Store>, caller: &Caller<'_>) -> bool {
+    let Some(creds) = caller.credentials else {
+        return false;
+    };
+    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
+        .unwrap_or_default();
+    store
+        .lock_or_recover()
+        .settings
+        .ai_tools
+        .decide(&creds.client_id, Scope::HistoryRead, at)
+        .is_allowed()
+}
+
+fn not_found(what: &str) -> ErrorBody {
+    ErrorBody::new(ErrorCode::NotFound, format!("there is no such {what}"))
+}
+
+/// A client asks to be paired (`ai_pair`). The reply, and whether this is a request that was not
+/// waiting yet (the app then brings its Settings page forward).
+pub(crate) fn pair_request(
+    store: &Mutex<Store>,
+    caller: &Caller<'_>,
+    scopes: &[WireScope],
+    claim: &str,
+) -> (Result<Reply, ErrorBody>, bool) {
+    let wanted: Vec<Scope> = scopes.iter().map(|s| model_scope(*s)).collect();
+    let mut s = store.lock_or_recover();
+    let known: Vec<u64> = s.ai_pairing.pending().iter().map(|p| p.id).collect();
+    match s.request_ai_pairing(&caller.client.name, &wanted, now_secs()) {
+        Ok(id) => {
+            s.ai_pairing.add_claim(id, &hash_text(claim));
+            (Ok(Reply::PairRequested { request: id }), !known.contains(&id))
+        }
+        Err(PairingError::Off) => (
+            Err(ErrorBody::new(ErrorCode::Denied, Refusal::Off.message())),
+            false,
+        ),
+        Err(PairingError::Full) => (
+            Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "Too many AI tools are waiting to be paired. Answer them in ClipCraft's Settings → AI tools.",
+            )),
+            false,
+        ),
+        Err(PairingError::NoName) => (
+            Err(ErrorBody::new(
+                ErrorCode::BadRequest,
+                "the client needs a name",
+            )),
+            false,
+        ),
+    }
+}
+
+fn pair_status(store: &Mutex<Store>, request: u64, claim: &str) -> Reply {
+    let now = now_secs();
+    let mut s = store.lock_or_recover();
+    s.ai_pairing.expire(now);
+    let status = match s.ai_pairing.status_for(request, &hash_text(claim), now) {
+        ClaimStatus::Pending => PairStatus::of(PairState::Pending),
+        ClaimStatus::Approved {
+            client_id,
+            token: Some(token),
+        } => PairStatus::approved(client_id, token),
+        // Approved, but the token waited too long and is gone: it has to ask again.
+        ClaimStatus::Approved { token: None, .. } | ClaimStatus::Expired => {
+            PairStatus::of(PairState::Expired)
+        }
+        ClaimStatus::Denied => PairStatus::of(PairState::Denied),
+        ClaimStatus::Unknown => PairStatus::of(PairState::Unknown),
+    };
+    Reply::Pairing(status)
+}
+
+fn grants(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Reply, ErrorBody> {
+    let Some(creds) = caller.credentials else {
+        return Err(ErrorBody::new(ErrorCode::Denied, Refusal::NotPaired.message()));
+    };
+    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
+        .unwrap_or_default();
+    let s = store.lock_or_recover();
+    let ai = &s.settings.ai_tools;
+    let Some(client) = ai.client(&creds.client_id) else {
+        return Err(ErrorBody::new(ErrorCode::Denied, Refusal::NotPaired.message()));
+    };
+    let scopes = WireScope::ALL
+        .into_iter()
+        .filter(|w| ai.decide(&client.id, model_scope(*w), at).is_allowed())
+        .map(|w| w.name().to_string())
+        .collect();
+    Ok(Reply::Grants(GrantList {
+        client: client.name.clone(),
+        scopes,
+    }))
+}
+
+/// Approve every request waiting, with these scopes always (a `--headless` test only: the
+/// authorizer refuses it anywhere else, and so does the app's executor).
+fn test_approve(store: &Mutex<Store>, scopes: &[WireScope]) -> Result<Reply, ErrorBody> {
+    let mut s = store.lock_or_recover();
+    let grants: Vec<(Scope, ai_tools::Grant)> = scopes
+        .iter()
+        .map(|w| (model_scope(*w), ai_tools::Grant::Always))
+        .collect();
+    let at = jiff::Timestamp::from_second(i64::try_from(now_secs()).unwrap_or(0))
+        .unwrap_or_default();
+    let ids: Vec<u64> = s.ai_pairing.pending().iter().map(|p| p.id).collect();
+    let Store {
+        settings,
+        ai_pairing,
+        ..
+    } = &mut *s;
+    let count = ids
+        .into_iter()
+        .filter(|id| approve_request(ai_pairing, &mut settings.ai_tools, *id, &grants, at).is_some())
+        .count();
+    Ok(Reply::Approved {
+        count: count as u64,
+    })
+}
+
+/// The commands that are for a paired AI tool, run on the store (`{clipboard}` is not filled
+/// here: that is `render`'s, with the UI thread's clipboard). None for the others. `headless`
+/// lets `test_approve` through.
+pub(crate) fn handle(
+    store: &Mutex<Store>,
+    caller: &Caller<'_>,
+    command: &Command,
+    headless: bool,
+) -> Option<Result<Reply, ErrorBody>> {
+    Some(match command {
+        Command::AiPair { scopes, claim } => pair_request(store, caller, scopes, claim).0,
+        Command::AiPairStatus { request, claim } => Ok(pair_status(store, *request, claim)),
+        Command::AiGrants => grants(store, caller),
+        Command::SnippetsList(p) => list(&store.lock_or_recover(), p),
+        Command::SnippetGet { id } => get(&store.lock_or_recover(), *id),
+        Command::SnippetRender { id, answers } => render(store, *id, answers, Clip::Off),
+        Command::TestApprove { scopes } if headless => test_approve(store, scopes),
+        Command::TestApprove { .. } => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "only a --headless run does this",
+        )),
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------------------- snippets
+
+/// Is `c` a character that shows nothing, or changes how text around it reads, or is a control
+/// code (an ANSI escape, a bidirectional override, a zero-width or tag character)? Line breaks
+/// and tabs are not.
+fn is_hidden(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn has_hidden(text: &str) -> bool {
+    text.chars().any(is_hidden)
+}
+
+/// `text` for a title, a description or a preview: ANSI escape sequences, hidden characters and
+/// control codes dropped, white space (line breaks too) as single spaces, cut to `max`
+/// characters with an ellipsis.
+fn clean(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // An escape sequence: `ESC [` up to its final byte, or the one character after it.
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for n in chars.by_ref() {
+                    if ('@'..='~').contains(&n) {
+                        break;
+                    }
+                }
+            } else {
+                chars.next();
+            }
+            continue;
+        }
+        if is_hidden(c) {
+            continue;
+        }
+        if c.is_whitespace() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    let out = out.trim_end().to_string();
+    if out.chars().count() > max {
+        let cut: String = out.chars().take(max.saturating_sub(1)).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        out
+    }
+}
+
+/// The ids of the folder `spec` names and of its sub-folders: `spec` is a folder's id, or its
+/// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/").
+fn folder_ids(s: &Store, spec: &str) -> Option<Vec<u64>> {
+    let folders = &s.folders;
+    let by_id = spec
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|id| folders.iter().any(|f| f.id == *id));
+    let id = by_id.or_else(|| {
+        let parts: Vec<String> = spec
+            .split(['/', '›'])
+            .map(|p| p.trim().to_lowercase())
+            .collect();
+        let named = |f: &clipcraft_model::Folder, n: &str| f.name.trim().to_lowercase() == n;
+        match parts.as_slice() {
+            [one] => folders
+                .iter()
+                .find(|f| f.parent.is_none() && !f.loose && named(f, one))
+                .map(|f| f.id),
+            [top, sub] => {
+                let top = folders
+                    .iter()
+                    .find(|f| f.parent.is_none() && !f.loose && named(f, top))?;
+                folders
+                    .iter()
+                    .find(|f| f.parent == Some(top.id) && named(f, sub))
+                    .map(|f| f.id)
+            }
+            _ => None,
+        }
+    })?;
+    Some(clipcraft_snippets::folder_tree::with_children(folders, id))
+}
+
+/// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
+/// picture.
+fn offered(s: &Store, id: u64) -> Option<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> {
+    s.snippet(id)
+        .filter(|(f, sn)| f.enabled && sn.image.is_none())
+}
+
+fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
+    match cursor {
+        None => Ok(0),
+        Some(c) => c
+            .strip_prefix('s')
+            .and_then(|n| n.parse::<usize>().ok())
+            .ok_or_else(|| ErrorBody::new(ErrorCode::BadRequest, "`cursor` is not one this ClipCraft gave")),
+    }
+}
+
+/// `snippets_list`.
+pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
+    let in_folders = match p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+        None => None,
+        Some(spec) => Some(folder_ids(s, spec).ok_or_else(|| not_found("folder"))?),
+    };
+    let query = p
+        .query
+        .as_deref()
+        .filter(|q| !q.trim().is_empty())
+        .map(|q| clipcraft_search::Query::new(q, clipcraft_model::SearchMode::Exact));
+    let matching: Vec<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> = s
+        .folders
+        .iter()
+        .filter(|f| f.enabled && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id)))
+        .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
+        .filter(|(_, sn)| sn.image.is_none())
+        .filter(|(_, sn)| {
+            query.as_ref().is_none_or(|q| {
+                q.matches(&sn.title) || q.matches(&sn.description) || q.matches(&sn.content)
+            })
+        })
+        .collect();
+    let offset = cursor_offset(p.cursor.as_deref())?;
+    let limit = p.limit as usize;
+    let items: Vec<SnippetItem> = matching
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(f, sn)| SnippetItem {
+            id: sn.id,
+            title: clean(&sn.title, TITLE_CHARS),
+            folder_id: f.id,
+            folder_path: clean(
+                &clipcraft_snippets::folder_tree::path_label(&s.folders, f.id),
+                TITLE_CHARS,
+            ),
+            description: clean(&sn.description, DESCRIPTION_CHARS),
+            lang: sn.lang.map(|l| l.tag().to_string()),
+            uses: sn.uses,
+            placeholders: crate::placeholders::asks(&sn.content),
+            preview: clean(&sn.content, PREVIEW_CHARS),
+        })
+        .collect();
+    let next = offset.saturating_add(limit);
+    Ok(Reply::Snippets(SnippetPage {
+        items,
+        next_cursor: (next < matching.len()).then(|| format!("s{next}")),
+        total: matching.len() as u64,
+    }))
+}
+
+/// `snippet_get`.
+pub(crate) fn get(s: &Store, id: u64) -> Result<Reply, ErrorBody> {
+    let (folder, sn) = offered(s, id).ok_or_else(|| not_found("snippet"))?;
+    Ok(Reply::Snippet(SnippetBody {
+        id: sn.id,
+        title: clean(&sn.title, TITLE_CHARS),
+        content: sn.content.clone(),
+        description: clean(&sn.description, DESCRIPTION_CHARS),
+        folder_path: clean(
+            &clipcraft_snippets::folder_tree::path_label(&s.folders, folder.id),
+            TITLE_CHARS,
+        ),
+        lang: sn.lang.map(|l| l.tag().to_string()),
+        asks: crate::placeholders::asks(&sn.content),
+        has_hidden_characters: has_hidden(&sn.content),
+    }))
+}
+
+/// `snippet_render`: the snippet filled in with `answers`. `{clipboard}` is filled only when
+/// `clip` says the client may read it and there is text that is fit to hand over (not hidden,
+/// not a saved secret, not one a detector knows, not long); otherwise it stays as written and is
+/// listed in `unfilled`, as is every `{ask:Label}` with no answer.
+pub(crate) fn render(
+    store: &Mutex<Store>,
+    id: u64,
+    answers: &Answers,
+    clip: Clip<'_>,
+) -> Result<Reply, ErrorBody> {
+    let s = store.lock_or_recover();
+    let (_, sn) = offered(&s, id).ok_or_else(|| not_found("snippet"))?;
+    let clipboard = match clip {
+        Clip::On(Some(text))
+            if text.chars().count() <= MAX_CLIPBOARD_CHARS
+                && crate::store::detect_sensitive(text).is_none()
+                && s.find_secret(text).is_none() =>
+        {
+            Some(text)
+        }
+        _ => None,
+    };
+    let pairs: Vec<(String, String)> = answers
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let env = crate::placeholders::Env {
+        clipboard,
+        now: local_datetime(now_secs()),
+        answers: &pairs,
+    };
+    let report = crate::placeholders::expand_reporting(&sn.content, &env);
+    let mut unfilled = report.unanswered;
+    if report.clipboard_left {
+        unfilled.push("clipboard".to_string());
+    }
+    Ok(Reply::Rendered(Rendered {
+        has_hidden_characters: has_hidden(&report.expanded.text),
+        chars_after_cursor: report.expanded.back.map(|b| b as u64),
+        text: report.expanded.text,
+        unfilled,
+    }))
+}
+
+#[cfg(test)]
+mod tests;

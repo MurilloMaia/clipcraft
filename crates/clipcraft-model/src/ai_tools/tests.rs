@@ -330,6 +330,95 @@ fn switching_off_ends_the_waiting_requests() {
     assert!(q.pending().is_empty());
 }
 
+// ---- the token a client proves itself with (#315)
+
+#[test]
+fn a_paired_client_keeps_a_hash_and_the_token_waits_for_the_one_who_asked() {
+    let mut ai = on();
+    let mut q = PairingQueue::default();
+    let id = q.request(&ai, "Claude Code", &[Scope::Control], 100).unwrap();
+    q.add_claim(id, "hash-of-my-code");
+    assert_eq!(q.status_for(id, "hash-of-my-code", 100), ClaimStatus::Pending);
+    // Somebody who guessed the number but does not hold the code gets nothing.
+    assert_eq!(q.status_for(id, "other", 100), ClaimStatus::Unknown);
+    let client = q
+        .approve_paired(
+            &mut ai,
+            id,
+            &[(Scope::Control, Grant::Always)],
+            at(110),
+            "hash-of-token",
+            "the-token",
+        )
+        .unwrap();
+    assert_eq!(ai.client(&client).unwrap().token_hash, "hash-of-token");
+    assert_eq!(
+        q.status_for(id, "hash-of-my-code", 120),
+        ClaimStatus::Approved {
+            client_id: client.clone(),
+            token: Some("the-token".into())
+        }
+    );
+    assert_eq!(q.status_for(id, "other", 120), ClaimStatus::Unknown);
+    // Not collected in time: the client stays, the token is gone, and nothing prints it.
+    let late = 110 + TOKEN_TTL_SECS;
+    assert!(matches!(
+        q.status_for(id, "hash-of-my-code", late),
+        ClaimStatus::Approved { token: None, .. }
+    ));
+    q.expire(late);
+    assert!(!format!("{q:?}").contains("the-token"));
+}
+
+#[test]
+fn approving_again_under_the_same_name_replaces_the_client_and_its_token() {
+    let mut ai = on();
+    let mut q = PairingQueue::default();
+    let first = q.request(&ai, "Claude Code", &[], 0).unwrap();
+    let old = q
+        .approve_paired(&mut ai, first, &[(Scope::Control, Grant::Always)], at(1), "old", "t1")
+        .unwrap();
+    let second = q.request(&ai, "Claude Code", &[], 2).unwrap();
+    let new = q
+        .approve_paired(&mut ai, second, &[], at(3), "new", "t2")
+        .unwrap();
+    assert_ne!(old, new, "an id is never reused");
+    assert!(ai.client(&old).is_none(), "the old token stops working");
+    assert_eq!(ai.clients.len(), 1);
+    assert_eq!(ai.client(&new).unwrap().token_hash, "new");
+    // The new client starts with nothing the old one had.
+    assert!(!ai.decide(&new, Scope::Control, at(3)).is_allowed());
+}
+
+#[test]
+fn a_client_with_no_hash_is_written_without_one_and_a_hash_survives_the_file() {
+    let mut ai = on();
+    ai.add_client("Old", &[], at(T0));
+    let text = serde_json::to_string(&ai).unwrap();
+    assert!(!text.contains("token_hash"), "{text}");
+    let mut q = PairingQueue::default();
+    let id = q.request(&ai, "New", &[], 0).unwrap();
+    q.approve_paired(&mut ai, id, &[], at(1), "abc123", "tok");
+    let back: AiTools = serde_json::from_str(&serde_json::to_string(&ai).unwrap()).unwrap();
+    assert_eq!(back, ai);
+    assert!(back.clients.iter().any(|c| c.token_hash == "abc123"));
+    assert!(back.clients.iter().any(|c| c.token_hash.is_empty()));
+}
+
+#[test]
+fn only_a_few_programs_can_wait_on_one_request() {
+    let ai = on();
+    let mut q = PairingQueue::default();
+    let id = q.request(&ai, "X", &[], 0).unwrap();
+    for n in 0..10 {
+        q.add_claim(id, &format!("h{n}"));
+    }
+    let known = (0..10)
+        .filter(|n| q.status_for(id, &format!("h{n}"), 0) == ClaimStatus::Pending)
+        .count();
+    assert_eq!(known, 4);
+}
+
 // ---- activity entries
 
 #[test]

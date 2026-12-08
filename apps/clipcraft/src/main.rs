@@ -27,6 +27,7 @@
 
 mod about_ui;
 mod ai_activity;
+mod ai_bridge;
 mod ai_tools_ui;
 mod app;
 mod app_icon;

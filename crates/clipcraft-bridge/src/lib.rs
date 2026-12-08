@@ -35,6 +35,7 @@
 //! [`protocol::Scope`] by implementing the same trait; the commands already say which scope they
 //! need ([`protocol::Command::scope`]).
 
+pub mod ai;
 pub mod auth;
 pub mod client;
 pub mod endpoint;

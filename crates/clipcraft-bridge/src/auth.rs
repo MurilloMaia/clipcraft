@@ -3,11 +3,13 @@
 //! Every request goes through [`Authorizer::authorize`] before it runs (`serve::respond`), and
 //! nothing else decides. [`LocalUser`] is what the control commands (#233) use: they are always
 //! allowed for the person who owns the socket, since only that person's programs can reach it.
-//! The MCP phases (#314, #315) replace it with an authorizer that looks up the caller's grants
-//! (scopes `control`, `snippets:read`, `snippets:write`, `history:read`, `clipboard:write`,
-//! per client, always / never / for a limited time) and may ask the person in the app first.
+//! The app's own authorizer (`apps/clipcraft/src/ai_bridge.rs`, #315) wraps it: a request that
+//! carries [`Credentials`] is checked against the paired client's grants (scopes `control`,
+//! `snippets:read`, `snippets:write`, `history:read`, `clipboard:write`, always / never / for a
+//! limited time), and one that does not is the local user's.
 
 pub use crate::protocol::Scope;
+use crate::ai::Credentials;
 use crate::protocol::{ClientInfo, Command};
 
 /// How the request arrived.
@@ -23,6 +25,9 @@ pub enum Transport {
 pub struct Caller<'a> {
     /// Self-declared: for a log and a sheet, not a proof.
     pub client: &'a ClientInfo,
+    /// What a paired MCP client sends with every request. The authorizer checks it; the
+    /// executor may read the client id from it only for a request that was allowed.
+    pub credentials: Option<&'a Credentials>,
     pub transport: Transport,
 }
 
@@ -41,7 +46,9 @@ pub trait Authorizer: Send + Sync {
     fn authorize(&self, caller: &Caller<'_>, command: &Command) -> Decision;
 }
 
-/// The control commands, for the local user. `shutdown` is for test runs only.
+/// The control commands, for the local user (they send no credentials). `shutdown` is for test
+/// runs only. The commands for paired MCP clients are not the local user's: they are refused
+/// here, and answered by the app's authorizer.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalUser {
     /// This is a `--headless` run, where `shutdown` is how a test ends it.
@@ -54,7 +61,23 @@ impl Authorizer for LocalUser {
             Command::Shutdown if !self.headless => {
                 Decision::Deny("shutdown is only for test runs (--headless)".to_string())
             }
-            _ => Decision::Allow,
+            Command::Pause
+            | Command::Resume
+            | Command::SkipNext
+            | Command::Status
+            | Command::Show
+            | Command::Clear { .. }
+            | Command::Copy { .. }
+            | Command::Shutdown => Decision::Allow,
+            Command::AiPair { .. }
+            | Command::AiPairStatus { .. }
+            | Command::AiGrants
+            | Command::SnippetsList(_)
+            | Command::SnippetGet { .. }
+            | Command::SnippetRender { .. }
+            | Command::TestApprove { .. } => {
+                Decision::Deny("this is for a paired AI tool".to_string())
+            }
         }
     }
 }
@@ -69,6 +92,7 @@ mod tests {
         let client = ClientInfo::new("t", None);
         let caller = Caller {
             client: &client,
+            credentials: None,
             transport: Transport::LocalSocket,
         };
         let commands = [
@@ -98,6 +122,17 @@ mod tests {
             LocalUser { headless: false }.authorize(&caller, &Command::Shutdown),
             Decision::Deny(_)
         ));
+        // What belongs to a paired AI tool is not the local user's, headless or not.
+        for c in [
+            Command::AiGrants,
+            Command::SnippetGet { id: 1 },
+            Command::TestApprove { scopes: vec![] },
+        ] {
+            assert!(matches!(
+                LocalUser { headless: true }.authorize(&caller, &c),
+                Decision::Deny(_)
+            ));
+        }
         assert_eq!(
             LocalUser { headless: true }.authorize(&caller, &Command::Shutdown),
             Decision::Allow

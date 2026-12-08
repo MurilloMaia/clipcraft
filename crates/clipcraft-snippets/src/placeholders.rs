@@ -289,6 +289,67 @@ pub fn expand(content: &str, env: &Env) -> Expanded {
     Expanded { text, back }
 }
 
+/// A snippet filled in for a program that is not the person (an AI tool, #315), and what could
+/// not be filled.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    pub expanded: Expanded,
+    /// The `{ask:Label}` labels that got no answer, once each, in the order they appear.
+    pub unanswered: Vec<String>,
+    /// `{clipboard}` was left as written: the environment has no clipboard to give.
+    pub clipboard_left: bool,
+}
+
+/// Like [`expand`], but nothing is silently emptied: an `{ask:Label}` with no answer, and a
+/// `{clipboard}` when `env.clipboard` is `None`, stay as written in the text and are reported.
+/// ([`expand`] fills the first with nothing and the second with nothing, which is right for the
+/// person pasting and wrong for a program that should be told what it still has to supply.)
+pub fn expand_reporting(content: &str, env: &Env) -> Report {
+    let mut text = String::new();
+    let mut cursor_at = None;
+    let mut unanswered: Vec<String> = Vec::new();
+    let mut clipboard_left = false;
+    for part in parse(content) {
+        match part {
+            Part::Text(t) => text.push_str(&t),
+            Part::Clipboard => match env.clipboard {
+                Some(c) => text.push_str(c),
+                None => {
+                    clipboard_left = true;
+                    text.push_str("{clipboard}");
+                }
+            },
+            Part::Cursor => {
+                cursor_at.get_or_insert(text.len());
+            }
+            Part::Ask(label) => match env.answers.iter().find(|(l, _)| *l == label) {
+                Some((_, value)) => text.push_str(value),
+                None => {
+                    text.push_str(&format!("{{ask:{label}}}"));
+                    if !unanswered.contains(&label) {
+                        unanswered.push(label);
+                    }
+                }
+            },
+            Part::When {
+                time,
+                offset,
+                format,
+                raw,
+            } => match env.now.and_then(|now| when_text(now, time, offset, format)) {
+                Some(t) => text.push_str(&t),
+                None => text.push_str(&raw),
+            },
+        }
+    }
+    let back = cursor_at.map(|at| text[at..].graphemes(true).count());
+    Report {
+        expanded: Expanded { text, back },
+        unanswered,
+        clipboard_left,
+    }
+}
+
 /// How many presses of the left arrow take the caret back after pasting `joined`, which is
 /// the snippets `texts` joined with `sep`, when snippet `i` holds the `{cursor}` that is
 /// `back_in` characters from its own end: those, and the separator and snippets after it.
@@ -311,6 +372,33 @@ pub fn usable_back(back: Option<usize>) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_report_leaves_what_it_could_not_fill_as_written_and_says_so() {
+        let answers = [("Name".to_string(), "Ana".to_string())];
+        let env = |clipboard| Env {
+            clipboard,
+            now: None,
+            answers: &answers,
+        };
+        let text = "Hi {ask:Name}, order {ask:Order} and {ask:Order}: {clipboard}{cursor}!";
+        let r = expand_reporting(text, &env(None));
+        assert_eq!(
+            r.expanded.text,
+            "Hi Ana, order {ask:Order} and {ask:Order}: {clipboard}!"
+        );
+        assert_eq!(r.unanswered, vec!["Order".to_string()]);
+        assert!(r.clipboard_left);
+        assert_eq!(r.expanded.back, Some(1));
+        // With a clipboard there is nothing left on that side; the answer's own braces are text.
+        let r = expand_reporting("{clipboard}|{ask:Name}", &env(Some("{ask:Order}")));
+        assert_eq!(r.expanded.text, "{ask:Order}|Ana");
+        assert!(r.unanswered.is_empty() && !r.clipboard_left);
+        // Without any placeholder it is the text, and nothing is reported.
+        let r = expand_reporting("plain ${HOME} {{x}}", &env(None));
+        assert_eq!(r.expanded.text, "plain ${HOME} {{x}}");
+        assert!(r.unanswered.is_empty() && !r.clipboard_left);
+    }
+
     use super::*;
 
     fn at(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> DateTime {

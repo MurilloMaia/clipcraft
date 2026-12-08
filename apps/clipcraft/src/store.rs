@@ -980,7 +980,7 @@ impl Store {
     }
 
     /// Which saved secret this text is, if any (its index), and through which scheme.
-    fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
+    pub(crate) fn find_secret(&self, text: &str) -> Option<(usize, crate::secrets::FpMatch)> {
         let key = self.fp_key?;
         if self.secrets.is_empty() {
             return None;
@@ -2143,9 +2143,8 @@ impl Store {
     }
 
     /// AI tools (#314): a client asks to pair. It waits in Settings → AI tools until the person
-    /// answers; the id it gets back is read with `ai_pairing.status`. Refused while AI tools
-    /// are off and when too many wait. The bridge's door (#315); until then only the check
-    /// picture hook `CLIPCRAFT_AI_TOOLS` calls it.
+    /// answers; the id it gets back is read with `ai_pairing.status_for`. Refused while AI tools
+    /// are off and when too many wait. The bridge's door: `ai_bridge::pair_request` (#315).
     pub fn request_ai_pairing(
         &mut self,
         client_name: &str,
