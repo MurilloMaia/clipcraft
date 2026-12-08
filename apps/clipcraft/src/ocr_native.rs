@@ -244,7 +244,10 @@ mod imp {
             let drain = std::thread::spawn(move || {
                 let mut text = String::new();
                 if let Some(mut o) = stdout.take() {
-                    let _ = o.read_to_string(&mut text);
+                    // Capped (a few times what is kept); the rest is read and dropped so the
+                    // program is never left blocked on a full pipe.
+                    let _ = o.by_ref().take(1 << 20).read_to_string(&mut text);
+                    let _ = std::io::copy(&mut o, &mut std::io::sink());
                 }
                 text
             });

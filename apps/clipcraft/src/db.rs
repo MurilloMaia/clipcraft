@@ -1028,7 +1028,9 @@ mod tests {
 
         // A build whose last step is 3 knows nothing of the kind: it refuses.
         match HistoryDb::open_with(&path, &MIGRATIONS[..3]) {
-            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (SCHEMA_VERSION, 3)),
+            Err(OpenError::Newer { found, known }) => {
+                assert_eq!((found, known), (SCHEMA_VERSION, 3));
+            }
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("opened"),
         }
