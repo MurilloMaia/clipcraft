@@ -1536,7 +1536,8 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
     );
 }
 
-/// Settings → Types.
+/// The menu-bar mark drop-down (#344): every choice shows its mark beside its name, with a tick
+/// on the chosen one (as the other drop-downs), so the choice isn't shown by colour alone.
 fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
     let mut changed = false;
     let options = TrayIconMark::ALL;
@@ -1559,11 +1560,13 @@ fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
             .show_ui(ui, |ui| {
                 for option in options {
                     let texture = crate::tray::mark_texture(ui.ctx(), option);
-                    let entry = (
-                        egui::Image::new((texture.id(), vec2(20.0, 20.0))).tint(pal.text_primary),
-                        t(tray_icon_mark_name(option)).to_string(),
-                    );
-                    if ui.selectable_label(*mark == option, entry).clicked() {
+                    let flags = w::MenuFlags {
+                        checked: Some(*mark == option),
+                        ..Default::default()
+                    };
+                    let name = tray_icon_mark_name(option);
+                    let item = w::menu_item_image(ui, texture.id(), pal.text_primary, name, flags);
+                    if item.clicked() {
                         changed = *mark != option;
                         *mark = option;
                         ui.close();
@@ -1588,6 +1591,7 @@ fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
     }
 }
 
+/// Settings → Types.
 fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&crate::ocr::State>) {
     anchored(ui, crate::tours::SettingKey::SaveText, |ui| {
         group(ui, "Save to history");
@@ -4322,7 +4326,11 @@ mod tests {
         for mark in TrayIconMark::ALL {
             let name = tray_icon_mark_name(mark);
             let node = find(&nodes, name);
-            assert_eq!(node.role, egui::accesskit::Role::Button, "{name}");
+            assert_eq!(
+                node.role,
+                egui::accesskit::Role::MenuItemCheckBox,
+                "{name}: a menu item with a tick, not a colour-only selection"
+            );
             assert_eq!(
                 node.chosen(),
                 Some(mark == TrayIconMark::ClipboardLines),

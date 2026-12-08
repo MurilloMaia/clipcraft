@@ -248,17 +248,9 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    if value.is_null() {
-        return Ok(None);
-    }
-    Ok(Some(
-        value
-            .as_str()
-            .and_then(TrayIconMark::from_stored)
-            // The current default is the legacy clipboard, so older builds still see a known
-            // value when this file is opened after a future mark was saved.
-            .unwrap_or(TrayIconMark::ClipboardLines),
-    ))
+    // A mark this build does not know (a later version's) reads as no mark, so the legacy
+    // `tray_icon_style` that later version wrote beside it (its nearest known style) decides.
+    Ok(value.as_str().and_then(TrayIconMark::from_stored))
 }
 
 impl Settings {
@@ -311,13 +303,6 @@ impl Settings {
     /// unknown `color_theme` reads as Default (spec §3.3).
     pub fn from_file(bytes: &[u8]) -> Option<Settings> {
         let mut v = serde_json::from_slice::<Settings>(bytes).ok()?;
-        // ClipboardLines is the default for an unknown future mark as well as the default art
-        // for the old Clipboard choice. Keeping the legacy field at Clipboard lets older builds
-        // read this file and shows the safe default in this build.
-        if v.tray_icon_mark == Some(TrayIconMark::ClipboardLines) {
-            v.tray_icon_style = TrayIconStyle::Clipboard;
-            v.tray_icon_mark = None;
-        }
         // A number too large for an f32 (`1e39`) reads as infinity, which JSON can't hold: it
         // would be saved as `null`, and the next start couldn't read the file at all.
         let d = Settings::default();

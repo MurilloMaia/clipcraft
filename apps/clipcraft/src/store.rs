@@ -5454,16 +5454,33 @@ pub(crate) mod tests {
             assert_eq!(settings.max_history, 321);
         }
 
-        let settings = Settings::from_file(
-            br#"{"max_history":321,"tray_icon_style":"Bookmark","tray_icon_mark":"Ocean"}"#,
-        )
-        .expect("unknown extension mark does not drop the settings file");
-        assert_eq!(settings.tray_icon_style, TrayIconStyle::Clipboard);
-        assert_eq!(
-            settings.effective_tray_icon_mark(),
-            TrayIconMark::ClipboardLines
-        );
-        assert_eq!(settings.max_history, 321);
+        // A later version's mark that this build does not know: the legacy style it wrote
+        // beside it (its nearest known style) is kept and shown, and the rest of the file too.
+        for (style, mark) in [
+            ("Clipboard", TrayIconMark::ClipboardLines),
+            ("Stack", TrayIconMark::Stack),
+            ("Bookmark", TrayIconMark::Bookmark),
+        ] {
+            for unknown in [r#""Ocean""#, "7", r#"{"name":"Ocean"}"#, "null"] {
+                let file = format!(
+                    r#"{{"max_history":321,"tray_icon_style":"{style}","tray_icon_mark":{unknown}}}"#
+                );
+                let settings = Settings::from_file(file.as_bytes())
+                    .unwrap_or_else(|| panic!("unknown mark {unknown} dropped the settings file"));
+                assert_eq!(settings.tray_icon_mark, None, "{style} + {unknown}");
+                assert_eq!(settings.tray_icon_style, mark.legacy_style());
+                assert_eq!(
+                    settings.effective_tray_icon_mark(),
+                    mark,
+                    "{style} + {unknown}"
+                );
+                assert_eq!(settings.max_history, 321);
+                // Saved again, it stays readable by a previous release.
+                let saved = serde_json::to_vec(&settings).unwrap();
+                let old: Settings044 = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(old.tray_icon_style, mark.legacy_style());
+            }
+        }
     }
 
     /// Slate §3.5 test 4: an unknown colour theme (a later version's "Ocean") or a value of the
