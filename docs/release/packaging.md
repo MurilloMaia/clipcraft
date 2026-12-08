@@ -12,15 +12,6 @@ for another folder). It signs in one of four modes, first match wins, and logs w
 Developer ID (not set up yet, #55), the project's release identity (what the release workflow
 uses), a local identity for builds you install on your own Mac, or ad-hoc.
 
-Every package also carries the command line, `clipcraft-cli` (`apps/clipcraft-cli`): it is the
-second entry of `binaries` in `apps/clipcraft/Cargo.toml`, so cargo-packager puts it next to the
-app: `Contents/MacOS/clipcraft-cli` in the .app (a universal binary, signed before the app with
-the same certificate and the hardened runtime, under its own identifier
-`io.github.murillomaia.clipcraft.cli`), the install folder on Windows (not on the `PATH`),
-`/usr/bin/clipcraft-cli` in the .deb, and `usr/bin/clipcraft-cli` in the AppImage. It adds no
-release asset, so `SHA256SUMS.txt`, its signature and the attestations cover it through the
-installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on each system.
-
 [macos-signing.md](macos-signing.md) is the reference for all four: the variables each one
 reads, how to make and trust the local identity (so macOS keeps the Accessibility and keychain
 permissions across rebuilds), how to check a build, and what to do when pasting is refused.
@@ -32,7 +23,7 @@ cargo build --release && cargo packager --release --formats nsis
 ```
 
 This makes a per-user installer (no administrator rights needed) in `dist/` (`*-setup.exe`).
-It is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)).
+It is not code-signed ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)).
 
 ## Linux
 
@@ -42,6 +33,17 @@ cargo build --release && cargo packager --release --formats deb,appimage
 
 The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.md#linux) (and
 in `.github/workflows/ci.yml`).
+
+## The command line in every package
+
+Every package also carries the command line, `clipcraft-cli` (`apps/clipcraft-cli`): it is the
+second entry of `binaries` in `apps/clipcraft/Cargo.toml`, so cargo-packager puts it next to the
+app: `Contents/MacOS/clipcraft-cli` in the .app (a universal binary, signed before the app with
+the same certificate and the hardened runtime, under its own identifier
+`io.github.murillomaia.clipcraft.cli`), the install folder on Windows (not on the `PATH`),
+`/usr/bin/clipcraft-cli` in the .deb, and `usr/bin/clipcraft-cli` in the AppImage. It adds no
+release asset, so `SHA256SUMS.txt`, its signature and the attestations cover it through the
+installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on each system.
 
 ## CI and releases
 
@@ -89,10 +91,13 @@ writes:
 | `png/<n>.png` | 16, 22, 24, 32, 48, 64, 128, 256, 512 | Linux: cargo-packager installs each as `hicolor/<n>x<n>/apps/clipcraft.png`. The window icon and the Windows/Linux tray icon embed `256.png` (macOS) or `48.png`, and `32.png`. The icon on Settings → About draws `256.png` on macOS (the window icon again) and `48.png` or `256.png` elsewhere, whichever fits its pixel size best, so Windows and Linux also embed `256.png` |
 | `clipcraft.svg` (as is) | scalable | Linux: `hicolor/scalable/apps/clipcraft.svg`, through `files` in the deb and AppImage settings |
 | `clipcraft.ico` | 16, 20, 24, 32, 40, 48, 64, 256 | Windows: the NSIS installer. A tight crop of the master (no margin or shadow), BMP images below 256 px |
-| `clipcraft.icns` | 16 to 1024 (7 pixel sizes) | macOS: the .app |
+| `clipcraft.icns` | 16 to 1024 (7 pixel sizes) | macOS: the .app. Laid out as Apple's `iconutil` writes it: the 16 and 32 px images are ARGB (`ic04`, `ic05`), the larger ones PNG. macOS reads those two types only as ARGB, and showed a PNG there as coloured noise |
 
 `apps/clipcraft/src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
 no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
+
+The macOS menu-bar icon is not one of these files: `apps/clipcraft/src/tray.rs` draws it (a
+template image that macOS tints).
 
 To check a build: `iconutil --convert iconset --output x.iconset ClipCraft.app/Contents/Resources/clipcraft.icns`
 and `sips -g pixelWidth -g hasAlpha x.iconset/*`.

@@ -1531,6 +1531,20 @@ This section was written at phase 9 (#110), after every phase had merged. Where 
 sections 1 to 9 disagree, this section says what the app does. The feature-by-feature audit
 against FEATURES.md is in [slate-audit.md](../archive/slate-audit-2026-11.md).
 
+**Since 0.6** (noted 2026-12, at 0.13.0; the sections above are not rewritten for these)
+
+- The code moved into a Cargo workspace: `src/…` here is `apps/clipcraft/src/…` today, and
+  the logic with no window is in `crates/clipcraft-*`
+  ([ARCHITECTURE.md](../../ARCHITECTURE.md#workspace-layout)).
+- The translations are `crates/clipcraft-i18n/locales/*.yml` (Portuguese, Spanish, German and
+  French); `i18n_pt.rs` (§7.4) is gone.
+- Settings has thirteen sections, not the ten of §6.4: Help (the tours, 0.7), Backup &
+  import (0.10) and AI tools (0.13.0) were added, in the order of `settings_ui::Section::ALL`.
+- Backup & import has one "Import from another app…" button that reads the file's format
+  itself, and "Bring Clipy's settings over…" beside it; the "Bring over from Clipy" group of
+  Advanced is gone (0.13.0, #342). The confirm button of "Restore factory settings…" reads
+  "Reset", not "Restore" (#260).
+
 **Layout and components**
 
 - The paste-blocked banner and the other History banners sit under the search field (§6.1).

@@ -63,8 +63,8 @@ is ignored, so one left in your environment can't change a normal session (#129)
 read through `apps/clipcraft/src/hooks.rs`, and the test
 `hooks::tests::every_clipcraft_variable_is_an_option_or_behind_the_screenshot_gate` scans the
 source to keep it that way: a `CLIPCRAFT_*` variable read anywhere else fails it, unless it is
-a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR` and `CLIPCRAFT_ALLOW_REAL_DATA`). Every variable must
-also be listed on this page.
+a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT_ALLOW_REAL_DATA` and
+`CLIPCRAFT_STARTUP_TIMING`, see "Startup time" below). Every variable must also be listed on this page.
 
 ## Window and look
 
@@ -411,12 +411,24 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
   authorizer and the headless executor (grants, the question and its three answers, limits, Undo,
   the log), `ai_confirm_ui.rs` drives the question's dialog by keyboard and by AccessKit, and
   `tests/mcp.rs` has a second two-process test for them. `test_confirm` answers every waiting
-  "may this tool change your snippet?" question, yes or no; like `test_approve` it exists only in a
+  question an AI tool's call put to the person (a change of a snippet, an import), yes or no; like `test_approve` it exists only in a
   `--headless` run (a headless run has no window to ask in, so without it the question times out
   after `ConfirmQueue::wait`, 30 s, as a no). The file-format tests are in
   `crates/clipcraft-snippets/src/files/tests.rs`, with fixtures in `src/files/testdata/`.
-- The tool arguments are fuzzed: `apps/clipcraft-cli/fuzz`, target `tool_args`; and the bridge's
-  `decode` seeds include the MCP methods and `auth`.
+- History reads (#317): `ai_bridge/history/tests.rs` (what may leave, item by item, the search
+  modes and its time budget, paging past hidden items, the log) and `mcp/tests/history.rs` (the two
+  tools and the resource `clipcraft://history/recent`), with a two-process test in `tests/mcp.rs`.
+- The clipboard tools (#318): `ai_bridge/clipboard_tests.rs` (grants, one answer for every item
+  that may not be shared, limits, the log), `ai_clipboard.rs` (the window's half against the real
+  app, and the source test that no call of these tools can reach a key press), `mcp/tests/clipboard.rs`
+  and a two-process test.
+- Files and tidy-up (#319): `ai_bridge/file_tests.rs` (export, the import plan and its question,
+  `cleanup_plan`, `history_delete`), `mcp/roots.rs` (every path rule), `mcp/tests/files.rs` and a
+  two-process test that exports and imports only inside the two roots. A headless run has no
+  window and so no Undo: `history_delete` answers `unsupported` there.
+- The tool arguments are fuzzed: `apps/clipcraft-cli/fuzz`, target `tool_args`; the bridge's
+  `decode` seeds include the MCP methods and `auth`; and the history search an AI tool types is
+  fuzzed against a store with hidden items: `fuzz/`, target `history_search`.
 - To try it by hand:
 
   ```bash
@@ -432,8 +444,9 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
 ## Which tests run where
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
-(`apps/clipcraft`) and those of `crates/clipcraft-color`, `-model` and `-import` (which also run their fuzz seeds),
-`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+(`apps/clipcraft`), those of `clipcraft-cli` (`apps/clipcraft-cli`, with its two-process tests in `tests/`),
+and those of `crates/clipcraft-color`, `-text`, `-model`, `-import` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
+`clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 

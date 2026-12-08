@@ -1,7 +1,8 @@
 # clipcraft (the app)
 
 The `clipcraft` binary: every screen, the clipboard watcher, the history and data files, the
-secrets vault, the tray, the global shortcuts and the per-system calls. Everything that needs
+secrets vault, the tray, the global shortcuts, the per-system calls, and the app's half of the
+control channel that [`clipcraft-cli`](../clipcraft-cli/README.md) and its MCP server talk to. Everything that needs
 egui, eframe or the platform lives here; logic that needs neither is in
 [`crates/`](../../crates).
 
@@ -22,4 +23,5 @@ CLIPCRAFT_DATA_DIR=$(mktemp -d) cargo run -p clipcraft
 ```
 
 [CONTRIBUTING.md](../../CONTRIBUTING.md) has the set-up and the checks, and
-[docs/dev/testing.md](../../docs/dev/testing.md) the `--screenshot` hooks.
+[docs/dev/testing.md](../../docs/dev/testing.md) the `--screenshot` hooks and the test-only
+`--headless` run.

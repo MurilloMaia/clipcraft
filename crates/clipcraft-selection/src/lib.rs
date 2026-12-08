@@ -1,9 +1,8 @@
 //! Picking several rows of a list and pasting them together (#248).
 //!
 //! One selection model for every list that can pick more than one row: the ordered ids in
-//! the order they were picked, and where a Shift range started. The Snippets screen and the
-//! pop-up use it now; History can use the same type later (#223), so the keys and the result
-//! are the same everywhere. Plain functions with no screen in them, so the rules are tested
+//! the order they were picked, and where a Shift range started. The Snippets screen, the
+//! pop-up and History (#223) use it, so the keys and the result are the same everywhere. Plain functions with no screen in them, so the rules are tested
 //! without drawing anything.
 
 use serde::{Deserialize, Serialize};

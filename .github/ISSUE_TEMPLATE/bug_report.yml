@@ -74,6 +74,9 @@ body:
       options:
         - English
         - Português (Brasil)
+        - Español
+        - Deutsch
+        - Français
     validations:
       required: false
   - type: textarea
