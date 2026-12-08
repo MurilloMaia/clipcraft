@@ -11,9 +11,22 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
-    std::thread::Builder::new()
-        .name("clipboard-watch".into())
+/// Start the watcher thread. An error means the system would not give us a thread: the caller
+/// says so (`App::clipboard_watcher_failed`), and the app runs without watching.
+pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) -> std::io::Result<()> {
+    spawn_with(
+        std::thread::Builder::new().name("clipboard-watch".into()),
+        store,
+        ctx,
+    )
+}
+
+fn spawn_with(
+    builder: std::thread::Builder,
+    store: Arc<Mutex<Store>>,
+    ctx: egui::Context,
+) -> std::io::Result<()> {
+    builder
         .spawn(move || {
             let cb = match arboard::Clipboard::new() {
                 Ok(cb) => cb,
@@ -42,7 +55,7 @@ pub fn spawn(store: Arc<Mutex<Store>>, ctx: egui::Context) {
                 }
             }
         })
-        .expect("spawn clipboard thread");
+        .map(|_| ())
 }
 
 struct Watcher {
@@ -349,6 +362,23 @@ fn press_paste() {
     let _ = enigo.key(Key::Control, Direction::Press);
     let _ = enigo.key(Key::Unicode('v'), Direction::Click);
     let _ = enigo.key(Key::Control, Direction::Release);
+}
+
+#[cfg(test)]
+mod spawn_tests {
+    use super::spawn_with;
+    use crate::store::Store;
+    use std::sync::{Arc, Mutex};
+
+    /// A thread the system refuses to start is an error for the caller, not a panic.
+    #[test]
+    fn a_thread_that_cannot_start_is_an_error() {
+        let store = Arc::new(Mutex::new(Store::empty(None)));
+        // A stack of this size cannot be reserved on any system.
+        let builder = std::thread::Builder::new().stack_size(usize::MAX / 2);
+        let result = spawn_with(builder, store, eframe::egui::Context::default());
+        assert!(result.is_err());
+    }
 }
 
 #[cfg(test)]

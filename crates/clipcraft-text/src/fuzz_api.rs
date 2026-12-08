@@ -6,6 +6,12 @@
 //! run every file of the seed corpus (`fuzz/corpus/smart/`) through the same function, so a crash
 //! input saved there stays fixed.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a fuzz entry point reports a broken invariant by panicking: that is how the fuzzer (and the corpus test) see a bug; it is not built into the app"
+)]
+
 use crate::smart::number::{self, Separators};
 use crate::smart::{Enabled, email, json, path, recognise, time};
 use jiff::tz::TimeZone;

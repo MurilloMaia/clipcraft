@@ -99,6 +99,7 @@
 "Pasted": ""
 "History cleared (pinned items kept)": ""
 "Couldn't reach the clipboard": ""
+"Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.": ""
 "Copied. To paste for you, allow “{}” under Accessibility": ""
 "Allowed to paste into other apps": ""
 "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.": ""

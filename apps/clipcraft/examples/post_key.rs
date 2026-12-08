@@ -1,5 +1,9 @@
 //! Test helper: send one key press (with modifiers) to a single process, by pid.
 //! Usage: post_key <pid> <keycode> <c|a|s|m letters for ctrl/alt/shift/cmd>
+#![allow(
+    clippy::expect_used,
+    reason = "a test helper run by hand from scripts, not part of the shipped app: a failure stops it with a message"
+)]
 #[cfg(target_os = "macos")]
 fn main() {
     use core_graphics::event::{CGEvent, CGEventFlags};

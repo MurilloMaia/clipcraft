@@ -12,6 +12,12 @@
 //!   (no shadow, the body almost to the edge), as Windows icons fill their square; its 64 px
 //!   image is the 32 px artwork at exactly 2x.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a developer tool for the icon files, run by hand and by tests, not part of the shipped app: a failure stops it with a message"
+)]
+
 /// The master artwork (1024 px canvas, macOS grid).
 pub const MASTER: &str = include_str!("../../../assets/icons/clipcraft.svg");
 

@@ -104,6 +104,7 @@
 "Pasted": "Collé"
 "History cleared (pinned items kept)": "Historique effacé (éléments épinglés conservés)"
 "Couldn't reach the clipboard": "Presse-papiers inaccessible"
+"Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.": "Impossible de surveiller le presse-papiers. Les nouvelles copies ne seront pas enregistrées avant le redémarrage de ClipCraft."
 "Copied. To paste for you, allow “{}” under Accessibility": "Copié. Pour coller à votre place, autorisez « {} » dans Accessibilité"
 "Allowed to paste into other apps": "Collage autorisé dans les autres apps"
 "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.": "Collage pas encore autorisé : activez « ClipCraft » dans Confidentialité et sécurité → Accessibilité."
