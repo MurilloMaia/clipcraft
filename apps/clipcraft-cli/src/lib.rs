@@ -1,13 +1,15 @@
-//! `clipcraft-cli` (#233): a small command line for scripts. It does nothing by itself: it
-//! sends one command to the **running** ClipCraft over the user-only channel in its data folder
-//! (a Unix domain socket, or a Windows named pipe) and prints the answer. No command prints the
-//! history or a secret.
+//! `clipcraft-cli` (#233): a small command line for scripts, and an MCP server for AI tools
+//! (`clipcraft-cli mcp`, #315). It does nothing by itself: it sends each request to the
+//! **running** ClipCraft over the user-only channel in its data folder (a Unix domain socket, or
+//! a Windows named pipe) and prints the answer. No command for scripts prints the history or a
+//! secret; what an AI tool is given is decided by the app, from the grants the person gave it.
 //!
 //! * [`args`]: the command line.
 //! * [`connect`]: opening the channel.
 //! * [`run`]: sending a task and writing the answer.
 //! * [`guard`]: a debug build refuses to reach the person's real ClipCraft.
-//! * [`mcp`]: `clipcraft-cli mcp`, an MCP server over standard input and output (#315).
+//! * [`mcp`]: `clipcraft-cli mcp`, an MCP server over standard input and output (#315 to #319):
+//!   the tools, the pairing and the token file, and the two roots every file path is held to.
 //!
 //! The exit status is 0 when it is done, 1 when ClipCraft refused or something failed, 2 when
 //! ClipCraft is not running, 64 for a command line it does not understand.
