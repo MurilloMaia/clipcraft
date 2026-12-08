@@ -16,4 +16,6 @@ pub struct ImportText {
     /// The formatting the text had (a ClipCraft backup's `html` and `rtf`), kept under the same
     /// rules as a copy's (#220).
     pub rich: Option<clipcraft_model::Rich>,
+    /// Copied files (#221): the paths, in place of a text (a backup lists them as `files`).
+    pub files: Option<Vec<String>>,
 }

@@ -655,6 +655,14 @@ pub fn row_text(
         title: list_title(c, st, revealed, names),
         ..RowText::default()
     };
+    // Copied files: the name or the count, then the folder they are in, quietly (#221).
+    if let Some(paths) = c.files() {
+        let folder = clipcraft_model::files::folder_line(paths);
+        if !folder.is_empty() {
+            out.tail = format!(" · {folder}");
+        }
+        return out;
+    }
     let Some(text) = c.text().filter(|_| c.sensitive.is_none()) else {
         return out;
     };
@@ -701,7 +709,7 @@ fn title_up_to(
         return title.chars().take(n).collect();
     }
     match &c.data {
-        ClipData::Image { .. } => c.display_name().unwrap_or_default(),
+        ClipData::Image { .. } | ClipData::Files { .. } => c.display_name().unwrap_or_default(),
         ClipData::Secret { secret_id } => names
             .get(secret_id)
             .cloned()

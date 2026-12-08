@@ -73,6 +73,10 @@ pub fn join_plan(clips: &[Clip], ids: &[u64]) -> JoinPlan {
         } else if let Some(t) = c.text() {
             plan.concealed |= c.sensitive.is_some();
             plan.texts.push((c.id, t.to_string()));
+        } else if let Some(paths) = c.files() {
+            // Joined with other items, copied files are their paths, one to a line (#221).
+            plan.texts
+                .push((c.id, clipcraft_model::files::as_text(paths)));
         }
     }
     plan
@@ -115,7 +119,11 @@ impl Store {
         let Some(x) = self.clips.iter_mut().find(|x| x.id == id) else {
             return false;
         };
-        if x.secret_id().is_some() || x.is_image() || x.sensitive.is_some() == on {
+        if x.secret_id().is_some()
+            || x.is_image()
+            || x.files().is_some()
+            || x.sensitive.is_some() == on
+        {
             return false;
         }
         if on {

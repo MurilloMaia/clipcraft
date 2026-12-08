@@ -37,6 +37,13 @@ pub enum ClipData {
     Secret {
         secret_id: u64,
     },
+    /// Files copied in a file manager (#221): where they are, as absolute paths in the order
+    /// they were copied. Never their contents, and nothing about them is read until the person
+    /// asks (Reveal, Check). Added after 0.11: an older build refuses a history that has them
+    /// (see `db::MIGRATIONS`) instead of opening it.
+    Files {
+        paths: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -86,6 +93,13 @@ pub struct Clip {
         deserialize_with = "crate::rich::lenient"
     )]
     pub rich: Option<Rich>,
+    /// The text read from a picture on this computer (#227): `None` while it has not been
+    /// looked at, `Some("")` when it was and nothing was kept (no text, text that looked like a
+    /// secret, a picture too large or too slow). Only pictures have it, and only while
+    /// Settings → "Find pictures by their text" is on. Added after 0.11: older rows read `None`,
+    /// and a row that has none is written as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_text: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -108,6 +122,7 @@ impl Clip {
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| default_picture_name(*width, *height)),
             ),
+            ClipData::Files { paths } => Some(crate::files::title(paths)),
             _ => None,
         }
     }
@@ -119,6 +134,22 @@ impl Clip {
 
     pub fn is_image(&self) -> bool {
         matches!(self.data, ClipData::Image { .. })
+    }
+
+    /// The text read from this picture, for the search and for "Copy text" (#227): nothing for
+    /// a hidden item, for a picture that was not read, or when nothing was kept.
+    pub fn picture_text(&self) -> Option<&str> {
+        if self.sensitive.is_some() {
+            return None;
+        }
+        self.ocr_text.as_deref().filter(|t| !t.is_empty())
+    }
+    /// The paths of a Files item.
+    pub fn files(&self) -> Option<&[String]> {
+        match &self.data {
+            ClipData::Files { paths } => Some(paths),
+            _ => None,
+        }
     }
     pub fn secret_id(&self) -> Option<u64> {
         match self.data {
@@ -236,6 +267,17 @@ mod tests {
         assert!(bad.rich.is_none());
     }
 
+    /// A Files item reads back as it was written, in a row with the usual fields.
+    #[test]
+    fn a_files_item_round_trips() {
+        let json = r#"{"id":4,"data":{"Files":{"paths":["/Users/a/My File.txt","/tmp/b"]}},"hash":9,"created":5}"#;
+        let c: Clip = serde_json::from_str(json).unwrap();
+        assert_eq!(c.files().unwrap(), ["/Users/a/My File.txt", "/tmp/b"]);
+        assert!(c.text().is_none() && !c.is_image() && c.secret_id().is_none());
+        let again: Clip = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(again.files(), c.files());
+    }
+
     /// What each kind of item is stored as.
     #[test]
     fn the_kinds_of_item_are_stored_by_name() {
@@ -251,6 +293,12 @@ mod tests {
         assert_eq!(
             w(ClipData::Secret { secret_id: 7 }),
             r#"{"Secret":{"secret_id":7}}"#
+        );
+        assert_eq!(
+            w(ClipData::Files {
+                paths: vec!["/a/b.txt".into(), "C:\\x\\y.txt".into()]
+            }),
+            r#"{"Files":{"paths":["/a/b.txt","C:\\x\\y.txt"]}}"#
         );
         assert_eq!(
             serde_json::to_string(&Sensitive::SecretKey).unwrap(),

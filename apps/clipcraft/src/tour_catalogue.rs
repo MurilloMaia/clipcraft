@@ -3199,11 +3199,12 @@ static POPUP_OPTIONS_FIELDS: [SettingField; 9] = [
     }),
 ];
 
-static TYPES_FIELDS: [SettingField; 8] = [
+static TYPES_FIELDS: [SettingField; 9] = [
     field!(|| t("Save text"), [save_text], |s| on_off(s.save_text)),
     field!(|| t("Save pictures"), [save_images], |s| on_off(
         s.save_images
     )),
+    field!(|| t("Save files"), [save_files], |s| on_off(s.save_files)),
     field!(|| t("Marked confidential"), [confidential], |s| {
         use crate::store::ConfidentialAction;
         t(match s.confidential {

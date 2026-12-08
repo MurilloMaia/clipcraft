@@ -75,15 +75,20 @@ wl-clipboard-rs = "0.9.5"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
+# Text from pictures (#227): Windows' own on-device recogniser, Windows.Media.Ocr (already in
+# the tree through other crates; MIT OR Apache-2.0).
+windows = { version = "0.62", default-features = false, features = ["Foundation", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_WinRT"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }
 core-foundation = "0.10"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "NSAccessibility", "NSWindow", "block2"] }
 block2 = "0.6"
+# Text from pictures (#227): the Vision framework's on-device recogniser.
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "VNRecognizeTextRequest", "VNRequest", "VNObservation", "VNRequestHandler", "VNTypes"] }
 
 # Only examples/make_icons.rs and the icon tests: renders assets/icons/*.svg (pure Rust, so
 # the icons come out the same on every system).
@@ -93,6 +98,9 @@ clipcraft-i18n = { workspace = true, features = ["per-thread-language"] }
 resvg = { version = "0.50.0", default-features = false }
 # The update tests sign their own checksum files with a key made in the test (never a real one).
 minisign = { version = "0.10.0", default-features = false }
+# The test that runs the real text recogniser draws its picture with the app's own font (already
+# in the tree through egui).
+ab_glyph = "0.2.32"
 
 # Installers: `cargo packager` (https://github.com/crabnebula-dev/cargo-packager).
 # scripts/package-macos.sh wraps it on macOS to add signing, notarization and the .dmg.

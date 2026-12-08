@@ -237,6 +237,7 @@ fn not_saved(before: &CopyMark, real: &Store) -> NotSaved {
 /// What a copy seen in the real store came to.
 enum Seen {
     /// Saved, as this item (now the real top one), with its picture.
+    // Boxed: an item is large, and the other variant is one byte.
     Saved(Box<Clip>, Option<Arc<(usize, usize, Vec<u8>)>>),
     NotSaved(NotSaved),
 }
@@ -2109,6 +2110,8 @@ mod tests {
         ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text_rich", 4),
         ("app.rs", "set_clipboard_image", 1),
+        // Copied files (#221): the file list, and the paths as text when it fails or none is there.
+        ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined_as", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
@@ -2122,6 +2125,8 @@ mod tests {
         ("app.rs", "use_color", 1),
         // Copy one part of a smart detail (#226): its clipboard write.
         ("app.rs", "copy_smart", 1),
+        // "Copy text" on a picture (#227): its text goes to the clipboard.
+        ("ocr.rs", "put_picture_text", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.
@@ -2171,6 +2176,18 @@ mod tests {
             "open_import",
             1,
             "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "note_update_relaunch",
+            1,
+            "writes the marker file the update's relaunch reads; called only by the update's hand-off, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "take_update_relaunch",
+            1,
+            "removes that marker at the start of the app, before any window or practice mode exists",
         ),
         (
             "fuzz_api.rs",
@@ -2421,6 +2438,7 @@ mod tests {
         "set_clipboard_image(",
         "set_concealed_text(",
         ".set_image(",
+        ".file_list(&",
         ".set_text(",
         "copy_text(",
         "copy_image(",

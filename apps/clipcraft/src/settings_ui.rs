@@ -416,7 +416,9 @@ fn setting_events(old: &store::Settings, new: &store::Settings) -> Vec<crate::to
     if old.language != new.language {
         out.push(TourEvent::LanguageChosen);
     }
-    if (old.save_text, old.save_images) != (new.save_text, new.save_images) {
+    if (old.save_text, old.save_images, old.save_files)
+        != (new.save_text, new.save_images, new.save_files)
+    {
         out.push(TourEvent::SettingChanged(SettingKey::SaveText));
     }
     if old.code_auto_detect != new.code_auto_detect {
@@ -1535,7 +1537,14 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
             "Text (also links, rich text and HTML)",
             None,
         );
-        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None)
+        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
+        // Only the paths: a copied file's contents are never read or saved (#221).
+        checkbox(
+            ui,
+            &mut st.save_files,
+            "Copied files (their paths, never their contents)",
+            None,
+        )
     });
 
     // The formatting kept beside the text (#220).
@@ -1562,6 +1571,20 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
     );
+    // Text in pictures (#227): read on this computer, off by default.
+    group(ui, "Text in pictures");
+    if crate::ocr::system().is_some() {
+        checkbox(ui, &mut st.ocr_index, "Find pictures by their text", None);
+        note(
+            ui,
+            "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.",
+        );
+    } else {
+        note(
+            ui,
+            "This computer has no way to read text from pictures. On Linux, install tesseract.",
+        );
+    }
 
     group(ui, "Confidential copies");
     anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
@@ -2154,7 +2177,12 @@ impl ShelfApp {
                                         for e in setting_events(&s.settings, &st) {
                                             self.tours.observe(e);
                                         }
+                                        // Text read from pictures goes when its switch does (#227).
+                                        let forget_text = s.settings.ocr_index && !st.ocr_index;
                                         s.settings = st;
+                                        if forget_text {
+                                            s.clear_ocr_text();
+                                        }
                                         s.trim();
                                         s.touch();
                                     }
@@ -2225,6 +2253,12 @@ impl ShelfApp {
         if let Some(e) = &self.settings.login_error {
             w::status(ui, StatusKind::Danger, e);
         }
+        checkbox(
+            ui,
+            &mut st.show_splash,
+            "Show a splash screen when opening ClipCraft",
+            None,
+        );
         checkbox(
             ui,
             &mut st.auto_paste,

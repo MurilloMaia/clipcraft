@@ -20,6 +20,7 @@
 mod app_ref;
 mod clip;
 pub mod dates;
+pub mod files;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 pub mod hash;

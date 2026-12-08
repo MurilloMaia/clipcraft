@@ -50,29 +50,63 @@ pub fn history_row(data: &[u8]) {
     assert_eq!(back.text(), clip.text());
 }
 
+/// The paths of a copy of files (#221), one to a line, from any text: what `files::clean`
+/// keeps is a list every system's path rules accept, and splitting, naming and the paste payload
+/// never panic, cut inside a character or lose a path.
+pub fn file_paths(data: &[u8]) {
+    use crate::files::{self, Paste};
+    let text = String::from_utf8_lossy(data);
+    let given: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let Some(list) = files::clean(given) else {
+        return;
+    };
+    assert!(list.len() <= files::MAX_FILES && !list.is_empty());
+    for (i, p) in list.iter().enumerate() {
+        assert!(files::is_absolute(p) && !p.chars().any(char::is_control));
+        assert!(!list[..i].contains(p), "a path is kept once");
+        let (folder, name) = files::split(p);
+        assert!(p.starts_with(folder) && p.contains(name));
+        assert_eq!(files::name(p), name);
+    }
+    let _ = (files::title(&list), files::folder_line(&list));
+    assert_eq!(
+        files::clean(list.clone()),
+        Some(list.clone()),
+        "clean is stable"
+    );
+    match files::paste_payload(&list, |p| p.len() % 2 == 0) {
+        Paste::Files { found, missing } => {
+            assert_eq!(found.len() + missing, list.len());
+            assert!(found.iter().all(|f| list.contains(f)));
+        }
+        Paste::Text(t) => assert_eq!(t, files::as_text(&list)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    /// Every seed and every saved crash input still goes through its target without a panic.
+    /// Every seed and every saved crash input still goes through the targets without a panic.
     #[test]
     fn the_fuzz_corpus_still_passes() {
-        for (name, target) in [
-            ("settings_file", super::settings_file as fn(&[u8])),
-            ("history_row", super::history_row),
-        ] {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("fuzz/corpus")
-                .join(name);
-            let mut files: Vec<_> = std::fs::read_dir(&dir)
-                .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-                .map(|e| e.unwrap().path())
-                .collect();
-            files.sort();
-            assert!(!files.is_empty(), "{name}: no seeds");
-            for f in files {
-                let data = std::fs::read(&f).unwrap();
-                let run = std::panic::catch_unwind(|| target(&data));
-                assert!(run.is_ok(), "{name}: {} fails", f.display());
-            }
+        corpus("settings_file", super::settings_file);
+        corpus("file_paths", super::file_paths);
+        corpus("history_row", super::history_row);
+    }
+
+    fn corpus(target: &str, run: fn(&[u8])) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fuzz/corpus")
+            .join(target);
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+            .map(|e| e.unwrap().path())
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "{target}: no seeds");
+        for f in files {
+            let data = std::fs::read(&f).unwrap();
+            let ran = std::panic::catch_unwind(|| run(&data));
+            assert!(ran.is_ok(), "{target}: {} fails", f.display());
         }
     }
 }

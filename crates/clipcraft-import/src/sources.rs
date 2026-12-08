@@ -395,6 +395,7 @@ pub fn parse_maccy_db(path: &Path, host: &dyn Host) -> Result<Parsed, ImportErro
                 title: pin.filter(|p| !p.is_empty()),
                 pin_order: 0,
                 rich: None,
+                files: None,
             });
         }
     }

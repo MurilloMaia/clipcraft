@@ -39,6 +39,19 @@ pub fn secret_hash(id: u64) -> u64 {
     h.finish()
 }
 
+/// The content hash of a Files item: how many paths, then each one's length and bytes in order
+/// (so `["ab", "c"]` and `["a", "bc"]` differ). Kind 3, after text 0, picture 1 and secret 2: a
+/// new kind never shares a number, so it needs no new scheme.
+pub fn hash_files(paths: &[String]) -> u64 {
+    let mut h = content_hasher(3);
+    h.write(&(paths.len() as u64).to_le_bytes());
+    for p in paths {
+        h.write(&(p.len() as u64).to_le_bytes());
+        h.write(p.as_bytes());
+    }
+    h.finish()
+}
+
 /// The content hash of a picture: its size, then its RGBA bytes (with their count first).
 pub fn hash_image(w: usize, hgt: usize, bytes: &[u8]) -> u64 {
     let mut h = content_hasher(1);
@@ -57,6 +70,7 @@ pub fn rehash_clips(clips: &mut [Clip]) -> usize {
         let h = match &c.data {
             ClipData::Text(t) => hash_text(t),
             ClipData::Secret { secret_id } => secret_hash(*secret_id),
+            ClipData::Files { paths } => hash_files(paths),
             ClipData::Image { .. } => continue,
         };
         if c.hash != h {

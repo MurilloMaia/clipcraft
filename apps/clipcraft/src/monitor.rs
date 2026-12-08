@@ -5,7 +5,7 @@
 //! the store unlocked (#126): each pass reads what it needs from the store, lets go, talks to
 //! the clipboard, then locks again to record what it found. Saving goes to the save thread.
 
-use crate::store::{AppRef, Store, hash_image, hash_text, now_secs};
+use crate::store::{AppRef, Store, hash_files, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
@@ -71,7 +71,7 @@ struct Watcher {
 impl Watcher {
     fn pass(&mut self) {
         let ctx = &self.ctx;
-        let (paused, save_images, keep_formatting, last_seen, expired) = {
+        let (paused, save_images, save_files, keep_formatting, last_seen, expired) = {
             let mut s = self.store.lock_or_recover();
             let changed = s.expire(now_secs());
             let mut hashes = std::mem::take(&mut s.expired_hashes);
@@ -98,6 +98,7 @@ impl Watcher {
             (
                 s.paused,
                 s.settings.save_images,
+                s.settings.save_files,
                 s.settings.keep_formatting,
                 s.last_seen,
                 hashes,
@@ -124,6 +125,31 @@ impl Watcher {
             self.prev_front = front.clone();
         }
         let first = std::mem::replace(&mut self.first, false);
+
+        // Files copied in a file manager come before the text beside them (Finder also puts the
+        // file's name on the clipboard as text), so the copy is one Files item, not a name.
+        // Only the list of paths is read: never a file (#221).
+        if save_files
+            && let Ok(list) = self.cb.get().file_list()
+            && !list.is_empty()
+        {
+            if files_hash(&list) != last_seen {
+                let marks = crate::platform::clipboard_marks();
+                let mut s = self.store.lock_or_recover();
+                if note_files_copy(
+                    &mut s,
+                    &list,
+                    &marks,
+                    front.as_ref(),
+                    before.as_ref(),
+                    paused,
+                    first,
+                ) {
+                    ctx.request_repaint();
+                }
+            }
+            return;
+        }
 
         if let Ok(text) = self.cb.get_text()
             && !text.is_empty()
@@ -233,6 +259,75 @@ pub(crate) fn note_text_copy_rich(
             } else if !s.clips.iter().any(|c| c.hash == h) {
                 s.copy_feedback.note(crate::feedback::Kind::Skipped);
             }
+        }
+    }
+    true
+}
+
+/// The seen-hash of a copy of files: the hash of the item `Store::add_files` makes of it (so a
+/// paste from the history, which marks that hash as seen, is not taken for a new copy), or,
+/// for a copy that is not kept (a path that isn't text, a relative one), of the paths as
+/// written, lossily: it is noticed once, not on every pass.
+pub(crate) fn files_hash(list: &[std::path::PathBuf]) -> u64 {
+    let paths: Vec<String> = list
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    hash_files(&clipcraft_model::files::clean(paths.clone()).unwrap_or(paths))
+}
+
+/// New files on the clipboard (#221), with the store locked: remember them as seen, note what
+/// happened to them (`decide`: an excluded app, a short-lived mark), and keep their paths unless
+/// saving is paused, they are skipped, "Ignore next copy" takes them, or (on the first pass)
+/// they are already the newest item. A copy that is not a clean list of paths (a path that
+/// isn't text, a relative one, too many files) is skipped, not kept in part. True when the
+/// window should look again.
+pub(crate) fn note_files_copy(
+    s: &mut Store,
+    list: &[std::path::PathBuf],
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+    first: bool,
+) -> bool {
+    let seen = files_hash(list);
+    s.last_seen = seen;
+    let (skip, _) = decide(s, marks, front, before);
+    let paths: Option<Vec<String>> = list
+        .iter()
+        .map(|p| p.to_str().map(str::to_string))
+        .collect();
+    let paths = paths.and_then(clipcraft_model::files::clean);
+    let fresh = !first
+        || paths
+            .as_ref()
+            .is_some_and(|p| s.clips.first().is_none_or(|c| c.hash != hash_files(p)));
+    if paused || skip || !fresh {
+        if !first {
+            s.copy_feedback.note(crate::feedback::Kind::Skipped);
+        }
+        return false;
+    }
+    if std::mem::take(&mut s.ignore_next) {
+        s.copy_feedback.note(crate::feedback::Kind::Skipped);
+        return true;
+    }
+    let Some(paths) = paths else {
+        if !first {
+            s.copy_feedback.note(crate::feedback::Kind::Skipped);
+        }
+        return false;
+    };
+    let h = hash_files(&paths);
+    s.copy_source = front.cloned();
+    let saved = s.add_files(paths);
+    s.copy_source = None;
+    if !first {
+        if saved {
+            s.copy_feedback.note(crate::feedback::Kind::Saved);
+        } else if !s.clips.iter().any(|c| c.hash == h) {
+            s.copy_feedback.note(crate::feedback::Kind::Skipped);
         }
     }
     true
@@ -559,6 +654,178 @@ mod image_tests {
         ));
         assert_eq!(s.clips.iter().filter(|c| c.is_image()).count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use crate::platform::Marks;
+    use crate::store::ClipData;
+    use std::path::PathBuf;
+
+    fn list(p: &[&str]) -> Vec<PathBuf> {
+        p.iter().map(PathBuf::from).collect()
+    }
+
+    fn app(name: &str, id: &str) -> AppRef {
+        AppRef {
+            name: name.into(),
+            id: id.into(),
+            path: String::new(),
+        }
+    }
+
+    fn copy(s: &mut Store, paths: &[&str]) -> bool {
+        note_files_copy(s, &list(paths), &Marks::default(), None, None, false, false)
+    }
+
+    /// A copy of files becomes one Files item with its paths in order, and the app it came from.
+    #[test]
+    fn copied_files_are_saved_as_their_paths() {
+        let mut s = Store::empty(None);
+        let finder = app("Finder", "com.apple.finder");
+        assert!(note_files_copy(
+            &mut s,
+            &list(&["/Users/a/My File.pdf", "/Users/a/b.txt"]),
+            &Marks::default(),
+            Some(&finder),
+            None,
+            false,
+            false
+        ));
+        assert_eq!(s.clips.len(), 1);
+        let c = &s.clips[0];
+        assert_eq!(
+            c.files().unwrap(),
+            ["/Users/a/My File.pdf", "/Users/a/b.txt"]
+        );
+        assert_eq!(c.source.as_ref().map(|a| a.name.as_str()), Some("Finder"));
+        assert_eq!(c.hash, hash_files(c.files().unwrap()));
+        // The watcher knows it as seen, so the next pass leaves it alone.
+        assert_eq!(
+            s.last_seen,
+            files_hash(&list(&["/Users/a/My File.pdf", "/Users/a/b.txt"]))
+        );
+        assert!(s.last_copy.saved);
+        // The same files again are not added twice.
+        copy(&mut s, &["/Users/a/My File.pdf", "/Users/a/b.txt"]);
+        assert_eq!(s.clips.len(), 1);
+    }
+
+    /// An app on the Exclude list, a pause, "Ignore next copy" and the Files switch each keep
+    /// the paths out; so does a copy that is not a clean list (never saved in part).
+    #[test]
+    fn files_follow_the_rules_of_text() {
+        let mut s = Store::empty(None);
+        s.settings
+            .excluded_apps
+            .push(app("Secret Notes", "com.x.notes"));
+        let notes = app("Secret Notes", "com.x.notes");
+        assert!(!note_files_copy(
+            &mut s,
+            &list(&["/a/b"]),
+            &Marks::default(),
+            Some(&notes),
+            None,
+            false,
+            false
+        ));
+        assert!(s.clips.is_empty(), "from an excluded app");
+        assert_eq!(s.last_copy.reason, "excluded app");
+        // Switched away right after copying: the app that was in front before counts too.
+        assert!(!note_files_copy(
+            &mut s,
+            &list(&["/a/c"]),
+            &Marks::default(),
+            None,
+            Some(&notes),
+            false,
+            false
+        ));
+        assert!(s.clips.is_empty());
+
+        assert!(!note_files_copy(
+            &mut s,
+            &list(&["/a/d"]),
+            &Marks::default(),
+            None,
+            None,
+            true,
+            false
+        ));
+        assert!(s.clips.is_empty(), "paused");
+
+        s.ignore_next = true;
+        copy(&mut s, &["/a/e"]);
+        assert!(s.clips.is_empty(), "ignore next copy");
+        assert!(!s.ignore_next);
+
+        s.settings.save_files = false;
+        copy(&mut s, &["/a/f"]);
+        assert!(s.clips.is_empty(), "Files switched off");
+        s.settings.save_files = true;
+
+        // Short-lived (one-time) copies are never saved.
+        let marks = Marks {
+            transient: true,
+            ..Default::default()
+        };
+        note_files_copy(&mut s, &list(&["/a/g"]), &marks, None, None, false, false);
+        assert!(s.clips.is_empty());
+
+        // Not paths: relative, with a line break, or too many. Nothing is kept in part.
+        copy(&mut s, &["/a/ok", "relative/x"]);
+        copy(&mut s, &["/a/ok", "/a/line\nbreak"]);
+        let many: Vec<String> = (0..=clipcraft_model::files::MAX_FILES)
+            .map(|i| format!("/many/{i}"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        copy(&mut s, &many);
+        assert!(s.clips.is_empty());
+        assert_eq!(s.last_seen, files_hash(&list(&many)), "noticed once");
+
+        copy(&mut s, &["/a/ok"]);
+        assert_eq!(s.clips.len(), 1);
+    }
+
+    /// "Don't save text like this" patterns apply to each path, as to text.
+    #[test]
+    fn ignore_patterns_apply_to_paths() {
+        let mut s = Store::empty(None);
+        s.settings.ignore_patterns = vec!["(?i)password".into()];
+        copy(&mut s, &["/a/ok.txt", "/a/My Passwords.csv"]);
+        assert!(s.clips.is_empty());
+        copy(&mut s, &["/a/ok.txt"]);
+        assert_eq!(s.clips.len(), 1);
+    }
+
+    /// What was on the clipboard when ClipCraft started is not a new copy; a different one is.
+    #[test]
+    fn the_first_pass_does_not_repeat_the_newest_item() {
+        let mut s = Store::empty(None);
+        copy(&mut s, &["/a/1"]);
+        let id = s.clips[0].id;
+        let again = |s: &mut Store, p: &[&str]| {
+            note_files_copy(s, &list(p), &Marks::default(), None, None, false, true)
+        };
+        assert!(!again(&mut s, &["/a/1"]) && s.clips.len() == 1 && s.clips[0].id == id);
+        assert!(again(&mut s, &["/a/2"]));
+        assert!(matches!(&s.clips[0].data, ClipData::Files { paths } if paths == &["/a/2"]));
+    }
+
+    /// Windows and Linux paths are kept as they are written.
+    #[test]
+    fn paths_of_other_systems_are_kept_as_written() {
+        let mut s = Store::empty(None);
+        copy(
+            &mut s,
+            &["C:\\Users\\Ana\\a b.txt", "\\\\srv\\share\\c.txt"],
+        );
+        copy(&mut s, &["/home/ana/ü.txt"]);
+        assert_eq!(s.clips.len(), 2);
+        assert_eq!(s.clips[1].files().unwrap()[0], "C:\\Users\\Ana\\a b.txt");
+        assert_eq!(s.clips[0].files().unwrap()[0], "/home/ana/ü.txt");
     }
 }
 

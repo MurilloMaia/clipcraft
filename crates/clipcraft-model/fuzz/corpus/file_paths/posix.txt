@@ -1,0 +1,3 @@
+/Users/ana/My File.pdf
+/Users/ana/b.txt
+/home/ana/üñ/日本.txt

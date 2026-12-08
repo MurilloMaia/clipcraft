@@ -24,7 +24,9 @@ use clipcraft_model::dates::{MONTHS, shown_date_at};
 pub(crate) use clipcraft_model::dates::{day_month_year, local_datetime, shown_date_seen_at};
 pub use clipcraft_model::dates::{local_time, local_zone, shown_day};
 // The content hashes saved in `history.db` (#127).
-pub use clipcraft_model::hash::{HASH_SCHEME, hash_image, hash_text, rehash_clips, secret_hash};
+pub use clipcraft_model::hash::{
+    HASH_SCHEME, hash_files, hash_image, hash_text, rehash_clips, secret_hash,
+};
 // What is not as it should be after the move of the snippets to files (#273), and the snippets a
 // new install starts with.
 pub use clipcraft_snippets::{SnippetProblem, starter_folders};
@@ -1336,7 +1338,9 @@ impl Store {
                 self.touch();
                 Some(id)
             }
-            ClipData::Secret { .. } => None,
+            // Files are where they are, not content to keep: a snippet of them would be a list
+            // of paths that go stale.
+            ClipData::Secret { .. } | ClipData::Files { .. } => None,
         }
     }
 
@@ -1394,6 +1398,7 @@ impl Store {
                     lang: None,
                     pin_order: 0,
                     rich: None,
+                    ocr_text: None,
                 },
             );
             self.trim();
@@ -1591,6 +1596,7 @@ impl Store {
                 lang,
                 pin_order: 0,
                 rich,
+                ocr_text: None,
             },
         );
         self.trim();
@@ -1598,6 +1604,69 @@ impl Store {
         self.touch();
         true
     }
+
+    /// Add files copied in a file manager (#221), as their paths: nothing is read from the
+    /// files, and nothing is checked about them. Left out when "Files" is off in Settings, when
+    /// the copy is not a clean list of paths (`files::clean`: too many, or one that isn't a
+    /// path), or when "Don't save text like this" matches one of the paths. A list already in
+    /// the history follows the same rules as a text copied twice. Returns true if the history
+    /// changed.
+    pub fn add_files(&mut self, paths: Vec<String>) -> bool {
+        if !self.settings.save_files {
+            return false;
+        }
+        let Some(paths) = clipcraft_model::files::clean(paths) else {
+            return false;
+        };
+        if paths.iter().any(|p| self.ignored_by_pattern(p)) {
+            return false;
+        }
+        let hash = hash_files(&paths);
+        let now = now_secs();
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            if !self.settings.save_duplicates {
+                return false; // already in the history; leave it where it is
+            }
+            if self.settings.replace_duplicate {
+                let mut c = self.clips.remove(pos);
+                c.created = now;
+                c.copies = c.copies.max(1) + 1;
+                if self.copy_source.is_some() {
+                    c.source = self.copy_source.clone();
+                }
+                self.clips.insert(0, c);
+                self.touch();
+                return true;
+            }
+        }
+        let id = self.new_id();
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Files { paths },
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: None,
+                expires_at: None,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: self.copy_source.clone(),
+                lang: None,
+                pin_order: 0,
+                rich: None,
+                ocr_text: None,
+            },
+        );
+        self.trim();
+        self.touch();
+        true
+    }
+
     /// Keep the formatting of the whole history within [`Rich`]'s total (`MAX_TOTAL_BYTES`): while
     /// over it, the oldest item that has any loses it (its text stays). Pinned items are the
     /// last to lose theirs.
@@ -1680,28 +1749,49 @@ impl Store {
         add: bool,
     ) -> ImportVerdict {
         let text = item.text.as_str();
-        if text.trim().is_empty() {
-            return ImportVerdict::Empty;
-        }
-        if !self.settings.save_text {
-            return ImportVerdict::SavingOff;
-        }
-        if self.ignored_by_pattern(text) {
-            return ImportVerdict::Ignored;
-        }
-        // Not saved as plain text: it would show a secret's value in the history.
-        if self.find_secret(text).is_some() {
-            return ImportVerdict::SavedSecret;
-        }
-        let sensitive = if self.settings.detect_sensitive {
-            detect_sensitive(text)
+        // Copied files take the rules that fit them: "Files" in Settings, and the ignore
+        // patterns on each path. Their paths are checked as `add_files` will keep them.
+        let files = match &item.files {
+            Some(paths) => match clipcraft_model::files::clean(paths.clone()) {
+                Some(clean) => Some(clean),
+                None => return ImportVerdict::Empty,
+            },
+            None => None,
+        };
+        if let Some(paths) = &files {
+            if !self.settings.save_files {
+                return ImportVerdict::SavingOff;
+            }
+            if paths.iter().any(|p| self.ignored_by_pattern(p)) {
+                return ImportVerdict::Ignored;
+            }
         } else {
-            None
+            if text.trim().is_empty() {
+                return ImportVerdict::Empty;
+            }
+            if !self.settings.save_text {
+                return ImportVerdict::SavingOff;
+            }
+            if self.ignored_by_pattern(text) {
+                return ImportVerdict::Ignored;
+            }
+            // Not saved as plain text: it would show a secret's value in the history.
+            if self.find_secret(text).is_some() {
+                return ImportVerdict::SavedSecret;
+            }
+        }
+        let sensitive = match files {
+            Some(_) => None,
+            None if self.settings.detect_sensitive => detect_sensitive(text),
+            None => None,
         };
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return ImportVerdict::LooksSecret;
         }
-        let hash = hash_text(text);
+        let hash = match &files {
+            Some(paths) => hash_files(paths),
+            None => hash_text(text),
+        };
         if room.seen.contains(&hash) {
             return ImportVerdict::Already;
         }
@@ -1726,7 +1816,10 @@ impl Store {
             // was checked above, and a pin (added unpinned, pinned just below) would otherwise
             // push an older item out.
             let limit = std::mem::replace(&mut self.settings.max_history, usize::MAX);
-            let added = self.add_text_rich(item.text.clone(), false, item.rich.clone());
+            let added = match files {
+                Some(paths) => self.add_files(paths),
+                None => self.add_text_rich(item.text.clone(), false, item.rich.clone()),
+            };
             self.settings.max_history = limit;
             if added && !self.clips.is_empty() {
                 let mut c = self.clips.remove(0);
@@ -1791,6 +1884,7 @@ impl Store {
                 lang: None,
                 pin_order: 0,
                 rich: None,
+                ocr_text: None,
             },
         );
         self.trim();
@@ -2550,6 +2644,54 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Not a check: fills the folder named by `CLIPCRAFT_SYNTH_DIR` with a large history and
+    /// many snippets, to measure startup by hand (docs/dev/testing.md, "Startup time").
+    /// `CLIPCRAFT_SYNTH_CLIPS` (default 10000) and `CLIPCRAFT_SYNTH_FOLDERS` (default 50).
+    #[test]
+    #[ignore = "writes a large data folder for measuring startup by hand"]
+    fn write_synthetic_data_folder() {
+        let Some(dir) = std::env::var_os("CLIPCRAFT_SYNTH_DIR") else {
+            return;
+        };
+        let num = |k: &str, d: usize| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (clips, folders) = (
+            num("CLIPCRAFT_SYNTH_CLIPS", 10_000),
+            num("CLIPCRAFT_SYNTH_FOLDERS", 50),
+        );
+        let mut s = Store::load_from(Some(PathBuf::from(dir)));
+        s.settings.max_history = clips + 1;
+        s.settings.max_age_days = 0;
+        for i in 0..clips {
+            s.add_text(format!(
+                "Clip number {i}: {}",
+                "lorem ipsum dolor sit amet ".repeat(8)
+            ));
+        }
+        for f in 0..folders {
+            let id = s.new_id();
+            s.folders.push(Folder {
+                id,
+                name: format!("Folder {f}"),
+                enabled: true,
+                ..Default::default()
+            });
+            for n in 0..20 {
+                s.add_text_snippet(
+                    Some(id),
+                    &format!("Snippet {f}.{n}"),
+                    &"snippet text ".repeat(20),
+                );
+            }
+        }
+        s.touch();
+        assert!(s.save().is_ok());
+    }
 
     /// #47: the masked length is a whole, translated word.
     #[test]
@@ -4483,6 +4625,21 @@ pub(crate) mod tests {
         assert!(!old.hide_from_capture);
         let on: Settings = serde_json::from_str(r#"{"hide_from_capture":true}"#).expect("loads");
         assert!(on.hide_from_capture);
+    }
+
+    /// The splash screen is on by default (owner's decision, #294): a new install and a
+    /// settings file from before it get it; one that turned it off keeps it off.
+    #[test]
+    fn show_splash_is_on_unless_turned_off() {
+        assert!(Settings::default().show_splash);
+        assert!(Settings::first_install(false).show_splash);
+        let old: Settings = serde_json::from_str(r#"{"max_history":300}"#).expect("loads");
+        assert!(old.show_splash);
+        let off: Settings = serde_json::from_str(r#"{"show_splash":false}"#).expect("loads");
+        assert!(!off.show_splash);
+        let again = serde_json::to_string(&off).expect("saves");
+        let back: Settings = serde_json::from_str(&again).expect("loads");
+        assert!(!back.show_splash);
     }
 
     #[test]

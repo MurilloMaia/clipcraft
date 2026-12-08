@@ -21,6 +21,12 @@ pub struct Settings {
     pub auto_paste: bool,
     pub save_text: bool,
     pub save_images: bool,
+    /// Read the text in new pictures in the background, on this computer, and find pictures by
+    /// it (#227). Off by default. Added after 0.11: older settings files get false.
+    pub ocr_index: bool,
+    /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
+    /// files read as on.
+    pub save_files: bool,
     /// Remove unpinned items older than this many days (0: off).
     pub max_age_days: u32,
     /// The number shown beside "Remove items older than" while that is off, offered again when
@@ -51,6 +57,9 @@ pub struct Settings {
     /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
     /// Windows only; a missing field reads as off.
     pub hide_from_capture: bool,
+    /// Show the splash screen when ClipCraft is opened by hand and takes a moment to start
+    /// (#294). On unless turned off, also for a settings file from before it.
+    pub show_splash: bool,
     /// "ClipCraft is still running" was shown the first time the window was closed.
     pub close_hint_shown: bool,
     pub tray_inline: usize,
@@ -266,6 +275,8 @@ impl Default for Settings {
             auto_paste: true,
             save_text: true,
             save_images: true,
+            ocr_index: false,
+            save_files: true,
             max_age_days: 0,
             max_age_days_last: 30,
             detect_sensitive: true,
@@ -284,6 +295,7 @@ impl Default for Settings {
             start_in_tray: false,
             hide_dock_in_tray: true,
             hide_from_capture: false,
+            show_splash: true,
             close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,

@@ -41,6 +41,11 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// "Copy text" on a picture, while it is being read (#227).
+    pub(crate) ocr: crate::ocr::OnDemand,
+    /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
+    /// Kept only while the app runs: a check is a look at that moment, never saved.
+    pub(crate) files_checked: std::collections::HashMap<u64, Vec<crate::files_ui::Found>>,
 }
 
 impl Default for HistoryState {
@@ -59,6 +64,8 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            ocr: crate::ocr::OnDemand::default(),
+            files_checked: std::collections::HashMap::new(),
         }
     }
 }
@@ -68,6 +75,8 @@ pub enum Filter {
     All,
     Text,
     Images,
+    /// Copied files (#221).
+    Files,
     Pinned,
     Temporary,
     Secrets,
@@ -80,10 +89,11 @@ pub fn chip_shown(f: Filter, count: usize, chosen: Filter) -> bool {
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] = [
+    pub const ALL: [Filter; 7] = [
         Filter::All,
         Filter::Text,
         Filter::Images,
+        Filter::Files,
         Filter::Pinned,
         Filter::Temporary,
         Filter::Secrets,
@@ -96,6 +106,7 @@ impl Filter {
             Filter::Text => c.text().is_some(),
             Filter::Secrets => c.secret_id().is_some(),
             Filter::Images => c.is_image(),
+            Filter::Files => c.files().is_some(),
             Filter::Pinned => c.pinned,
             Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
         }
@@ -108,14 +119,15 @@ impl Filter {
             Filter::All => Icon::Rows,
             Filter::Text => Icon::Text,
             Filter::Images => Icon::Image,
+            Filter::Files => Icon::File,
             Filter::Pinned => Icon::Pin,
             Filter::Temporary => Icon::Timer,
             Filter::Secrets => Icon::Lock,
         }
     }
 
-    /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "pinned", "temporary" or
-    /// "secrets".
+    /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "files", "pinned",
+    /// "temporary" or "secrets".
     pub fn from_name(n: &str) -> Option<Filter> {
         Filter::ALL
             .into_iter()
@@ -128,6 +140,7 @@ impl Filter {
             Filter::All => "All",
             Filter::Text => "Text",
             Filter::Images => "Images",
+            Filter::Files => "Files",
             Filter::Pinned => "Pinned",
             Filter::Temporary => "Temporary",
             Filter::Secrets => "Secrets",
@@ -413,6 +426,14 @@ impl ShelfApp {
             (ClipData::Image { .. }, _) => {
                 c.display_name().is_some_and(|n| m(&n))
                     || "image picture screenshot".contains(ql.as_str())
+                    // The text read from the picture, line by line (#227).
+                    || c.picture_text()
+                        .is_some_and(|t| crate::ocr::matching_line(t, &q).is_some())
+            }
+            // Copied files are found by any part of a path (a name, a folder, an extension),
+            // and by their kind (#221). Only the stored text is searched: no file is opened.
+            (ClipData::Files { paths }, _) => {
+                paths.iter().any(|p| m(p)) || "file files copied".contains(ql.as_str())
             }
             // Secrets are found by their name, never by their value.
             (ClipData::Secret { secret_id }, _) => {
@@ -532,6 +553,7 @@ impl ShelfApp {
         let k_queue = crate::queue::take_queue_key(ctx);
         let k_link = crate::keys::take_link_key(ctx);
         let k_color = crate::keys::take_color_key(ctx);
+        let k_files = crate::files_ui::take_files_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
@@ -611,6 +633,21 @@ impl ShelfApp {
             }
             if let Some(fmt) = k_color {
                 self.use_color(ctx, id, fmt, false);
+            }
+            if let Some(act) = k_files {
+                // ⇧⌘C is one key for two kinds: "Copy text" on a picture (#227), "Copy path" on
+                // a Files item (#221). It is taken once (above) and goes by the item's kind.
+                let is_picture = self
+                    .store
+                    .lock_or_recover()
+                    .clips
+                    .iter()
+                    .any(|c| c.id == id && c.is_image());
+                if is_picture && matches!(act, crate::files_ui::FileAction::CopyPath) {
+                    self.copy_picture_text(ctx, id);
+                } else {
+                    self.use_files(ctx, id, act);
+                }
             }
         }
         // ⌘Enter on several: copy them joined.
@@ -766,6 +803,7 @@ impl ShelfApp {
     }
 
     fn history_tab_inner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.poll_picture_text(ctx);
         // A dialog over History keeps its keys: Enter on the welcome sheet is its primary
         // ("Show me around" or "Start using ClipCraft"), never the selected item behind it.
         // What the picks look like to a screen reader: "3 selected" when they change. Told before
@@ -1247,11 +1285,14 @@ impl ShelfApp {
 
         let revealed = self.history.reveal.contains_key(&c.id);
         let shown = crate::views::row_text(c, st, revealed, &self.secrets.names);
-        let after = format!("{}{}", shown.tail, shown.after);
+        // A picture found by the text in it shows the line that matched (#227).
+        let found = self.picture_match_line(c);
+        let after = format!("{}{}{}", shown.tail, found, shown.after);
         let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
             ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),
+            ClipData::Files { .. } => Tile::Icon(Icon::File, TileKind::Neutral),
             ClipData::Text(_) => crate::detail::text_tile(c, st),
         };
         let (icon, tile_kind) = match tile {
@@ -1609,7 +1650,7 @@ impl ShelfApp {
         let ttl = s.settings.sensitive_ttl_secs as u64;
         let mut event = None;
         if let Some(x) = s.clips.iter_mut().find(|x| x.id == id) {
-            if x.secret_id().is_some() || x.is_image() {
+            if x.secret_id().is_some() || x.is_image() || x.files().is_some() {
                 return;
             }
             if x.sensitive.is_some() {
@@ -2375,6 +2416,84 @@ mod tests {
         }
     }
 
+    /// #220: ⇧⏎ on a formatted item uses it as plain text; with Settings → Advanced "⇧⏎ pastes
+    /// and deletes" on, that setting keeps the key (the item is used as Enter would and goes);
+    /// plain Enter follows "Paste with the formatting".
+    #[test]
+    fn shift_enter_pastes_plain_unless_advanced_has_the_key() {
+        for shift_deletes in [false, true] {
+            let ctx = egui::Context::default();
+            let mut app = test_app(&ctx);
+            let id = {
+                let mut s = app.store.lock_or_recover();
+                s.settings.shift_paste_deletes = shift_deletes;
+                s.settings.hide_after_use = false;
+                s.add_text_rich(
+                    "formatted words".into(),
+                    false,
+                    clipcraft_model::Rich::new(Some("<b>formatted</b> words".into()), None),
+                );
+                s.clips[0].id
+            };
+            settle(&ctx, &mut app);
+            app.select_clip(id);
+            settle(&ctx, &mut app);
+            app.clipboard.last_text = None;
+            app.clipboard.last_rich = None;
+            app_frame(
+                &ctx,
+                &mut app,
+                WINDOW,
+                vec![key_event(Key::Enter, Modifiers::SHIFT)],
+            );
+            settle(&ctx, &mut app);
+            assert_eq!(
+                app.clipboard.last_text.as_deref(),
+                Some("formatted words"),
+                "shift_deletes {shift_deletes}"
+            );
+            // Off: ⇧⏎ is "plain text". On: it is the Advanced "paste and delete", which uses the
+            // item as Enter does (here with its formatting).
+            assert_eq!(
+                app.clipboard.last_rich.is_some(),
+                shift_deletes,
+                "the form ⇧⏎ pastes (shift_deletes {shift_deletes})"
+            );
+            assert_eq!(
+                clip_by_id(&app, id).is_none(),
+                shift_deletes,
+                "the Advanced setting keeps ⇧⏎: it deletes the item after pasting"
+            );
+        }
+        // Plain Enter follows the setting.
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.settings.hide_after_use = false;
+            s.add_text_rich(
+                "formatted words".into(),
+                false,
+                clipcraft_model::Rich::new(Some("<b>formatted</b> words".into()), None),
+            );
+            s.clips[0].id
+        };
+        settle(&ctx, &mut app);
+        app.select_clip(id);
+        settle(&ctx, &mut app);
+        app_frame(
+            &ctx,
+            &mut app,
+            WINDOW,
+            vec![key_event(Key::Enter, Modifiers::NONE)],
+        );
+        settle(&ctx, &mut app);
+        assert!(
+            app.clipboard.last_rich.is_some(),
+            "Enter keeps the formatting"
+        );
+    }
+
     /// Enter in History's search box still uses the selected item, and with a query typed, the
     /// top match: the reason the search box shares the list's keys.
     #[test]
@@ -3038,5 +3157,57 @@ mod tests {
             chip_shown(Filter::Pinned, 0, Filter::Pinned),
             "the chosen one stays, so it can be left"
         );
+    }
+
+    /// A picture is found by the text read from it (#227), line by line, and its row shows the
+    /// line that matched; a hidden picture and a picture nobody read are not found this way.
+    #[test]
+    fn a_picture_is_found_by_the_text_read_from_it() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let pic = {
+            let mut s = app.store.lock_or_recover();
+            let c = s
+                .clips
+                .iter_mut()
+                .find(|c| c.is_image())
+                .expect("the sample data has a picture");
+            c.ocr_text = Some("Quarterly report\nInvoice 42 is due".into());
+            c.id
+        };
+        let clip = |app: &ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .find(|c| c.id == pic)
+                .cloned()
+                .expect("the picture")
+        };
+        assert!(app.query_match(&clip(&app), "invoice"));
+        assert!(
+            app.query_match(&clip(&app), "inv due"),
+            "fuzzy, inside one line"
+        );
+        assert!(!app.query_match(&clip(&app), "zebra"));
+        app.history.search = "invoice".into();
+        assert_eq!(app.picture_match_line(&clip(&app)), " · Invoice 42 is due");
+        // Typing the picture's own name shows no line: the name is what matched.
+        app.history.search = "picture".into();
+        assert_eq!(app.picture_match_line(&clip(&app)), "");
+        // A picture nobody read, or whose text was refused, is not found by it.
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter_mut()
+            .find(|c| c.id == pic)
+            .expect("the picture")
+            .ocr_text = Some(String::new());
+        assert!(!app.query_match(&clip(&app), "invoice"));
+        // A hidden picture is never found by its text.
+        let mut hidden = clip(&app);
+        hidden.ocr_text = Some("Invoice 42".into());
+        hidden.sensitive = Some(store::Sensitive::Manual);
+        assert!(!app.query_match(&hidden, "invoice"));
     }
 }
