@@ -37,6 +37,18 @@ build-provenance attestation for every file.
   (the text is kept, and the next pass sees the new copy whole). Linux has no such counter
   (#327).
 
+### Changed
+- **A smaller history file (#324).** The search index of 0.12.0 kept every text a third time
+  (lowercased, in a column of its own); it now keeps only what it needs to find a text, so
+  `history.db` at 10,000 items of about 1 KB each is about 22% smaller (43 MB to 34 MB). The
+  first save after the update rebuilds the file once, on the save thread and not at start-up,
+  to give the space back (about 0.2 seconds at 10,000 items, a few seconds at 100,000). A deleted
+  text's pieces now also leave the search index when the file is tidied (Save to Secrets, Make
+  temporary, quit, Clear history), which merges the index first (about 0.15 seconds at 10,000
+  items, and only when something was deleted or edited since the last time). `history.db` moves to schema 8 (7 was the index): the file keeps opening
+  in this build only, older builds refuse it, and no item, pin or setting changes. Search
+  finds the same items as before.
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
