@@ -7,6 +7,8 @@
 //! * `--version` (`-V`) prints the version and exits, starting nothing.
 //! * `--hidden` starts with the window hidden (used by "Open at login").
 //!
+//! A slow start by hand shows a small splash window ([`splash`], #294).
+//!
 //! A debug build refuses to start on the real data folder ([`guard`], #288).
 //!
 //! The data lives in [`store`] (`history.db` through [`db`], JSON files for the rest, secret
@@ -68,6 +70,8 @@ mod smart_ui;
 mod snippet_files;
 mod snippets_ui;
 mod sources;
+mod splash;
+mod startup;
 mod store;
 mod sync;
 mod theme;
@@ -96,6 +100,7 @@ use eframe::egui;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    startup::start();
     // `args_os`, not `args`: an argument that isn't Unicode must not panic at startup (#283).
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cli = cli::Cli::parse(&args);
@@ -114,6 +119,10 @@ fn main() -> eframe::Result {
     let start_hidden = cli.hidden;
     // The CLIPCRAFT_* review hooks are read only in a --screenshot run (#129).
     hooks::enable(screenshot.is_some());
+    // The relaunch after an in-app update never shows the splash (#294).
+    if screenshot.is_none() {
+        startup::read_update_relaunch();
+    }
 
     // Check pictures can ask for another window size (CLIPCRAFT_SIZE=WxH).
     let size = hooks::var("CLIPCRAFT_SIZE")
@@ -148,9 +157,11 @@ fn main() -> eframe::Result {
         "ClipCraft",
         options,
         Box::new(move |cc| {
+            startup::mark("creation callback");
             let mut app = app::ShelfApp::new(cc, screenshot, start_hidden);
             // A real --screenshot run fails instead of hanging (#150); tests never arm it (#166).
             app.arm_watchdog();
+            startup::mark("app built");
             Ok(Box::new(app))
         }),
     )

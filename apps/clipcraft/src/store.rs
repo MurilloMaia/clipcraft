@@ -283,6 +283,9 @@ pub struct Settings {
     /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
     /// Windows only; a missing field reads as off.
     pub hide_from_capture: bool,
+    /// Show the splash screen when ClipCraft is opened by hand and takes a moment to start
+    /// (#294). On unless turned off, also for a settings file from before it.
+    pub show_splash: bool,
     /// "ClipCraft is still running" was shown the first time the window was closed.
     pub close_hint_shown: bool,
     pub tray_inline: usize,
@@ -506,6 +509,7 @@ impl Default for Settings {
             start_in_tray: false,
             hide_dock_in_tray: true,
             hide_from_capture: false,
+            show_splash: true,
             close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,
@@ -3084,6 +3088,54 @@ pub fn mask(text: &str, kind: Sensitive) -> String {
 pub(crate) mod tests {
     use super::*;
 
+    /// Not a check: fills the folder named by `CLIPCRAFT_SYNTH_DIR` with a large history and
+    /// many snippets, to measure startup by hand (docs/dev/testing.md, "Startup time").
+    /// `CLIPCRAFT_SYNTH_CLIPS` (default 10000) and `CLIPCRAFT_SYNTH_FOLDERS` (default 50).
+    #[test]
+    #[ignore = "writes a large data folder for measuring startup by hand"]
+    fn write_synthetic_data_folder() {
+        let Some(dir) = std::env::var_os("CLIPCRAFT_SYNTH_DIR") else {
+            return;
+        };
+        let num = |k: &str, d: usize| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (clips, folders) = (
+            num("CLIPCRAFT_SYNTH_CLIPS", 10_000),
+            num("CLIPCRAFT_SYNTH_FOLDERS", 50),
+        );
+        let mut s = Store::load_from(Some(PathBuf::from(dir)));
+        s.settings.max_history = clips + 1;
+        s.settings.max_age_days = 0;
+        for i in 0..clips {
+            s.add_text(format!(
+                "Clip number {i}: {}",
+                "lorem ipsum dolor sit amet ".repeat(8)
+            ));
+        }
+        for f in 0..folders {
+            let id = s.new_id();
+            s.folders.push(Folder {
+                id,
+                name: format!("Folder {f}"),
+                enabled: true,
+                ..Default::default()
+            });
+            for n in 0..20 {
+                s.add_text_snippet(
+                    Some(id),
+                    &format!("Snippet {f}.{n}"),
+                    &"snippet text ".repeat(20),
+                );
+            }
+        }
+        s.touch();
+        assert!(s.save().is_ok());
+    }
+
     /// #47: the masked length is a whole, translated word.
     #[test]
     fn masked_length_is_spelled_out_and_translated() {
@@ -5066,6 +5118,21 @@ pub(crate) mod tests {
         assert!(!old.hide_from_capture);
         let on: Settings = serde_json::from_str(r#"{"hide_from_capture":true}"#).expect("loads");
         assert!(on.hide_from_capture);
+    }
+
+    /// The splash screen is on by default (owner's decision, #294): a new install and a
+    /// settings file from before it get it; one that turned it off keeps it off.
+    #[test]
+    fn show_splash_is_on_unless_turned_off() {
+        assert!(Settings::default().show_splash);
+        assert!(Settings::first_install().show_splash);
+        let old: Settings = serde_json::from_str(r#"{"max_history":300}"#).expect("loads");
+        assert!(old.show_splash);
+        let off: Settings = serde_json::from_str(r#"{"show_splash":false}"#).expect("loads");
+        assert!(!off.show_splash);
+        let again = serde_json::to_string(&off).expect("saves");
+        let back: Settings = serde_json::from_str(&again).expect("loads");
+        assert!(!back.show_splash);
     }
 
     #[test]

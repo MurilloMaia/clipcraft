@@ -117,6 +117,10 @@ also be listed on this page.
 - `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the
   second, so the indicator reads "2 of 5" (drawn over the window; the real one is a window of its
   own).
+- `CLIPCRAFT_SPLASH=1` draws the splash screen's window (#294) in the middle of the main window,
+  as it looks over the app; `CLIPCRAFT_SPLASH=opaque` draws the square card Linux gets. The real
+  splash is a window of its own, shown only for a start that takes 300 ms or more by hand, so
+  a picture needs this hook.
 - `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
   couldn't be created" banner.
 - `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by
@@ -362,3 +366,18 @@ These are read by test code alone (`#[cfg(test)]`), never by the app:
 
 To render Linux screenshots on a Mac, run the build inside Docker under `xvfb-run`; see
 [CONTRIBUTING.md](../../CONTRIBUTING.md#linux-check-in-docker).
+
+## Startup time
+
+`CLIPCRAFT_STARTUP_TIMING=1` (read in any real run, not only `--screenshot`) prints one line to
+stderr at the creation callback, when the store is loaded, when `ShelfApp` is built and at the
+first frame, in ms since `main` began. Use it only with a throw-away data folder (and `HOME`):
+
+```sh
+CLIPCRAFT_DATA_DIR=$(mktemp -d) HOME=$(mktemp -d) CLIPCRAFT_STARTUP_TIMING=1 target/release/clipcraft
+```
+
+For a large history, fill a folder first: `CLIPCRAFT_SYNTH_DIR=<new empty dir> cargo test -p
+clipcraft write_synthetic_data_folder -- --ignored` (10 000 History items and 50 folders of 20
+snippets; `CLIPCRAFT_SYNTH_CLIPS` and `CLIPCRAFT_SYNTH_FOLDERS` change that), then copy it to a
+fresh data folder for each run. The app stays open: stop it yourself.

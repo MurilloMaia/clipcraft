@@ -1543,14 +1543,24 @@ impl Installer for System {
     fn hand_off(&self, prepared: &Prepared) -> Result<(), Error> {
         match prepared {
             #[cfg(target_os = "macos")]
-            Prepared::SwapApp { current, staged } => start_helper(current, staged, true),
+            Prepared::SwapApp { current, staged } => {
+                // The relaunch that follows never shows the splash (#294).
+                crate::startup::note_update_relaunch_now();
+                start_helper(current, staged, true)
+            }
             #[cfg(target_os = "linux")]
-            Prepared::SwapAppImage { current, staged } => start_helper(current, staged, false),
+            Prepared::SwapAppImage { current, staged } => {
+                crate::startup::note_update_relaunch_now();
+                start_helper(current, staged, false)
+            }
             #[cfg(target_os = "windows")]
-            Prepared::RunInstaller { file } => std::process::Command::new(file)
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| Error::Start(e.to_string())),
+            Prepared::RunInstaller { file } => {
+                crate::startup::note_update_relaunch_now();
+                std::process::Command::new(file)
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(|e| Error::Start(e.to_string()))
+            }
             _ => Err(Error::Start("not for this system".into())),
         }
     }

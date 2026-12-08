@@ -1742,3 +1742,6 @@
 "No language matches": "Aucune langue ne correspond"
 "{} language": "{} langue"
 "{} languages": "{} langues"
+"ClipCraft is starting": "ClipCraft démarre"
+"Version {}": "Version {}"
+"Show a splash screen when opening ClipCraft": "Afficher un écran de démarrage à l’ouverture de ClipCraft"

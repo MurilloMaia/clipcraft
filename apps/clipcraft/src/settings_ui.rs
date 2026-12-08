@@ -2202,6 +2202,12 @@ impl ShelfApp {
         }
         checkbox(
             ui,
+            &mut st.show_splash,
+            "Show a splash screen when opening ClipCraft",
+            None,
+        );
+        checkbox(
+            ui,
             &mut st.auto_paste,
             "Paste automatically after choosing an item",
             None,

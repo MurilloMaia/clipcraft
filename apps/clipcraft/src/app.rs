@@ -222,6 +222,9 @@ pub struct ShelfApp {
     /// The tour being taken, and its card (`tour_ui`).
     pub(crate) tours: crate::tour_ui::ToursUi,
 
+    /// The splash screen of a slow start by hand (#294).
+    pub(crate) splash: crate::splash::Splash,
+
     /// Practice mode (docs/specs/tours.md §4.2): while a practice tour runs, `store` is a
     /// memory-only copy with sample items, and this holds the real one.
     pub(crate) practice: Option<crate::practice::Sandbox>,
@@ -318,6 +321,7 @@ impl ShelfApp {
         } else {
             Store::load()
         };
+        crate::startup::mark("store loaded");
         let settings = store.settings.clone();
         let store = Arc::new(Mutex::new(store));
 
@@ -351,6 +355,7 @@ impl ShelfApp {
             clipboard: Default::default(),
             queue: Default::default(),
             tours: Default::default(),
+            splash: Default::default(),
             practice: None,
         };
         app.start_offers();
@@ -398,9 +403,16 @@ impl ShelfApp {
             if settings.show_tray {
                 app.ensure_tray();
             }
-            if start_hidden || (settings.start_in_tray && app.window.tray.is_some()) {
+            let hidden = start_hidden || (settings.start_in_tray && app.window.tray.is_some());
+            if hidden {
                 app.hide_window(&ctx);
             }
+            app.splash = crate::splash::Splash::new(crate::splash::Eligibility {
+                hidden_start: hidden,
+                screenshot: false,
+                after_update: crate::startup::after_update(),
+                setting_on: settings.show_splash,
+            });
         }
         app
     }
@@ -1602,7 +1614,19 @@ thread_local! {
 }
 
 impl eframe::App for ShelfApp {
+    /// What a window is cleared to: eframe's own default, except while the splash is open, whose
+    /// window is transparent and must not get that dark veil in its corners (the main window is
+    /// opaque, and a panel covers all of it).
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.splash.is_open() {
+            [0.0; 4]
+        } else {
+            egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::startup::first_frame();
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
         self.apply_capture_hiding();
@@ -1730,6 +1754,8 @@ impl eframe::App for ShelfApp {
             self.window.send_min_size(&ctx, scale);
         }
         crate::theme::set_reduce_motion(&ctx, reduce);
+        self.splash.frame(&ctx);
+        crate::splash::hook(&ctx);
         self.media.icon_budget = 6;
         crate::theme::set_dialog_open(&ctx, self.dialog_open() || self.ask_open());
         crate::theme::track_hold(&ctx);

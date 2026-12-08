@@ -15,6 +15,9 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **A splash screen** when you open ClipCraft by hand and it takes a moment to start (300 ms or more): the icon, the name and the version on a small card in the current theme, shown at least 0.4 s and at most 1.5 s, closed at once by a click or Esc, never taking the keyboard from the app in front. Never at login, with a hidden start, or after an update restart. On by default; Settings → General turns it off (#294).
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

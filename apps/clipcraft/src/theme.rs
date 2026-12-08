@@ -875,7 +875,7 @@ pub(crate) fn contrast_palettes() -> Vec<(String, Pal)> {
         .collect()
 }
 
-fn ease_out(t: f32) -> f32 {
+pub(crate) fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
