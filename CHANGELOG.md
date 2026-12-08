@@ -30,6 +30,7 @@ build-provenance attestation for every file.
   as for text. A copy that is not a clean list of absolute paths, or has more than 1,000, is not
   saved in part. Backups list them as `files`. `history.db` moves to schema 4: an older build
   refuses it instead of failing on the new kind. Wayland support depends on the compositor.
+- **A splash screen** when you open ClipCraft by hand and it takes a moment to start (300 ms or more): the icon, the name and the version on a small card in the current theme, shown at least 0.4 s and at most 1.5 s, closed at once by a click or Esc, never taking the keyboard from the app in front. Never at login, with a hidden start, or after an update restart. On by default; Settings → General turns it off (#294).
 
 ## [0.11.0] - 2026-12-07
 
