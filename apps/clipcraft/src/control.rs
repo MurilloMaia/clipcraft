@@ -21,7 +21,8 @@
 //!   its own executor over the store alone.
 //!
 //! The control commands answer states and counts. The MCP commands (`ai_bridge`) also answer
-//! snippets, and never history or a secret.
+//! snippets, and history items only under the history grant and the sharing rule of
+//! `ai_bridge::history`; never a secret's value.
 
 use crate::ai_bridge;
 use crate::store::{Store, hash_text, now_secs};

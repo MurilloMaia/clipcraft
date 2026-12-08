@@ -209,7 +209,7 @@ pub fn specs() -> Vec<Spec> {
     ]
 }
 
-/// Is `name` a tool that works with a file? (`call_tool` runs these through [`run`].)
+/// Is `name` a tool that works with a file? (`call_tool` runs these through this module's `run`.)
 pub fn is_file_tool(name: &str) -> bool {
     matches!(name, "snippets_export" | "snippets_import")
 }

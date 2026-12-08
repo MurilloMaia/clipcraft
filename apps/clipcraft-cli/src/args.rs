@@ -55,7 +55,8 @@ An MCP server for AI tools (the person approves each tool in ClipCraft, Settings
   mcp --automation-read-root <folder> --automation-write-root <folder>
                         speak MCP (revision 2026-07-28 only) on standard input and output.
                         Both folders are required and must not overlap ClipCraft's data
-                        folder; no tool uses them yet. Add it to an AI tool's MCP settings.
+                        folder; snippet export and import stay inside them. Add it to an AI
+                        tool's MCP settings.
 
 Options: -h, --help   -V, --version
 

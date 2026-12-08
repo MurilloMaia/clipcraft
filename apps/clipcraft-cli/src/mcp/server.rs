@@ -40,8 +40,8 @@ pub const PAIR_POLL: Duration = Duration::from_millis(500);
 static SPOKEN: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28];
 
 /// The scopes a pairing asks for: what the tools use. The history is asked for (#317) and starts
-/// on Never in the sheet, so approving does not hand it out; saving snippets and the clipboard are
-/// not asked for (no tool needs them yet), and the person can still grant them.
+/// on Never in the sheet, so approving does not hand it out. The write, clipboard and file scopes
+/// are not asked for: the person grants them in Settings → AI tools when they want them.
 const ASKED: [Scope; 3] = [Scope::Control, Scope::SnippetsRead, Scope::HistoryRead];
 
 /// Why a call could not be done, in words for the model and the person.

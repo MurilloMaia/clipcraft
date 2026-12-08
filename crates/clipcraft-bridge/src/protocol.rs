@@ -147,8 +147,8 @@ pub enum Command {
     /// Approve every waiting pairing request with these scopes, always (test runs only: the
     /// app refuses it, and so does the authorizer outside `--headless`).
     TestApprove { scopes: Vec<Scope> },
-    /// Answer every waiting "may this tool change your snippet?" question, yes or no (test runs
-    /// only, like `TestApprove`).
+    /// Answer every waiting question a tool's change asks the person (a snippet change, an
+    /// import, a deletion), yes or no (test runs only, like `TestApprove`).
     TestConfirm { allow: bool },
 }
 
@@ -162,7 +162,7 @@ pub enum Scope {
     SnippetsRead,
     /// Save and change snippets.
     SnippetsWrite,
-    /// Search and read the history (no command yet).
+    /// Search and read the history.
     HistoryRead,
     /// Put text on the clipboard.
     ClipboardWrite,
