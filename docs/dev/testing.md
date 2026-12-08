@@ -84,6 +84,7 @@ also be listed on this page.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
+- `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Advanced "⇧⏎ pastes and deletes" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.

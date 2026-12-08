@@ -1563,7 +1563,10 @@ impl ShelfApp {
             th::set_hint_block(ctx, None);
             return;
         }
-        let auto_paste = self.store.lock_or_recover().settings.auto_paste;
+        let (auto_paste, shift_deletes) = {
+            let s = self.store.lock_or_recover();
+            (s.settings.auto_paste, s.settings.shift_paste_deletes)
+        };
         // The list screens' note: the number keys paste the rows (whose keycaps show now).
         let note = (self.tab != Tab::Settings).then(|| strip_note(auto_paste));
         let extras = StripExtras {
@@ -1573,7 +1576,7 @@ impl ShelfApp {
         let strip = strip_overlay_with(
             ctx,
             content,
-            &crate::keys::strip_lines(self.tab, false, auto_paste),
+            &crate::keys::strip_lines(self.tab, false, auto_paste, shift_deletes),
             &extras,
         )
         .rect;
@@ -2536,7 +2539,7 @@ mod tests {
     #[test]
     fn strip_overlay_never_changes_the_lists_rect() {
         let ctx = context();
-        let lines = crate::keys::strip_lines(Tab::History, false, true);
+        let lines = crate::keys::strip_lines(Tab::History, false, true, false);
         let rect_with = |show: bool| {
             let mut central = Rect::NOTHING;
             for _ in 0..2 {
@@ -2576,7 +2579,7 @@ mod tests {
     fn rows_stay_reachable_above_the_strip() {
         for (w, h) in [(900.0, 600.0), (760.0, 480.0)] {
             let ctx = context();
-            let lines = crate::keys::strip_lines(Tab::History, false, true);
+            let lines = crate::keys::strip_lines(Tab::History, false, true, false);
             let heights = vec![40.0; 24];
             for target in [8usize, 15, 23] {
                 for virtual_rows in [true, false] {
@@ -2666,7 +2669,7 @@ mod tests {
     #[test]
     fn command_click_under_the_strip_reaches_the_row() {
         use egui::{Event, Modifiers, PointerButton};
-        let lines = crate::keys::strip_lines(Tab::History, false, true);
+        let lines = crate::keys::strip_lines(Tab::History, false, true, false);
         /// Picks where to click from the strip, its button (if shown) and the rows.
         type PickPoint = dyn Fn(Rect, Option<Rect>, &[Rect]) -> egui::Pos2;
         // Click at the point `at` picks (from the strip, its button and the rows), holding `mods`.
