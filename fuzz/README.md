@@ -25,6 +25,7 @@ Next to a crate:
 | `color`           | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
 | `smart`           | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
 | `settings_file`   | `crates/clipcraft-model/fuzz` | `settings.json` from any version (unknown fields, old values), saved and read back |
+| `history_row`     | `crates/clipcraft-model/fuzz` | a `history.db` row or any JSON item, with its kept formatting (a deflated value is size-limited as it is unpacked), written and read back |
 | `file_paths`     | `crates/clipcraft-model/fuzz` | the paths of a copy of files, one to a line: which are kept, split into folder and name, and the paste payload |
 | `import_snippets` | `crates/clipcraft-import/fuzz` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML (the reading) |
 | `import_sources`  | `crates/clipcraft-import/fuzz` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON (the reading) |

@@ -315,6 +315,15 @@ pub fn backup_json(store: &Store) -> String {
             if c.pinned && c.pin_order > 0 {
                 item["pin_order"] = serde_json::json!(c.pin_order);
             }
+            // The formatting (#220), as plain strings (an older build ignores the keys).
+            if let Some(r) = &c.rich {
+                if let Some(h) = &r.html {
+                    item["html"] = serde_json::Value::String(h.to_string());
+                }
+                if let Some(x) = &r.rtf {
+                    item["rtf"] = serde_json::Value::String(x.to_string());
+                }
+            }
             Some(item)
         })
         .collect();

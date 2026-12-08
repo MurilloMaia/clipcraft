@@ -1,6 +1,6 @@
 //! A history item: what was copied, and what is kept about it.
 
-use crate::{AppRef, Lang};
+use crate::{AppRef, Lang, Rich};
 use serde::{Deserialize, Serialize};
 
 pub fn default_picture_name(width: usize, height: usize) -> String {
@@ -82,6 +82,17 @@ pub struct Clip {
     /// 0.9: older rows read 0, and a row without a place is written as it always was.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pin_order: u32,
+    /// The formatting it was copied with (#220): HTML, and RTF where the system gives it, kept
+    /// beside the text, which stays the content for the list, the search and the detection of
+    /// passwords. Only put back on the clipboard, never shown. Added after 0.11: older rows have
+    /// none, and a row without any is written as it always was. Never on a hidden item. A value
+    /// that can't be read loads as none (see [`crate::rich`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::rich::lenient"
+    )]
+    pub rich: Option<Rich>,
     /// The text read from a picture on this computer (#227): `None` while it has not been
     /// looked at, `Some("")` when it was and nothing was kept (no text, text that looked like a
     /// secret, a picture too large or too slow). Only pictures have it, and only while
@@ -114,6 +125,11 @@ impl Clip {
             ClipData::Files { paths } => Some(crate::files::title(paths)),
             _ => None,
         }
+    }
+
+    /// Does it carry formatting that "Paste" can put back?
+    pub fn is_formatted(&self) -> bool {
+        self.rich.is_some() && self.text().is_some()
     }
 
     pub fn is_image(&self) -> bool {
@@ -226,6 +242,29 @@ mod tests {
         );
         assert!(c.set_pinned(false));
         assert_eq!(c.pin_order, 0);
+    }
+
+    /// The formatting is a field of the row that older rows lack and a row without it doesn't
+    /// write, and what can't be read in it never fails the row (#220).
+    #[test]
+    fn formatting_is_optional_in_a_row() {
+        let mut c: Clip =
+            serde_json::from_str(r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1}"#).unwrap();
+        assert!(c.rich.is_none() && !c.is_formatted());
+        assert!(!serde_json::to_string(&c).unwrap().contains("rich"));
+        c.rich = Rich::new(Some("<b>x</b>".into()), None);
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(json.contains(r#""rich":{"html":"<b>x</b>"}"#));
+        let back: Clip = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.rich, c.rich);
+        assert!(back.is_formatted());
+        // Damaged: the item and its text load, with no formatting.
+        let bad: Clip = serde_json::from_str(
+            r#"{"id":1,"data":{"Text":"x"},"hash":1,"created":1,"rich":{"z":"@@"}}"#,
+        )
+        .unwrap();
+        assert_eq!(bad.text(), Some("x"));
+        assert!(bad.rich.is_none());
     }
 
     /// A Files item reads back as it was written, in a row with the usual fields.

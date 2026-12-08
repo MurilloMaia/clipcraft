@@ -43,6 +43,19 @@ build-provenance attestation for every file.
   saved in part. Backups list them as `files`. `history.db` moves to schema 4: an older build
   refuses it instead of failing on the new kind. Wayland support depends on the compositor.
 - **A splash screen** when you open ClipCraft by hand and it takes a moment to start (300 ms or more): the icon, the name and the version on a small card in the current theme, shown at least 0.4 s and at most 1.5 s, closed at once by a click or Esc, never taking the keyboard from the app in front. Never at login, with a hidden start, or after an update restart. On by default; Settings → General turns it off (#294).
+- **Keep formatting (#220).** A copy that comes with HTML (and, on a Mac, RTF) keeps it beside its
+  plain text, up to 256 KB per form (above that the item is saved as plain text, with no error;
+  larger texts are stored deflated). Using the item puts both back on the clipboard, so bold,
+  links and tables survive a paste into a word processor. Items show a "Formatted" badge, the
+  detail panel lists which forms are kept, and More actions has "Paste as plain text" (⇧⏎ in
+  History), "Paste with formatting" and "Remove formatting"; ⇧⌘A also offers P (plain text) and
+  F (with formatting). Settings → Types → Formatting has "Keep the formatting of copied text" and
+  "Paste with the formatting" (what Enter does). The list, the search and the detection of
+  passwords still use the plain text only; the formatting is never shown or rendered and nothing
+  it points to is loaded. Temporary items, copies marked confidential and saved secrets never
+  keep it, and backups carry it as `html` and `rtf`. `history.db` moves to schema 6 (4 is copied
+  files, 5 picture text): older builds refuse the file instead of dropping the formatting. RTF is read and written on macOS only for
+  now; on Windows and Linux the HTML is kept.
 
 ## [0.11.0] - 2026-12-07
 

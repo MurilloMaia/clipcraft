@@ -280,6 +280,26 @@ pub(crate) fn check_store() -> Store {
             "/Users/ana/Pictures/Trip/notes.txt".to_string(),
         ]);
     }
+    // Kept formatting (#220): a text copied with HTML and RTF and one with HTML only, newest
+    // first. `CLIPCRAFT_SELECT=rich` selects the first.
+    if crate::hooks::is_set("CLIPCRAFT_RICH") {
+        s.add_text_rich(
+            "Meeting notes: ship on Friday".to_string(),
+            false,
+            clipcraft_model::Rich::new(
+                Some("<p>Meeting notes: <b>ship</b> on Friday</p>".to_string()),
+                None,
+            ),
+        );
+        s.add_text_rich(
+            "Release checklist".to_string(),
+            false,
+            clipcraft_model::Rich::new(
+                Some("<h1>Release checklist</h1>".to_string()),
+                Some("{\\rtf1\\ansi {\\b Release checklist}}".to_string()),
+            ),
+        );
+    }
     // Pins you can name and order (#228): five more pins, three of them with a title, put in the
     // order Build, Order, Thanks, Home address, SELECT.
     if crate::hooks::is_set("CLIPCRAFT_PINS") {
@@ -479,6 +499,7 @@ impl ShelfApp {
                     })
             }
             "files" => c.files().is_some(),
+            "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
             "marks" => {
                 c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())

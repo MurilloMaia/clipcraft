@@ -1062,6 +1062,15 @@ impl ShelfApp {
                 ),
                 ClipData::Secret { .. } => {}
             }
+            // Kept formatting (#220): which forms, never their content.
+            if let (Some(r), true) = (&c.rich, c.sensitive.is_none() && !masked) {
+                let kinds = match (r.html.is_some(), r.rtf.is_some()) {
+                    (true, true) => "HTML, RTF",
+                    (false, true) => "RTF",
+                    _ => "HTML",
+                };
+                meta_text(ui, t("Formatting"), kinds);
+            }
             if let Some(text) = c.picture_text() {
                 // What the search matches (#227): the first line, the rest is one click away.
                 let first = text.lines().next().unwrap_or("");
@@ -1299,6 +1308,10 @@ impl ShelfApp {
         let transforms = text && c.sensitive.is_none();
         let mut paste_as = None;
         let mut transform = None;
+        // Plain text / with formatting, and "Remove formatting" (#220), on an item that kept some.
+        let formatted = c.is_formatted() && c.sensitive.is_none();
+        let mut form = None;
+        let mut strip_rich = false;
         let mut secrets = false;
         let mut temporary = false;
         let mut edit = false;
@@ -1314,6 +1327,50 @@ impl ShelfApp {
                     crate::transform_ui::paste_as_menu(ui, colour.is_some(), last_transform);
                 paste_as = paste_as.or(fmt);
                 transform = transform.or(tr);
+            }
+            if formatted {
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste as plain text",
+                    Some(&sc("⇧", "⏎")),
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t(
+                    "Paste the text only, without its bold, links and other formatting",
+                ))
+                .clicked()
+                {
+                    form = Some(crate::app::Format::Plain);
+                    ui.close();
+                }
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste with formatting",
+                    None,
+                    MenuFlags::default(),
+                )
+                .clicked()
+                {
+                    form = Some(crate::app::Format::Formatted);
+                    ui.close();
+                }
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Trash),
+                    "Remove formatting",
+                    None,
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t(
+                    "Forget the formatting this item was copied with. The text stays.",
+                ))
+                .clicked()
+                {
+                    strip_rich = true;
+                    ui.close();
+                }
             }
             if text {
                 if widgets::menu_item(
@@ -1435,6 +1492,13 @@ impl ShelfApp {
         }
         if let Some(tr) = transform {
             self.use_transformed(ctx, &crate::transform_ui::Target::Clips(vec![c.id]), tr);
+        }
+        if let Some(f) = form {
+            self.pick_as(ctx, Pick::Clip(c.id), How::Paste, f);
+        }
+        if strip_rich && self.store.lock_or_recover().strip_rich(c.id) {
+            self.toasts
+                .success(ctx, crate::i18n::t("Formatting removed"));
         }
         if secrets {
             self.save_clip_to_secrets(c.id);

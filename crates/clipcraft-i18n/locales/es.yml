@@ -309,7 +309,7 @@
 "Show a color swatch for color codes like #4078FF": "Mostrar una muestra de color para códigos como #4078FF"
 # Settings: Types
 "Save to history": "Guardar en el historial"
-"Text (also links, rich text and HTML, kept as plain text)": "Texto (incluye enlaces, texto enriquecido y HTML, guardados como texto sin formato)"
+"Text (also links, rich text and HTML)": "Texto (incluye enlaces, texto enriquecido y HTML)"
 "Pictures and screenshots": "Imágenes y capturas de pantalla"
 "Marked confidential": "Marcado como confidencial"
 "Password managers and some other apps mark what they copy as confidential.": "Los gestores de contraseñas y algunas apps marcan lo que copian como confidencial."
@@ -1743,6 +1743,19 @@
 "No language matches": "Ningún idioma coincide"
 "{} language": "{} idioma"
 "{} languages": "{} idiomas"
+"{}, formatted": "{}, con formato"
+"Formatting": "Formato"
+"Paste as plain text": "Pegar como texto sin formato"
+"Paste the text only, without its bold, links and other formatting": "Pega solo el texto, sin negrita, enlaces ni otro formato"
+"Paste with formatting": "Pegar con formato"
+"Remove formatting": "Quitar el formato"
+"Forget the formatting this item was copied with. The text stays.": "Olvida el formato con el que se copió este elemento. El texto se queda."
+"Formatting removed": "Formato quitado"
+"Keep the formatting of copied text (bold, links, tables)": "Guardar el formato del texto copiado (negrita, enlaces, tablas)"
+"Paste with the formatting": "Pegar con el formato"
+"It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.": "Se guarda junto al texto sin formato, que es lo que usan la lista y la búsqueda, y solo vuelve al portapapeles: ClipCraft nunca lo muestra ni carga nada a lo que apunte. Los elementos temporales nunca lo guardan."
+"With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.": "Desactivado, Enter pega solo el texto. «Pegar como texto sin formato» (⇧⏎) y «Pegar con formato» en Más acciones siempre hacen lo que dicen."
+"With formatting": "Con formato"
 
 # Text from pictures (#227)
 "Copy text": "Copiar texto"

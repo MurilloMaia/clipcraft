@@ -186,6 +186,15 @@ pub struct Settings {
     pub smart_number: bool,
     pub smart_email: bool,
     pub smart_path: bool,
+    /// Keep the formatting (HTML, and RTF where the system gives it) of what is copied, beside
+    /// its plain text (#220). Temporary items and saved secrets never keep it. Added after 0.11:
+    /// older settings files get true.
+    pub keep_formatting: bool,
+    /// Using an item (Enter, a click, the number keys) puts its formatting back on the clipboard
+    /// along with the text (#220). Off: only the text, as before. "Paste as plain text" and
+    /// "Paste with formatting" (More actions, ⇧⌘A) always do what they say. Added after 0.11:
+    /// older settings files get true.
+    pub paste_formatting: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -368,6 +377,8 @@ impl Default for Settings {
             smart_number: true,
             smart_email: true,
             smart_path: true,
+            keep_formatting: true,
+            paste_formatting: true,
             check_updates: true,
             update_last_check: 0,
             update_known: None,

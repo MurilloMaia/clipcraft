@@ -763,3 +763,100 @@ mod tests {
         assert!(crate::store::parse_local_time("").is_none());
     }
 }
+
+#[cfg(test)]
+mod rich_backup_tests {
+    use super::*;
+    use crate::store::Store;
+    use clipcraft_model::Rich;
+
+    /// A backup carries the formatting as `html` and `rtf`, reads it back, and an older backup
+    /// (and an older build reading a new one) is unaffected: the keys are optional.
+    #[test]
+    fn a_backup_keeps_and_restores_formatting() {
+        let mut s = Store::empty(None);
+        s.add_text_rich(
+            "formatted words".into(),
+            false,
+            Rich::new(
+                Some("<b>formatted</b> words".into()),
+                Some("{\\rtf1 {\\b formatted} words}".into()),
+            ),
+        );
+        s.add_text("plain words".into());
+        let json = crate::importer::backup_json(&s);
+        let b = parse_backup(&json).unwrap();
+        let by_text = |t: &str| b.parsed.history.iter().find(|h| h.text == t).unwrap();
+        let r = by_text("formatted words").rich.clone().unwrap();
+        assert_eq!(r.html.as_deref(), Some("<b>formatted</b> words"));
+        assert!(r.rtf.is_some());
+        assert!(by_text("plain words").rich.is_none());
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let plain = v["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["text"] == "plain words")
+            .unwrap();
+        assert!(
+            plain.get("html").is_none(),
+            "a plain item writes nothing new"
+        );
+
+        // Restored into another history: the formatting is on the item.
+        let mut t = Store::empty(None);
+        let mut room = t.import_room();
+        for item in &b.parsed.history {
+            t.import_text(item, &mut room, true);
+        }
+        let got = t
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("formatted words"))
+            .unwrap();
+        assert!(got.is_formatted());
+    }
+
+    /// What a backup says is checked like a copy: a form over the size cap is dropped (the text
+    /// is still imported), a hidden item has no formatting however the file says, and a backup
+    /// from before has none.
+    #[test]
+    fn a_backup_is_checked_like_a_copy() {
+        let big = "x".repeat(clipcraft_model::rich::MAX_FORM_BYTES + 1);
+        let text = format!(
+            r#"{{"app":"ClipCraft","history":[
+                {{"text":"big one","copied":"","pinned":false,"html":"{big}"}},
+                {{"text":"4111 1111 1111 1111","copied":"","pinned":false,"html":"<b>4111</b>"}},
+                {{"text":"old one","copied":"","pinned":false}},
+                {{"text":"typed","copied":"","pinned":false,"html":5,"rtf":"not rtf"}}]}}"#
+        );
+        let b = parse_backup(&text).unwrap();
+        assert_eq!(b.parsed.history.len(), 4);
+        assert!(
+            b.parsed
+                .history
+                .iter()
+                .all(|h| h.rich.as_ref().is_none_or(|r| {
+                    r.html
+                        .as_deref()
+                        .is_none_or(|h| h.len() <= clipcraft_model::rich::MAX_FORM_BYTES)
+                }))
+        );
+        assert!(
+            b.parsed.history[0].rich.is_none(),
+            "over the cap: the text alone"
+        );
+        let mut s = Store::empty(None);
+        let mut room = s.import_room();
+        for item in &b.parsed.history {
+            s.import_text(item, &mut room, true);
+        }
+        let card = s
+            .clips
+            .iter()
+            .find(|c| c.text() == Some("4111 1111 1111 1111"));
+        assert!(card.is_some_and(|c| c.sensitive.is_some() && c.rich.is_none()));
+        assert!(s.clips.iter().any(|c| c.text() == Some("big one")));
+        assert!(s.clips.iter().filter(|c| c.rich.is_some()).count() == 0);
+    }
+}
