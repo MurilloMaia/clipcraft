@@ -394,6 +394,22 @@ impl ShelfApp {
         }
     }
 
+    /// Check pictures only (`CLIPCRAFT_OPEN_DIALOG=clipy-settings`): the picker of Clipy's
+    /// settings with made-up ones, so a screenshot never reads Clipy's real preferences file.
+    pub(crate) fn open_clipy_settings_demo(&mut self) {
+        let prefs = crate::importer::ClipyPrefs {
+            max_history: Some(50),
+            title_length: Some(30),
+            paste: Some(true),
+            images_in_menu: Some(false),
+            ..Default::default()
+        };
+        self.dialogs.data = Some(DataDialog::ClipySettings(Box::new(ClipySettingsState {
+            prefs,
+            tick: false,
+        })));
+    }
+
     /// "Import from another app…": pick a file, then see what it is.
     fn pick_import(&mut self, ctx: &egui::Context) {
         if self.practising() || self.tours.acting {
@@ -898,7 +914,9 @@ fn read_for_detection(path: &std::path::Path) -> Result<Vec<u8>, crate::importer
     if size > crate::importer::MAX_IMPORT_BYTES {
         return Err(crate::importer::ImportError::TooLarge(size));
     }
-    f.read_to_end(&mut head)?;
+    // Never past the limit, even if the file grew since its size was read.
+    f.take(crate::importer::MAX_IMPORT_BYTES)
+        .read_to_end(&mut head)?;
     Ok(head)
 }
 

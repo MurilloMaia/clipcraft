@@ -225,8 +225,17 @@ const SQLITE_SCHEMA_BYTES: usize = 64 * 1024;
 pub fn detect(name: &str, bytes: &[u8]) -> Detection {
     if bytes.starts_with(SQLITE_MAGIC) {
         let schema = &bytes[..bytes.len().min(SQLITE_SCHEMA_BYTES)];
-        let has = |needle: &[u8]| schema.windows(needle.len()).any(|w| w == needle);
-        return Detection::only(if has(b"ZHISTORYITEMCONTENT") && has(b"ZHISTORYITEM") {
+        let at = |needle: &'static [u8]| {
+            schema
+                .windows(needle.len())
+                .enumerate()
+                .filter(move |(_, w)| *w == needle)
+                .map(|(i, _)| i)
+        };
+        // Both tables: `ZHISTORYITEM` on its own, not only as the start of the other's name.
+        let item = at(b"ZHISTORYITEM")
+            .any(|i| !schema[i + b"ZHISTORYITEM".len()..].starts_with(b"CONTENT"));
+        return Detection::only(if item && at(b"ZHISTORYITEMCONTENT").next().is_some() {
             Detected::Source(&Maccy)
         } else {
             Detected::Unrecognized
@@ -250,7 +259,11 @@ pub fn detect(name: &str, bytes: &[u8]) -> Detection {
         });
     }
     let first = text.trim_start();
-    if first.starts_with('<') {
+    // Markup starts with `<` and a name, `?` or `!`; a line like "<3 thanks" is plain text.
+    let markup = first.strip_prefix('<').is_some_and(|rest| {
+        rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '?' || c == '!')
+    });
+    if markup {
         let clipy = first.contains("<folders") && first.contains("<snippet");
         return Detection::only(if clipy && Clipy.parse_text(text).is_ok() {
             Detected::Source(&Clipy)
@@ -258,7 +271,8 @@ pub fn detect(name: &str, bytes: &[u8]) -> Detection {
             Detected::Unrecognized
         });
     }
-    let columns = text.lines().any(|l| l.contains(csv_delimiter(text)));
+    let delimiter = csv_delimiter(text);
+    let columns = text.lines().any(|l| l.contains(delimiter));
     let csv_ok = Csv.parse_text(text).is_ok();
     if matches!(ext_of(name).as_str(), "csv" | "tsv") && csv_ok {
         return Detection {
@@ -1203,6 +1217,26 @@ mod tests {
         db.truncate(16);
         db.extend_from_slice(b"CREATE TABLE ZHISTORYITEM (a);");
         assert_eq!(found_id("Storage.sqlite", &db), None);
+        db.truncate(16);
+        db.extend_from_slice(b"CREATE TABLE ZHISTORYITEMCONTENT (b);");
+        assert_eq!(
+            found_id("Storage.sqlite", &db),
+            None,
+            "the content table alone is not Maccy"
+        );
+        // Maccy's table names in a text, JSON or CSV file never make it Maccy (SQLite first).
+        let words = b"ZHISTORYITEM ZHISTORYITEMCONTENT\nsecond line\n";
+        assert_eq!(found_id("Storage.sqlite", words), Some("text"));
+        assert_eq!(
+            found_id("a.json", br#"["ZHISTORYITEM","ZHISTORYITEMCONTENT"]"#),
+            Some("json")
+        );
+        // Text that starts with `<` but is not markup is text lines.
+        assert_eq!(found_id("a.txt", b"<3 thanks\nsee you\n"), Some("text"));
+        assert!(matches!(
+            detect("a.txt", b"<?xml version=\"1.0\"?><a/>").found,
+            Detected::Unrecognized
+        ));
         // A byte order mark does not hide the format.
         assert_eq!(found_id("a.txt", b"\xef\xbb\xbf[\"x\"]"), Some("json"));
     }
