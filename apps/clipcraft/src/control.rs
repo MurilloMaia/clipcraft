@@ -641,6 +641,14 @@ impl crate::app::ShelfApp {
             }
             Command::SnippetsImport(p) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                // The question promised Undo: an import that could not offer it is not made
+                // (in a practice tour, or while the person's own Undo is open).
+                if !p.dry_run && (self.practising() || self.persons_undo_open(ctx)) {
+                    return Err(ErrorBody::new(
+                        ErrorCode::Busy,
+                        "ClipCraft cannot import right now without a way to undo it. Nothing was added: try again in a few seconds.",
+                    ));
+                }
                 let (reply, change) = ai_bridge::apply_import(self.real_store(), &who, &p, asked)?;
                 self.offer_ai_undo(ctx, change);
                 Ok(reply)
@@ -661,16 +669,21 @@ impl crate::app::ShelfApp {
     /// sample data; writes wait there anyway), and never in place of an Undo the person can still
     /// use for something they did: a tool must not take that away.
     fn offer_ai_undo(&mut self, ctx: &egui::Context, change: Option<ai_bridge::AiChange>) {
-        let persons_undo = self.undo_open(ctx)
-            && !matches!(
-                self.toasts.undo.as_ref().map(|u| &u.deleted),
-                Some(crate::undo::Deleted::Ai(_))
-            );
+        let persons_undo = self.persons_undo_open(ctx);
         if let (Some(change), false, false) = (change, self.practising(), persons_undo) {
             let deleted = crate::undo::Deleted::Ai(change);
             crate::widgets::announce(ctx, deleted.label());
             self.offer_undo(ctx, deleted);
         }
+    }
+
+    /// An Undo is open for something the person did (not for a tool's own earlier change).
+    fn persons_undo_open(&self, ctx: &egui::Context) -> bool {
+        self.undo_open(ctx)
+            && !matches!(
+                self.toasts.undo.as_ref().map(|u| &u.deleted),
+                Some(crate::undo::Deleted::Ai(_))
+            )
     }
 
     /// `history_delete`, after the person allowed it: delete the items and offer Undo. A deletion
@@ -1243,6 +1256,39 @@ mod tests {
         );
         app.undo_delete(&ctx);
         assert!(!here(&app), "the folder made for it went too");
+    }
+
+    /// The import question promises Undo; while the person's own Undo is open (a tool must not
+    /// take it away) the import is not made, and the person's Undo still works.
+    #[test]
+    fn an_import_waits_while_the_persons_own_undo_is_open() {
+        let (mut app, tx, ctx) = app_with_link();
+        let mine =
+            app.store
+                .lock_or_recover()
+                .add_text_snippet(None, "Mine", "the person wrote this");
+        app.delete_snippet(&ctx, mine);
+        assert!(app.undo_open(&ctx));
+        let text = serde_json::json!([{"id": 1, "name": "Imported while busy", "enabled": true,
+            "snippets": [{"id": 2, "title": "One", "content": "one", "uses": 0}]}])
+        .to_string();
+        let command = Command::SnippetsImport(clipcraft_bridge::files::ImportParams {
+            name: "a.json".into(),
+            text,
+            dry_run: false,
+        });
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(matches!(&r, Err(e) if e.code == ErrorCode::Busy), "{r:?}");
+        assert!(
+            !app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .any(|f| f.name == "Imported while busy"),
+            "nothing was added"
+        );
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(mine).is_some());
     }
 
     /// Review of #316: a tool's write never takes away the Undo of something the person did
