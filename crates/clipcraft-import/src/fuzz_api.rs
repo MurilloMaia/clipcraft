@@ -64,6 +64,20 @@ pub fn import_snippets(data: &[u8]) {
 /// (Clipy's XML, text, CSV, JSON, and Maccy's database). Whatever reads stays within the limits
 /// of a source: no text longer than `MAX_TEXT_BYTES`, and no blank history text.
 pub fn import_sources(data: &[u8]) {
+    // What the one "Import from another app" button decides from the file's content.
+    let d = crate::sources::detect("fuzz", data);
+    if let crate::sources::Detected::Source(found) = d.found {
+        assert!(
+            d.also.iter().all(|a| a.id() != found.id()),
+            "a source offered as its own alternative"
+        );
+    }
+    if matches!(d.found, crate::sources::Detected::Backup) {
+        assert!(
+            std::str::from_utf8(data).is_ok_and(|t| crate::backup::parse_backup(t).is_ok()),
+            "called a backup, but it does not read as one"
+        );
+    }
     let mut parsed = Vec::new();
     if let Ok(text) = std::str::from_utf8(data) {
         for s in SOURCES {

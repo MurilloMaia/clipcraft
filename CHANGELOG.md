@@ -15,6 +15,19 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **One "Import from another app…" button, and Clipy's settings moved (#342).** Settings →
+  Backup & import no longer lists a source and a "Choose file…" button for each. You pick a file,
+  and ClipCraft decides from its content what it is: Maccy's database (only with Maccy's tables),
+  a ClipCraft backup (it opens Restore), other JSON, Clipy's snippets XML, a CSV or TSV, or plain
+  text lines. The preview says what it read the file as, and offers "Read it as…" when a second
+  reader fits (text lines or CSV); it never picks between two silently. A file nothing reads
+  gets a message that lists what ClipCraft can read and how to export each. Bringing Clipy's
+  *settings* over is now the separate action "Bring Clipy's settings over…" in the same place
+  (macOS, only when Clipy's preferences file exists); nothing is ticked until you tick it. The
+  "Bring over from Clipy" group in Settings → Advanced is gone; the welcome on first start is as
+  before.
+
 ### Added
 - **`clipcraft-cli` is in every download (#332).** It sits next to the app: inside the .app on
   macOS (`Contents/MacOS/clipcraft-cli`, universal, signed before the app with the same
@@ -82,6 +95,10 @@ build-provenance attestation for every file.
   and serves only your own account.
 
 ### Fixed
+- **The macOS app icon no longer turns to coloured noise at small sizes.** Its 16 and 32 px
+  images were stored as PNGs in ICNS types that current macOS reads only as ARGB, so Finder's
+  list view and Force Quit showed garbage. The icon file is now laid out as Apple's `iconutil`
+  writes it.
 - **A slow or silent program can no longer hold the control channel for ever.** A request now has
   one deadline of its own (30 seconds in all, not 30 seconds again with every byte), on Windows
   too, where a connection had no time-out at all. A very large request is read without being

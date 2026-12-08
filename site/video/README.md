@@ -13,7 +13,7 @@ the finished files are published:
 | --- | --- |
 | `site/media/clipcraft-film.mp4` | H.264, 1920×1080, 30 fps, 35 s, no sound |
 | `site/media/clipcraft-film-poster.jpg` | the frame at 2.4 s, shown before the film plays |
-| `site/media/clipcraft-film.en.vtt` | text descriptions of the scenes (written by hand) |
+| `site/media/clipcraft-film.<tag>.vtt` | text descriptions of the scenes, one file per language of the site (written by hand) |
 
 ## Render it again
 
@@ -53,4 +53,5 @@ the source with the pinned HyperFrames on every pull request (the `film` job in
   then open `index.html?t=12.5` in a browser, or run
   `npx hyperframes snapshot . --at 5.2,12.6,26`.
 - When the scenes or their times change, update the description under "Read what the film shows"
-  in `site/src/index.html` and the cues in `site/media/clipcraft-film.en.vtt`.
+  (`film.s1` to `film.s7` in every `site/locales/<tag>.toml`) and the cues in every
+  `site/media/clipcraft-film.<tag>.vtt`; `site/check.py` fails when their times differ.

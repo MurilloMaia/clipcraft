@@ -163,14 +163,17 @@ also be listed on this page.
 
 ## Dialogs, pop-overs, the pop-up and the welcome
 
-- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside|restore|import`
+- `CLIPCRAFT_OPEN_DIALOG=clear|reset|reset-everything|secret|lower|old-items|still-running|change-value|replace-value|set-aside|restore|import|unrecognized|clipy-settings`
   opens that dialog ("Clear history", "Restore factory settings" and its "Everything" step,
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
   saved value?" question, "Set the old history aside and start fresh?", which needs
   `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & import's preview of a
-  made-up backup and of a made-up Maccy history; `CLIPCRAFT_START_TAB=settings:data` shows the
-  section.
+  made-up backup and of a made-up Maccy history; `unrecognized` opens "ClipCraft couldn't recognise this file"; `clipy-settings` opens
+  "Bring Clipy's settings over" with made-up settings (it never reads Clipy's file; Settings →
+  Backup & import shows the button that opens it only on macOS when
+  `Library/Preferences/com.clipy-app.Clipy.plist` exists in `HOME`, so point `HOME` at a
+  temporary folder, never the real one); `CLIPCRAFT_START_TAB=settings:data` shows the section.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
   `CLIPCRAFT_START_TAB=secrets` (`confirm`: at its "Replace the saved value?" question).
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.

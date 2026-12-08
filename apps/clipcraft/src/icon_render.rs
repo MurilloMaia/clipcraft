@@ -166,29 +166,92 @@ pub fn ico_bytes(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// A macOS ICNS container with PNG-backed images at each standard resolution.
+/// A macOS ICNS container laid out the way Apple's `iconutil` writes one.
+///
+/// 16 and 32 px go in `ic04`/`ic05` as ARGB (premultiplied, each channel run-length coded):
+/// macOS reads those two types only that way, and a PNG in them, or in the old `icp4`/`icp5`/
+/// `icp6` types, comes out as coloured noise in Finder and the Dock's small views. The other
+/// sizes are PNGs, each in its 1x type and, where it doubles a smaller size, its 2x type too.
 pub fn icns_bytes(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut chunks = Vec::new();
-    for (n, rgba) in images {
-        let kind: &[u8; 4] = match *n {
-            16 => b"icp4",
-            32 => b"icp5",
-            64 => b"icp6",
-            128 => b"ic07",
-            256 => b"ic08",
-            512 => b"ic09",
-            1024 => b"ic10",
-            _ => panic!("unsupported ICNS image size: {n}"),
-        };
-        let png = png_bytes(rgba.clone(), *n);
+    let mut push = |kind: &[u8; 4], data: &[u8]| {
         chunks.extend_from_slice(kind);
-        chunks.extend_from_slice(&((png.len() + 8) as u32).to_be_bytes());
-        chunks.extend_from_slice(&png);
+        chunks.extend_from_slice(&((data.len() + 8) as u32).to_be_bytes());
+        chunks.extend_from_slice(data);
+    };
+    for (n, rgba) in images {
+        let png = || png_bytes(rgba.clone(), *n);
+        match *n {
+            16 => push(b"ic04", &argb_bytes(rgba)),
+            32 => {
+                push(b"ic05", &argb_bytes(rgba));
+                push(b"ic11", &png());
+            }
+            64 => push(b"ic12", &png()),
+            128 => push(b"ic07", &png()),
+            256 => {
+                let png = png();
+                push(b"ic08", &png);
+                push(b"ic13", &png);
+            }
+            512 => {
+                let png = png();
+                push(b"ic09", &png);
+                push(b"ic14", &png);
+            }
+            1024 => push(b"ic10", &png()),
+            _ => panic!("unsupported ICNS image size: {n}"),
+        }
     }
     let mut out = Vec::with_capacity(chunks.len() + 8);
     out.extend_from_slice(b"icns");
     out.extend_from_slice(&((chunks.len() + 8) as u32).to_be_bytes());
     out.extend_from_slice(&chunks);
+    out
+}
+
+/// An ICNS `ic04`/`ic05` image: "ARGB", then the alpha, red, green and blue planes, colour
+/// premultiplied by alpha, each run-length coded on its own ([`icns_rle`]).
+fn argb_bytes(rgba: &[u8]) -> Vec<u8> {
+    let px = rgba.as_chunks::<4>().0;
+    let premultiply = |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
+    let alpha: Vec<u8> = px.iter().map(|p| p[3]).collect();
+    let mut out = b"ARGB".to_vec();
+    out.extend(icns_rle(&alpha));
+    for i in 0..3 {
+        let plane: Vec<u8> = px.iter().map(|p| premultiply(p[i], p[3])).collect();
+        out.extend(icns_rle(&plane));
+    }
+    out
+}
+
+/// ICNS run-length coding: a byte below 0x80 is followed by that many plus one literal bytes; a
+/// byte from 0x80 repeats the next byte (that value minus 0x80, plus 3) times.
+fn icns_rle(plane: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let run_at = |i: usize| {
+        plane[i..]
+            .iter()
+            .take(130)
+            .take_while(|&&b| b == plane[i])
+            .count()
+    };
+    let mut i = 0;
+    while i < plane.len() {
+        let run = run_at(i);
+        if run >= 3 {
+            out.push((run - 3 + 0x80) as u8);
+            out.push(plane[i]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        while i < plane.len() && i - start < 128 && run_at(i) < 3 {
+            i += 1;
+        }
+        out.push((i - start - 1) as u8);
+        out.extend_from_slice(&plane[start..i]);
+    }
     out
 }
 
@@ -383,12 +446,69 @@ mod tests {
         while at < icns.len() {
             let kind: [u8; 4] = icns[at..at + 4].try_into().unwrap();
             let len = u32::from_be_bytes(icns[at + 4..at + 8].try_into().unwrap()) as usize;
-            let (n, px) = decode(&icns[at + 8..at + len]);
+            let data = &icns[at + 8..at + len];
+            let (n, px) = match &kind {
+                b"ic04" => (16, decode_argb(data, 16)),
+                b"ic05" => (32, decode_argb(data, 32)),
+                _ => decode(data),
+            };
             out.push((kind, n, px));
             at += len;
         }
         assert_eq!(at, icns.len());
         out
+    }
+
+    /// An `ic04`/`ic05` image back to straight RGBA, the way macOS reads it.
+    fn decode_argb(data: &[u8], n: u32) -> Vec<u8> {
+        assert_eq!(&data[..4], b"ARGB", "ic04/ic05 hold ARGB, never a PNG");
+        let count = (n * n) as usize;
+        let mut planes = Vec::new();
+        let mut at = 4;
+        for _ in 0..4 {
+            let mut plane = Vec::with_capacity(count);
+            while plane.len() < count {
+                let b = data[at] as usize;
+                if b < 0x80 {
+                    plane.extend_from_slice(&data[at + 1..at + 2 + b]);
+                    at += 2 + b;
+                } else {
+                    plane.extend(std::iter::repeat_n(data[at + 1], b - 0x80 + 3));
+                    at += 2;
+                }
+            }
+            assert_eq!(plane.len(), count, "a run crosses the end of a plane");
+            planes.push(plane);
+        }
+        assert_eq!(at, data.len(), "nothing after the blue plane");
+        (0..count)
+            .flat_map(|i| {
+                let a = planes[0][i];
+                let straight = |c: u8| match a {
+                    0 => 0,
+                    a => ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8,
+                };
+                [
+                    straight(planes[1][i]),
+                    straight(planes[2][i]),
+                    straight(planes[3][i]),
+                    a,
+                ]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn icns_rle_round_trips_runs_and_literals() {
+        let mut plane = vec![7u8; 300];
+        plane.extend((0..=255u8).cycle().take(400));
+        plane.extend([1, 1, 2, 2, 2, 3]);
+        let rgba: Vec<u8> = plane.iter().flat_map(|&b| [b, b, b, 255]).collect();
+        let n = 32;
+        let mut img = rgba;
+        img.resize((n * n * 4) as usize, 255);
+        let back = decode_argb(&argb_bytes(&img), n);
+        assert_eq!(back, img);
     }
 
     #[test]
@@ -402,12 +522,15 @@ mod tests {
             .map(|(k, n, _)| (k, n))
             .collect();
         let want: Vec<([u8; 4], u32)> = [
-            (*b"icp4", 16),
-            (*b"icp5", 32),
-            (*b"icp6", 64),
+            (*b"ic04", 16),
+            (*b"ic05", 32),
+            (*b"ic11", 32),
+            (*b"ic12", 64),
             (*b"ic07", 128),
             (*b"ic08", 256),
+            (*b"ic13", 256),
             (*b"ic09", 512),
+            (*b"ic14", 512),
             (*b"ic10", 1024),
         ]
         .into();
@@ -453,11 +576,9 @@ mod tests {
         ))
         .expect("clipcraft.icns");
         let images = icns_images(&icns);
-        assert_eq!(
-            images.iter().map(|(_, n, _)| *n).collect::<Vec<_>>(),
-            ICNS,
-            "clipcraft.icns is out of date"
-        );
+        let mut sizes: Vec<u32> = images.iter().map(|(_, n, _)| *n).collect();
+        sizes.dedup();
+        assert_eq!(sizes, ICNS, "clipcraft.icns is out of date");
         for (_, n, px) in images {
             assert!(
                 max_diff(&px, &icon(n, Platform::Mac)) <= 3,
