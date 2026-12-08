@@ -1752,7 +1752,7 @@
 "Copy the path as text, one to a line for several files": "Copia la ruta como texto, una por línea si son varios archivos"
 "Copy the path of copied files": "Copiar la ruta de los archivos copiados"
 "File": "Archivo"
-"Files copied in a file manager (their paths only, never their contents)": "Archivos copiados en un gestor de archivos (solo sus rutas, nunca su contenido)"
+"Copied files (their paths, never their contents)": "Archivos copiados (sus rutas, nunca su contenido)"
 "Files": "Archivos"
 "No longer there": "Ya no está"
 "Save files": "Guardar archivos"

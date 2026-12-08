@@ -1751,7 +1751,7 @@
 "Copy the path as text, one to a line for several files": "Kopiert den Pfad als Text, bei mehreren Dateien einen pro Zeile"
 "Copy the path of copied files": "Pfad der kopierten Dateien kopieren"
 "File": "Datei"
-"Files copied in a file manager (their paths only, never their contents)": "Im Dateimanager kopierte Dateien (nur ihre Pfade, nie ihr Inhalt)"
+"Copied files (their paths, never their contents)": "Kopierte Dateien (ihre Pfade, nie ihr Inhalt)"
 "Files": "Dateien"
 "No longer there": "Nicht mehr vorhanden"
 "Save files": "Dateien speichern"

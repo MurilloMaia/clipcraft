@@ -32,3 +32,10 @@ path = "fuzz_targets/settings_file.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "file_paths"
+path = "fuzz_targets/file_paths.rs"
+test = false
+doc = false
+bench = false

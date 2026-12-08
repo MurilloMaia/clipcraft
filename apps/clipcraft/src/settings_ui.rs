@@ -1542,7 +1542,7 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         checkbox(
             ui,
             &mut st.save_files,
-            "Files copied in a file manager (their paths only, never their contents)",
+            "Copied files (their paths, never their contents)",
             None,
         )
     });

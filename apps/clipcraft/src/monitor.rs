@@ -648,15 +648,7 @@ mod file_tests {
     }
 
     fn copy(s: &mut Store, paths: &[&str]) -> bool {
-        note_files_copy(
-            s,
-            &list(paths),
-            &Marks::default(),
-            None,
-            None,
-            false,
-            false,
-        )
+        note_files_copy(s, &list(paths), &Marks::default(), None, None, false, false)
     }
 
     /// A copy of files becomes one Files item with its paths in order, and the app it came from.
@@ -797,7 +789,10 @@ mod file_tests {
     #[test]
     fn paths_of_other_systems_are_kept_as_written() {
         let mut s = Store::empty(None);
-        copy(&mut s, &["C:\\Users\\Ana\\a b.txt", "\\\\srv\\share\\c.txt"]);
+        copy(
+            &mut s,
+            &["C:\\Users\\Ana\\a b.txt", "\\\\srv\\share\\c.txt"],
+        );
         copy(&mut s, &["/home/ana/ü.txt"]);
         assert_eq!(s.clips.len(), 2);
         assert_eq!(s.clips[1].files().unwrap()[0], "C:\\Users\\Ana\\a b.txt");

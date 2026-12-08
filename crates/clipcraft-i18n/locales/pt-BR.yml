@@ -1756,7 +1756,7 @@
 "Copy the path as text, one to a line for several files": "Copia o caminho como texto, um por linha para vários arquivos"
 "Copy the path of copied files": "Copiar o caminho dos arquivos copiados"
 "File": "Arquivo"
-"Files copied in a file manager (their paths only, never their contents)": "Arquivos copiados no gerenciador de arquivos (só os caminhos, nunca o conteúdo)"
+"Copied files (their paths, never their contents)": "Arquivos copiados (os caminhos, nunca o conteúdo)"
 "Files": "Arquivos"
 "No longer there": "Não existe mais"
 "Save files": "Salvar arquivos"

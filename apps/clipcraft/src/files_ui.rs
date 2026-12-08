@@ -168,7 +168,9 @@ pub fn files_list(ui: &mut Ui, paths: &[String], checked: Option<&[Found]>, max_
                                 Found::There { .. } => pal.text_secondary,
                             };
                             ui.add(egui::Label::new(
-                                RichText::new(found_text(f)).font(small.clone()).color(color),
+                                RichText::new(found_text(f))
+                                    .font(small.clone())
+                                    .color(color),
                             ));
                         }
                     });
@@ -237,8 +239,7 @@ impl ShelfApp {
                     self.toasts
                         .error(ctx, t("Couldn't show it in the file manager"), None);
                 } else if !shown {
-                    self.toasts
-                        .info(ctx, t("These files are no longer there"));
+                    self.toasts.info(ctx, t("These files are no longer there"));
                 }
             }
         }
@@ -258,7 +259,9 @@ mod tests {
         std::fs::write(&file, b"12345").unwrap();
         match look(file.to_str().unwrap()) {
             Found::There {
-                folder, size, modified,
+                folder,
+                size,
+                modified,
             } => {
                 assert!(!folder && size == 5 && modified.is_some());
             }

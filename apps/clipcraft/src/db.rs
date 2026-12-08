@@ -976,7 +976,10 @@ mod tests {
         assert_eq!(rows(&path), before, "the upgrade touches no row");
 
         let (mut clips, next_id) = db.load().unwrap();
-        let paths = vec!["/Users/a/My File.txt".to_string(), "C:\\x\\y.txt".to_string()];
+        let paths = vec![
+            "/Users/a/My File.txt".to_string(),
+            "C:\\x\\y.txt".to_string(),
+        ];
         clips.insert(
             0,
             Clip {

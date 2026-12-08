@@ -191,7 +191,12 @@ fn label(store: &Store, c: &store::Clip, n: Option<usize>) -> String {
             }
         }
         ClipData::Files { .. } => {
-            let name: String = c.display_name().unwrap_or_default().chars().take(max).collect();
+            let name: String = c
+                .display_name()
+                .unwrap_or_default()
+                .chars()
+                .take(max)
+                .collect();
             if icons { format!("📄 {name}") } else { name }
         }
         ClipData::Secret { secret_id } => {

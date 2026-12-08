@@ -945,8 +945,10 @@ impl ShelfApp {
         let payload = paste_payload(paths, |p| std::path::Path::new(p).exists());
         let (found, missing) = match payload {
             Paste::Text(text) => {
-                self.toasts
-                    .info(ctx, t("Those files are no longer there: their paths were copied as text"));
+                self.toasts.info(
+                    ctx,
+                    t("Those files are no longer there: their paths were copied as text"),
+                );
                 return self.set_clipboard_text(&text, false);
             }
             Paste::Files { found, missing } => (found, missing),
@@ -2165,7 +2167,13 @@ pub(crate) mod tests {
             st.clips[0].id
         };
         app.use_files(&ctx, lost, FileAction::Reveal);
-        assert!(app.store.lock_or_recover().clips.iter().any(|c| c.id == lost));
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == lost)
+        );
 
         // A text item has no file actions.
         app.clipboard.last_text = None;
@@ -2197,13 +2205,15 @@ pub(crate) mod tests {
             ("b.png", true),
             ("nothing like it", false),
         ] {
-            assert_eq!(app.query_match(one, q) || app.query_match(two, q), want, "{q}");
+            assert_eq!(
+                app.query_match(one, q) || app.query_match(two, q),
+                want,
+                "{q}"
+            );
         }
         assert!(!app.query_match(text, "acme"));
         assert!(!app.query_match(one, "plain"));
-        let on = |f: crate::history_ui::Filter| {
-            s.clips.iter().filter(|c| f.matches(c)).count()
-        };
+        let on = |f: crate::history_ui::Filter| s.clips.iter().filter(|c| f.matches(c)).count();
         assert_eq!(on(crate::history_ui::Filter::Files), 2);
         assert_eq!(on(crate::history_ui::Filter::Text), 1);
 
