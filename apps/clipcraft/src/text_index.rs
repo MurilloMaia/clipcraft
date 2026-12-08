@@ -532,7 +532,9 @@ mod tests {
         let mut db = HistoryDb::open(&path).unwrap();
         db.sync(&clips, n as u64 + 1).unwrap();
         eprintln!("first save of everything (rows and index): {:.0} ms", ms(t));
+        let t = Instant::now();
         db.scrub(Scrub::Vacuum).unwrap();
+        eprintln!("VACUUM and checkpoint: {:.0} ms", ms(t));
         eprintln!(
             "history.db {} MB ({} bytes, after VACUUM), of it the index {} MB",
             size(&path) / 1_000_000,
@@ -549,6 +551,21 @@ mod tests {
         eprintln!("open {open:.0} ms, load {n} items {:.0} ms", ms(t));
         assert_eq!(loaded.len(), n);
         let index = db.text_index();
+
+        // A delete, then the scrub that merges the index so the deleted trigrams are gone.
+        let mut kept = loaded.clone();
+        kept.remove(n / 2);
+        db.sync(&kept, n as u64 + 1).unwrap();
+        let t = Instant::now();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        eprintln!(
+            "scrub after a delete (merge and checkpoint): {:.0} ms",
+            ms(t)
+        );
+        let t = Instant::now();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        eprintln!("scrub with nothing deleted: {:.0} ms", ms(t));
+        db.sync(&loaded, n as u64 + 1).unwrap();
 
         for needle in ["banerul", "kotenmu solpra", "zzqx", "example", "ten"] {
             let t = Instant::now();

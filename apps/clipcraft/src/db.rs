@@ -25,6 +25,14 @@ pub struct HistoryDb {
     /// read: done by the first `load` or `sync`, never by `open`, so a database that can't be
     /// read is left byte for byte.
     index_checked: bool,
+    /// A text was taken out of the index (deleted or changed) since it was last merged: its
+    /// trigrams are still in the index's segments (FTS5 only marks a deleted entry until the
+    /// segments are merged), so the next scrub merges them (`optimize`). Kept in `meta` too, so a
+    /// crash or a quit between the delete and the scrub doesn't forget it.
+    index_dirty: bool,
+    /// Step 8 freed the old index's pages in a file with rows: the first `sync` rebuilds the file
+    /// once so it shrinks (kept in `meta` until done).
+    shrink_pending: bool,
     /// Closing must not checkpoint a write-ahead log that was already there when it was opened
     /// (left by a crash) until the history has been read to the end: if it can't be, the file
     /// is left byte for byte. Set by `open` when there was such a log; cleared by the first
@@ -149,7 +157,18 @@ fn text_index(tx: &Transaction) -> rusqlite::Result<()> {
 /// make it (no FTS5) goes on without it. A file the old index made keeps its free pages until
 /// the file is rebuilt: [`HistoryDb::open`] does that once, right after this step.
 fn contentless_index(tx: &Transaction) -> rusqlite::Result<()> {
-    drop_old_index(tx)?;
+    let freed = drop_old_index(tx)?;
+    if freed
+        && tx.query_row("SELECT EXISTS(SELECT 1 FROM clips)", [], |r| {
+            r.get::<_, bool>(0)
+        })?
+    {
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES ('shrink_pending', '1')
+             ON CONFLICT(key) DO NOTHING",
+            [],
+        )?;
+    }
     if let Err(e) = fill_index(tx) {
         eprintln!("the search index couldn't be made ({e}); search reads every item instead");
     }
@@ -176,17 +195,19 @@ const CREATE_INDEX: &str = "CREATE VIRTUAL TABLE clips_fts USING fts5(
      INSERT INTO clips_fts(clips_fts, rank) VALUES ('secure-delete', 1);";
 
 /// Remove what the earlier index (step 7) left: its triggers and table, and the column `text_lc`.
-fn drop_old_index(conn: &Connection) -> rusqlite::Result<()> {
+/// Returns whether that column was there.
+fn drop_old_index(conn: &Connection) -> rusqlite::Result<bool> {
     conn.execute_batch(
         "DROP TRIGGER IF EXISTS clips_fts_ai;
          DROP TRIGGER IF EXISTS clips_fts_ad;
          DROP TRIGGER IF EXISTS clips_fts_au;
          DROP TABLE IF EXISTS clips_fts;",
     )?;
-    if has_column(conn, "text_lc")? {
+    let had = has_column(conn, "text_lc")?;
+    if had {
         conn.execute_batch("ALTER TABLE clips DROP COLUMN text_lc")?;
     }
-    Ok(())
+    Ok(had)
 }
 
 fn has_column(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
@@ -217,6 +238,8 @@ fn fill_index(conn: &Connection) -> rusqlite::Result<()> {
 /// Everything the index needs comes from the rows, so nothing is lost by doing this at any time.
 fn rebuild_index(conn: &Connection) -> rusqlite::Result<()> {
     drop_old_index(conn)?;
+    // A new table: no deleted entry of the old one is left in it.
+    conn.execute("DELETE FROM meta WHERE key = 'index_dirty'", [])?;
     fill_index(conn)
 }
 
@@ -555,7 +578,6 @@ impl HistoryDb {
         if guard_wal {
             conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         }
-        let had_old_index = has_column(&conn, "text_lc").unwrap_or(false);
         migrate(&mut conn, migrations)?;
         // Only after the schema is known to be good, so a refused or failed open changes
         // nothing. The journal mode is kept in the file, outside any transaction.
@@ -564,17 +586,6 @@ impl HistoryDb {
         // removed (or saved to Secrets) can't be read back from the file (see `scrub`). Set on
         // each connection: it isn't kept in the file.
         conn.execute_batch("PRAGMA secure_delete = ON;")?;
-        // Step 8 (#324) dropped the column that made the file big, but a dropped column's pages
-        // are only free, not gone: rebuild the file once so it shrinks (and holds no old copy of
-        // any text). Best effort: if it fails, the file is as big as before and fully usable.
-        if had_old_index && !has_column(&conn, "text_lc").unwrap_or(true) {
-            let done = conn
-                .execute_batch("VACUUM;")
-                .and_then(|()| conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())));
-            if let Err(e) = done {
-                eprintln!("history.db couldn't be shrunk after the upgrade ({e}); it stays as big");
-            }
-        }
         // Only the owner may read the history (Unix: 0600). SQLite gives the log files it makes
         // later the database file's own permissions.
         for f in [
@@ -589,12 +600,40 @@ impl HistoryDb {
             path: path.to_path_buf(),
             index: Arc::new(Mutex::new(crate::text_index::Shared::new(false))),
             index_checked: false,
+            index_dirty: false,
+            shrink_pending: false,
             guard_wal,
             saved: HashMap::new(),
             ranks: HashMap::new(),
             next_rank: 1,
             saved_next_id: 0,
         })
+    }
+
+    /// After an upgrade that dropped the old index (step 8, #324), rebuild the file once so the
+    /// freed pages go (and no old copy of any text stays in them). Done by the first save, on the
+    /// save thread, not by `open`, which runs before the first window. Best effort: if it fails
+    /// the file is as big as before and fully usable, and the next start tries again.
+    fn shrink_once(&mut self) {
+        if !self.shrink_pending {
+            return;
+        }
+        let done = self
+            .conn
+            .execute_batch("VACUUM;")
+            .and_then(|()| {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'shrink_pending'", [])
+                    .map(|_| ())
+            })
+            .and_then(|()| {
+                self.conn
+                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            });
+        match done {
+            Ok(()) => self.shrink_pending = false,
+            Err(e) => eprintln!("history.db couldn't be shrunk after the upgrade ({e}); later"),
+        }
     }
 
     /// The history was read to the end (or is being written): closing may checkpoint again.
@@ -608,6 +647,13 @@ impl HistoryDb {
             self.index_checked = true;
             let usable = ensure_index(&mut self.conn);
             self.index.lock_or_recover().usable = usable;
+            let flag = |key: &str| -> bool {
+                self.conn
+                    .query_row("SELECT 1 FROM meta WHERE key = ?1", [key], |_| Ok(()))
+                    .is_ok()
+            };
+            self.index_dirty = usable && flag("index_dirty");
+            self.shrink_pending = flag("shrink_pending");
         }
         Ok(())
     }
@@ -666,6 +712,7 @@ impl HistoryDb {
     /// a failure the next call writes all of it again.
     pub fn sync(&mut self, clips: &[Clip], next_id: u64) -> rusqlite::Result<usize> {
         self.trust()?;
+        self.shrink_once();
         // Only items that may go to disk.
         let keep: Vec<&Clip> = clips.iter().filter(|c| c.sensitive.is_none()).collect();
         // Ranks must fall from top to bottom; walk up from the bottom and give a new (higher)
@@ -686,6 +733,7 @@ impl HistoryDb {
         // The index is kept in step here, with the folded text (see `contentless_index`). One that
         // couldn't be made, or that fails a write, is left alone: the rows are what matters.
         let mut index_ok = self.index.lock_or_recover().usable;
+        let mut took_out = false;
         let tx = self.conn.transaction()?;
         let mut changes = 0;
         let mut written: Vec<(u64, u64)> = Vec::new();
@@ -711,6 +759,7 @@ impl HistoryDb {
                         .flatten();
                     upsert.execute(params![c.id as i64, rank, data, c.text()])?;
                     if index_ok && before.as_deref() != c.text() {
+                        took_out |= before.is_some();
                         index_ok = index_text(&tx, c.id, before.is_some(), c.text());
                     }
                     written.push((c.id, h));
@@ -736,6 +785,7 @@ impl HistoryDb {
                     .is_some();
                 del.execute(params![id as i64])?;
                 if index_ok && had_text {
+                    took_out = true;
                     index_ok = index_text(&tx, id, true, None);
                 }
                 removed.push(id);
@@ -748,6 +798,13 @@ impl HistoryDb {
                     params![next_id.to_string()],
                 )?;
             }
+            if took_out && !self.index_dirty {
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('index_dirty', '1')
+                     ON CONFLICT(key) DO NOTHING",
+                    [],
+                )?;
+            }
             if !index_ok && self.index.lock_or_recover().usable {
                 // The next open makes the index again from the rows.
                 tx.execute("DELETE FROM meta WHERE key = 'text_index'", [])?;
@@ -758,6 +815,7 @@ impl HistoryDb {
         let index = self.index.clone();
         let mut known = index.lock_or_recover();
         tx.commit()?;
+        self.index_dirty |= took_out;
         if index_ok {
             known.indexed.extend(text_written);
             for id in &removed {
@@ -824,6 +882,16 @@ impl HistoryDb {
             return Ok(true);
         }
         self.trust()?;
+        self.shrink_once();
+        if self.index_dirty {
+            // A deleted text's trigrams stay in the index until its segments are merged;
+            // `secure_delete` then zeroes the pages the merge frees.
+            self.conn
+                .execute_batch("INSERT INTO clips_fts(clips_fts) VALUES ('optimize');")?;
+            self.conn
+                .execute("DELETE FROM meta WHERE key = 'index_dirty'", [])?;
+            self.index_dirty = false;
+        }
         if how == Scrub::Vacuum {
             self.conn.execute_batch("VACUUM;")?;
         }
@@ -1491,6 +1559,10 @@ mod tests {
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
         db.load().unwrap();
+        assert!(
+            db.shrink_pending,
+            "6 to 8 frees the pages of step 7's index too"
+        );
         assert_eq!(db.schema_version().unwrap(), 8);
         assert_eq!(SCHEMA_VERSION, 8);
         assert!(db.index_usable());
@@ -2336,10 +2408,23 @@ mod tests {
         let bytes_before = std::fs::metadata(&path).unwrap().len();
 
         let mut db = HistoryDb::open(&path).unwrap();
-        let (loaded, _) = db.load().unwrap();
+        let (loaded, next_id) = db.load().unwrap();
         assert_eq!(loaded.len(), 3 + 1500);
         assert_eq!(db.schema_version().unwrap(), 8);
         assert!(db.index_usable());
+        assert!(
+            db.shrink_pending,
+            "the file is rebuilt by the first save, not by open"
+        );
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            bytes_before,
+            "open does not rebuild the file"
+        );
+        // The first scrub (as the first save does) rebuilds it; rows aren't written for that.
+        let _ = (&loaded, next_id);
+        db.scrub(Scrub::Checkpoint).unwrap();
+        assert!(!db.shrink_pending);
         drop(db);
         assert_eq!(
             rows(&path),
@@ -2414,48 +2499,137 @@ mod tests {
         assert_eq!(indexed_ids(&path, "words").len(), 2);
     }
 
-    /// Deleted text doesn't stay readable in the index: after the delete (and the checkpoint a
-    /// scrub makes) the file and its log hold none of the words, not even their pieces.
-    #[test]
-    fn deleted_text_is_overwritten_in_the_index_too() {
-        let path = fresh_db("index-scrub");
+    /// A history with many saves behind it, as a long run of copying leaves: every save put its
+    /// entries in a segment of the index of its own.
+    fn many_saves(name: &str) -> (std::path::PathBuf, HistoryDb, Store) {
+        let path = fresh_db(name);
         let mut db = HistoryDb::open(&path).unwrap();
         let mut s = Store::empty(None);
-        s.settings.max_history = 5000;
-        // Many neighbours, so the index is not one tiny page.
-        for t in crate::synthetic::history(600, 3) {
-            if let Some(x) = t.text() {
-                s.add_text(x.to_string());
-            }
+        s.settings.max_history = 100_000;
+        for i in 0..1200 {
+            s.add_text(format!("note {i} about {}", i * 7919 % 10_007));
+            db.sync(&s.clips, s.next_id).unwrap();
         }
+        (path, db, s)
+    }
+
+    fn file_has(path: &Path, ext: &str, needle: &[u8]) -> bool {
+        let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
+        bytes.windows(needle.len()).any(|w| w == needle)
+    }
+
+    const SECRET_PIECES: [&[u8]; 6] = [b"zqxjvk", b"qxj", b"xjv", b"jvk", b"unmistakable", b"unm"];
+
+    /// Deleted text doesn't stay readable in the index. FTS5 only marks a deleted entry until its
+    /// segments are merged, so the scrub merges them: after the delete and the scrub the file
+    /// and its log hold none of the words, not even their trigrams, however many saves came
+    /// before and with no save after the delete to merge anything by luck.
+    #[test]
+    fn deleted_text_is_overwritten_in_the_index_too() {
+        let (path, mut db, mut s) = many_saves("index-scrub");
         s.add_text("an unmistakable zqxjvk phrase".into());
         db.sync(&s.clips, s.next_id).unwrap();
         db.scrub(Scrub::Checkpoint).unwrap();
-        let has = |ext: &str, needle: &[u8]| {
-            let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
-            bytes.windows(needle.len()).any(|w| w == needle)
-        };
-        assert!(has("", b"zqxjvk"), "the word is in the file");
-        assert!(has("", b"qxj"), "and so is its trigram, in the index");
-        // Later saves put the index's newer entries in segments of their own, as a day of copying
-        // does; the deleted text must go from the old one all the same.
-        for round in 0..6 {
-            s.add_text(format!(
-                "another note, number {round}, about nothing at all"
-            ));
-            db.sync(&s.clips, s.next_id).unwrap();
+        for needle in SECRET_PIECES {
+            assert!(file_has(&path, "", needle), "{needle:?} is in the file");
         }
         let id = id_of(&s, "an unmistakable zqxjvk phrase") as u64;
         s.remove(id);
         db.sync(&s.clips, s.next_id).unwrap();
         db.scrub(Scrub::Checkpoint).unwrap();
         drop(db);
-        for needle in [&b"zqxjvk"[..], b"qxj", b"xjv", b"jvk", b"unmistakable"] {
+        for needle in SECRET_PIECES {
             assert!(
-                !has("", needle) && !has("-wal", needle),
+                !file_has(&path, "", needle) && !file_has(&path, "-wal", needle),
                 "{} is gone from the file and its log",
                 String::from_utf8_lossy(needle)
             );
         }
+    }
+
+    /// The same for a text that is edited (its old words go) and for one that is hidden (Save to
+    /// Secrets, Make temporary: the row is deleted by the next save).
+    #[test]
+    fn edited_and_hidden_text_leave_the_index_too() {
+        let (path, mut db, mut s) = many_saves("index-scrub-edit");
+        s.add_text("an unmistakable zqxjvk phrase".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        let id = id_of(&s, "an unmistakable zqxjvk phrase") as u64;
+        s.clips.iter_mut().find(|c| c.id == id).unwrap().sensitive =
+            Some(crate::store::Sensitive::Manual);
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        for needle in SECRET_PIECES {
+            assert!(!file_has(&path, "", needle), "hidden: {needle:?}");
+            assert!(!file_has(&path, "-wal", needle), "hidden, log: {needle:?}");
+        }
+
+        s.add_text("other wqzpfh words".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        assert!(file_has(&path, "", b"wqzpfh"));
+        let id = id_of(&s, "other wqzpfh words");
+        let c = s.clips.iter_mut().find(|c| c.id as i64 == id).unwrap();
+        c.data = crate::store::ClipData::Text("other plain words".into());
+        c.hash = crate::store::hash_text("other plain words");
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        for needle in [&b"wqzpfh"[..], b"wqz", b"qzp", b"zpf", b"pfh"] {
+            assert!(!file_has(&path, "", needle), "edited: {needle:?}");
+            assert!(!file_has(&path, "-wal", needle), "edited, log: {needle:?}");
+        }
+    }
+
+    /// Clear history (a VACUUM scrub) leaves none of it either.
+    #[test]
+    fn a_cleared_history_leaves_nothing_in_the_index() {
+        let (path, mut db, mut s) = many_saves("index-scrub-clear");
+        s.add_text("an unmistakable zqxjvk phrase".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        s.clear(false);
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Vacuum).unwrap();
+        drop(db);
+        for needle in SECRET_PIECES {
+            assert!(!file_has(&path, "", needle), "{needle:?}");
+            assert!(!file_has(&path, "-wal", needle), "{needle:?} in the log");
+        }
+    }
+
+    /// The need to merge survives a restart between the delete and the scrub, and a scrub with
+    /// nothing taken out of the index merges nothing.
+    #[test]
+    fn the_merge_is_remembered_and_only_made_when_needed() {
+        let (path, mut db, mut s) = many_saves("index-scrub-flag");
+        db.scrub(Scrub::Checkpoint).unwrap();
+        assert!(!db.index_dirty, "nothing was taken out: nothing to merge");
+        s.add_text("an unmistakable zqxjvk phrase".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        let id = id_of(&s, "an unmistakable zqxjvk phrase") as u64;
+        s.remove(id);
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(db.index_dirty);
+        drop(db);
+        // A start that never got to scrub.
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        assert!(db.index_dirty, "remembered in the file");
+        db.scrub(Scrub::Checkpoint).unwrap();
+        assert!(!db.index_dirty);
+        drop(db);
+        for needle in SECRET_PIECES {
+            assert!(!file_has(&path, "", needle), "{needle:?}");
+        }
+        let kept: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM meta WHERE key = 'index_dirty'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 0);
     }
 }
