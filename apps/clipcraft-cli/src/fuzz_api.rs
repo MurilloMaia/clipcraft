@@ -12,6 +12,7 @@
     reason = "a fuzz entry point reports a broken invariant by panicking: that is how the fuzzer (and the corpus test) see a bug; it is not built into the program"
 )]
 
+use crate::mcp::files;
 use crate::mcp::tools::{ArgsError, catalog, command_for};
 use clipcraft_bridge::protocol::{ClientInfo, Command, Request, decode_request, encode_request};
 
@@ -34,6 +35,19 @@ pub fn tool_args(data: &[u8]) {
             Err(_) => None,
         };
     let known = catalog().iter().any(|s| s.tool.name == name);
+    // The two file tools are no bridge command: the CLI reads or plans the file first (#319).
+    // Their arguments go through their own reader, with the same rules.
+    if files::is_file_tool(name) {
+        assert!(known, "a file tool is in the catalogue");
+        match files::file_call(name, args) {
+            Ok(files::FileCall::Export { path, .. } | files::FileCall::Import { path, .. }) => {
+                assert!(!path.trim().is_empty());
+            }
+            Err(ArgsError::UnknownTool(_)) => panic!("a file tool was called unknown"),
+            Err(ArgsError::Invalid(message)) => assert!(!message.is_empty()),
+        }
+        return;
+    }
     match command_for(name, args) {
         Ok(command) => {
             assert!(known, "an unknown tool was accepted");
