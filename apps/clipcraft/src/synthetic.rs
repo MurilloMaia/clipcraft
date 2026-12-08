@@ -108,6 +108,7 @@ pub fn history(n: usize, seed: u64) -> Vec<Clip> {
             source: None,
             lang: None,
             pin_order: 0,
+            ocr_text: None,
         });
     }
     clips.reverse();

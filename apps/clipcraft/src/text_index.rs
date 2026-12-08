@@ -17,6 +17,13 @@
 //!   reads every item.
 //!
 //! Hidden and temporary items are never saved, so their text is never in the index.
+//!
+//! What the index holds is the `text` of text items, and only that (the plain text: a text item
+//! that also keeps its formatting, #220, is indexed by its plain text, never by the HTML or RTF).
+//! The words read from a picture (#227) are not in it: a search for them goes through the
+//! History list's own check, which looks at that text line by line
+//! ([`crate::ocr::matching_line`]), for any search and any history size. So are a copied file's
+//! paths (#221) and a pin's title.
 
 use crate::search::Query;
 use crate::store::Clip;
