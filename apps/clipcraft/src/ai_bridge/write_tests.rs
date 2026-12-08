@@ -896,17 +896,18 @@ fn a_snippet_from_the_history_takes_a_title_and_a_folder() {
     assert_eq!(rig.snippet(saved.id).unwrap().1.title, "Hello");
     // The shared rule is the history tools' own (#317): what `history_get` hands over, by the
     // same ids, and nothing else.
-    for id in ids {
+    // Failure messages name the item by its place, not by anything taken from its text.
+    for (n, id) in ids.into_iter().enumerate() {
         let s = rig.store.lock_or_recover();
         let shareable = history::shareable(&s, id).is_some();
         drop(s);
         let got = history::get(&rig.store, id, 4_000).is_ok();
-        assert_eq!(shareable, got, "{id}");
+        assert!(shareable == got, "item {n}");
         // Bind the text first: a guard in the `if let` scrutinee would live through the body
         // and the second lock would wait on it forever.
         let text = history::shareable(&rig.store.lock_or_recover(), id).map(|(t, _)| t.to_string());
         if let Some(text) = text {
-            assert!(rig.store.lock_or_recover().shows_text(&text), "{id}");
+            assert!(rig.store.lock_or_recover().shows_text(&text), "item {n}");
         }
     }
 }
@@ -930,13 +931,13 @@ fn a_snippet_from_the_history_follows_the_history_tools_rule() {
         .ignore_patterns
         .push("^fn main".into());
     let none = rig.error(from_history(9_999_999));
-    for id in [ids[0], key_inside] {
-        assert!(history::get(&rig.store, id, 4_000).is_err(), "{id}");
+    // Failure messages name the item by its place, not by anything taken from its text.
+    for (n, id) in [ids[0], key_inside].into_iter().enumerate() {
+        assert!(history::get(&rig.store, id, 4_000).is_err(), "item {n}");
         let e = rig.error(from_history(id));
-        assert_eq!(
-            (e.code, e.message.as_str()),
-            (none.code, none.message.as_str()),
-            "{id}"
+        assert!(
+            e.code == none.code && e.message == none.message,
+            "item {n} answers like no such item"
         );
     }
 }

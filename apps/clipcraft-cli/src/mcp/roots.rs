@@ -198,7 +198,11 @@ fn named(root: &Path, path: &str) -> Result<PathBuf, FileError> {
         return Err(FileError::BadPath);
     }
     let p = Path::new(t);
-    if p.components().any(|c| matches!(c, Component::ParentDir)) {
+    // Also by text, on either separator: in a Windows `\\?\` path `/` is no separator, so
+    // `components` would not see a `..` written after one.
+    if p.components().any(|c| matches!(c, Component::ParentDir))
+        || t.split(['/', '\\']).any(|seg| seg.trim() == "..")
+    {
         return Err(FileError::DotDot);
     }
     // Only a drive: a network or device path is reached by looking it up (Windows; on the other
