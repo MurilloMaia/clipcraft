@@ -1769,7 +1769,13 @@
 "Text in pictures": "Texte dans les images"
 "Find pictures by their text": "Trouver des images par leur texte"
 "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.": "Les nouvelles images sont lues une par une, en arrière-plan, sur cet ordinateur uniquement et pas lorsqu’il fonctionne sur batterie. Rien n’est envoyé nulle part. Le texte qui ressemble à un secret n’est pas conservé. En désactivant l’option, le texte est oublié."
-"This computer has no way to read text from pictures. On Linux, install tesseract.": "Cet ordinateur ne peut pas lire le texte des images. Sous Linux, installez tesseract."
+"Text from pictures is not available: {}.": "Le texte des images n’est pas disponible : {}."
+"Text from pictures is on; no picture has been read since ClipCraft started.": "Le texte des images est activé ; aucune image n’a été lue depuis le démarrage de ClipCraft."
+"Text from pictures is working.": "Le texte des images fonctionne."
+"The last reading failed: {}. Pictures that failed are tried again later.": "La dernière lecture a échoué : {}. Les images concernées seront réessayées plus tard."
+"the tesseract program is not installed": "le programme tesseract n’est pas installé"
+"this computer has no way to read text from pictures": "cet ordinateur ne peut pas lire le texte des images"
+"Windows has no text recognition language installed (Settings, Time & language)": "Windows n’a aucune langue de reconnaissance de texte installée (Paramètres, Heure et langue)"
 
 # Copied files (#221)
 "Ask the system which of these files are still there, with their size and date": "Demande au système lesquels de ces fichiers sont encore là, avec leur taille et leur date"

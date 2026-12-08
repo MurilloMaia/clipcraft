@@ -195,6 +195,13 @@ pub struct Store {
     /// Decoded images, loaded on demand: id -> (width, height, rgba).
     pub images: HashMap<u64, Arc<(usize, usize, Vec<u8>)>>,
     pub data_dir: Option<PathBuf>,
+    /// How the reading of text from pictures went last (#325); not saved.
+    pub ocr_status: crate::ocr::OcrStatus,
+    /// Why the system's recogniser can't be used right now, if it can't (#325); not saved.
+    pub ocr_unavailable: Option<&'static str>,
+    /// Pictures the recogniser was given since the app started (a failed one waits for the next
+    /// start, #325); not saved.
+    pub ocr_tried: std::collections::HashSet<u64>,
     /// Bumped whenever the history changes (so the UI can notice).
     pub version: u64,
     /// Bumped by every Clear history (by hand, periodic, on quit or by a reset). A pending
@@ -288,6 +295,9 @@ impl Store {
             dirty: false,
             images: HashMap::new(),
             data_dir,
+            ocr_status: crate::ocr::OcrStatus::default(),
+            ocr_unavailable: None,
+            ocr_tried: std::collections::HashSet::new(),
             version: 0,
             clears: 0,
             expired_hashes: Vec::new(),
@@ -1405,6 +1415,7 @@ impl Store {
                     pin_order: 0,
                     rich: None,
                     ocr_text: None,
+                    ocr_failed: None,
                 },
             );
             self.trim();
@@ -1603,6 +1614,7 @@ impl Store {
                 pin_order: 0,
                 rich,
                 ocr_text: None,
+                ocr_failed: None,
             },
         );
         self.trim();
@@ -1666,6 +1678,7 @@ impl Store {
                 pin_order: 0,
                 rich: None,
                 ocr_text: None,
+                ocr_failed: None,
             },
         );
         self.trim();
@@ -1891,6 +1904,7 @@ impl Store {
                 pin_order: 0,
                 rich: None,
                 ocr_text: None,
+                ocr_failed: None,
             },
         );
         self.trim();

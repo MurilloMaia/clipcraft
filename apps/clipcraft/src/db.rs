@@ -1124,6 +1124,7 @@ mod tests {
             pin_order: 0,
             rich: None,
             ocr_text: None,
+            ocr_failed: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -1244,6 +1245,7 @@ mod tests {
                 pin_order: 0,
                 rich: None,
                 ocr_text: None,
+                ocr_failed: None,
             },
         );
         // The new item, and the hand-written text row in today's form (its JSON has no defaults).
@@ -1716,6 +1718,7 @@ mod tests {
             pin_order: 0,
             rich: clipcraft_model::Rich::new(Some(html.into()), None),
             ocr_text: None,
+            ocr_failed: None,
         }
     }
 

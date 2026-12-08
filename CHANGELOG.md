@@ -15,6 +15,16 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **Text from pictures is retried after an engine error, and its state is shown.** A recogniser
+  error (a broken `tesseract`, a Vision failure) was kept like "read, no text", so the picture
+  was never read again until the setting was turned off and on. It is now kept as a failure:
+  the picture is tried again on the next start, then at most once a day, up to four times. A
+  recogniser that can't work at all (no text recognition language on Windows, no `tesseract` on
+  Linux) is not given pictures, so they keep their retries. Settings → Types, next to
+  **Find pictures by their text**, and About → **Is everything working?** say whether it works,
+  why it is not available, or what the last error was (#325).
+
 ## [0.12.0] - 2026-12-08
 
 ### Added

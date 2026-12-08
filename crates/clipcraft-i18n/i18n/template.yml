@@ -1766,7 +1766,13 @@
 "Text in pictures": ""
 "Find pictures by their text": ""
 "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.": ""
-"This computer has no way to read text from pictures. On Linux, install tesseract.": ""
+"Text from pictures is not available: {}.": ""
+"Text from pictures is on; no picture has been read since ClipCraft started.": ""
+"Text from pictures is working.": ""
+"The last reading failed: {}. Pictures that failed are tried again later.": ""
+"the tesseract program is not installed": ""
+"this computer has no way to read text from pictures": ""
+"Windows has no text recognition language installed (Settings, Time & language)": ""
 
 # Copied files (#221)
 "Ask the system which of these files are still there, with their size and date": ""
