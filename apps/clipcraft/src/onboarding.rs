@@ -709,7 +709,7 @@ impl ShelfApp {
                         }
                     }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let restore = |ui: &mut egui::Ui| ui.add_enabled_ui(ok, |ui| w::button(ui, Kind::DangerFill, "Restore")).inner;
+                    let restore = |ui: &mut egui::Ui| ui.add_enabled_ui(ok, |ui| w::button(ui, Kind::DangerFill, "Reset")).inner;
                     let (cancel, confirm) = if w::cancel_first(th::os()) {
                         let r = restore(ui);
                         (w::button(ui, Kind::Secondary, "Cancel"), r)

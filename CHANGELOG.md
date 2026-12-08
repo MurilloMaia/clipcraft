@@ -15,6 +15,14 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Fixed
+- **Restoring a backup and restoring factory settings no longer share a word in Spanish and
+  French.** One English text served both actions, so Spanish showed *Restablecer* above
+  *Restaurar* and French *Rétablir* above *Restaurer*. The factory-settings button now reads
+  "Reset", and the backup section is *Restaurar* / *Restaurer*. Spanish also says
+  *Configuración* for the Settings section and *Copias e importación* for Backup & import,
+  after a review by a native speaker (#260).
+
 ## [0.12.1] - 2026-12-08
 
 ### Fixed

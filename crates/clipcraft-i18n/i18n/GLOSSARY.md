@@ -41,7 +41,7 @@ German *das Snippet*, *das Secret* (plural *die Snippets*, *die Secrets*).
 | clear all | limpiar todo | alle löschen | tout supprimer | Maccy |
 | search | buscar / búsqueda | Suche / suchen | recherche / rechercher | Maccy |
 | preview | vista previa | Vorschau | aperçu | Maccy |
-| settings | preferencias | Einstellungen | préférences | Maccy es/fr (macOS-style "preferences"), de |
+| settings | Configuración (the section), preferencias (in general) | Einstellungen | préférences | Maccy es/fr (macOS-style "preferences"), de |
 | general | general | Allgemein | général | Maccy |
 | appearance | apariencia | Erscheinungsbild | apparence | Maccy |
 | advanced | avanzado | Erweitert | avancé | Maccy |
