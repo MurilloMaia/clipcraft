@@ -12,6 +12,15 @@ for another folder). It signs in one of four modes, first match wins, and logs w
 Developer ID (not set up yet, #55), the project's release identity (what the release workflow
 uses), a local identity for builds you install on your own Mac, or ad-hoc.
 
+Every package also carries the command line, `clipcraft-cli` (`apps/clipcraft-cli`): it is the
+second entry of `binaries` in `apps/clipcraft/Cargo.toml`, so cargo-packager puts it next to the
+app: `Contents/MacOS/clipcraft-cli` in the .app (a universal binary, signed before the app with
+the same certificate and the hardened runtime, under its own identifier
+`io.github.murillomaia.clipcraft.cli`), the install folder on Windows (not on the `PATH`),
+`/usr/bin/clipcraft-cli` in the .deb, and `usr/bin/clipcraft-cli` in the AppImage. It adds no
+release asset, so `SHA256SUMS.txt`, its signature and the attestations cover it through the
+installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on each system.
+
 [macos-signing.md](macos-signing.md) is the reference for all four: the variables each one
 reads, how to make and trust the local identity (so macOS keeps the Accessibility and keychain
 permissions across rebuilds), how to check a build, and what to do when pasting is refused.

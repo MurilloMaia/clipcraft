@@ -16,6 +16,11 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **`clipcraft-cli` is in every download (#332).** It sits next to the app: inside the .app on
+  macOS (`Contents/MacOS/clipcraft-cli`, universal, signed before the app with the same
+  certificate), in the install folder on Windows, in `/usr/bin` in the .deb and inside the
+  AppImage. It is not put on your `PATH`; the README says where it is and how to link it. No new
+  release asset: the checksums, signature and attestations cover it through the installers.
 - **Settings → AI tools (#314).** Off by default. It holds the pairing requests that wait
   for your answer (you pick the access, or deny), the paired tools with a grant for each thing
   they can do (status and pause, read or save snippets, read history, put text on the clipboard:

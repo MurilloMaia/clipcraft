@@ -58,10 +58,12 @@ How releases use it:
 - `scripts/package-macos.sh` imports the `.p12` into a temporary keychain under
   `$RUNNER_TEMP` with a random password, before building, and fails unless the identity in it
   has exactly the pinned SHA-1. It signs the binary and the app by that SHA-1 from that
-  keychain only (`--keychain`), with `--options runtime`, the entitlements and the designated
+  keychain only (`--keychain`), the command line inside the app first
+  (`Contents/MacOS/clipcraft-cli`, identifier `io.github.murillomaia.clipcraft.cli`, same
+  certificate, no entitlements), then the main binary and the app, all with `--options runtime`, the entitlements and the designated
   requirement written out (`-r "=designated => …"`), so the requirement never drifts. It
-  then checks `codesign -d -r-` prints exactly that requirement and
-  `codesign --verify --strict -R …` passes, and deletes the keychain on exit (the workflow
+  then checks `codesign -d -r-` prints exactly that requirement on each (the command line's
+  is the same with its own identifier) and `codesign --verify --strict -R …` passes, and deletes the keychain on exit (the workflow
   also removes it in a step that always runs).
 - The `.dmg` itself is not signed with this certificate: other Macs don't trust it, so the
   signature would add nothing Gatekeeper accepts. The app inside carries the signature, and
@@ -240,7 +242,8 @@ CI builds from main (`ci.yml`) are always ad-hoc, and say so in the job log.
 ## Checking a build
 
 ```bash
-codesign --verify --strict --verbose=2 dist/ClipCraft.app
+codesign --verify --strict --deep --verbose=2 dist/ClipCraft.app   # also checks clipcraft-cli inside
+codesign -dr - dist/ClipCraft.app/Contents/MacOS/clipcraft-cli   # same certificate root, identifier ...clipcraft.cli
 codesign -dr - dist/ClipCraft.app   # project or local identity: "certificate root = H…", not a cdhash
 spctl --assess --type execute --verbose=2 dist/ClipCraft.app   # "source=Notarized Developer ID"
 xcrun stapler validate dist/ClipCraft_*.dmg

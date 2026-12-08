@@ -115,7 +115,10 @@ category = "Utility"
 copyright = "Copyright © 2026 Murillo Maia and the ClipCraft contributors"
 description = "Clipboard manager with history, snippets and secrets"
 out-dir = "../../dist"
-binaries = [{ path = "clipcraft", main = true }]
+# The command line (apps/clipcraft-cli) goes next to the app in every package: Contents/MacOS in
+# the .app, the install folder on Windows, /usr/bin in the .deb and the AppImage. `cargo build
+# --release` at the workspace root builds both.
+binaries = [{ path = "clipcraft", main = true }, { path = "clipcraft-cli" }]
 icons = ["../../assets/icons/clipcraft.icns", "../../assets/icons/clipcraft.ico", "../../assets/icons/png/*.png"]
 
 [package.metadata.packager.macos]
