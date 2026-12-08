@@ -157,6 +157,7 @@ jobs:
           - { target: smart, dir: crates/clipcraft-text/fuzz }
           - { target: decode, dir: crates/clipcraft-bridge/fuzz }
           - { target: tool_args, dir: apps/clipcraft-cli/fuzz }
+          - { target: history_search, dir: fuzz }
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
