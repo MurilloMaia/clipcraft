@@ -3,11 +3,38 @@
 # and such a job fails the whole workflow run even with `continue-on-error` (CI run
 # 47119509065). Nothing here is a required check. A release still builds and signs the .dmg
 # strictly through release.yml.
+#
+# When it runs (#347):
+# - a pull request that changes macOS code (the `paths` below): build, clippy and tests;
+# - a push to main that changes code: the unsigned .dmg, every time (with ci.yml's installers,
+#   the only place a package is built before a release tag), and build, clippy and tests only
+#   when the tree is not known to have passed in its pull request (scripts/ci-tree-tested.sh,
+#   as in ci.yml);
+# - every week and by hand: everything.
 name: macOS (best effort)
 
 on:
   push:
     branches: [main]
+  # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
+  # draft is marked ready (docs/dev/testing.md, "Draft pull requests"). The files with most of
+  # the macOS-only code, what packages the app, and what moves its dependencies; a macOS break
+  # from any other file shows on main or in the weekly run.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - apps/clipcraft/src/platform.rs
+      - apps/clipcraft/src/shortcuts.rs
+      - apps/clipcraft/src/ocr*.rs
+      - apps/clipcraft/src/tray.rs
+      - apps/clipcraft/src/app_icon.rs
+      - apps/clipcraft/src/clip_rich.rs
+      - apps/clipcraft/src/keys.rs
+      - apps/clipcraft/src/update_install.rs
+      - packaging/macos/**
+      - scripts/package-macos.sh
+      - Cargo.lock
+      - .github/workflows/macos.yml
   schedule:
     # Weekly, so a macOS-only break is noticed even when nobody pushes.
     - cron: "17 5 * * 1"
@@ -16,21 +43,30 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; runs on main are never cancelled.
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Same rule as ci.yml: a docs-only push builds nothing. Anything unclear counts as code.
+  # Same rules as ci.yml: a docs-only push builds nothing, and a push to main whose tree passed
+  # in its pull request is not tested again. Anything unclear counts as code, and as untested.
   changes:
     name: Changed files
+    # A draft pull request runs nothing (see `on:` above); the jobs below need this one.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # which pull request a commit on main came from
+      checks: read # the check runs of that pull request's head
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +89,31 @@ jobs:
           fi
           [ "$code" = false ] || code=true
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Already tested in its pull request?
+        id: tested
+        # Only for a push to main; everywhere else the output stays empty, which is "no".
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.diff.outputs.code == 'true'
+        env:
+          # Read-only (see `permissions` above), and only this step gets it.
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        # The required checks are those of Linux and Windows: this workflow is best effort, and
+        # a pull request that touches macOS code has also run the job below.
+        run: |
+          mapfile -t required < scripts/ci-required-checks.txt
+          tested="$(scripts/ci-tree-tested.sh "$SHA" "${required[@]}")" || tested=false
+          [ "$tested" = true ] || tested=false
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then
+            echo "This tree passed in its pull request: only the .dmg is built."
+          else
+            echo "Not known to be tested: build, clippy and tests run."
+          fi
 
   test:
     name: Build and test (macos-26)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -75,6 +131,9 @@ jobs:
           toolchain: stable
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Written from main only, as in ci.yml: a pull request reads the cache and writes none.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
         run: cargo build --locked --all-targets
       - name: Clippy
@@ -84,9 +143,14 @@ jobs:
         run: cargo test --locked
 
   # The unsigned .dmg from main, kept as a workflow artifact for 14 days (not published).
+  # Not on a pull request. It waits for the tests when they run, and is built without them
+  # when they were skipped because the tree passed in its pull request (`!cancelled()` lets a
+  # job run after a skipped one; a failed test job still stops it).
   package:
     needs: [changes, test]
-    if: needs.changes.outputs.code == 'true'
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.result == 'success' &&
+      needs.changes.outputs.code == 'true' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
