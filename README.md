@@ -487,8 +487,12 @@ Settings → **Backup & import** has three parts.
   are never replaced, and a lower history limit in the backup never removes items you have.
   Snippet shortcuts that come along stay off until you turn them on in the dialog. Backups
   from every earlier version restore.
-- **Import from another app.** Pick a source, then its file. The same safety applies: a preview,
-  a backup first, additions only.
+- **Import from another app.** One button, then any file. ClipCraft looks at what is in the file
+  (not only its name), says what it read it as, and, when two readers fit (text lines or CSV),
+  lets you pick. A ClipCraft backup goes to Restore; a file it can't read gets a list of what it
+  can read and how to export each. The same safety applies: a preview, a backup first, additions
+  only. On a Mac with Clipy, *Bring Clipy's settings over…* beside it lets you tick which of
+  Clipy's settings to take.
 
 | Source | File | What comes over |
 | --- | --- | --- |

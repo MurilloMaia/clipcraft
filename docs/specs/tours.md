@@ -286,7 +286,7 @@ none.
   4. Use a snippet: ⏎, double-click, ⌘1–9, its own global shortcut, the snippets shortcut
      (⇧⌘B) in the pop-up, or the tray menu.
   5. From History: More → Add to snippets ▸ a folder (⇧⌘S).
-- **Platform differences:** "Bring over from Clipy" only on macOS (Clipy is a Mac app). The
+- **Platform differences:** "Bring Clipy's settings over…" (Backup & import) only on macOS (Clipy is a Mac app). The
   pop-over's switch reads "menu-bar menu" on macOS and "tray menu" elsewhere.
 - **Code:** `snippets_ui.rs` (`snippets_tab`, `snippet_editor`, `folder_popover`,
   `new_folder`), `history_ui.rs` (`add_clip_to_folder`), `app.rs` (`use_snippet_id`).
@@ -410,7 +410,7 @@ none.
 - **Steps today:**
   - Snippets Import… / Export… in the folder pop-over and the empty screen: ClipCraft `.json`
     or Clipy `.xml` (`importer::read_snippets_file`, `merge_folders`, `export_json`).
-  - Clipy: the welcome's tick box (macOS), and Settings → Advanced → "Bring over from Clipy"
+  - Clipy: the welcome's tick box (macOS), and Settings → Backup & import → "Bring Clipy's settings over…"
     (`read_clipy_prefs`).
   - Settings → Privacy & secrets → Export history… (`export_history`).
   - Restore factory settings → Save a backup first… (`backup_json`).
@@ -996,7 +996,7 @@ store itself, at most once a second (`Sandbox::last_expire`):
 | `set_clipboard_text`, the picture writes, `monitor::paste_into_front_app` | `pick` never reaches them (above). Belt and braces: each also returns early, quietly, if practice mode is on. There is no `debug_assert!`, because other callers exist: About → "Copy support details" calls `set_clipboard_text`, and Settings is read-only in practice mode anyway (below). Today pictures are written inline with `cb.set_image` in `use_clip` and `use_snippet_id`. T3 moves both into one new `ShelfApp::set_clipboard_image`, so the guard sits in one place | The three functions |
 | Clear history: its clipboard branch | `clear_history` clears the store, then calls `cb.clear()` on the **system clipboard** when `clear_system_clipboard` is on. In practice mode that branch is skipped (`if wipe && !self.tours.practising()`). The clone's `clear_system_clipboard = false` is a second guard | `ShelfApp::clear_history` |
 | Clear history (the list part), delete, undo, pin, make temporary, keep, show as code, format, rename a picture, new snippet or folder, edit, save to Secrets, change value, delete a secret | **Real, on the practice store.** This is the point of practice mode: Undo, the Clear dialog and the in-place confirms all work as they will later. Undo can't cross a switch (`reset_item_state`, §4.2) | No guard needed: they act on `self.store` |
-| Import…, Export…, Export history…, Save a backup first…, Open the data folder, Bring over from Clipy | **Disabled**, with the tooltip "Not available while you practise" | A shared `widgets::practice_guard(ui, resp)` that disables and adds the tooltip |
+| Import…, Export…, Export history…, Save a backup first…, Open the data folder, Import from another app…, Bring Clipy's settings over… | **Disabled**, with the tooltip "Not available while you practise" | A shared `widgets::practice_guard(ui, resp)` that disables and adds the tooltip |
 | Restore factory settings…, Start fresh…, Start when I log in | **Disabled**, same tooltip | Same |
 | Settings | **Read-only.** Every section but Help draws inside `ui.add_enabled_ui(false, …)`, under a banner: "You're practising, so settings can't be changed. Leave the tour to change them." Leave tour is the banner's action. This covers every setting with effects outside the store: `show_tray` and `hide_dock_in_tray` (the tray icon and the Dock), shortcut recording (`hotkeys.apply`), "Start when I log in" (`platform::set_launch_at_login`), and About's buttons (Copy support details, Open the data folder, Check for updates). In Help the tour buttons stay enabled, and starting another tour leaves this one first. Help reads and writes `tours` through `real_store()` in practice mode (the states, the offers switch, Reset tour progress), never the practice clone. "Show the welcome again" is disabled with the practice tooltip, since the sheet records shortcuts and can bring Clipy settings over. Practice tours have no settings steps | `settings_tab`, first line |
 | Global shortcuts the step waits for (`HotkeyPressed(History)`) | Handled in practice mode. The pop-up opens on the practice store | `handle_global_hotkeys` |

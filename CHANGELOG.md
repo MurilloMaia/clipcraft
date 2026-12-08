@@ -15,6 +15,19 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **One "Import from another app…" button, and Clipy's settings moved (#342).** Settings →
+  Backup & import no longer lists a source and a "Choose file…" button for each. You pick a file,
+  and ClipCraft decides from its content what it is: Maccy's database (only with Maccy's tables),
+  a ClipCraft backup (it opens Restore), other JSON, Clipy's snippets XML, a CSV or TSV, or plain
+  text lines. The preview says what it read the file as, and offers "Read it as…" when a second
+  reader fits (text lines or CSV); it never picks between two silently. A file nothing reads
+  gets a message that lists what ClipCraft can read and how to export each. Bringing Clipy's
+  *settings* over is now the separate action "Bring Clipy's settings over…" in the same place
+  (macOS, only when Clipy's preferences file exists); nothing is ticked until you tick it. The
+  "Bring over from Clipy" group in Settings → Advanced is gone; the welcome on first start is as
+  before.
+
 ### Added
 - **`clipcraft-cli` is in every download (#332).** It sits next to the app: inside the .app on
   macOS (`Contents/MacOS/clipcraft-cli`, universal, signed before the app with the same
