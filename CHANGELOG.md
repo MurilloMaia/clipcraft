@@ -16,7 +16,22 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
-- **Large histories (#234).** `history.db` (schema 4) keeps a full-text index of the saved texts
+- **Copied files are an item kind (#221).** Files copied in Finder, Explorer or a Linux file
+  manager (macOS file URLs, Windows `CF_HDROP`, Linux `text/uri-list`) appear in History as one
+  **Files** item: the name (or "3 files") with the folder under it. Only the paths are kept,
+  never the files' contents, and no file is opened or looked at until you ask: **Reveal** (⌘R)
+  shows it in the file manager, **Copy path** (⇧⌘C) copies the paths as text, and **Check
+  files** shows which are still there, with size and date, or "No longer there". Enter puts the
+  files that are still there on the clipboard as a file list, so pasting into a file manager
+  copies them; when none is there any more, or the system takes no file list, their paths go as
+  text and a toast says so. There is a "Files" filter in the sidebar, a "Files copied in a file
+  manager" switch in Settings → Types, and the search finds a name, folder or extension.
+  Excluded apps, a pause, "Ignore next copy" and "Don't save text like this" (on each path) apply
+  as for text. A copy that is not a clean list of absolute paths, or has more than 1,000, is not
+  saved in part. Backups list them as `files`. `history.db` moves to schema 4: an older build
+  refuses it instead of failing on the new kind. Wayland support depends on the compositor.
+- **A splash screen** when you open ClipCraft by hand and it takes a moment to start (300 ms or more): the icon, the name and the version on a small card in the current theme, shown at least 0.4 s and at most 1.5 s, closed at once by a click or Esc, never taking the keyboard from the app in front. Never at login, with a hidden start, or after an update restart. On by default; Settings → General turns it off (#294).
+- **Large histories (#234).** `history.db` (schema 5) keeps a full-text index of the saved texts
   (SQLite FTS5, three-letter pieces), made again from the rows whenever it is missing or does
   not match them, kept in step with every save, and never holding hidden or temporary text;
   deleted text is removed from it too. With "Exact" search a long History asks the index

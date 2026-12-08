@@ -237,7 +237,8 @@ fn not_saved(before: &CopyMark, real: &Store) -> NotSaved {
 /// What a copy seen in the real store came to.
 enum Seen {
     /// Saved, as this item (now the real top one), with its picture.
-    Saved(Clip, Option<Arc<(usize, usize, Vec<u8>)>>),
+    // Boxed: an item is large, and the other variant is one byte.
+    Saved(Box<Clip>, Option<Arc<(usize, usize, Vec<u8>)>>),
     NotSaved(NotSaved),
 }
 
@@ -264,7 +265,7 @@ impl Sandbox {
                     return;
                 };
                 let img = real.images.get(&c.id).cloned();
-                Seen::Saved(c, img)
+                Seen::Saved(Box::new(c), img)
             } else if second {
                 Seen::NotSaved(not_saved(&before, &real))
             } else {
@@ -275,7 +276,7 @@ impl Sandbox {
         let event = match seen {
             Seen::Saved(c, img) => {
                 let recopy = c.copies > 1;
-                self.mirror(&mut practice.lock_or_recover(), c, img);
+                self.mirror(&mut practice.lock_or_recover(), *c, img);
                 TourEvent::CopySeen {
                     saved: true,
                     recopy,
@@ -2109,6 +2110,8 @@ mod tests {
         ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text", 2),
         ("app.rs", "set_clipboard_image", 1),
+        // Copied files (#221): the file list, and the paths as text when it fails or none is there.
+        ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
         ("app.rs", "use_snippets_joined_as", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
@@ -2171,6 +2174,18 @@ mod tests {
             "open_import",
             1,
             "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "note_update_relaunch",
+            1,
+            "writes the marker file the update's relaunch reads; called only by the update's hand-off, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "take_update_relaunch",
+            1,
+            "removes that marker at the start of the app, before any window or practice mode exists",
         ),
         (
             "fuzz_api.rs",
@@ -2413,6 +2428,7 @@ mod tests {
         "set_clipboard_image(",
         "set_concealed_text(",
         ".set_image(",
+        ".file_list(&",
         ".set_text(",
         "copy_text(",
         "copy_image(",

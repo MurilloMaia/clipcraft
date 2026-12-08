@@ -144,6 +144,7 @@ jobs:
           - { target: import_snippets, dir: crates/clipcraft-import/fuzz }
           - { target: import_sources, dir: crates/clipcraft-import/fuzz }
           - { target: settings_file, dir: crates/clipcraft-model/fuzz }
+          - { target: file_paths, dir: crates/clipcraft-model/fuzz }
           - { target: transfer_sources, dir: fuzz }
           - { target: smart, dir: crates/clipcraft-text/fuzz }
     runs-on: ubuntu-26.04

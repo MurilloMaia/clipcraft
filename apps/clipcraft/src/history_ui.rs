@@ -41,6 +41,9 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
+    /// Kept only while the app runs: a check is a look at that moment, never saved.
+    pub(crate) files_checked: std::collections::HashMap<u64, Vec<crate::files_ui::Found>>,
     /// Which texts matched the search, kept while it and the history stay as they are (#234).
     pub(crate) hits: std::cell::RefCell<crate::text_index::HitsCache>,
     /// The history as the list shows it, kept while the history and its order stay as they are,
@@ -64,6 +67,7 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            files_checked: std::collections::HashMap::new(),
             hits: std::cell::RefCell::default(),
             snapshot: None,
         }
@@ -75,6 +79,8 @@ pub enum Filter {
     All,
     Text,
     Images,
+    /// Copied files (#221).
+    Files,
     Pinned,
     Temporary,
     Secrets,
@@ -87,10 +93,11 @@ pub fn chip_shown(f: Filter, count: usize, chosen: Filter) -> bool {
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] = [
+    pub const ALL: [Filter; 7] = [
         Filter::All,
         Filter::Text,
         Filter::Images,
+        Filter::Files,
         Filter::Pinned,
         Filter::Temporary,
         Filter::Secrets,
@@ -103,6 +110,7 @@ impl Filter {
             Filter::Text => c.text().is_some(),
             Filter::Secrets => c.secret_id().is_some(),
             Filter::Images => c.is_image(),
+            Filter::Files => c.files().is_some(),
             Filter::Pinned => c.pinned,
             Filter::Temporary => c.sensitive.is_some() && c.text().is_some(),
         }
@@ -115,14 +123,15 @@ impl Filter {
             Filter::All => Icon::Rows,
             Filter::Text => Icon::Text,
             Filter::Images => Icon::Image,
+            Filter::Files => Icon::File,
             Filter::Pinned => Icon::Pin,
             Filter::Temporary => Icon::Timer,
             Filter::Secrets => Icon::Lock,
         }
     }
 
-    /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "pinned", "temporary" or
-    /// "secrets".
+    /// For check pictures (CLIPCRAFT_FILTER): "all", "text", "images", "files", "pinned",
+    /// "temporary" or "secrets".
     pub fn from_name(n: &str) -> Option<Filter> {
         Filter::ALL
             .into_iter()
@@ -135,6 +144,7 @@ impl Filter {
             Filter::All => "All",
             Filter::Text => "Text",
             Filter::Images => "Images",
+            Filter::Files => "Files",
             Filter::Pinned => "Pinned",
             Filter::Temporary => "Temporary",
             Filter::Secrets => "Secrets",
@@ -438,6 +448,11 @@ impl ShelfApp {
                 c.display_name().is_some_and(|n| m(&n))
                     || "image picture screenshot".contains(ql.as_str())
             }
+            // Copied files are found by any part of a path (a name, a folder, an extension),
+            // and by their kind (#221). Only the stored text is searched: no file is opened.
+            (ClipData::Files { paths }, _) => {
+                paths.iter().any(|p| m(p)) || "file files copied".contains(ql.as_str())
+            }
             // Secrets are found by their name, never by their value.
             (ClipData::Secret { secret_id }, _) => {
                 self.secrets.names.get(secret_id).is_some_and(|n| m(n))
@@ -552,6 +567,7 @@ impl ShelfApp {
         let k_queue = crate::queue::take_queue_key(ctx);
         let k_link = crate::keys::take_link_key(ctx);
         let k_color = crate::keys::take_color_key(ctx);
+        let k_files = crate::files_ui::take_files_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
@@ -631,6 +647,9 @@ impl ShelfApp {
             }
             if let Some(fmt) = k_color {
                 self.use_color(ctx, id, fmt, false);
+            }
+            if let Some(act) = k_files {
+                self.use_files(ctx, id, act);
             }
         }
         // ⌘Enter on several: copy them joined.
@@ -1288,6 +1307,7 @@ impl ShelfApp {
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
             ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),
+            ClipData::Files { .. } => Tile::Icon(Icon::File, TileKind::Neutral),
             ClipData::Text(_) => crate::detail::text_tile(c, st),
         };
         let (icon, tile_kind) = match tile {
@@ -1638,7 +1658,7 @@ impl ShelfApp {
         let ttl = s.settings.sensitive_ttl_secs as u64;
         let mut event = None;
         if let Some(x) = s.clips.iter_mut().find(|x| x.id == id) {
-            if x.secret_id().is_some() || x.is_image() {
+            if x.secret_id().is_some() || x.is_image() || x.files().is_some() {
                 return;
             }
             if x.sensitive.is_some() {

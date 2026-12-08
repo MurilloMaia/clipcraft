@@ -1,0 +1,5 @@
+C:\Users\Ana\a b.txt
+\\srv\share\c.txt
+\\?\C:\x\y
+C:\
+C:/x/y/

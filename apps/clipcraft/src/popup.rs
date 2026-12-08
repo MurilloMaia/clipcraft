@@ -1676,6 +1676,7 @@ impl ShelfApp {
                             }
                         }
                         ClipData::Secret { .. } => TileFill::Icon(Icon::Lock, TileKind::Secret),
+                        ClipData::Files { .. } => TileFill::Icon(Icon::File, TileKind::Neutral),
                         ClipData::Text(_) => match crate::detail::text_tile(c, st) {
                             Tile::Swatch(col) if st.popup_color_swatch => TileFill::Swatch(col),
                             Tile::Swatch(_) => TileFill::Icon(Icon::Text, TileKind::Neutral),
