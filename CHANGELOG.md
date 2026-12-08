@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-08
+
 ### Fixed
 - **Text from pictures is retried after an engine error, and its state is shown.** A recogniser
   error (a broken `tesseract`, a Vision failure) was kept like "read, no text", so the picture
