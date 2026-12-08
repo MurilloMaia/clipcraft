@@ -39,7 +39,7 @@ build-provenance attestation for every file.
   Remove in Settings ends the tool's access at once, and every call, refused ones too, is in the
   activity log. Snippet text is marked as data. `{clipboard}` in a snippet is filled only if you
   also gave the tool "Read history". Never offered: secrets, hidden and temporary items, the
-  history. The README shows how to add it to a tool; it is built from source for now. The page
+  history. The README shows how to add it to a tool; the program comes with the downloads. The page
   says what works today.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named

@@ -308,20 +308,22 @@ output, for an assistant in a chat app or a code editor. It speaks only the curr
 running: with ClipCraft closed, every call answers "Open ClipCraft". Nothing is shared until you
 turn on Settings → AI tools and approve the tool there.
 
-1. Build the program (it is not in the downloads yet): `cargo build --release -p clipcraft-cli`,
-   which makes `target/release/clipcraft-cli`.
+1. Find the program. It comes with every download, next to the app (the table under
+   [From a script](#from-a-script) says where it is on each system), and building from source makes
+   it too: `cargo build --release -p clipcraft-cli` gives `target/release/clipcraft-cli`.
 2. Make two empty folders of your own, one for reading and one for writing files. They are required
    (`--automation-read-root` and `--automation-write-root`) so that tools that touch files, in a
    later version, are limited to them from the start; no tool uses them yet. Each must be an
    existing folder that is not ClipCraft's data folder, inside it, or one that holds it.
-3. Add the server to the tool's MCP settings, with the full path of the program. For tools that read
-   an `mcpServers` file (Claude Desktop, Cursor and others):
+3. Add the server to the tool's MCP settings, with the full path of the program (the example is
+   the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop, Cursor and
+   others):
 
    ```json
    {
      "mcpServers": {
        "clipcraft": {
-         "command": "/path/to/clipcraft/target/release/clipcraft-cli",
+         "command": "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
          "args": [
            "mcp",
            "--automation-read-root", "/Users/you/clipcraft-mcp/read",
@@ -332,9 +334,9 @@ turn on Settings → AI tools and approve the tool there.
    }
    ```
 
-   For Claude Code: `claude mcp add clipcraft -- /path/to/clipcraft-cli mcp
-   --automation-read-root /Users/you/clipcraft-mcp/read --automation-write-root
-   /Users/you/clipcraft-mcp/write`.
+   For Claude Code: `claude mcp add clipcraft --
+   /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp --automation-read-root
+   /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
 4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
    connect and ClipCraft opens that page: choose what it may do (status and pause, read snippets,
    for an hour, a day, a week or always) and **Approve**. The tool then keeps a token of its own
