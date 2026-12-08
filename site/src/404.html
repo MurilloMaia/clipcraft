@@ -4,19 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Page not found · ClipCraft</title>
+  <title>{{en:notfound.title|text}} · ClipCraft</title>
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light dark">
-  <!-- GitHub Pages serves this page for any missing path, so every link here is absolute. -->
+  <!-- GitHub Pages serves this one page for any missing path, in any language's folder, so
+       every link here is absolute and the page says the same thing in every language. -->
   <link rel="icon" href="/clipcraft/icons/clipcraft-32.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/clipcraft/styles.css">
 </head>
 <body>
   <main id="main" class="wrap not-found">
     <img src="/clipcraft/icons/256.png" width="96" height="96" alt="">
-    <h1>Page not found</h1>
-    <p>There is nothing at this address.</p>
-    <p><a class="button button-primary" href="/clipcraft/">Go to the ClipCraft home page</a></p>
+    <h1>{{en:notfound.title}}</h1>
+    <p>{{en:notfound.text}}</p>
+    <p><a class="button button-primary" href="/clipcraft/">{{en:notfound.link}}</a></p>
+    <ul class="not-found-langs">
+      <li lang="pt-BR"><strong>{{pt-BR:notfound.title}}.</strong> {{pt-BR:notfound.text}} <a href="/clipcraft/pt-BR/" hreflang="pt-BR">{{pt-BR:notfound.link}}</a></li>
+      <li lang="es"><strong>{{es:notfound.title}}.</strong> {{es:notfound.text}} <a href="/clipcraft/es/" hreflang="es">{{es:notfound.link}}</a></li>
+      <li lang="de"><strong>{{de:notfound.title}}.</strong> {{de:notfound.text}} <a href="/clipcraft/de/" hreflang="de">{{de:notfound.link}}</a></li>
+      <li lang="fr"><strong>{{fr:notfound.title}}.</strong> {{fr:notfound.text}} <a href="/clipcraft/fr/" hreflang="fr">{{fr:notfound.link}}</a></li>
+    </ul>
   </main>
 </body>
 </html>

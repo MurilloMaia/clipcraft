@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Build the ClipCraft website (https://murillomaia.github.io/clipcraft/) into a folder that
-# GitHub Pages serves as is. The page itself is hand-written in site/src/; the pictures, icons
-# and fonts are copied from where the app and the README already keep them, so no binary is
-# stored twice in the repository. The film in site/media/ is rendered ahead of time from
-# site/video/ (see site/video/README.md) and committed, so building needs no Node and no browser.
+# GitHub Pages serves as is. The page is hand-written: one source, site/src/index.html, and one
+# file of texts per language in site/locales/, which site/render.py turns into one page per
+# language (/, /pt-BR/, /es/, /de/, /fr/). The pictures, icons and fonts are copied from where
+# the app and the README already keep them, so no binary is stored twice in the repository. The
+# film in site/media/ is rendered ahead of time from site/video/ (see site/video/README.md) and
+# committed, so building needs no Node and no browser, only Python 3.11 or later (its standard
+# library, as site/check.py does).
 #
 #   site/build.sh [out-dir]        # default: _site at the repository root
 #
@@ -17,17 +20,20 @@ out="${1:-$root/_site}"
 rm -rf "$out"
 mkdir -p "$out/images" "$out/icons" "$out/fonts" "$out/media"
 
-for file in index.html 404.html styles.css theme.js main.js robots.txt sitemap.xml; do
+for file in styles.css theme.js main.js robots.txt; do
   cp "$root/site/src/$file" "$out/"
 done
+
+# The page in every language, 404.html and sitemap.xml.
+python3 "$root/site/render.py" "$out"
 
 for image in history-light history-dark popup snippets appearance social-preview; do
   cp "$root/docs/images/$image.png" "$out/images/"
 done
 
-for media in clipcraft-film.mp4 clipcraft-film-poster.jpg clipcraft-film.en.vtt; do
-  cp "$root/site/media/$media" "$out/media/"
-done
+# The film, its poster, and its text track in every language.
+cp "$root/site/media/clipcraft-film.mp4" "$root/site/media/clipcraft-film-poster.jpg" \
+  "$root"/site/media/clipcraft-film.*.vtt "$out/media/"
 
 cp "$root/assets/icons/clipcraft-32.svg" "$root/assets/icons/png/32.png" \
   "$root/assets/icons/png/256.png" "$out/icons/"

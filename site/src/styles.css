@@ -241,6 +241,11 @@ pre code {
   max-width: 860px;
 }
 
+/* Some rules below set `display` on things that the `hidden` attribute must still hide. */
+[hidden] {
+  display: none !important;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -303,9 +308,16 @@ pre code {
 }
 .site-header nav {
   min-width: 0;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+.header-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 .nav-list {
   display: flex;
@@ -353,6 +365,116 @@ pre code {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* The language menu: a button that opens a plain list of links (a <details>, so it needs no
+   script). The page's own language is marked with weight and a tick, not with colour alone. */
+.lang-menu {
+  position: relative;
+}
+.lang-menu summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.lang-menu summary::-webkit-details-marker {
+  display: none;
+}
+.lang-menu summary:hover,
+.lang-menu[open] summary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+.lang-menu svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lang-menu ul {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  min-width: 13rem;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.lang-menu a {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lang-menu a:hover {
+  background: var(--bg-alt);
+}
+.lang-menu a:focus-visible {
+  outline-offset: -3px;
+}
+.lang-menu a[aria-current],
+.lang-list a[aria-current] {
+  font-weight: 600;
+}
+.lang-menu a[aria-current]::after {
+  content: "✓";
+  color: var(--accent);
+}
+
+/* The language hint above the header (main.js shows it; see there). */
+.lang-suggest {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.95rem;
+}
+.lang-suggest p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.9rem;
+  margin: 0;
+  padding: 0.6rem 1.25rem;
+  text-align: center;
+}
+.lang-suggest a {
+  font-weight: 600;
+}
+.lang-suggest button {
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.lang-suggest button:hover {
+  border-color: var(--text);
 }
 
 /* Hero */
@@ -802,6 +924,9 @@ html.motion .button:hover {
   font-weight: 700;
   line-height: 0.98;
   letter-spacing: -0.045em;
+  /* A long word in a translation breaks instead of leaving the screen. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 .manifesto span {
   display: block;
@@ -1029,10 +1154,26 @@ html.motion .button:hover {
 .footer-inner p {
   margin: 0 0 0.4rem;
 }
+.lang-list ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.4rem;
+  margin: 1.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lang-list a {
+  display: inline-block;
+  padding: 0.3rem 0;
+}
+.lang-list a[aria-current] {
+  color: var(--text);
+}
 
 /* 404 */
 .not-found {
   min-height: 100vh;
+  padding-block: 2rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1046,6 +1187,20 @@ html.motion .button:hover {
 }
 .not-found p {
   color: var(--muted);
+}
+.not-found-langs {
+  margin: 2rem 0 0;
+  padding: 1.5rem 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.not-found-langs li {
+  margin: 0 0 0.6rem;
+}
+.not-found-langs strong {
+  color: var(--text);
 }
 
 @media (max-width: 640px) {
@@ -1070,6 +1225,10 @@ html.motion .button:hover {
   .nav-list li:first-child {
     display: none;
   }
+  .lang-menu summary {
+    gap: 0.25rem;
+    padding: 0 0.45rem;
+  }
   .eyebrow span {
     font-size: 0.85rem;
   }
@@ -1081,6 +1240,30 @@ html.motion .button:hover {
   }
   .copy-button {
     padding: 0.5rem 0.9rem;
+  }
+}
+
+/* A phone's header has room for the logo, two links, the language menu and the light/dark
+   button, in any of the languages. Verify is one step below Install, and GitHub has a button
+   on the first screen and links in every section. */
+@media (max-width: 540px) {
+  .nav-list li:nth-last-child(-n + 2) {
+    display: none;
+  }
+}
+/* On a phone the globe alone is the language button; it keeps its name for screen readers. */
+@media (max-width: 430px) {
+  .lang-menu summary span[aria-hidden] {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .header-inner {
+    column-gap: 0.5rem;
+  }
+  .nav-list a {
+    padding-inline: 0.3rem;
+    font-size: 0.85rem;
   }
 }
 
@@ -1249,6 +1432,7 @@ html.motion .hero-lights i:last-child {
 
 @media print {
   .site-header,
+  .lang-suggest,
   .chapters,
   .progress,
   .film video {

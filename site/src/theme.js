@@ -1,7 +1,7 @@
 // ClipCraft website: runs before the first paint (a tiny, blocking script in <head>), so the
 // page never flashes the wrong palette or shows content that is about to be hidden.
 // It makes no network request. The only thing it reads from storage is the light/dark choice
-// made with the header button, if any.
+// made with the header button, if any. It is the same file for every language of the site.
 "use strict";
 
 (function () {
