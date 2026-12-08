@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Every folder that holds a cargo-fuzz crate (the `dir` values of the matrix below).
-      FUZZ_CRATES: fuzz crates/clipcraft-bridge/fuzz crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-model/fuzz crates/clipcraft-text/fuzz
+      FUZZ_CRATES: fuzz apps/clipcraft-cli/fuzz crates/clipcraft-bridge/fuzz crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-model/fuzz crates/clipcraft-text/fuzz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +86,7 @@ jobs:
         with:
           workspaces: |
             fuzz
+            apps/clipcraft-cli/fuzz
             crates/clipcraft-bridge/fuzz
             crates/clipcraft-color/fuzz
             crates/clipcraft-import/fuzz
@@ -155,6 +156,7 @@ jobs:
           - { target: transfer_sources, dir: fuzz }
           - { target: smart, dir: crates/clipcraft-text/fuzz }
           - { target: decode, dir: crates/clipcraft-bridge/fuzz }
+          - { target: tool_args, dir: apps/clipcraft-cli/fuzz }
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
