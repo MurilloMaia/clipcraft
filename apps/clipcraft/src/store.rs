@@ -4,7 +4,6 @@
 use crate::sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::hash::Hasher;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,13 +12,26 @@ use std::time::{SystemTime, UNIX_EPOCH};
 // keeps reaching them as `store::Clip`, `store::Folder` and so on.
 pub use clipcraft_model::{
     AppRef, ClearEvery, Clip, ClipData, ConfidentialAction, Folder, Highlight, OpenMode,
-    PopupPosition, SearchMode, Sensitive, SensitiveAction, Snippet, SortBy, ThemeChoice,
+    PopupPosition, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy, ThemeChoice,
     TrayIconStyle, default_picture_name,
 };
-// The date forms are in `clipcraft-model` too (`dates`), for the same reason.
+// The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
+// reason.
 #[cfg(test)]
-use clipcraft_model::dates::MONTHS;
-pub(crate) use clipcraft_model::dates::{day_month_year, hm, ymd};
+pub use clipcraft_model::dates::parse_local_time;
+#[cfg(test)]
+use clipcraft_model::dates::{MONTHS, shown_date_at};
+pub(crate) use clipcraft_model::dates::{day_month_year, local_datetime, shown_date_seen_at};
+pub use clipcraft_model::dates::{local_time, local_zone, shown_day};
+// The content hashes saved in `history.db` (#127).
+pub use clipcraft_model::hash::{
+    HASH_SCHEME, hash_files, hash_image, hash_text, rehash_clips, secret_hash,
+};
+// What is not as it should be after the move of the snippets to files (#273), and the snippets a
+// new install starts with.
+pub use clipcraft_snippets::{SnippetProblem, starter_folders};
+// A text a source brings for the history (see `Store::import_text`).
+pub use clipcraft_import::ImportText;
 
 /// Why a secret couldn't be added, read, changed or deleted.
 #[derive(Debug, thiserror::Error)]
@@ -59,15 +71,6 @@ pub enum SetAsideError {
     /// This session's items couldn't be written into it.
     #[error(transparent)]
     Write(#[from] rusqlite::Error),
-}
-
-/// What is not as it should be after the move of the snippets to one file per folder (#273).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SnippetProblem {
-    /// They couldn't be moved (the system's words): they stay in `snippets.json`.
-    Stayed(String),
-    /// They are in files, but `snippets.json` couldn't be renamed (the system's words).
-    NotRenamed(String),
 }
 
 /// One thing a save couldn't write.
@@ -123,82 +126,6 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// The scheme of the content hashes saved in `Clip.hash` (#127). In `history.db` it is schema
-/// version 2 (migration `rehash_rows` in `db.rs`); an old `history.json` has a `hash_scheme`
-/// field. Scheme 1 (0.6.0 and earlier, no marker)
-/// was `std`'s `DefaultHasher`, whose algorithm may change between Rust releases. Scheme 2 is
-/// SipHash-1-3 with zero keys from the `siphasher` crate, over the byte layout spelled out in
-/// [`content_hasher`]'s callers: a fixed algorithm, and the one `DefaultHasher` has used so far,
-/// so the values 0.6.0 saved come out the same. On loading data without the marker, every hash
-/// that can be made again from what is saved (text and secret items) is made again.
-pub const HASH_SCHEME: u32 = 2;
-
-/// SipHash-1-3 with zero keys (see [`HASH_SCHEME`]). Integers are fed as 8 little-endian bytes
-/// and strings as their UTF-8 bytes and `0xff`: what `Hash` fed `DefaultHasher` on the 64-bit
-/// little-endian systems ClipCraft ships for.
-fn content_hasher(kind: u8) -> siphasher::sip::SipHasher13 {
-    let mut h = siphasher::sip::SipHasher13::new();
-    h.write(&[kind]);
-    h
-}
-
-/// The content hash of a text item.
-pub fn hash_text(t: &str) -> u64 {
-    let mut h = content_hasher(0);
-    h.write(t.as_bytes());
-    h.write(&[0xff]);
-    h.finish()
-}
-
-/// The content hash of a saved secret's name-only item.
-pub fn secret_hash(id: u64) -> u64 {
-    let mut h = content_hasher(2);
-    h.write(&id.to_le_bytes());
-    h.finish()
-}
-
-/// The content hash of a Files item: how many paths, then each one's length and bytes in order
-/// (so `["ab", "c"]` and `["a", "bc"]` differ). Kind 3, after text 0, picture 1 and secret 2: a
-/// new kind never shares a number, so it needs no new scheme.
-pub fn hash_files(paths: &[String]) -> u64 {
-    let mut h = content_hasher(3);
-    h.write(&(paths.len() as u64).to_le_bytes());
-    for p in paths {
-        h.write(&(p.len() as u64).to_le_bytes());
-        h.write(p.as_bytes());
-    }
-    h.finish()
-}
-
-/// The content hash of a picture: its size, then its RGBA bytes (with their count first).
-pub fn hash_image(w: usize, hgt: usize, bytes: &[u8]) -> u64 {
-    let mut h = content_hasher(1);
-    h.write(&(w as u64).to_le_bytes());
-    h.write(&(hgt as u64).to_le_bytes());
-    h.write(&(bytes.len() as u64).to_le_bytes());
-    h.write(bytes);
-    h.finish()
-}
-
-/// Make the content hashes again where what is saved allows it (text and secret items;
-/// a picture's pixels are not at hand, so its hash is kept). Returns how many changed.
-pub fn rehash_clips(clips: &mut [Clip]) -> usize {
-    let mut changed = 0;
-    for c in clips {
-        let h = match &c.data {
-            ClipData::Text(t) => hash_text(t),
-            ClipData::Secret { secret_id } => secret_hash(*secret_id),
-            ClipData::Files { paths } => hash_files(paths),
-            ClipData::Image { .. } => continue,
-        };
-        if c.hash != h {
-            c.hash = h;
-            changed += 1;
-        }
-    }
-    changed
-}
-
 /// What happened to the last copy (shown in Settings → Exclude apps, and for a few seconds in
 /// the status bar).
 #[derive(Clone, Debug, Default)]
@@ -216,23 +143,6 @@ pub struct ImportRoom {
     room: usize,
     /// The highest place a pin has now: imported pins that come with a place go after it.
     pin_base: u32,
-}
-
-/// A text to bring into the history (see [`Store::import_text`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ImportText {
-    pub text: String,
-    /// When it was copied (Unix seconds); None: now, in the order of the file.
-    pub copied: Option<u64>,
-    pub first_copied: Option<u64>,
-    pub copies: u32,
-    pub pinned: bool,
-    /// A pinned item's title.
-    pub title: Option<String>,
-    /// A pinned item's place among the pins in the file (1 is the first; 0: none).
-    pub pin_order: u32,
-    /// Copied files (#221): the paths, in place of a text (a backup lists them as `files`).
-    pub files: Option<Vec<String>>,
 }
 
 /// What an import does with one text.
@@ -258,361 +168,10 @@ pub enum ImportVerdict {
     TooOld,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Settings {
-    pub max_history: usize,
-    pub group_size: usize,
-    pub title_length: usize,
-    pub reorder_after_use: bool,
-    pub hide_after_use: bool,
-    pub auto_paste: bool,
-    pub save_text: bool,
-    pub save_images: bool,
-    /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
-    /// files read as on.
-    pub save_files: bool,
-    /// Remove unpinned items older than this many days (0: off).
-    pub max_age_days: u32,
-    /// The number shown beside "Remove items older than" while that is off, offered again when
-    /// it is ticked. Added in 0.3: older settings files get the default.
-    pub max_age_days_last: u32,
-    pub detect_sensitive: bool,
-    pub sensitive_action: SensitiveAction,
-    pub sensitive_ttl_secs: u32,
-    pub clear_clipboard_on_expire: bool,
-    pub mask_sensitive: bool,
-    pub theme: ThemeChoice,
-    /// The colour theme (new in 0.6, Slate): Default follows `theme`; Midnight, Sepia, Forest and
-    /// High contrast have their own base, which `theme` also holds (so an older ClipCraft, which
-    /// ignores this field, shows the matching Light or Dark look). Missing → Default; an unknown
-    /// name (a theme of a later version) reads as Default instead of failing the whole file.
-    #[serde(deserialize_with = "crate::theme::lenient_color_theme")]
-    pub color_theme: crate::theme::ColorTheme,
-    pub hotkey_history: String,
-    pub hotkey_snippets: String,
-    pub show_numbers: bool,
-    /// Bumped when defaults change so older settings files get upgraded.
-    #[serde(default)] // missing in old files -> 0, so they get upgraded
-    pub settings_rev: u32,
-    pub show_tray: bool,
-    pub close_to_tray: bool,
-    pub start_in_tray: bool,
-    pub hide_dock_in_tray: bool,
-    /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
-    /// Windows only; a missing field reads as off.
-    pub hide_from_capture: bool,
-    /// "ClipCraft is still running" was shown the first time the window was closed.
-    pub close_hint_shown: bool,
-    pub tray_inline: usize,
-    pub tray_show_snippets: bool,
-    // General
-    pub launch_at_login: bool,
-    pub sort_by: SortBy,
-    pub clear_on_quit: bool,
-    pub clear_every: ClearEvery,
-    pub last_auto_clear: u64,
-    pub tray_icon_style: TrayIconStyle,
-    // Menu
-    pub save_duplicates: bool,
-    pub replace_duplicate: bool,
-    pub tray_show_icons: bool,
-    pub numbers_from_zero: bool,
-    pub tray_number_shortcuts: bool,
-    pub snippets_above_history: bool,
-    pub tray_clear_item: bool,
-    pub confirm_clear: bool,
-    pub tray_show_images: bool,
-    pub tray_image_w: u32,
-    pub tray_image_h: u32,
-    pub tray_color_preview: bool,
-    // Types
-    pub confidential: ConfidentialAction,
-    pub ignore_remote: bool,
-    // Exclude
-    pub excluded_apps: Vec<AppRef>,
-    // Shortcuts
-    pub hotkey_secrets: String,
-    pub hotkey_clear: String,
-    pub hotkey_settings: String,
-    /// "Paste next" while pasting one by one (#257). Registered only while a queue runs.
-    pub hotkey_queue: String,
-    // Advanced
-    pub alt_deletes: bool,
-    pub shift_paste_deletes: bool,
-    /// Letting go of the keys of the open shortcut pastes the item the pop-up stopped on, when
-    /// the shortcut was pressed again to step to it (#231). Off by default.
-    pub paste_on_release: bool,
-    /// j / k / h / l move in the lists while no text field has the keys (#231). Off by default.
-    pub vim_keys: bool,
-    /// Keep the interface still (no moving background, pulses or slides).
-    pub reduce_motion: bool,
-    /// What the history / snippets shortcut opens.
-    pub open_mode: OpenMode,
-    // Pop-up (ideas from Maccy)
-    pub popup_position: PopupPosition,
-    pub popup_last_pos: Option<(f32, f32)>,
-    pub search_mode: SearchMode,
-    pub highlight: Highlight,
-    pub popup_preview: bool,
-    pub popup_show_search: bool,
-    pub popup_show_footer: bool,
-    pub popup_app_icons: bool,
-    pub popup_color_swatch: bool,
-    pub popup_image_height: u32,
-    // Ignore
-    pub exclude_all_except: bool,
-    pub ignore_patterns: Vec<String>,
-    pub clear_system_clipboard: bool,
-    // Appearance
-    pub accent: crate::theme::Accent,
-    pub glow: f32,
-    pub glass: f32,
-    pub backdrop: crate::theme::Backdrop,
-    pub density: crate::theme::Density,
-    pub ui_scale: f32,
-    pub emoji_icons: bool,
-    pub tab_icons: bool,
-    pub mono_previews: bool,
-    pub language: crate::i18n::Language,
-    /// While ⌘ / Ctrl is held: show shortcut badges on buttons, and the shortcuts card.
-    pub shortcut_badges: bool,
-    pub shortcut_card: bool,
-    // Code
-    /// Mark copied text as code when it looks like code.
-    pub code_auto_detect: bool,
-    /// The language used by "Show as code" (None: guess it from the text).
-    pub code_default_lang: Option<crate::code::Lang>,
-    /// Spaces per level for the standard formatter.
-    pub code_indent: usize,
-    /// Run the formatter when a text is turned into code.
-    pub code_format_on_convert: bool,
-    /// Quick pop-up: seconds the selection rests on a snippet before its description opens
-    /// in a side panel (0: never on its own).
-    pub popup_desc_secs: u32,
-    /// What goes between snippets pasted together (#248). Added after 0.8.2: older settings files
-    /// get a new line.
-    pub join_separator: clipcraft_selection::JoinSeparator,
-    /// After pasting a snippet that has `{cursor}`, press the left arrow to put the caret back
-    /// there (#225). Added after 0.9: older settings files get true.
-    pub snippet_cursor: bool,
-    /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
-    /// settings files get none.
-    pub last_transform: Option<clipcraft_text::transform::Transform>,
-    /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
-    /// listing them at the top (#228). Added after 0.9: older settings files get false.
-    pub collapse_pins: bool,
-    /// Draw ␣ ⇥ ↵ for the spaces, tabs and line breaks at the ends of a text, in rows and in the
-    /// detail panel (#232). Display only. Added after 0.9: older settings files get false.
-    pub show_marks: bool,
-    /// Where "Back up now" saves (#217): empty means the `backups` folder in the data folder.
-    /// Added after 0.9: older settings files get empty. Not carried over by a restore.
-    pub backup_folder: String,
-    /// When the last backup was made (`now_secs`; 0: never). Added after 0.9. Not carried over
-    /// by a restore.
-    pub last_backup: u64,
-    /// Blink the menu-bar or tray icon when a copy is saved (#232); a skipped copy dims it.
-    pub blink_on_copy: bool,
-    /// Play a short sound when a copy is saved (#232).
-    pub sound_on_copy: bool,
-    /// Also read `3999d8` (six or eight hex digits, no `#`) as a colour (#219). Off by default:
-    /// a word like "facade" is one. Added after 0.9: older settings files get false.
-    pub color_bare_hex: bool,
-    /// Also read the CSS colour names (`red`, `tan`) as colours (#219). Off by default.
-    pub color_names: bool,
-    /// Smart details (#226): read a text that is one date and time, number, email address or
-    /// file path, and show its parts in the details with a copy for each. On by default; each
-    /// has its own switch under Settings → Types → Recognise. Added after 0.10: older settings
-    /// files get true.
-    pub smart_time: bool,
-    pub smart_number: bool,
-    pub smart_email: bool,
-    pub smart_path: bool,
-    // Updates (#74; added in 0.5, older settings files get the defaults)
-    /// Ask GitHub once a day whether a newer version is out.
-    pub check_updates: bool,
-    /// When the last update check started (seconds since 1970; 0: never).
-    pub update_last_check: u64,
-    /// The newer release the last check found, kept so About and the quiet indicator still
-    /// show it after a restart. Cleared when a check says the app is up to date.
-    pub update_known: Option<crate::update::Release>,
-    /// In-app tours (added in 0.7, docs/specs/tours.md §8): progress, offers and the catalogue
-    /// revisions. Read leniently, part by part: a part this build can't read keeps its default
-    /// (or, for one tour's record, its raw value) and never fails the settings file.
-    #[serde(deserialize_with = "crate::tours::lenient_state")]
-    pub tours: crate::tours::ToursState,
-}
-
-impl Settings {
-    /// Which smart details are read (#226).
-    pub fn smart_enabled(&self) -> clipcraft_text::smart::Enabled {
-        clipcraft_text::smart::Enabled {
-            time: self.smart_time,
-            number: self.smart_number,
-            email: self.smart_email,
-            path: self.smart_path,
-        }
-    }
-
-    /// What counts as a colour (#219): the codes with `#` and the functions always, the two
-    /// spellings that take ordinary words only when Settings → Types says so.
-    pub fn color_options(&self) -> clipcraft_color::Options {
-        clipcraft_color::Options {
-            bare_hex: self.color_bare_hex,
-            names: self.color_names,
-        }
-    }
-
-    /// A settings.json as `Store::load` reads it: None when it can't be read at all (then the
-    /// defaults stay). Fields the file lacks get their defaults, unknown fields are ignored and an
-    /// unknown `color_theme` reads as Default (spec §3.3).
-    pub fn from_file(bytes: &[u8]) -> Option<Settings> {
-        let mut v = serde_json::from_slice::<Settings>(bytes).ok()?;
-        // A number too large for an f32 (`1e39`) reads as infinity, which JSON can't hold: it
-        // would be saved as `null`, and the next start couldn't read the file at all.
-        let d = Settings::default();
-        let finite = |x: f32, default: f32| if x.is_finite() { x } else { default };
-        v.glow = finite(v.glow, d.glow);
-        v.glass = finite(v.glass, d.glass);
-        v.ui_scale = finite(v.ui_scale, d.ui_scale);
-        v.popup_last_pos = v
-            .popup_last_pos
-            .filter(|(x, y)| x.is_finite() && y.is_finite());
-        if v.settings_rev < 2 {
-            // Pasting after picking an item is now on by default, like the original.
-            v.auto_paste = true;
-            v.settings_rev = 2;
-        }
-        Some(v)
-    }
-
-    /// The settings of a new install: the defaults, plus what the system already says about
-    /// the person (Reduce motion, #42).
-    pub fn first_install() -> Self {
-        Self {
-            reduce_motion: crate::platform::system_reduces_motion().unwrap_or(false),
-            ..Self::default()
-        }
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            max_history: 50,
-            group_size: 10,
-            title_length: 60,
-            reorder_after_use: true,
-            hide_after_use: true,
-            auto_paste: true,
-            save_text: true,
-            save_images: true,
-            save_files: true,
-            max_age_days: 0,
-            max_age_days_last: 30,
-            detect_sensitive: true,
-            sensitive_action: SensitiveAction::Expire,
-            sensitive_ttl_secs: 60,
-            clear_clipboard_on_expire: true,
-            mask_sensitive: true,
-            theme: ThemeChoice::System,
-            color_theme: crate::theme::ColorTheme::Default,
-            hotkey_history: "CmdOrCtrl+Shift+V".into(),
-            hotkey_snippets: "CmdOrCtrl+Shift+B".into(),
-            show_numbers: true,
-            settings_rev: 2,
-            show_tray: true,
-            close_to_tray: true,
-            start_in_tray: false,
-            hide_dock_in_tray: true,
-            hide_from_capture: false,
-            close_hint_shown: false,
-            tray_inline: 10,
-            launch_at_login: false,
-            sort_by: SortBy::LastUsed,
-            clear_on_quit: false,
-            clear_every: ClearEvery::Never,
-            last_auto_clear: 0,
-            tray_icon_style: TrayIconStyle::Clipboard,
-            save_duplicates: true,
-            replace_duplicate: true,
-            tray_show_icons: true,
-            numbers_from_zero: false,
-            tray_number_shortcuts: true,
-            snippets_above_history: false,
-            tray_clear_item: true,
-            confirm_clear: true,
-            tray_show_images: true,
-            tray_image_w: 100,
-            tray_image_h: 32,
-            tray_color_preview: true,
-            confidential: ConfidentialAction::Temporary,
-            ignore_remote: false,
-            excluded_apps: Vec::new(),
-            hotkey_secrets: String::new(),
-            hotkey_clear: String::new(),
-            hotkey_settings: String::new(),
-            hotkey_queue: "CmdOrCtrl+Shift+Space".into(),
-            alt_deletes: false,
-            shift_paste_deletes: false,
-            paste_on_release: false,
-            vim_keys: false,
-            reduce_motion: false,
-            open_mode: OpenMode::Popup,
-            popup_position: PopupPosition::Cursor,
-            popup_last_pos: None,
-            search_mode: SearchMode::Mixed,
-            highlight: Highlight::Color,
-            popup_preview: true,
-            popup_show_search: true,
-            popup_show_footer: true,
-            popup_app_icons: true,
-            popup_color_swatch: true,
-            popup_image_height: 40,
-            exclude_all_except: false,
-            ignore_patterns: Vec::new(),
-            clear_system_clipboard: false,
-            // Slate's calm defaults for new installs (spec §3.4, Q2 and Q3). Every settings file
-            // written so far holds these fields, so existing users keep what they had.
-            accent: crate::theme::Accent::Coral,
-            glow: 0.0,
-            glass: 0.0,
-            backdrop: crate::theme::Backdrop::Plain,
-            density: crate::theme::Density::Comfortable,
-            ui_scale: 1.0,
-            emoji_icons: false,
-            tab_icons: true,
-            mono_previews: false,
-            language: crate::i18n::Language::System,
-            shortcut_badges: true,
-            shortcut_card: true,
-            tray_show_snippets: true,
-            code_auto_detect: false,
-            code_default_lang: None,
-            collapse_pins: false,
-            code_indent: 4,
-            code_format_on_convert: false,
-            popup_desc_secs: 2,
-            join_separator: clipcraft_selection::JoinSeparator::NewLine,
-            snippet_cursor: true,
-            last_transform: None,
-            show_marks: false,
-            backup_folder: String::new(),
-            last_backup: 0,
-            blink_on_copy: false,
-            sound_on_copy: false,
-            color_bare_hex: false,
-            color_names: false,
-            smart_time: true,
-            smart_number: true,
-            smart_email: true,
-            smart_path: true,
-            check_updates: true,
-            update_last_check: 0,
-            update_known: None,
-            tours: crate::tours::ToursState::default(),
-        }
-    }
+/// The settings of a new install: the defaults, plus what the system already says about the
+/// person (Reduce motion, #42). The system is asked here; `Settings` itself makes no system call.
+pub fn first_install_settings() -> Settings {
+    Settings::first_install(crate::platform::system_reduces_motion().unwrap_or(false))
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -819,7 +378,7 @@ impl Store {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     // No settings saved yet: a new install, so show the welcome.
                     s.first_run = true;
-                    s.settings = Settings::first_install();
+                    s.settings = first_install_settings();
                 }
                 Err(e) => s.note_unreadable("settings.json", &e),
             }
@@ -2584,59 +2143,6 @@ fn too_old(c: &Clip, days: u32, now: u64) -> bool {
     days > 0 && !c.pinned && now.saturating_sub(c.created) > days as u64 * 86_400
 }
 
-pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
-    let mut id = || {
-        let v = *next_id;
-        *next_id += 1;
-        v
-    };
-    vec![
-        Folder {
-            id: id(),
-            name: crate::i18n::t("Replies").into(),
-            enabled: true,
-            snippets: vec![
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Thanks").into(),
-                    content: crate::i18n::t(
-                        "Thanks for getting in touch! I'll get back to you soon.",
-                    )
-                    .into(),
-                    ..Default::default()
-                },
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Signature").into(),
-                    content: crate::i18n::t("Best regards,\nYour Name").into(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        },
-        Folder {
-            id: id(),
-            name: crate::i18n::t("Stamps").into(),
-            enabled: true,
-            snippets: vec![
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Today's date").into(),
-                    content: "{date}".into(),
-                    ..Default::default()
-                },
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Date and time").into(),
-                    content: "{date} {time}".into(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        },
-    ]
-}
-
 /// The text of a snippet at `now` (Unix seconds), in local time, with no typed answers. Kept
 /// for the tests that pin that snippets written before #225 expand as they always did; the
 /// work is `placeholders::expand`.
@@ -2650,148 +2156,10 @@ fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> S
     crate::placeholders::expand(content, &env).text
 }
 
-/// The local time zone: the one TZ names when it is set and valid, else the computer's own,
-/// else UTC. Never panics.
-///
-/// jiff alone falls back to UTC when TZ is set but invalid; chrono, which ClipCraft used up to
-/// 0.4.3, fell back to the computer's zone (#83), and so does this.
-pub fn local_zone() -> jiff::tz::TimeZone {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
-    // TZ isn't parsed again for every date on screen.
-    static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
-    let mut fallback = FALLBACK.lock_or_recover();
-    if let Some((at, tz)) = &*fallback
-        && at.elapsed() < Duration::from_secs(300)
-    {
-        return tz.clone();
-    }
-    match jiff::tz::TimeZone::try_system() {
-        Ok(tz) => {
-            *fallback = None;
-            tz
-        }
-        Err(_) => {
-            let tz = zone_without_tz_variable().unwrap_or(jiff::tz::TimeZone::UTC);
-            *fallback = Some((Instant::now(), tz.clone()));
-            tz
-        }
-    }
-}
-
-/// The computer's own zone, ignoring TZ: /etc/localtime, as jiff reads it when TZ is unset.
-#[cfg(unix)]
-fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
-    const LOCALTIME: &str = "/etc/localtime";
-    if let Ok(target) = std::fs::read_link(LOCALTIME) {
-        let target = target.to_string_lossy();
-        if let Some(i) = target.rfind("zoneinfo/")
-            && let Ok(tz) = jiff::tz::TimeZone::get(&target[i + "zoneinfo/".len()..])
-        {
-            return Some(tz);
-        }
-    }
-    jiff::tz::TimeZone::tzif("Local", &std::fs::read(LOCALTIME).ok()?).ok()
-}
-
-/// Windows: jiff reads the zone from Windows itself only when TZ is unset, and TZ is rarely set
-/// there (chrono ignored it). An invalid one gives UTC.
-#[cfg(not(unix))]
-fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
-    None
-}
-
-/// Unix seconds as a local date and time, in `local_zone`. `None` past the years jiff covers
-/// (-9999 to 9999); chrono covered more, but no saved time is anywhere near.
-pub(crate) fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
-    // Cast as chrono's callers did, so a (corrupt) value above i64::MAX means the same.
-    let t = jiff::Timestamp::from_second(secs as i64).ok()?;
-    Some(local_zone().to_datetime(t))
-}
-
-/// A fixed "2026-11-24 20:37", for files ClipCraft writes (exports): the same in every language.
-/// Dates shown on screen use `shown_date`.
-pub fn local_time(secs: u64) -> String {
-    local_datetime(secs)
-        .map(|t| format!("{} {}", ymd(t.date()), hm(t)))
-        .unwrap_or_default()
-}
-
-/// The reverse of [`local_time`], for dates in files that come from outside (#217): local
-/// "2026-11-24 20:37" (seconds and a `T` are allowed), or a full RFC 3339 time with its zone.
-/// None when it isn't a date, or is before 1970.
-pub fn parse_local_time(text: &str) -> Option<u64> {
-    let text = text.trim();
-    if text.len() > 64 {
-        return None;
-    }
-    let secs = if let Ok(ts) = text.parse::<jiff::Timestamp>() {
-        ts.as_second()
-    } else {
-        let normal = text.replacen('T', " ", 1);
-        let (date, time) = normal.split_once(' ')?;
-        let mut d = date.split('-');
-        let (y, m, day) = (d.next()?, d.next()?, d.next()?);
-        if d.next().is_some() {
-            return None;
-        }
-        let mut t = time.split(':');
-        let (h, mi) = (t.next()?, t.next()?);
-        let sec = t.next().unwrap_or("0");
-        let sec = sec.split('.').next().unwrap_or("0");
-        let civil = jiff::civil::DateTime::new(
-            y.parse().ok()?,
-            m.parse().ok()?,
-            day.parse().ok()?,
-            h.parse().ok()?,
-            mi.parse().ok()?,
-            sec.parse().ok()?,
-            0,
-        )
-        .ok()?;
-        local_zone()
-            .to_ambiguous_timestamp(civil)
-            .compatible()
-            .ok()?
-            .as_second()
-    };
-    u64::try_from(secs).ok()
-}
-
 /// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
 /// then "24 Nov 2026" / "24 de nov. de 2026".
 pub fn shown_date(secs: u64) -> String {
     shown_date_seen_at(secs, now_secs())
-}
-
-/// `shown_date` seen at `now` (both Unix seconds), in local time.
-fn shown_date_seen_at(secs: u64, now: u64) -> String {
-    match (local_datetime(secs), local_datetime(now)) {
-        (Some(t), Some(now)) => shown_date_at(t, now),
-        _ => String::new(),
-    }
-}
-
-/// `shown_date` for local time `t` seen at local time `now`.
-pub fn shown_date_at(t: jiff::civil::DateTime, now: jiff::civil::DateTime) -> String {
-    let time = hm(t);
-    let (day, today) = (t.date(), now.date());
-    if day == today {
-        return crate::i18n::tf("Today {}", &[&time]);
-    }
-    if today.yesterday().ok() == Some(day) {
-        return crate::i18n::tf("Yesterday {}", &[&time]);
-    }
-    day_month_year(day)
-}
-
-/// Only the day, for inside a sentence ("kept since 24 Nov 2026"): "24 Nov 2026" /
-/// "24 de nov. de 2026", today too.
-pub fn shown_day(secs: u64) -> String {
-    local_datetime(secs)
-        .map(|t| day_month_year(t.date()))
-        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- sensitive detection
@@ -3470,56 +2838,6 @@ pub(crate) mod tests {
             crate::folder_tree::snippet_count(&s.folders)
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The content hashes are fixed (#127): these values were computed outside Rust (a Python
-    /// SipHash-1-3 with zero keys written from the paper, checked against its test vector, over
-    /// the same bytes), so a change of algorithm fails here.
-    #[test]
-    fn content_hashes_are_pinned() {
-        assert_eq!(hash_text("meeting notes"), 644_727_850_420_431_080);
-        assert_eq!(hash_text("old note"), 5_041_229_884_180_591_876);
-        assert_eq!(secret_hash(40), 14_133_258_160_708_312_891);
-        let px: Vec<u8> = (0..24).collect();
-        assert_eq!(hash_image(3, 2, &px), 11_774_531_605_988_737_272);
-    }
-
-    /// 0.6.0 computed these hashes with `DefaultHasher`; the fixed scheme gives the same values,
-    /// so hashes 0.6.0 saved (pictures' too, which can't be made again) still match. This
-    /// compares with `DefaultHasher` itself: if a later Rust changes it, this test (only) may
-    /// fail, and the pinned values above are what matters.
-    #[test]
-    fn content_hashes_match_what_0_6_0_saved() {
-        use std::hash::Hash;
-        let old_text = |t: &str| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            0u8.hash(&mut h);
-            t.hash(&mut h);
-            h.finish()
-        };
-        let old_secret = |id: u64| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            2u8.hash(&mut h);
-            id.hash(&mut h);
-            h.finish()
-        };
-        let old_image = |w: usize, hgt: usize, bytes: &[u8]| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            1u8.hash(&mut h);
-            w.hash(&mut h);
-            hgt.hash(&mut h);
-            bytes.hash(&mut h);
-            h.finish()
-        };
-        for t in ["", "meeting notes", "ünïcödé ✓", &"x".repeat(1000)] {
-            assert_eq!(hash_text(t), old_text(t), "{t:?}");
-        }
-        for id in [0, 1, 40, u64::MAX] {
-            assert_eq!(secret_hash(id), old_secret(id));
-        }
-        let px: Vec<u8> = (0..=255).cycle().take(4 * 7 * 5).collect();
-        assert_eq!(hash_image(7, 5, &px), old_image(7, 5, &px));
-        assert_eq!(hash_image(0, 0, &[]), old_image(0, 0, &[]));
     }
 
     /// A fresh data folder (tests only: never the person's own).
@@ -5825,7 +5143,7 @@ pub(crate) mod tests {
         );
         assert_eq!(old.color_theme, ColorTheme::Default);
         // The first-install path builds on the same defaults.
-        let first = Settings::first_install();
+        let first = first_install_settings();
         assert_eq!(
             (first.accent, first.glow, first.backdrop),
             (Accent::Coral, 0.0, Backdrop::Plain)

@@ -14,6 +14,9 @@ The parts of the snippets that need no window:
   through the `Host` trait; the app's side is `apps/clipcraft/src/snippet_files.rs`, with the tests
   that start a `Store`. The file format is `Folder` as `clipcraft-model` writes it plus
   `position`: a change to either is a change to every user's snippet files.
+- **The starter snippets** ([`src/starter.rs`](src/starter.rs)): what a new install starts with, in
+  the language in use, and `SnippetProblem` (in `files`), what About reports when the move to
+  files did not finish.
 - **The placeholders** ([`src/placeholders.rs`](src/placeholders.rs), #225): what a snippet's
   text may hold between braces (`{date}`, `{clipboard}`, `{ask:Label}`, `{cursor}`) and what it
   becomes when pasted.
