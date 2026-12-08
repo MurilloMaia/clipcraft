@@ -32,8 +32,8 @@ information is published yet". It is not an error.
 ## When it checks
 
 - **Automatically:** at most once every 24 hours, about 20 seconds after start-up and then
-  while ClipCraft runs. This needs "Check for updates automatically" (Settings → Privacy &
-  secrets), which is on by default. The time of the last attempt is saved in `settings.json`
+  while ClipCraft runs. This needs "Check for updates automatically" (Settings → About),
+  which is on by default. The time of the last attempt is saved in `settings.json`
   (`update_last_check`).
 - **On demand:** "Check for updates" in Settings → About and in the menu-bar / tray menu.
   This works even when automatic checks are off.

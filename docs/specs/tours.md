@@ -118,7 +118,7 @@ hub's order (§3.7).
 | 19 | F19 Is everything working? (health) | `health` | When something seems broken |
 | 20 | F20 Restore factory settings | `reset` | Rare, risky, already guarded |
 | 21 | F21 "Start fresh" for an unreadable history | `start-fresh` | Only when `history.db` can't be read. Offered then, never otherwise |
-| 22 | F22 What gets saved (Settings → Types) | `types` | Explains why a copy wasn't saved, and turns on code detection. Most people never need to change it |
+| 22 | F22 What gets saved (Settings → Content types) | `types` | Explains why a copy wasn't saved, and turns on code detection. Most people never need to change it |
 | 23 | F23 Order and duplicates | `order` | Changes how the list behaves, so worth knowing, but the defaults suit most people |
 | 24 | F24 The menu-bar / tray menu's options | `menu` | Fine tuning of a menu people already use |
 
@@ -196,7 +196,7 @@ none.
   3. Use it with ⏎, a double-click, Paste in the action row, or ⌘1–9. Copy only is ⌘⏎,
      ⌘-click or the Copy only button.
   4. Optional: hold ⌥ while choosing to delete the item afterwards, or hold ⇧ to paste and then
-     delete. Both are settings in Settings → Advanced, off by default.
+     delete. Both are settings in Settings → Shortcuts, off by default.
 - **Platform differences:** keys as above. Delete is ⌘⌫ (Ctrl+Backspace). Clear history is ⌥⌘⌫
   on macOS and Ctrl+Shift+Delete elsewhere, since Ctrl+Alt+Backspace ends an X11 session
   (slate.md §11).
@@ -243,7 +243,7 @@ none.
   5. Settings → Privacy & secrets sets the time (10 s to 1 h), wiping the clipboard, and what
      to do with sensitive text (make temporary / don't record / keep hidden).
 - **Platform differences:** on macOS, copies that password managers mark as confidential or
-  short-lived follow Settings → Types (`platform::clipboard_marks`). Elsewhere those marks
+  short-lived follow Settings → Privacy & secrets → Confidential copies (`platform::clipboard_marks`). Elsewhere those marks
   aren't read.
 - **Code:** `store.rs` (`detect_sensitive`, `expire`), `history_ui.rs` (`toggle_temporary`,
   `toggle_reveal`), `detail.rs` (`countdown`), `app.rs` (`expire_reveals`).
@@ -286,7 +286,7 @@ none.
   4. Use a snippet: ⏎, double-click, ⌘1–9, its own global shortcut, the snippets shortcut
      (⇧⌘B) in the pop-up, or the tray menu.
   5. From History: More → Add to snippets ▸ a folder (⇧⌘S).
-- **Platform differences:** "Bring Clipy's settings over…" (Backup & import) only on macOS (Clipy is a Mac app). The
+- **Platform differences:** "Bring Clipy's settings over…" (Backup & data) only on macOS (Clipy is a Mac app). The
   pop-over's switch reads "menu-bar menu" on macOS and "tray menu" elsewhere.
 - **Code:** `snippets_ui.rs` (`snippets_tab`, `snippet_editor`, `folder_popover`,
   `new_folder`), `history_ui.rs` (`add_clip_to_folder`), `app.rs` (`use_snippet_id`).
@@ -301,7 +301,7 @@ none.
   2. Clear history… (⌥⌘⌫, the tray, the pop-up footer): the dialog offers Cancel, Clear
      everything, or Keep pinned, clear the rest (`request_clear`, `clear_dialog`,
      `clear_history`). "Ask before clearing" is a setting.
-  3. Automatic deletion (Settings → General): clear when ClipCraft quits; clear every hour,
+  3. Automatic deletion (Settings → History & clearing): clear when ClipCraft quits; clear every hour,
      day or week; remove items older than N days ("Remove old items?"). Lowering the history
      limit asks first ("Lower the history limit?").
   4. Snippets and secrets delete in place, with a question first. Snippets keep Undo. Secrets
@@ -334,7 +334,7 @@ none.
 - **Steps today:** a copied picture becomes a history row with its thumbnail in the 24 pt tile
   ("Picture 320 × 200"). The detail panel shows the preview, a name you can change, and its
   dimensions. The Images filter lists them. In the pop-up, picture rows can be taller (Settings
-  → Pop-up → Pictures in the list). Settings → Types → "Save pictures" turns them off. Pictures
+  → Pop-up → Pictures in the list). Settings → Content types → "Save pictures" turns them off. Pictures
   can become picture snippets (they lose the picture across export and import, #120).
 - **Platform differences:** none in the app. What counts as a picture on the clipboard is up to
   `arboard`.
@@ -348,11 +348,11 @@ none.
      paused, a banner says "Paused. New copies aren't saved." with Resume
      (`toggle_saving`).
   2. Ignore next copy: the tray menu (`Store::ignore_next`).
-  3. Exclude apps (Settings → Exclude apps): ignore listed apps, or all except listed; the app
+  3. Excluded apps (Settings → Exclusions): ignore listed apps, or all except listed; the app
      picker (`07-09`), "Recent apps".
   4. "Don't save text like this": 6-digit codes, long numbers, words, advanced patterns.
   5. "Last copy: from {app} — saved / not saved (reason)" in the status bar.
-- **Platform differences:** Exclude apps and "from {app}" need to know the front app. That
+- **Platform differences:** The excluded apps and "from {app}" need to know the front app. That
   works on macOS, Windows, and Linux under X11, not under Wayland (the Wayland note is drawn
   on Linux only).
 - **Code:** `shell.rs` (`toggle_saving`), `monitor.rs`, `settings_ui.rs` (`exclude`),
@@ -410,9 +410,9 @@ none.
 - **Steps today:**
   - Snippets Import… / Export… in the folder pop-over and the empty screen: ClipCraft `.json`
     or Clipy `.xml` (`importer::read_snippets_file`, `merge_folders`, `export_json`).
-  - Clipy: the welcome's tick box (macOS), and Settings → Backup & import → "Bring Clipy's settings over…"
+  - Clipy: the welcome's tick box (macOS), and Settings → Backup & data → "Bring Clipy's settings over…"
     (`read_clipy_prefs`).
-  - Settings → Privacy & secrets → Export history… (`export_history`).
+  - Settings → Backup & data → Export history… (`export_history`).
   - Restore factory settings → Save a backup first… (`backup_json`).
   - The project rule: Import must read files written before a format change.
 - **Platform differences:** native file dialogs (`rfd`). Clipy only on macOS.
@@ -434,7 +434,7 @@ none.
 - **Goal:** know when a newer version is out.
 - **Steps today:** a daily check (one GitHub Releases request) if on. A dot on Settings, and
   beside About. About shows the version and notes, with Open the release page and Check for
-  updates. The tray shows "Version {} is available…". Settings → Privacy & secrets has the
+  updates. The tray shows "Version {} is available…". Settings → About has the
   switch. Installing is manual (#75).
 - **Platform differences:** none.
 - **Code:** `update.rs`, `about_ui.rs`, `app.rs` (`check_for_updates`).
@@ -453,7 +453,7 @@ none.
 #### F20 Restore factory settings (`reset`)
 
 - **Goal:** go back to defaults, as far as they choose.
-- **Steps today:** Settings → Advanced → Restore factory settings…: three levels, Save a backup
+- **Steps today:** Settings → Backup & data → Restore factory settings…: three levels, Save a backup
   first…, and for "Everything" type RESET (`reset_ui`, `factory_reset`, `reset_allowed`).
 - **Platform differences:** turning off "start at login" can fail. The toast says so.
 - **Code:** `onboarding.rs` (`ResetDialog`, `factory_reset`).
@@ -466,7 +466,7 @@ none.
   1. At start-up, an error toast says the history couldn't be read (`app::unreadable_note`).
      That session keeps history in memory only.
   2. History shows a Danger banner, "Couldn't read the history." or "From a newer ClipCraft.",
-     with Start fresh…. Settings → Advanced has a "History file" group.
+     with Start fresh…. Settings → Backup & data has a "History file" group.
   3. The confirm (Cancel is the default) names the new file. `Store::set_history_aside` renames
      `history.db` (with `-wal` and `-shm`) to `history.db.unreadable-<secs>`, makes a new
      database and writes the session's items into it. Nothing is deleted.
@@ -475,10 +475,10 @@ none.
 - **Code:** `history_ui.rs` (`history_banner`), `views.rs` (`ask_set_history_aside`,
   `set_aside_dialog`), `store.rs` (`history_can_be_set_aside`, `set_history_aside`).
 
-#### F22 What gets saved: Settings → Types (`types`)
+#### F22 What gets saved: Settings → Content types (`types`)
 
 - **Goal:** choose which kinds of copies are saved, and how special ones are treated.
-- **Steps today** (Settings → Types, `settings_ui.rs`):
+- **Steps today** (Settings → Content types; the confidential copies are in Privacy & secrets, `settings_ui.rs`):
   1. "Save text" and "Save pictures" (`save_text`, `save_images`). With either off, those copies
      aren't saved at all.
   2. "Marked confidential": what to do with copies an app marks as confidential, such as a
@@ -503,7 +503,7 @@ none.
 
 - **Goal:** decide which items come first, and what happens when the same thing is copied
   again.
-- **Steps today** (Settings → General):
+- **Steps today** (Settings → History & clearing):
   1. "Sort history by": last used (default; using an item moves it up), time copied, or most
      used (`sort_by`, `Store::ordered`).
   2. "Copying the same thing": two tick boxes. "Save it again" (`save_duplicates`): off, a
@@ -806,7 +806,7 @@ As built (T6, `tour_offer.rs`; the rules are pure in `tours.rs`, `may_offer` and
 ### 3.7 The hub (Settings → Help)
 
 A new Settings section, `Section::Help`, sits just before About. Its sidebar item has a
-question-mark icon (new `Icon::Help`). `⌥⌘↑ ↓` moves through 11 sections.
+question-mark icon (new `Icon::Help`). `⌥⌘↑ ↓` moves through the sections (fourteen since the regrouping of [settings-ia.md](settings-ia.md), under four sidebar headings).
 
 ```
 Help                                                         (Title)
@@ -1739,16 +1739,16 @@ in the format string. G5 falls back like W3.
 
 | Tour | Kind | Steps (title — body; wait) |
 |---|---|---|
-| `delete` (practice, 4) | P | 1 Delete one — "Press {⌘} ⌫, or click the bin." (`Deleted`) · 2 Changed your mind? — "Press {⌘} Z to bring it back." (`Undone`; the toast is held, §6.5) · 3 Clear everything — "Clear history removes many items at once. You can keep pinned ones." (`Cleared`; anchor `ClearDialogKeepPinned` once the dialog is open; Show me opens the dialog) · 4 Clear on a schedule — "Settings → General can clear history when you quit, or every day or week." (L) |
+| `delete` (practice, 4) | P | 1 Delete one — "Press {⌘} ⌫, or click the bin." (`Deleted`) · 2 Changed your mind? — "Press {⌘} Z to bring it back." (`Undone`; the toast is held, §6.5) · 3 Clear everything — "Clear history removes many items at once. You can keep pinned ones." (`Cleared`; anchor `ClearDialogKeepPinned` once the dialog is open; Show me opens the dialog) · 4 Clear on a schedule — "Settings → History & clearing can clear history when you quit, or every day or week." (L) |
 | `detail` (practice, 4) | P | 1 Everything about it — "See when you copied it, how often you used it, and where it came from." (L, `DetailMeta`) · 2 More actions — "More has Save to Secrets, Make temporary, Add to snippets and Show as code." (`MoreMenuOpened`) · 3 Show code as code — "Code gets colours and a Format button." (`ShownAsCode`, selects a code sample) · 4 Tidy it up — "Format lines it up neatly." (`Formatted`) |
 | `pictures` (practice, 3) | P | 1 Pictures too — "Copied pictures show up with a preview." (L, a picture row) · 2 Name it — "Give a picture a name to find it later." (`PictureRenamed`) · 3 Only pictures — "Choose Images to see just pictures." (`FilterChosen(Images)`) |
-| `privacy` (real, 5) | R | 1 Pause saving — "Turn this off and ClipCraft stops saving copies until you turn it on again." (`SavingToggled`, anchor `SavingSwitch`. OK: "Paused." Next step's setup offers Resume) · 2 Skip just one — "The {menu} menu has Ignore next copy, for one private copy." (L) · 3 Never from these apps — "List apps whose copies ClipCraft should ignore." (L, Settings → Exclude apps) · 4 Text you never want saved — "Skip one-time codes, long numbers or your own patterns." (L) · 5 Sharing your screen? — "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets." (L, Settings → Privacy & secrets → Screen sharing; the Linux copy adds "Not available on Linux."). Put-back list: none (Pause is shown and undone in step 1) |
+| `privacy` (real, 5) | R | 1 Pause saving — "Turn this off and ClipCraft stops saving copies until you turn it on again." (`SavingToggled`, anchor `SavingSwitch`. OK: "Paused." Next step's setup offers Resume) · 2 Skip just one — "The {menu} menu has Ignore next copy, for one private copy." (L) · 3 Never from these apps — "List apps whose copies ClipCraft should ignore." (L, Settings → Exclusions) · 4 Text you never want saved — "Skip one-time codes, long numbers or your own patterns." (L) · 5 Sharing your screen? — "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets." (L, Settings → Privacy & secrets → Screen sharing; the Linux copy adds "Not available on Linux."). Put-back list: none (Pause is shown and undone in step 1) |
 | `appearance` (real, 4) | R | 1 Pick a theme — "Seven looks, including High contrast. The preview changes as you choose." (`ThemeChosen`) · 2 Pick an accent — "The accent colours buttons and selection. Some themes bring their own." (`AccentChosen`; skipped when the theme has its own accent) · 3 Your language — "English, Português, or match your system." (L) · 4 Bigger or calmer — "Interface size makes everything larger. Reduce motion keeps things still." (L). Put-back: theme, color_theme, accent, language, ui_scale, density, reduce_motion |
 | `shortcuts` (real, 3) | R | 1 Hold to see keys — "Hold {⌘} on any screen. Every button shows its key." (`HintsShown`) · 2 Keep them on screen — "This button keeps the list of keys open." (`StripOpened`) · 3 Change any shortcut — "Click a shortcut, then press the keys you want." (L, `ShortcutField(History)`. Recording is allowed but not required). Put-back: the five `hotkey_*` |
 | `popup-options` (real, 3) | R | 1 Where it opens — "At the pointer, under the {menu} icon, in the middle, or where you left it." (L) · 2 What it shows — "Turn the preview, search field, icons and footer on or off." (L) · 3 Pop-up or window — "Your shortcut can open the full window instead, in Settings → General." (L). Put-back: the `popup_*` fields and `open_mode` |
 | `tray` (real, 3) | R | 1 Close it, it keeps going — "Close this window. ClipCraft keeps saving in the {menu}." (`WindowHidden`) · 2 Bring it back — "Click the ClipCraft icon in the {menu}, or press {hotkey}." (`WindowShown`; when the window shows, the card is waiting with OK "Welcome back.") · 3 Quit for real — "Choose Quit ClipCraft in the {menu} menu, or press {⌘} Q in this window." (L, never waits). No tray icon: step 2 says "press {hotkey}" only |
-| `import-export` (real, look, 4) | L | 1 Bring snippets in — "Import a ClipCraft or Clipy snippets file from a folder's ··· menu." · 2 Take them with you — "Export saves your snippets to a file." · 3 Your history, as a file — "Settings → Privacy & secrets → Export history saves it as a file." · 4 A copy before a reset — "Restore factory settings offers Save a backup first." |
-| `updates` (real, 2) | L | 1 New versions — "ClipCraft checks once a day and shows a dot here when there's one." (`SidebarSection(About)`) · 2 Your choice — "Turn the check off in Settings → Privacy & secrets." |
+| `import-export` (real, look, 4) | L | 1 Bring snippets in — "Import a ClipCraft or Clipy snippets file from a folder's ··· menu." · 2 Take them with you — "Export saves your snippets to a file." · 3 Your history, as a file — "Settings → Backup & data → Export history saves it as a file." · 4 A copy before a reset — "Restore factory settings offers Save a backup first." |
+| `updates` (real, 2) | L | 1 New versions — "ClipCraft checks once a day and shows a dot here when there's one." (`SidebarSection(About)`) · 2 Your choice — "Turn the check off in Settings → About." |
 | `health` (real, 3) | L | 1 Is everything working? — "This list checks saving, pasting, the {menu} icon, shortcuts and the vault." · 2 Fix it — "Each problem has a button that takes you to the fix." · 3 Copy support details — "Paste these in a bug report. They have no personal data." |
 | `reset` (real, look, 3) | L | 1 Start over, a little or a lot — "Choose to reset settings only, or more." · 2 Keep a copy first — "Save a backup first lets you bring things back later." · 3 Everything means everything — "To erase everything, you type RESET. It can't be undone." The tour never opens the dialog |
 | `start-fresh` (real, look, 4) | L | 1 Your history couldn't be read — "The file is damaged, locked, or from a newer ClipCraft. ClipCraft didn't change it." (`Banner`) · 2 What still works — "Everything works, but new copies are kept only until you quit." · 3 Start fresh — "Start fresh renames the old file and starts a new history with what you copied today. Nothing is deleted." (anchor: the banner's Start fresh…, never pressed by the tour) · 4 Getting it back — "To go back, rename the old file. The README explains how." |

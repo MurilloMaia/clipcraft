@@ -45,8 +45,8 @@ App
   Menu bar / Tray    Icon · Items · Menu items · Previews · When a copy is saved
   Shortcuts          From any app · Moving through the list · While choosing an item ·
                      Discover them · Using an item · the key list
-Clipboard
-  History & clearing How much to keep · Order · Automatic deletion · Clear history
+Copy and paste
+  History & clearing How much to keep (limit, age) · Order · Automatic deletion · Clear history
   Content types      Save to history · Text in pictures · Code · Colors ·
                      Dates, numbers and addresses
   Pasting            After choosing an item · Formatting · Several items at once · Snippets
@@ -69,7 +69,7 @@ points at another page for a control it could hold.
 
 | Control or group | From | To | Why |
 | --- | --- | --- | --- |
-| History limit; Sort history by; Pinned items; Copying the same thing; Automatic deletion | General | **History & clearing** (new) | The history's size and order are one topic, and General becomes short |
+| History limit; Sort history by; Pinned items; Copying the same thing; Automatic deletion | General | **History & clearing** (new) | The history's size and order are one topic, and General becomes short. "Remove items older than" sits beside the limit: both say how much is kept |
 | Ask before clearing the history | Menu bar → Clear history | History & clearing → Clear history | It applies to the window, the pop-up and the shortcut too, not only the menu |
 | Also clear the system clipboard | Advanced | History & clearing → Clear history | Same topic |
 | "Clear history…" button | Privacy & secrets → Your data | History & clearing → Clear history | The action sits beside its two options |
@@ -94,7 +94,7 @@ points at another page for a control it could hold.
 | Was | Is | Why |
 | --- | --- | --- |
 | Types (section) | Content types | "Types" alone says nothing in a list |
-| Exclude apps (section) | Exclusions | It also holds text that is never saved |
+| Exclude apps (section) | Exclusions | It also holds text that is never saved. The translations keep the "ignore" word the locales already use, never "exclude" (Portuguese "O que ignorar", #22) |
 | Backup & import (section) | Backup & data | It now also holds export, storage and the reset |
 | Behavior (group) | Startup | The paste options left; what stayed is about starting |
 | History (group, in General) | How much to keep, Order | Two groups, each named for what it holds |
@@ -116,10 +116,20 @@ data" in the tours).
   the section that now holds it (Skip one copy → Exclusions; Confidential → Privacy & secrets;
   Export history and Restore factory settings → Backup & data; the update check → About; Sort
   and duplicates → History & clearing). The catalogue's tests check each anchor is drawn.
+  Two things came with the moves:
+  - The `order` tour's last card now meets a row in the middle of the window, where the room
+    beside it lay between the card's two heights (a docked card is wider, so shorter), and the
+    card jumped between two places on every frame. `tour_ui` no longer lets a docked card's
+    shorter height decide the next frame's place; the `order` put-back tests fail without it.
+  - `import-export` and `reset` end on Backup & data, whose Storage line reads the database's
+    index size. `the_look_only_tours_never_touch_data` therefore compares every file but
+    SQLite's lock table (`history.db-shm`), which any reader rewrites; the database, its log
+    and every other file are still compared byte for byte.
 - **Keyboard and screen readers**: a sidebar heading is a `Heading` for a screen reader, takes
   no focus, and uses the `Caption` step in `text_tertiary`, the same as the "Pinned" and "Recent"
-  headings (covered by the contrast tests in `theme.rs`). The section menu of the narrow layout
-  shows the same headings.
+  headings (`text_tertiary` is held to 4.5:1 on every surface by the contrast tests in
+  `theme.rs`). The section menu of the narrow layout shows the same headings. In the rail
+  (icons only) there are no sections, so no headings.
 
 ## 5. Chosen not to change
 

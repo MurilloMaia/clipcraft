@@ -57,7 +57,7 @@ account and no server.
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
   where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
-- **Backup, restore and import.** Settings → Backup & import saves a backup to a folder you
+- **Backup, restore and import.** Settings → Backup & data saves a backup to a folder you
   choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
   CSV or JSON files. See [Backup, restore and import](#backup-restore-and-import).
 - **Paste several items.** Pick items with <kbd>Shift</kbd>-click or <kbd>⌘</kbd>-click, then paste
@@ -138,7 +138,7 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   give it **Read history** can it also search and read the text of your
   history, and then what it reads is sent to that tool's provider; even then it is never given
   a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
-  a picture, a copy of files, a copy from the apps in Exclude apps, or text a "Don't save text
+  a picture, a copy of files, a copy from the apps in Exclusions, or text a "Don't save text
   like this" rule matches, and it is not told that such items exist. Three more grants, each on
   Never until you change it, let a tool put text on your clipboard or load "paste one by one"
   (it never pastes or types for you), export and import snippets inside two folders you name,
@@ -403,7 +403,7 @@ not be shared is answered like one that is not there, and the counts and the pag
   window at a time and each word on its own, so it is stricter than what decides whether to
   hide something when it is copied;
 - pictures, including the text read from them, and copies of files;
-- copies from the apps in Exclude apps (they were never saved, and what an app you added later
+- copies from the apps in Exclusions (they were never saved, and what an app you added later
   copied before is withheld too), and text a "Don't save text like this" rule matches;
 - a pinned item whose title looks like a key or a card number, and a text over 256 KiB.
 
@@ -518,15 +518,15 @@ system's data directory:
 | `mcp-clients.json` | The tokens of the AI tools you paired, written by `clipcraft-cli mcp`; ClipCraft itself keeps only their hashes, in `settings.json` |
 
 Secret values are in the system keychain under the service name `ClipCraft`. Settings →
-Privacy & secrets shows the folder and can export or clear the history; Settings → Advanced →
-"Restore factory settings…" resets as much as you choose.
+Backup & data shows how much room the folder takes, exports the history, and "Restore factory
+settings…" there resets as much as you choose; Settings → History & clearing clears the history.
 
 `CLIPCRAFT_DATA_DIR=<folder>` makes ClipCraft use another folder. It is meant for testing and
 development.
 
 ### Backup, restore and import
 
-Settings → **Backup & import** has these parts.
+Settings → **Backup & data** has these parts.
 
 - **Back up.** *Back up now* writes `clipcraft-backup-<date>.json` to the folder shown there
   (by default `backups` in the data folder; *Choose folder…* picks another, such as one your
@@ -580,7 +580,7 @@ refused. History is never synced between computers; to move it, back up and rest
 If `history.db` is damaged, locked, unreadable, or was saved by a newer ClipCraft, ClipCraft
 says so when it starts and leaves the file exactly as it is. History then works for that
 session only, and new copies aren't saved. A banner in History offers **Start fresh…** (also
-in Settings → Advanced → "Set the old history aside and start fresh…"). After you confirm, it
+in Settings → Backup & data → "Set the old history aside and start fresh…"). After you confirm, it
 renames `history.db`, `history.db-wal` and `history.db-shm` to
 `history.db.unreadable-<number>` (with the same endings), deletes nothing, and starts a new
 history with what you copied in that session.
