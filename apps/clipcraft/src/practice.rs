@@ -2167,21 +2167,27 @@ mod tests {
             "Choose folder only sets the backup folder's name; Settings is read-only in practice mode",
         ),
         (
-            "sources.rs",
-            "new",
-            2,
-            "copies the file the person picked to a folder of its own, to read it there",
+            "data_ui.rs",
+            "open_import",
+            1,
+            "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
         ),
         (
-            "sources.rs",
-            "drop",
+            "startup.rs",
+            "note_update_relaunch",
             1,
-            "removes that folder of its own again",
+            "writes the marker file the update's relaunch reads; called only by the update's hand-off, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "take_update_relaunch",
+            1,
+            "removes that marker at the start of the app, before any window or practice mode exists",
         ),
         (
             "fuzz_api.rs",
-            "import_sources",
-            2,
+            "transfer_sources",
+            3,
             "the fuzz target's own temporary file",
         ),
         (
@@ -2434,6 +2440,9 @@ mod tests {
         "OpenOptions::new(",
         "fs::rename(",
         "fs::copy(",
+        // Maccy's reader copies the file the person picked (`clipcraft-import`), so the call that
+        // reads a source's file is listed as the call that reaches outside.
+        ".parse_file(",
         // The folder files are written by `clipcraft_snippets::files`; the app reaches them only
         // through `snippet_files.rs`, which is listed above.
         "clipcraft_snippets::files::save(",

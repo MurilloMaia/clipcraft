@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<folders>
+  <folder>
+    <title>python</title>
+    <snippets>
+      <snippet><title>main</title><content>if __name__ == "__main__":&#10;    main()</content></snippet>
+      <snippet><title>a &amp; b</title><content><![CDATA[<b>]]></content></snippet>
+    </snippets>
+  </folder>
+  <folder><title>personal-information</title><snippets></snippets></folder>
+</folders>

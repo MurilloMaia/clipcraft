@@ -443,7 +443,7 @@ mod tests {
             Plan::Show
         );
         assert_eq!(plan(e, at + MAX_ON_MS, None, Some(at), false), Plan::Close);
-        assert!(MIN_ON_MS < MAX_ON_MS && DELAY_MS < MAX_ON_MS);
+        const { assert!(MIN_ON_MS < MAX_ON_MS && DELAY_MS < MAX_ON_MS) };
     }
 
     /// A click or Esc closes it at once, even inside the minimum time.

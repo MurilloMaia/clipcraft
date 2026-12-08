@@ -19,6 +19,8 @@ pub const OPTIONS: &[&str] = &[
     "CLIPCRAFT_DATA_DIR",
     // A debug build opens the real data folder only with this set to 1 (guard.rs, #288).
     "CLIPCRAFT_ALLOW_REAL_DATA",
+    // Prints the start's timing to stderr (startup.rs, #294); changes nothing.
+    "CLIPCRAFT_STARTUP_TIMING",
 ];
 
 /// Open only in a `--screenshot` run (set once by `main`).
@@ -87,6 +89,10 @@ mod tests {
         "CLIPCRAFT_TEST_PRINT",
         // x11_front.rs: the X11 front-window test, run by CI under Xvfb.
         "CLIPCRAFT_TEST_X11_FRONT",
+        // store.rs: the ignored test that fills a data folder to measure startup by hand.
+        "CLIPCRAFT_SYNTH_DIR",
+        "CLIPCRAFT_SYNTH_CLIPS",
+        "CLIPCRAFT_SYNTH_FOLDERS",
     ];
 
     /// Environment reads whose name isn't a literal, outside this file: (file, argument).

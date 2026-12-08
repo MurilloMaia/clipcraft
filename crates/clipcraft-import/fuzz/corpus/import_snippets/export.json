@@ -1,0 +1,53 @@
+[
+  {
+    "id": 1,
+    "name": "Work",
+    "enabled": true,
+    "hotkey": "CmdOrCtrl+Shift+1",
+    "snippets": [
+      {
+        "id": 2,
+        "title": "Greeting",
+        "content": "Hello,\nThanks for writing.",
+        "image": null,
+        "hotkey": "",
+        "created": 1767225600,
+        "uses": 3,
+        "lang": null,
+        "description": "A reply"
+      },
+      {
+        "id": 3,
+        "title": "Query",
+        "content": "SELECT 1;",
+        "hotkey": "Alt+Shift+Q"
+      },
+      {
+        "id": 4,
+        "title": "Logo",
+        "content": "",
+        "image": [
+          2,
+          2
+        ],
+        "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGOoCBD4D8IMMAYAP6QHXcfzxDQAAAAASUVORK5CYII="
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "name": "Old",
+    "enabled": false,
+    "snippets": [
+      {
+        "id": 6,
+        "title": "No picture data",
+        "content": "",
+        "image": [
+          3,
+          2
+        ]
+      }
+    ]
+  }
+]
