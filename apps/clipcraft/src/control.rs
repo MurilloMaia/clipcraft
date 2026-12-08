@@ -307,6 +307,9 @@ pub(crate) struct UiRequest {
     /// A `snippet_render` of a client that holds `history:read`: the UI reads the clipboard for
     /// `{clipboard}`. Nothing else reads it.
     allow_clipboard: bool,
+    /// The paired tool a snippet write is for (`snippet_create` and the others, #316): what
+    /// `origin` and the question name.
+    who: Option<ai_bridge::Who>,
 }
 
 /// The UI thread's end of the channel to the server: empty when there is no server (a
@@ -347,6 +350,7 @@ impl Executor for AppExecutor {
                         reply: channel().0,
                         expires: Instant::now() + UI_WAIT,
                         allow_clipboard: false,
+                        who: None,
                     };
                     let _ = self.ui.send(notice);
                 }
@@ -356,12 +360,31 @@ impl Executor for AppExecutor {
             Command::SnippetRender { .. } if ai_bridge::may_read_clipboard(&self.store, caller) => {
                 return self.through_the_ui(command, true);
             }
+            // A write: checked first, so a request that is wrong asks no one; the person is asked
+            // when the snippet is not the tool's own; the change itself is made by the window's
+            // thread, which offers Undo.
+            Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_) => {
+                if let Some(draft) = ai_bridge::prepare_write(&self.store, caller, &command)? {
+                    let ctx = self.ctx.clone();
+                    ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                }
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
+                    ErrorBody::new(
+                        ErrorCode::NotPaired,
+                        "This tool is not paired with ClipCraft.",
+                    )
+                })?;
+                return self.through_the_ui_as(command, Some(who));
+            }
             Command::AiPairStatus { .. }
             | Command::AiGrants
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
-            | Command::TestApprove { .. } => {
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => {
                 return ai_bridge::handle(&self.store, caller, &command, false)
                     .unwrap_or_else(|| Err(ops::unsupported("not for an AI tool")));
             }
@@ -384,12 +407,30 @@ impl Executor for AppExecutor {
 
 impl AppExecutor {
     fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
+        self.hand_to_the_ui(command, allow_clipboard, None)
+    }
+
+    fn through_the_ui_as(
+        &self,
+        command: Command,
+        who: Option<ai_bridge::Who>,
+    ) -> Result<Reply, ErrorBody> {
+        self.hand_to_the_ui(command, false, who)
+    }
+
+    fn hand_to_the_ui(
+        &self,
+        command: Command,
+        allow_clipboard: bool,
+        who: Option<ai_bridge::Who>,
+    ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
             command,
             reply,
             expires: Instant::now() + UI_WAIT,
             allow_clipboard,
+            who,
         };
         self.ui
             .send(request)
@@ -460,9 +501,13 @@ impl crate::app::ShelfApp {
                     "ClipCraft did not answer in time",
                 ))
             } else {
-                self.run_control(ctx, request.command, request.allow_clipboard)
+                self.run_control(ctx, request.command, request.allow_clipboard, request.who)
             };
             let _ = request.reply.send(outcome);
+        }
+        // A tool asks to change a snippet: the window comes forward, where the question is.
+        if self.real_store().lock_or_recover().ai_confirm.take_news() {
+            self.show_full(ctx);
         }
     }
 
@@ -473,6 +518,7 @@ impl crate::app::ShelfApp {
         ctx: &egui::Context,
         command: Command,
         allow_clipboard: bool,
+        who: Option<ai_bridge::Who>,
     ) -> Result<Reply, ErrorBody> {
         // What an AI tool asks does not end a practice tour: it reads the real data, which the
         // tour keeps aside (`real_store`), or only brings Settings forward.
@@ -498,6 +544,20 @@ impl crate::app::ShelfApp {
                     ai_bridge::Clip::Off
                 };
                 ai_bridge::render(self.real_store(), id, &answers, clip)
+            }
+            Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                let (reply, change) = ai_bridge::apply_write(self.real_store(), &who, &command)?;
+                // Undo for a few seconds, as for a deletion. (Not in a practice tour: its Undo
+                // belongs to the sample data, and this wrote the real one.)
+                if let (Some(change), false) = (change, self.practising()) {
+                    let deleted = crate::undo::Deleted::Ai(change);
+                    crate::widgets::announce(ctx, deleted.label());
+                    self.offer_undo(ctx, deleted);
+                }
+                Ok(reply)
             }
             command => self.run_window_control(ctx, command),
         }
@@ -566,7 +626,11 @@ impl crate::app::ShelfApp {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
-            | Command::TestApprove { .. } => Err(ops::unsupported("not a window command")),
+            | Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_)
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => Err(ops::unsupported("not a window command")),
         }
     }
 
@@ -710,6 +774,7 @@ mod tests {
                 reply: channel().0,
                 expires: Instant::now() - Duration::from_secs(1),
                 allow_clipboard: false,
+                who: None,
             })
             .unwrap();
         let request = requests.try_recv().unwrap();
@@ -750,12 +815,215 @@ mod tests {
             reply,
             expires: Instant::now() + Duration::from_secs(5),
             allow_clipboard,
+            who: None,
         })
         .unwrap();
         app.handle_control(ctx);
         answer
             .try_recv()
             .expect("the UI answered in the same frame")
+    }
+
+    fn ask_as(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+        who: Option<ai_bridge::Who>,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard: false,
+            who,
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    fn who() -> ai_bridge::Who {
+        ai_bridge::Who {
+            id: "c1".into(),
+            name: "Claude Desktop".into(),
+        }
+    }
+
+    /// #316: a snippet an AI tool makes is written by the window's thread, which offers the
+    /// toast's Undo; Undo takes it back, and takes the folder it made back too.
+    #[test]
+    fn a_snippet_a_tool_makes_offers_undo_in_the_window() {
+        use clipcraft_bridge::write::SnippetCreate;
+        let (mut app, tx, ctx) = app_with_link();
+        let count = |app: &crate::app::ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .map(|f| f.snippets.len())
+                .sum::<usize>()
+        };
+        let (snippets, folders) = (
+            count(&app),
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .filter(|f| !f.loose)
+                .count(),
+        );
+        let command = Command::SnippetCreate(SnippetCreate {
+            title: "From a tool".into(),
+            content: "text".into(),
+            folder: Some("Made for it".into()),
+            description: None,
+            lang: None,
+        });
+        let Ok(Reply::Saved(saved)) = ask_as(&mut app, &ctx, &tx, command, Some(who())) else {
+            panic!("not saved");
+        };
+        assert_eq!(count(&app), snippets + 1);
+        {
+            let s = app.store.lock_or_recover();
+            let (folder, sn) = s.snippet(saved.id).unwrap();
+            assert_eq!(folder.name, "Made for it");
+            assert!(sn.made_by_ai());
+        }
+        assert!(app.undo_open(&ctx), "the Undo toast is offered");
+        assert!(
+            app.toasts
+                .undo
+                .as_ref()
+                .unwrap()
+                .deleted
+                .label()
+                .contains("AI tool"),
+            "it says what it undoes"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(count(&app), snippets);
+        assert_eq!(
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .filter(|f| !f.loose)
+                .count(),
+            folders
+        );
+        // A write with no tool to write for is refused, and nothing is offered.
+        let e = ask_as(
+            &mut app,
+            &ctx,
+            &tx,
+            Command::SnippetCreate(SnippetCreate {
+                title: "t".into(),
+                content: "c".into(),
+                folder: None,
+                description: None,
+                lang: None,
+            }),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+    }
+
+    /// #316: the whole path of a change to a snippet the tool did not make: checked, the window
+    /// brought forward and the question shown, the answer, then the change by the window.
+    #[test]
+    fn a_change_to_a_snippet_waits_for_the_person_then_goes_through_the_window() {
+        use clipcraft_bridge::auth::{Caller, Transport};
+        use clipcraft_bridge::write::SnippetUpdate;
+        let (mut app, tx, ctx) = app_with_link();
+        let (id, creds) = {
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            let client = s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[(
+                    clipcraft_model::ai_tools::Scope::SnippetsWrite,
+                    clipcraft_model::ai_tools::Grant::Always,
+                )],
+                jiff::Timestamp::from_second(1_000).unwrap(),
+            );
+            let id = s.add_text_snippet(None, "Mine", "the person wrote this");
+            (
+                id,
+                clipcraft_bridge::ai::Credentials {
+                    client_id: client,
+                    token: "t".into(),
+                },
+            )
+        };
+        let exec = AppExecutor {
+            store: Arc::clone(&app.store),
+            ui: tx,
+            ctx: ctx.clone(),
+        };
+        let store = Arc::clone(&app.store);
+        let answer = std::thread::spawn(move || {
+            let client = ClientInfo::new("t", None);
+            let caller = Caller {
+                client: &client,
+                credentials: Some(&creds),
+                transport: Transport::LocalSocket,
+            };
+            exec.execute(
+                &caller,
+                Command::SnippetUpdate(SnippetUpdate {
+                    id,
+                    title: None,
+                    content: Some("rewritten".into()),
+                    description: None,
+                    lang: None,
+                    folder: None,
+                }),
+            )
+        });
+        // The question waits in the store; nothing has changed while it does.
+        let mut asked = false;
+        for _ in 0..400 {
+            if store.lock_or_recover().ai_confirm.first().is_some() {
+                asked = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(asked, "the person was asked");
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "the person wrote this"
+        );
+        // The window comes forward for it (the frame that sees a new question).
+        assert!(store.lock_or_recover().ai_confirm.take_news());
+        assert!(!store.lock_or_recover().ai_confirm.take_news(), "once");
+        store.lock_or_recover().ai_confirm.answer_all(true);
+        let mut reply = None;
+        for _ in 0..400 {
+            app.handle_control(&ctx);
+            if answer.is_finished() {
+                reply = Some(answer.join().unwrap());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(matches!(reply, Some(Ok(Reply::Saved(_)))), "{reply:?}");
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "rewritten"
+        );
+        // Undo brings the person's words back.
+        assert!(app.undo_open(&ctx));
+        app.undo_delete(&ctx);
+        assert_eq!(
+            store.lock_or_recover().snippet(id).unwrap().1.content,
+            "the person wrote this"
+        );
     }
 
     #[test]
@@ -906,6 +1174,7 @@ mod tests {
             reply,
             expires: Instant::now() - Duration::from_secs(1),
             allow_clipboard: false,
+            who: None,
         })
         .unwrap();
         let before = app.store.lock_or_recover().clips.len();

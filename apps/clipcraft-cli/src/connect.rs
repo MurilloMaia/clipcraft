@@ -26,16 +26,26 @@ pub type Stream = std::os::unix::net::UnixStream;
 #[cfg(unix)]
 const WAIT_SECS: u64 = 10;
 
+/// How long a call waits when the person may be asked first (`snippet_update` on a snippet the
+/// tool did not make): the app waits 30 s for the answer.
+pub const ASKING_WAIT_SECS: u64 = 45;
+
 #[cfg(unix)]
 pub fn connect(data_dir: &Path) -> Result<Stream, ConnectError> {
+    connect_waiting(data_dir, WAIT_SECS)
+}
+
+/// [`connect`], with a read and write time-out of `wait_secs`. (A Windows pipe has none.)
+#[cfg(unix)]
+pub fn connect_waiting(data_dir: &Path, wait_secs: u64) -> Result<Stream, ConnectError> {
     use std::time::Duration;
     let stream = Stream::connect(endpoint::socket_path(data_dir)).map_err(|e| match e.kind() {
         // No file, or a file nobody listens on any more (the app was killed).
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => ConnectError::NotRunning,
         _ => ConnectError::Io(e),
     })?;
-    stream.set_read_timeout(Some(Duration::from_secs(WAIT_SECS)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(WAIT_SECS)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(wait_secs)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(wait_secs)))?;
     Ok(stream)
 }
 
@@ -45,6 +55,12 @@ pub type Stream = std::fs::File;
 
 #[cfg(windows)]
 pub fn connect(data_dir: &Path) -> Result<Stream, ConnectError> {
+    connect_waiting(data_dir, 0)
+}
+
+/// [`connect`]; a pipe has no time-out of its own, so `_wait_secs` is for the caller to apply.
+#[cfg(windows)]
+pub fn connect_waiting(data_dir: &Path, _wait_secs: u64) -> Result<Stream, ConnectError> {
     /// ERROR_PIPE_BUSY: every instance is serving someone; the app makes the next one at once.
     const PIPE_BUSY: i32 = 231;
     let name = match std::fs::read_to_string(endpoint::pipe_file(data_dir)) {

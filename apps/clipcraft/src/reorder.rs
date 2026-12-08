@@ -613,6 +613,7 @@ mod tests {
             uses: id as u32,
             lang: None,
             description: format!("d{id}"),
+            origin: None,
         }
     }
 

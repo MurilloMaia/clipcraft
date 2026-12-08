@@ -99,6 +99,8 @@ pub(crate) struct Dialogs {
     pub(crate) data: Option<crate::data_ui::DataDialog>,
     /// The "Paste as" chooser (#224) is open for these items.
     pub(crate) transform: Option<crate::transform_ui::Target>,
+    /// "May this tool change your snippet?" (#316) is open: the id of the question it shows.
+    pub(crate) ai_confirm: Option<u64>,
 }
 
 impl ShelfApp {

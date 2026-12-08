@@ -10,6 +10,7 @@ use clipcraft_bridge::ai::{
     Credentials, GrantList, PairState, PairStatus, Rendered, SnippetBody, SnippetItem, SnippetPage,
 };
 use clipcraft_bridge::protocol::{ClientInfo, Command, ErrorBody, ErrorCode, Reply, Scope, Status};
+use clipcraft_bridge::write::Saved;
 use rmcp::ServiceExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -104,7 +105,35 @@ impl App for Fake {
                 &format!("ClipCraft does not let this tool use \"{}\".", scope.name()),
             ));
         }
+        // A command that needs a second scope needs it granted as well.
+        if let Some(also) = command.also_needs()
+            && !s.grants.contains(&also.name())
+        {
+            return Err(refused(
+                ErrorCode::Denied,
+                &format!("ClipCraft does not let this tool use \"{}\".", also.name()),
+            ));
+        }
         Ok(match command {
+            // The person said no (or did not answer): a refusal with words for the model.
+            Command::SnippetUpdate(ref p) if p.id == 5 => {
+                return Err(refused(
+                    ErrorCode::Denied,
+                    "The person said no in ClipCraft, so the snippet was not changed.",
+                ));
+            }
+            Command::SnippetCreate(_) | Command::SnippetFromHistory(_) => Reply::Saved(Saved {
+                id: 77,
+                folder_id: 3,
+                folder_path: "DevOps › K8s".into(),
+                created_folders: 2,
+            }),
+            Command::SnippetUpdate(p) => Reply::Saved(Saved {
+                id: p.id,
+                folder_id: 1,
+                folder_path: "Support".into(),
+                created_folders: 0,
+            }),
             Command::AiGrants => Reply::Grants(GrantList {
                 client: "Test client".into(),
                 scopes: Scope::ALL
@@ -365,6 +394,8 @@ fn fits(root: &Value, schema: &Value, value: &Value, at: &str) -> Result<(), Mis
 }
 
 const ALL: [&str; 2] = ["control", "snippets:read"];
+const WRITES: [&str; 2] = ["snippets:read", "snippets:write"];
+const WRITES_AND_HISTORY: [&str; 3] = ["snippets:read", "snippets:write", "history:read"];
 
 // ---- the tests
 
@@ -740,6 +771,278 @@ fn the_catalog_matches_the_scopes_the_app_knows() {
     let tools = super::tools::catalog();
     for t in &tools {
         assert!(Scope::from_name(t.scope.name()).is_some());
+        assert!(t.also.is_none_or(|a| Scope::from_name(a.name()).is_some()));
     }
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 8);
+}
+
+// ---- writes (#316)
+
+#[test]
+fn the_write_tools_need_their_grants_and_one_needs_two() {
+    let app = Fake::new(&WRITES);
+    let mut s = Session::start(&app, "write-list");
+    // Saving snippets alone: create and update; the one that reads the history waits for that grant.
+    assert_eq!(
+        names(&s.list()),
+        [
+            "snippets_list",
+            "snippet_get",
+            "snippet_render",
+            "snippet_create",
+            "snippet_update"
+        ]
+    );
+    app.with(|a| a.grants = WRITES_AND_HISTORY.to_vec());
+    assert_eq!(
+        names(&s.list()),
+        [
+            "snippets_list",
+            "snippet_get",
+            "snippet_render",
+            "snippet_create",
+            "snippet_update",
+            "snippet_from_history"
+        ]
+    );
+    // The history alone gives no way to write.
+    app.with(|a| a.grants = vec!["history:read"]);
+    assert!(s.list().is_empty());
+    app.with(|a| a.grants = vec!["snippets:write"]);
+    assert_eq!(names(&s.list()), ["snippet_create", "snippet_update"]);
+    // A tool that is not granted is refused by the app, whatever the list said.
+    let r = s.call("snippet_from_history", json!({"clip_id": 1}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("history:read")
+    );
+}
+
+#[test]
+fn the_write_tools_say_what_they_are_in_their_hints_and_have_strict_limited_schemas() {
+    let app = Fake::new(&WRITES_AND_HISTORY);
+    let mut s = Session::start(&app, "write-hints");
+    let tools = s.list();
+    for name in ["snippet_create", "snippet_update", "snippet_from_history"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(t["inputSchema"]["type"], "object", "{name}");
+        assert_eq!(
+            t["inputSchema"]["additionalProperties"],
+            json!(false),
+            "{name}"
+        );
+        assert_eq!(t["outputSchema"]["type"], "object", "{name}");
+        let a = &t["annotations"];
+        assert_eq!(a["readOnlyHint"], json!(false), "{name}");
+        assert_eq!(a["openWorldHint"], json!(false), "{name}");
+        // Only a change replaces what the person has.
+        assert_eq!(
+            a["destructiveHint"],
+            json!(name == "snippet_update"),
+            "{name}"
+        );
+        assert_eq!(
+            a["idempotentHint"],
+            json!(name == "snippet_update"),
+            "{name}"
+        );
+        for hint in [
+            "destructiveHint",
+            "idempotentHint",
+            "readOnlyHint",
+            "openWorldHint",
+        ] {
+            assert!(a[hint].is_boolean(), "{name} {hint}");
+        }
+    }
+    // The limits the app enforces are in the schemas, from the same constants.
+    let props = |name: &str| {
+        tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"].clone()
+    };
+    let create = props("snippet_create");
+    assert_eq!(
+        create["content"]["maxLength"],
+        clipcraft_bridge::write::MAX_CONTENT_CHARS
+    );
+    assert_eq!(
+        create["title"]["maxLength"],
+        clipcraft_bridge::write::MAX_TITLE_CHARS
+    );
+    assert_eq!(
+        create["folder"]["maxLength"],
+        clipcraft_bridge::write::MAX_FOLDER_CHARS
+    );
+    assert_eq!(
+        create["description"]["maxLength"],
+        clipcraft_bridge::write::MAX_DESCRIPTION_CHARS
+    );
+    assert_eq!(
+        create["lang"]["maxLength"],
+        clipcraft_bridge::write::MAX_LANG_CHARS
+    );
+    assert_eq!(
+        props("snippet_update")["content"]["maxLength"],
+        clipcraft_bridge::write::MAX_CONTENT_CHARS
+    );
+    // Which of them is required.
+    let required = |name: &str| {
+        tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["required"].clone()
+    };
+    assert_eq!(required("snippet_create"), json!(["title", "content"]));
+    assert_eq!(required("snippet_update"), json!(["id"]));
+    assert_eq!(required("snippet_from_history"), json!(["clip_id"]));
+    // The update's description says it asks the person.
+    let update = tools
+        .iter()
+        .find(|t| t["name"] == "snippet_update")
+        .unwrap();
+    assert!(update["description"].as_str().unwrap().contains("person"));
+}
+
+#[test]
+fn the_write_tools_answer_with_ids_and_a_folder_path_only() {
+    let app = Fake::new(&WRITES_AND_HISTORY);
+    let mut s = Session::start(&app, "write-outputs");
+    let tools = s.list();
+    for (tool, args) in [
+        (
+            "snippet_create",
+            json!({"title": "Deploy", "content": "kubectl rollout status", "folder": "DevOps/K8s",
+                   "description": "d", "lang": "sh"}),
+        ),
+        (
+            "snippet_update",
+            json!({"id": 9, "content": "new", "lang": "plain"}),
+        ),
+        (
+            "snippet_from_history",
+            json!({"clip_id": 4, "folder": "Notes", "title": "T"}),
+        ),
+    ] {
+        let r = s.call(tool, args);
+        let result = &r["result"];
+        assert_eq!(result["isError"], false, "{tool}: {r}");
+        let schema = &tools.iter().find(|t| t["name"] == tool).unwrap()["outputSchema"];
+        fits(schema, schema, &result["structuredContent"], tool).unwrap();
+        let keys: Vec<&str> = result["structuredContent"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert!(
+            keys.iter()
+                .all(|k| ["id", "folder_id", "folder_path", "created_folders"].contains(k)),
+            "{tool}: {keys:?}"
+        );
+        // The folder path is text from the person or the tool: marked as data.
+        assert_eq!(result["_meta"][super::tools::UNTRUSTED_KEY], true, "{tool}");
+        let mirror: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(mirror, result["structuredContent"], "{tool}");
+    }
+}
+
+#[test]
+fn what_the_person_answers_reaches_the_model_in_words() {
+    let app = Fake::new(&WRITES);
+    let mut s = Session::start(&app, "write-no");
+    let r = s.call("snippet_update", json!({"id": 5, "content": "x"}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("said no"), "{text}");
+}
+
+#[test]
+fn write_arguments_that_do_not_fit_are_invalid_params_and_reach_nobody() {
+    let app = Fake::new(&WRITES_AND_HISTORY);
+    let mut s = Session::start(&app, "write-args");
+    s.list();
+    let before = app.seen().len();
+    let long = |n: usize| "x".repeat(n);
+    for (tool, args) in [
+        ("snippet_create", json!({})),
+        ("snippet_create", json!({"title": "t"})),
+        ("snippet_create", json!({"content": "c"})),
+        ("snippet_create", json!({"title": "", "content": "c"})),
+        ("snippet_create", json!({"title": "t", "content": " \n"})),
+        (
+            "snippet_create",
+            json!({"title": "t", "content": "c", "hotkey": "Ctrl+A"}),
+        ),
+        (
+            "snippet_create",
+            json!({"title": "t", "content": "c", "origin": "user"}),
+        ),
+        ("snippet_create", json!({"title": 1, "content": "c"})),
+        (
+            "snippet_create",
+            json!({"title": long(201), "content": "c"}),
+        ),
+        (
+            "snippet_create",
+            json!({"title": "t", "content": long(50_001)}),
+        ),
+        (
+            "snippet_create",
+            json!({"title": "t", "content": "c", "folder": long(201)}),
+        ),
+        (
+            "snippet_create",
+            json!({"title": "t", "content": "c", "lang": long(17)}),
+        ),
+        ("snippet_update", json!({})),
+        ("snippet_update", json!({"id": 1})),
+        ("snippet_update", json!({"id": "1", "title": "t"})),
+        ("snippet_update", json!({"id": 1, "title": " "})),
+        ("snippet_update", json!({"id": 1, "content": ""})),
+        ("snippet_update", json!({"id": 1, "image": "x"})),
+        ("snippet_from_history", json!({})),
+        ("snippet_from_history", json!({"clip_id": "1"})),
+        ("snippet_from_history", json!({"clip_id": 1, "text": "x"})),
+        ("snippet_from_history", json!({"clip_id": 1, "title": ""})),
+    ] {
+        let r = s.call(tool, args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{tool} {args}: {r}");
+    }
+    assert_eq!(
+        app.seen().len(),
+        before,
+        "a call that does not fit reaches nobody"
+    );
+}
+
+#[test]
+fn the_arguments_become_the_commands_the_app_reads() {
+    use super::tools::command_for;
+    let obj = |v: Value| v.as_object().cloned();
+    // An empty folder or language is the same as none.
+    let c = command_for(
+        "snippet_create",
+        obj(json!({"title": "t", "content": "c", "folder": "  ", "lang": ""})),
+    )
+    .unwrap();
+    let Command::SnippetCreate(p) = c else {
+        panic!()
+    };
+    assert_eq!((p.folder, p.lang, p.description), (None, None, None));
+    // An update keeps an empty description (it takes the description away).
+    let c = command_for("snippet_update", obj(json!({"id": 4, "description": ""}))).unwrap();
+    let Command::SnippetUpdate(p) = c else {
+        panic!()
+    };
+    assert_eq!((p.id, p.description.as_deref()), (4, Some("")));
+    let c = command_for("snippet_from_history", obj(json!({"clip_id": 8}))).unwrap();
+    assert!(matches!(c, Command::SnippetFromHistory(p) if p.clip_id == 8));
+    assert_eq!(c_scope("snippet_create"), Some(Scope::SnippetsWrite));
+}
+
+fn c_scope(tool: &str) -> Option<Scope> {
+    super::tools::catalog()
+        .iter()
+        .find(|s| s.tool.name == tool)
+        .map(|s| s.scope)
 }

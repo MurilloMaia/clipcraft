@@ -1,0 +1,1 @@
+{"v":1,"id":30,"client":{"name":"t"},"auth":{"client_id":"c1","token":"t"},"method":"snippet_create","params":{"title":"Deploy","content":"kubectl rollout status","folder":"DevOps/K8s","description":"d","lang":"sh"}}

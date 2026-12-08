@@ -5462,6 +5462,7 @@ pub(crate) mod tests {
                 | crate::undo::Deleted::Clips(_)
                 | crate::undo::Deleted::MovedPins(_)
                 | crate::undo::Deleted::Edited(_)
+                | crate::undo::Deleted::Ai(_)
                 | crate::undo::Deleted::Moved(_) => false,
             }),
             "only the step's own sample can be undone"

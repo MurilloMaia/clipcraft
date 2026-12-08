@@ -667,6 +667,7 @@ impl ShelfApp {
             | crate::undo::Deleted::Clips(_)
             | crate::undo::Deleted::MovedPins(_)
             | crate::undo::Deleted::Edited(_)
+            | crate::undo::Deleted::Ai(_)
             | crate::undo::Deleted::Moved(_) => false,
         };
         self.offer_undo(ctx, deleted);
@@ -808,6 +809,7 @@ impl ShelfApp {
                 }
                 ok
             }
+            crate::undo::Deleted::Ai(change) => self.store.lock_or_recover().undo_ai_change(change),
             crate::undo::Deleted::Edited(e) => {
                 let id = e.id();
                 let ok = self.store.lock_or_recover().undo_edit(e);
@@ -1980,6 +1982,7 @@ impl eframe::App for ShelfApp {
         self.storage_dialog(&ctx);
         self.close_hint_ui(&ctx);
         self.ask_ui(&ctx);
+        self.ai_confirm_dialog(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
     }
@@ -2102,6 +2105,7 @@ impl ShelfApp {
             || self.dialogs.close_hint
             || self.history.edit.is_some()
             || self.dialogs.transform.is_some()
+            || self.ai_confirm_open()
     }
 }
 

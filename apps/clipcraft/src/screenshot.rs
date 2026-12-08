@@ -246,6 +246,54 @@ fn sample_ai_tools(s: &mut Store, mode: &str) {
     }
 }
 
+/// What `CLIPCRAFT_AI_SNIPPETS=1` sets up (#316): the first sample snippets are marked as made
+/// by AI tools, one of them edited by the person since, and the second folder gets a sub-folder
+/// an AI tool made.
+fn sample_ai_snippets(s: &mut Store) {
+    let now = crate::store::now_secs();
+    let marks = [
+        ("Claude Desktop", "c1", now - 7_200, false),
+        ("Cursor", "c2", now - 90_000, true),
+    ];
+    let mut marked = 0;
+    for f in &mut s.folders {
+        for sn in f.snippets.iter_mut().filter(|sn| sn.image.is_none()) {
+            let Some((client, id, at, edited)) = marks.get(marked) else {
+                return;
+            };
+            let mut origin = clipcraft_model::Origin::ai(client, id, *at);
+            origin.edited = *edited;
+            sn.origin = Some(origin);
+            marked += 1;
+        }
+    }
+}
+
+/// What `CLIPCRAFT_AI_CONFIRM=1` sets up (#316): the question an AI tool's change of a snippet
+/// puts to the person, with a text that changes and a move to another folder.
+fn sample_ai_confirm(s: &mut Store) {
+    use crate::ai_bridge::{ChangeLine, Draft};
+    s.ai_confirm.sample(Draft {
+        client: "Claude Desktop".into(),
+        title: "Refund approved".into(),
+        folder: "Support".into(),
+        lines: vec![
+            ChangeLine {
+                what: "Text",
+                before: "Hi {ask:Name}, order {ask:Order} is refunded.".into(),
+                after: "Hi {ask:Name},\n\nyour refund for order {ask:Order} was approved and will reach you in 3 to 5 days.\n\nBest,\nSupport".into(),
+                block: true,
+            },
+            ChangeLine {
+                what: "Folder",
+                before: "Support".into(),
+                after: "Support › Mail".into(),
+                block: false,
+            },
+        ],
+    });
+}
+
 /// The store a check picture draws: sample data, never the person's own, with the hooks that
 /// change it applied.
 pub(crate) fn check_store() -> Store {
@@ -289,6 +337,13 @@ pub(crate) fn check_store() -> Store {
     // activity; `empty` is on with nobody paired; anything else leaves it off.
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
         sample_ai_tools(&mut s, mode.trim());
+    }
+    // Snippets an AI tool made show their badge (#316); the question for a change of one.
+    if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
+        sample_ai_snippets(&mut s);
+    }
+    if crate::hooks::is_set("CLIPCRAFT_AI_CONFIRM") {
+        sample_ai_confirm(&mut s);
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {

@@ -122,6 +122,11 @@ also be listed on this page.
 - `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
   states.
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_AI_SNIPPETS=1` marks the first two sample snippets as made by AI tools (#316), one of
+  them edited since, to check the "AI" badge in the Snippets list and "Made by AI" in the editor
+  (`CLIPCRAFT_START_TAB=snippets`).
+- `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
+  (#316): Deny has the focus, the text changes and the snippet moves to another folder.
 - `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
@@ -397,6 +402,14 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
   or snippets writes `settings.json` (`{"ai_tools":{"enabled":true}}`) and `snippets/<Folder>.json`
   before starting it. There is no clipboard in a headless run, so `{clipboard}` stays as written
   there.
+- Snippet writes (#316): `ai_bridge/write_tests.rs` runs every write tool through the real
+  authorizer and the headless executor (grants, the question and its three answers, limits, Undo,
+  the log), `ai_confirm_ui.rs` drives the question's dialog by keyboard and by AccessKit, and
+  `tests/mcp.rs` has a second two-process test for them. `test_confirm` answers every waiting
+  "may this tool change your snippet?" question, yes or no; like `test_approve` it exists only in a
+  `--headless` run (a headless run has no window to ask in, so without it the question times out
+  after `ConfirmQueue::wait`, 30 s, as a no). The file-format tests are in
+  `crates/clipcraft-snippets/src/files/tests.rs`, with fixtures in `src/files/testdata/`.
 - The tool arguments are fuzzed: `apps/clipcraft-cli/fuzz`, target `tool_args`; and the bridge's
   `decode` seeds include the MCP methods and `auth`.
 - To try it by hand:

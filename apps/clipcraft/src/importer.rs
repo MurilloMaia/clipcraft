@@ -252,6 +252,12 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
             }
             let png = pictures.remove(&sn.id);
             sn.id = store.new_id();
+            // A snippet an AI tool made keeps its mark (where it came from is still true), but
+            // the id of the tool means nothing here: it could be the id of another tool paired
+            // with this ClipCraft, which would then count the snippet as its own (#316).
+            if let Some(o) = sn.origin.as_mut() {
+                o.client_id.clear();
+            }
             save_picture(store, &mut sn, png);
             let at = (target, Some(sn.id));
             let title = sn.title.clone();
@@ -422,6 +428,50 @@ mod tests {
         let f = &fresh.folders[0];
         assert_eq!(f.hotkey, "CmdOrCtrl+Alt+R");
         assert_eq!(f.snippets[0].hotkey, "CmdOrCtrl+Alt+T");
+    }
+
+    /// #316: an imported snippet an AI tool made keeps its mark, but not the id of the tool that
+    /// made it: a file from another computer must not make a snippet "its own" for a tool that is
+    /// paired here (which could skip the question before a change).
+    #[test]
+    fn an_imported_ai_snippet_keeps_its_mark_and_loses_the_tools_id() {
+        let ai = Snippet {
+            id: 1,
+            title: "From a tool".into(),
+            content: "text".into(),
+            origin: Some(clipcraft_model::Origin::ai(
+                "Claude Desktop",
+                "c1",
+                1_765_000_000,
+            )),
+            ..Default::default()
+        };
+        let own = Snippet {
+            id: 2,
+            title: "Mine".into(),
+            content: "other text".into(),
+            ..Default::default()
+        };
+        let file = SnippetsFile {
+            folders: vec![Folder {
+                id: 0,
+                name: "Shared".into(),
+                enabled: true,
+                snippets: vec![ai, own],
+                ..Default::default()
+            }],
+            pictures: Default::default(),
+        };
+        let mut s = Store::empty(None);
+        assert_eq!(merge_folders(&mut s, file, None).snippets, 2);
+        let sn = &s.folders[0].snippets;
+        let o = sn[0].origin.as_ref().unwrap();
+        assert!(o.is_ai());
+        assert_eq!(
+            (o.client.as_str(), o.client_id.as_str()),
+            ("Claude Desktop", "")
+        );
+        assert!(sn[1].origin.is_none());
     }
 
     /// #128: an imported picture whose file can't be written is kept, not dropped: it stays

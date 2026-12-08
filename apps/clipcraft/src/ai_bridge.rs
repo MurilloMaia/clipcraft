@@ -17,10 +17,17 @@
 //!   revokes it.
 //!
 //! What is answered is only what the commands name: counts and states, snippets (text snippets
-//! of folders that are switched on), and snippets filled in. Nothing here reaches the secrets
+//! of folders that are switched on), and snippets filled in. What a tool may write is `writes.rs`
+//! (#316): snippets it makes are marked, and changing one it did not make asks the person. Nothing here reaches the secrets
 //! vault or the history: a test reads this file's source to pin that. Text from a snippet is
 //! only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
 //! reaches a preview is cleaned of control, direction and invisible characters.
+
+mod writes;
+pub(crate) use writes::{
+    AiChange, ChangeLine, ConfirmQueue, Draft, Who, apply as apply_write, ask_person,
+    prepare as prepare_write, run_without_window as run_write, test_confirm, who_of,
+};
 
 use crate::store::{Store, local_datetime, now_secs};
 use crate::sync::LockExt;
@@ -156,9 +163,17 @@ fn judge<'a>(
             };
             let scope = model_scope(wire);
             match ai.decide(&client.id, scope, now) {
-                ai_tools::Decision::Allowed => Ok(client),
-                ai_tools::Decision::Denied(d) => Err(Refusal::Scope(scope, d)),
+                ai_tools::Decision::Allowed => {}
+                ai_tools::Decision::Denied(d) => return Err(Refusal::Scope(scope, d)),
             }
+            // A command that needs a second grant (a snippet made from the history).
+            if let Some(also) = command.also_needs() {
+                let also = model_scope(also);
+                if let ai_tools::Decision::Denied(d) = ai.decide(&client.id, also, now) {
+                    return Err(Refusal::Scope(also, d));
+                }
+            }
+            Ok(client)
         }
     }
 }
@@ -172,6 +187,9 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetsList(_) => "snippets_list",
         Command::SnippetGet { .. } => "snippet_get",
         Command::SnippetRender { .. } => "snippet_render",
+        Command::SnippetCreate(_) => "snippet_create",
+        Command::SnippetUpdate(_) => "snippet_update",
+        Command::SnippetFromHistory(_) => "snippet_from_history",
         Command::AiGrants => "tools_list",
         _ => return None,
     })
@@ -189,6 +207,8 @@ fn search_of(command: &Command) -> Option<&str> {
 fn id_of(command: &Command) -> Option<u64> {
     match command {
         Command::SnippetGet { id } | Command::SnippetRender { id, .. } => Some(*id),
+        Command::SnippetUpdate(p) => Some(p.id),
+        Command::SnippetFromHistory(p) => Some(p.clip_id),
         _ => None,
     }
 }
@@ -257,7 +277,7 @@ impl Authorizer for AppAuthorizer {
     fn authorize(&self, caller: &Caller<'_>, command: &Command) -> Decision {
         match command {
             Command::AiPair { .. } | Command::AiPairStatus { .. } => return self.pairing(),
-            Command::TestApprove { .. } => {
+            Command::TestApprove { .. } | Command::TestConfirm { .. } => {
                 return if self.local.headless {
                     Decision::Allow
                 } else {
@@ -299,15 +319,21 @@ impl<E: Executor> Executor for Logged<E> {
                     page.items.iter().map(|i| i.id).collect(),
                 ),
                 Ok(Reply::Snippet(_) | Reply::Rendered(_)) => (1, id.into_iter().collect()),
+                // A write: the snippet it made or changed (never its text).
+                Ok(Reply::Saved(saved)) => (1, vec![saved.id]),
+                // A write that was refused: the id it named, so the log says which snippet.
+                Err(e) if e.code == ErrorCode::Denied => (0, id.into_iter().collect()),
                 _ => (0, Vec::new()),
             };
+            // A write the person said no to, or a rule refused, is a refusal in the log too.
+            let refused = matches!(&result, Err(e) if e.code == ErrorCode::Denied);
             let mut s = self.store.lock_or_recover();
             let name = s
                 .settings
                 .ai_tools
                 .client(&creds.client_id)
                 .map_or_else(|| caller.client.name.clone(), |c| c.name.clone());
-            let entry = Entry::new(
+            let mut entry = Entry::new(
                 now_secs(),
                 tool,
                 &logged_id(creds),
@@ -316,6 +342,7 @@ impl<E: Executor> Executor for Logged<E> {
                 &ids,
                 search.as_deref(),
             );
+            entry.refused = refused;
             s.record_ai_call(entry);
         }
         result
@@ -491,10 +518,25 @@ pub(crate) fn handle(
         Command::SnippetGet { id } => get(&store.lock_or_recover(), *id),
         Command::SnippetRender { id, answers } => render(store, *id, answers, Clip::Off),
         Command::TestApprove { scopes } if headless => test_approve(store, scopes),
-        Command::TestApprove { .. } => Err(ErrorBody::new(
+        // A run with no window asks no one: a test answers (`test_confirm`) or the question
+        // times out.
+        Command::SnippetCreate(_) | Command::SnippetUpdate(_) | Command::SnippetFromHistory(_)
+            if headless =>
+        {
+            run_write(store, caller, command)
+        }
+        Command::TestConfirm { allow } if headless => Ok(test_confirm(store, *allow)),
+        Command::TestApprove { .. } | Command::TestConfirm { .. } => Err(ErrorBody::new(
             ErrorCode::Unsupported,
             "only a --headless run does this",
         )),
+        // In the app a write goes through the window (its Undo): `control.rs`.
+        Command::SnippetCreate(_) | Command::SnippetUpdate(_) | Command::SnippetFromHistory(_) => {
+            Err(ErrorBody::new(
+                ErrorCode::Unsupported,
+                "this is done in ClipCraft's window",
+            ))
+        }
         _ => return None,
     })
 }
@@ -744,3 +786,5 @@ pub(crate) fn render(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;

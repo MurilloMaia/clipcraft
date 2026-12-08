@@ -352,7 +352,7 @@ impl<A: App> ServerHandler for ClipCraftMcp<A> {
         let tools = self
             .catalog
             .iter()
-            .filter(|s| granted.scopes.iter().any(|g| g == s.scope.name()))
+            .filter(|s| s.allowed_by(&granted.scopes))
             .map(|s| s.tool.clone())
             .collect();
         Ok(ListToolsResult::with_all_items(tools))

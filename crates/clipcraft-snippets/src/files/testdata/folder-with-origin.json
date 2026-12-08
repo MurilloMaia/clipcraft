@@ -1,0 +1,38 @@
+{
+  "position": 1,
+  "id": 1,
+  "name": "Replies",
+  "enabled": true,
+  "snippets": [
+    {
+      "id": 2,
+      "title": "Thanks",
+      "content": "Thank you for getting in touch!",
+      "image": null,
+      "hotkey": "",
+      "created": 1760000000,
+      "uses": 3,
+      "lang": null,
+      "description": "A short thank-you",
+      "origin": {
+        "kind": "ai",
+        "client": "Claude Desktop",
+        "client_id": "c2",
+        "at": 1765000000,
+        "edited": true
+      }
+    },
+    {
+      "id": 3,
+      "title": "Run it",
+      "content": "cargo run",
+      "image": null,
+      "hotkey": "Ctrl+Alt+R",
+      "created": 1760000100,
+      "uses": 0,
+      "lang": "Shell",
+      "description": ""
+    }
+  ],
+  "hotkey": "Ctrl+Shift+R"
+}

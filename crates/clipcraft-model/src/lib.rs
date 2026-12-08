@@ -43,4 +43,4 @@ pub use settings::{
     SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,
 };
 pub use settings_file::Settings;
-pub use snippet::{Folder, Snippet};
+pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet};

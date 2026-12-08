@@ -39,6 +39,9 @@ pub fn decode(data: &[u8]) {
             Command::SnippetRender { answers, .. } => {
                 assert!(crate::ai::check_answers(answers).is_ok());
             }
+            Command::SnippetCreate(p) => assert!(p.check().is_ok()),
+            Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
+            Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
             Command::AiPair { claim, .. } | Command::AiPairStatus { claim, .. } => {
                 assert!(crate::ai::claim_is_valid(claim));
             }

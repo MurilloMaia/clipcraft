@@ -42,6 +42,18 @@ build-provenance attestation for every file.
   excluded app or one a password manager marked). Never offered: secrets, hidden and temporary items, the
   history. The README shows how to add it to a tool; the program comes with the downloads. The page
   says what works today.
+- **AI tools can save and change snippets, marked as made by AI (#316).** With the new grant
+  "Save snippets" (it starts on Never), a tool has three more MCP tools: `snippet_create`,
+  `snippet_update` and, with "Read history" as well, `snippet_from_history` (only text your history
+  shows: never a hidden or temporary item, a secret, a card or key, or a picture). A snippet a tool
+  saves goes to the folder it names (made if it is not there, two levels at most) and carries an
+  `origin` in its file, with an "AI" badge in the Snippets list and "Made by AI" in the editor;
+  snippets you made have no `origin`, so older files load and are written back unchanged. Saving
+  asks nothing; **changing a snippet the tool did not make, or one you edited since, asks you in
+  ClipCraft first**, with Deny selected, Esc to deny, and no answer in 30 seconds counting as no.
+  Undo takes back what a tool saved or changed for a few seconds. Text with hidden characters and a
+  saved secret's value are refused, a tool may save 30 snippets in 10 minutes, and every call is in
+  the activity log (ids only).
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
   over a channel only you can open (a socket in the data folder on macOS and Linux, a named
   pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,

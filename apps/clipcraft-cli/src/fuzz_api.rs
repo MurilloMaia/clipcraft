@@ -43,8 +43,13 @@ pub fn tool_args(data: &[u8]) {
                 decode_request(&line).map(|r| r.command),
                 Ok(command.clone())
             );
-            if let Command::SnippetsList(p) = &command {
-                assert!(p.check().is_ok());
+            match &command {
+                Command::SnippetsList(p) => assert!(p.check().is_ok()),
+                // The writes of #316: within the limits, and an update says what to change.
+                Command::SnippetCreate(p) => assert!(p.check().is_ok()),
+                Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
+                Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
+                _ => {}
             }
         }
         Err(ArgsError::UnknownTool(_)) => assert!(!known, "a known tool was called unknown"),
@@ -67,11 +72,16 @@ mod tests {
             super::tool_args(&bytes);
             seeds += 1;
         }
-        assert!(seeds >= 12, "{seeds} seeds");
+        assert!(seeds >= 20, "{seeds} seeds");
         super::tool_args(b"");
         super::tool_args(b"\n");
         super::tool_args(&[0xff; 64]);
         super::tool_args(b"status\n[]");
         super::tool_args(format!("snippet_get\n{{\"id\":{}}}", u128::MAX).as_bytes());
+        super::tool_args(format!("snippet_update\n{{\"id\":{}}}", u128::MAX).as_bytes());
+        let huge = "\u{1F511}".repeat(60_000);
+        super::tool_args(
+            format!("snippet_create\n{{\"title\":\"t\",\"content\":\"{huge}\"}}").as_bytes(),
+        );
     }
 }

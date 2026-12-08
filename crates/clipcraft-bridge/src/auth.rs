@@ -77,7 +77,11 @@ impl Authorizer for LocalUser {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
-            | Command::TestApprove { .. } => {
+            | Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_)
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => {
                 Decision::Deny("this is for a paired AI tool".to_string())
             }
         }
@@ -129,6 +133,14 @@ mod tests {
             Command::AiGrants,
             Command::SnippetGet { id: 1 },
             Command::TestApprove { scopes: vec![] },
+            Command::TestConfirm { allow: true },
+            Command::SnippetCreate(crate::write::SnippetCreate {
+                title: "t".into(),
+                content: "c".into(),
+                folder: None,
+                description: None,
+                lang: None,
+            }),
         ] {
             assert!(matches!(
                 LocalUser { headless: true }.authorize(&caller, &c),

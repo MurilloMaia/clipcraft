@@ -1,0 +1,2 @@
+snippet_create
+{"title":"Deploy","content":"kubectl rollout status","folder":"DevOps/K8s","description":"d","lang":"sh"}
