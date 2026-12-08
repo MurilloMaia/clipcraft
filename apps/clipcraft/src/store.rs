@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 // keeps reaching them as `store::Clip`, `store::Folder` and so on.
 pub use clipcraft_model::{
     AppRef, ClearEvery, Clip, ClipData, ConfidentialAction, Folder, Highlight, OpenMode,
-    PopupPosition, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy, ThemeChoice,
-    TrayIconStyle, default_picture_name,
+    PopupPosition, Rich, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy,
+    ThemeChoice, TrayIconStyle, default_picture_name,
 };
 // The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
 // reason.
@@ -771,6 +771,10 @@ impl Store {
     /// without a data folder (a memory-only store): nothing to write.
     pub fn begin_save(&mut self) -> Option<crate::save::SaveJob> {
         use crate::save::JsonFile;
+        // A hidden item keeps no formatting (#220), whichever way it became hidden.
+        for c in self.clips.iter_mut().filter(|c| c.sensitive.is_some()) {
+            c.rich = None;
+        }
         let Some(dir) = self.data_dir.clone() else {
             self.dirty = false;
             return None;
@@ -1399,6 +1403,7 @@ impl Store {
                     source: None,
                     lang: None,
                     pin_order: 0,
+                    rich: None,
                     ocr_text: None,
                 },
             );
@@ -1486,6 +1491,16 @@ impl Store {
     /// Add copied text; `confidential` is set when the app it came from marked it so
     /// (password managers do).
     pub fn add_text_marked(&mut self, text: String, confidential: bool) -> bool {
+        self.add_text_rich(text, confidential, None)
+    }
+
+    /// `add_text_marked` for a copy that came with formatting (#220). The formatting is kept
+    /// only when "Keep formatting" is on and the item is an ordinary one: not marked
+    /// confidential, not looking like a password or a card (a temporary item is never written
+    /// and never keeps it), and within the size caps (`Rich::new`; anything over falls back to the
+    /// text alone). The text decides everything else, as it always did: the hash (so the same
+    /// text copied plain and copied formatted is one item), the detection and the search.
+    pub fn add_text_rich(&mut self, text: String, confidential: bool, rich: Option<Rich>) -> bool {
         if text.trim().is_empty() || !self.settings.save_text {
             return false;
         }
@@ -1515,10 +1530,24 @@ impl Store {
             } else {
                 sensitive
             };
+        // The formatting of an ordinary item only (see above); the size caps are checked again
+        // here, whoever built it.
+        let rich = rich
+            .filter(|_| self.settings.keep_formatting && sensitive.is_none() && !confidential)
+            .and_then(Rich::checked);
         let now = now_secs();
         if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
             if !self.settings.save_duplicates {
-                return false; // already in the history; leave it where it is
+                // Already in the history; leave it where it is. A copy with formatting gives an
+                // item that has none its formatting, and changes nothing else.
+                let c = &mut self.clips[pos];
+                if rich.is_some() && c.rich.is_none() && c.sensitive.is_none() && c.text().is_some()
+                {
+                    c.rich = rich;
+                    self.touch();
+                    self.enforce_rich_budget();
+                }
+                return false;
             }
             if self.settings.replace_duplicate {
                 // Same content copied again: move it to the top.
@@ -1528,8 +1557,14 @@ impl Store {
                 if self.copy_source.is_some() {
                     c.source = self.copy_source.clone();
                 }
+                // The latest copy's formatting wins (a plain copy of the same words leaves the
+                // item without any), unless keeping it is off or the item is hidden.
+                if self.settings.keep_formatting && c.sensitive.is_none() && c.text().is_some() {
+                    c.rich = rich;
+                }
                 self.clips.insert(0, c);
                 self.touch();
+                self.enforce_rich_budget();
                 return true;
             }
         }
@@ -1566,10 +1601,12 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang,
                 pin_order: 0,
+                rich,
                 ocr_text: None,
             },
         );
         self.trim();
+        self.enforce_rich_budget();
         self.touch();
         true
     }
@@ -1627,10 +1664,55 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang: None,
                 pin_order: 0,
+                rich: None,
                 ocr_text: None,
             },
         );
         self.trim();
+        self.touch();
+        true
+    }
+
+    /// Keep the formatting of the whole history within [`Rich`]'s total (`MAX_TOTAL_BYTES`): while
+    /// over it, the oldest item that has any loses it (its text stays). Pinned items are the
+    /// last to lose theirs.
+    fn enforce_rich_budget(&mut self) {
+        self.enforce_rich_limit(clipcraft_model::rich::MAX_TOTAL_BYTES);
+    }
+
+    fn enforce_rich_limit(&mut self, limit: usize) {
+        let mut total: usize = self
+            .clips
+            .iter()
+            .filter_map(|c| c.rich.as_ref())
+            .map(Rich::bytes)
+            .sum();
+        if total <= limit {
+            return;
+        }
+        for pinned in [false, true] {
+            for c in self.clips.iter_mut().rev().filter(|c| c.pinned == pinned) {
+                if total <= limit {
+                    return;
+                }
+                if let Some(r) = c.rich.take() {
+                    total -= r.bytes();
+                }
+            }
+        }
+    }
+
+    /// Forget an item's formatting, keeping its text ("Remove formatting"). False when it had
+    /// none.
+    pub fn strip_rich(&mut self, id: u64) -> bool {
+        let Some(c) = self.clips.iter_mut().find(|c| c.id == id) else {
+            return false;
+        };
+        if c.rich.take().is_none() {
+            return false;
+        }
+        // The old row stays in the log until it is folded in: the formatting mustn't.
+        self.request_scrub(crate::db::Scrub::Checkpoint);
         self.touch();
         true
     }
@@ -1742,7 +1824,7 @@ impl Store {
             let limit = std::mem::replace(&mut self.settings.max_history, usize::MAX);
             let added = match files {
                 Some(paths) => self.add_files(paths),
-                None => self.add_text_marked(item.text.clone(), false),
+                None => self.add_text_rich(item.text.clone(), false, item.rich.clone()),
             };
             self.settings.max_history = limit;
             if added && !self.clips.is_empty() {
@@ -1807,6 +1889,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang: None,
                 pin_order: 0,
+                rich: None,
                 ocr_text: None,
             },
         );
@@ -5381,5 +5464,179 @@ pub(crate) mod tests {
         // Off: temporary items stay on the clipboard, as they would when they expire.
         s.settings.clear_clipboard_on_expire = false;
         assert!(s.quit_wipes().is_empty());
+    }
+}
+
+/// Kept formatting (#220): what is kept, what never is, and what the caps and the budget do.
+#[cfg(test)]
+mod rich_tests {
+    use super::*;
+
+    fn rich(html: &str) -> Option<Rich> {
+        Rich::new(Some(html.into()), None)
+    }
+
+    fn html_of(c: &Clip) -> Option<&str> {
+        c.rich.as_ref().and_then(|r| r.html.as_deref())
+    }
+
+    /// An ordinary copy keeps its formatting beside its text; the text decides the hash, so the
+    /// same words copied plain are the same item.
+    #[test]
+    fn an_ordinary_copy_keeps_its_formatting() {
+        let mut s = Store::empty(None);
+        assert!(s.add_text_rich("hello world".into(), false, rich("<b>hello</b> world")));
+        let c = &s.clips[0];
+        assert_eq!(c.text(), Some("hello world"));
+        assert_eq!(c.hash, hash_text("hello world"));
+        assert!(c.is_formatted());
+        assert_eq!(html_of(c), Some("<b>hello</b> world"));
+        // The same words copied plain are the same item, not a second one.
+        s.add_text("hello world".into());
+        assert_eq!(s.clips.len(), 1);
+    }
+
+    /// The switch and the size cap fall back to the plain item, saved without an error.
+    #[test]
+    fn it_falls_back_to_plain_text() {
+        let mut s = Store::empty(None);
+        s.settings.keep_formatting = false;
+        assert!(s.add_text_rich("off".into(), false, rich("<i>off</i>")));
+        assert!(s.clips[0].rich.is_none(), "Keep formatting is off");
+        s.settings.keep_formatting = true;
+        let big = "x".repeat(clipcraft_model::rich::MAX_FORM_BYTES + 1);
+        let built = Rich {
+            html: Some(big.into()),
+            rtf: None,
+        };
+        assert!(s.add_text_rich("big".into(), false, Some(built)));
+        let c = &s.clips[0];
+        assert_eq!(c.text(), Some("big"));
+        assert!(c.rich.is_none(), "over the size cap: the text alone");
+    }
+
+    /// Hidden and confidential items never keep formatting: a card number, a copy the source
+    /// marked confidential (kept as temporary or saved like any other), and an item made
+    /// temporary later.
+    #[test]
+    fn hidden_and_confidential_items_never_keep_it() {
+        let mut s = Store::empty(None);
+        s.settings.detect_sensitive = true;
+        s.settings.sensitive_action = SensitiveAction::Expire;
+        s.add_text_rich(
+            "4111 1111 1111 1111".into(),
+            false,
+            rich("<b>4111 1111 1111 1111</b>"),
+        );
+        assert!(s.clips[0].sensitive.is_some(), "a card number is hidden");
+        assert!(s.clips[0].rich.is_none());
+        s.settings.confidential = ConfidentialAction::Temporary;
+        s.add_text_rich("from a manager".into(), true, rich("<b>x</b>"));
+        assert!(s.clips[0].sensitive.is_some() && s.clips[0].rich.is_none());
+        s.settings.confidential = ConfidentialAction::Record;
+        s.add_text_rich("saved anyway".into(), true, rich("<b>x</b>"));
+        assert!(s.clips[0].sensitive.is_none());
+        assert!(s.clips[0].rich.is_none(), "marked confidential");
+        // Made temporary later: the formatting goes with the next save, and never reaches a row.
+        s.add_text_rich("ordinary".into(), false, rich("<b>ordinary</b>"));
+        let id = s.clips[0].id;
+        assert!(s.clips[0].rich.is_some());
+        assert!(s.set_clip_temporary(id, true));
+        let _ = s.begin_save();
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.sensitive.is_none() || c.rich.is_none())
+        );
+    }
+
+    /// Copying an item again takes the latest copy's formatting (a plain copy clears it); where
+    /// duplicates are left alone, an item without any gains it.
+    #[test]
+    fn a_copy_again_follows_the_latest_copy() {
+        let mut s = Store::empty(None);
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = true;
+        s.add_text_rich("same".into(), false, rich("<b>same</b>"));
+        s.add_text_rich("same".into(), false, rich("<i>same</i>"));
+        assert_eq!(s.clips.len(), 1);
+        assert_eq!(html_of(&s.clips[0]), Some("<i>same</i>"));
+        s.add_text("same".into());
+        assert!(s.clips[0].rich.is_none(), "the latest copy was plain");
+        s.settings.save_duplicates = false;
+        assert!(!s.add_text_rich("same".into(), false, rich("<u>same</u>")));
+        assert_eq!(
+            html_of(&s.clips[0]),
+            Some("<u>same</u>"),
+            "left in place, it gains the formatting"
+        );
+        assert!(!s.add_text_rich("same".into(), false, rich("<s>same</s>")));
+        assert_eq!(
+            html_of(&s.clips[0]),
+            Some("<u>same</u>"),
+            "one that has formatting keeps it"
+        );
+    }
+
+    /// Over the budget, the oldest items lose their formatting first and keep their text; the
+    /// pinned ones last.
+    #[test]
+    fn the_total_is_kept_within_the_budget() {
+        let mut s = Store::empty(None);
+        s.settings.max_history = 100;
+        for name in ["old", "mid", "new"] {
+            s.add_text_rich(
+                name.into(),
+                false,
+                rich(&format!("<p>{name}{}</p>", "x".repeat(100))),
+            );
+        }
+        let old = s
+            .clips
+            .iter()
+            .position(|c| c.text() == Some("old"))
+            .unwrap();
+        s.clips[old].pinned = true;
+        let one = s.clips[0].rich.as_ref().unwrap().bytes();
+        s.enforce_rich_limit(one * 2 + 10);
+        let has = |s: &Store, t: &str| {
+            s.clips
+                .iter()
+                .find(|c| c.text() == Some(t))
+                .unwrap()
+                .rich
+                .is_some()
+        };
+        assert!(!has(&s, "mid"), "the oldest unpinned item loses it first");
+        assert!(has(&s, "old") && has(&s, "new"));
+        assert_eq!(s.clips.len(), 3, "no item is removed");
+        s.enforce_rich_limit(0);
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.rich.is_none() && c.text().is_some())
+        );
+    }
+
+    #[test]
+    fn remove_formatting_keeps_the_text() {
+        let mut s = Store::empty(None);
+        s.add_text_rich("keep me".into(), false, rich("<b>keep me</b>"));
+        let id = s.clips[0].id;
+        assert!(s.strip_rich(id));
+        assert_eq!(s.clips[0].text(), Some("keep me"));
+        assert!(s.clips[0].rich.is_none());
+        assert!(!s.strip_rich(id), "nothing left to remove");
+        assert!(!s.strip_rich(9999));
+        assert_eq!(s.pending_scrub(), crate::db::Scrub::Checkpoint);
+    }
+
+    /// Settings files without the new switches read as "on".
+    #[test]
+    fn the_switches_default_on_in_older_settings() {
+        let st: Settings = serde_json::from_str("{}").unwrap();
+        assert!(st.keep_formatting && st.paste_formatting);
+        let st: Settings = serde_json::from_str(r#"{"keep_formatting": false}"#).unwrap();
+        assert!(!st.keep_formatting && st.paste_formatting);
     }
 }

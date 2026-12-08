@@ -69,7 +69,7 @@ pub fn parse_backup(text: &str) -> Result<Backup, ImportError> {
 }
 
 /// One entry of a backup's history: `text`, `copied` (local time), `pinned`, and since pins can
-/// be named, `title`.
+/// be named, `title`; and since formatting can be kept, `html` and `rtf`.
 fn history_item(v: &Value) -> Option<ImportText> {
     let o = v.as_object()?;
     // Copied files (#221): a list of paths in place of a text. One that is not a clean list of
@@ -106,6 +106,11 @@ fn history_item(v: &Value) -> Option<ImportText> {
             .get("pin_order")
             .and_then(Value::as_u64)
             .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32),
+        // The formatting, if the backup has it (#220): each form is checked as a copy's is.
+        rich: clipcraft_model::Rich::new(
+            o.get("html").and_then(Value::as_str).map(str::to_string),
+            o.get("rtf").and_then(Value::as_str).map(str::to_string),
+        ),
         ..Default::default()
     })
 }

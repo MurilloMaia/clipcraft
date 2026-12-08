@@ -399,6 +399,7 @@ mod tests {
             source: None,
             lang: None,
             pin_order: 0,
+            rich: None,
             ocr_text: None,
         }
     }

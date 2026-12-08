@@ -2104,11 +2104,11 @@ mod tests {
     /// `practising()` check in the function, and a new one changes the count: look at it, make
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
-        ("app.rs", "pick", 0),
+        ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
         ("data_ui.rs", "pick_import", 1),
-        ("app.rs", "set_clipboard_text", 2),
+        ("app.rs", "set_clipboard_text_rich", 4),
         ("app.rs", "set_clipboard_image", 1),
         // Copied files (#221): the file list, and the paths as text when it fails or none is there.
         ("app.rs", "set_clipboard_files", 3),
@@ -2203,9 +2203,15 @@ mod tests {
         ),
         (
             "app.rs",
-            "put_clip",
+            "put_clip_as",
             2,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
+        ),
+        (
+            "app.rs",
+            "set_clipboard_text",
+            1,
+            "the plain form of `set_clipboard_text_rich`, which is guarded",
         ),
         (
             "app.rs",
@@ -2427,6 +2433,8 @@ mod tests {
     /// item and Restore factory settings.
     const OUTSIDE: &[&str] = &[
         "set_clipboard_text(",
+        "set_clipboard_text_rich(",
+        "clip_rich::write(",
         "set_clipboard_image(",
         "set_concealed_text(",
         ".set_image(",
@@ -2603,10 +2611,11 @@ mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
-            let inside = file == "app.rs" && (name == "pick" || only_pick.contains(&name.as_str()))
+            let inside = file == "app.rs"
+                && (name == "pick_as" || name == "pick" || only_pick.contains(&name.as_str()))
                 || file == "ask_ui.rs" && name == "ask_finish";
             for f in only_pick {
                 if body.contains(&format!(".{f}(")) && !inside {

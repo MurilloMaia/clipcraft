@@ -25,6 +25,7 @@ pub mod files;
 pub mod fuzz_api;
 pub mod hash;
 mod lang;
+pub mod rich;
 mod settings;
 mod settings_file;
 mod snippet;
@@ -35,6 +36,7 @@ pub mod update;
 pub use app_ref::AppRef;
 pub use clip::{Clip, ClipData, Sensitive, default_picture_name};
 pub use lang::Lang;
+pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
     SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,

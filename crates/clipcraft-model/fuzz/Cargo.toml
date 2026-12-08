@@ -27,6 +27,13 @@ libfuzzer-sys = "0.4.13"
 clipcraft-model = { path = ".." }
 
 [[bin]]
+name = "history_row"
+path = "fuzz_targets/history_row.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "settings_file"
 path = "fuzz_targets/settings_file.rs"
 test = false

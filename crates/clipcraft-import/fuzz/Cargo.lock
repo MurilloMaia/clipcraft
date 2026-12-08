@@ -165,10 +165,12 @@ dependencies = [
 name = "clipcraft-model"
 version = "0.11.0"
 dependencies = [
+ "base64",
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-selection",
  "clipcraft-text",
+ "flate2",
  "jiff",
  "serde",
  "serde_json",

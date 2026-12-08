@@ -1534,7 +1534,7 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         checkbox(
             ui,
             &mut st.save_text,
-            "Text (also links, rich text and HTML, kept as plain text)",
+            "Text (also links, rich text and HTML)",
             None,
         );
         checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
@@ -1547,6 +1547,30 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         )
     });
 
+    // The formatting kept beside the text (#220).
+    group(ui, "Formatting");
+    checkbox(
+        ui,
+        &mut st.keep_formatting,
+        "Keep the formatting of copied text (bold, links, tables)",
+        None,
+    );
+    ui.add_enabled_ui(st.keep_formatting, |ui| {
+        checkbox(
+            ui,
+            &mut st.paste_formatting,
+            "Paste with the formatting",
+            None,
+        );
+    });
+    note(
+        ui,
+        "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
+    );
+    note(
+        ui,
+        "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
+    );
     // Text in pictures (#227): read on this computer, off by default.
     group(ui, "Text in pictures");
     if crate::ocr::system().is_some() {
