@@ -151,6 +151,9 @@ impl Watcher {
             return;
         }
 
+        // The clipboard's change counter before the text is read, so the formatting read after
+        // it is kept only when no other copy landed in between (#327).
+        let generation = crate::clip_rich::generation();
         if let Ok(text) = self.cb.get_text()
             && !text.is_empty()
         {
@@ -159,7 +162,7 @@ impl Watcher {
                 // The formatting beside the text (#220), read with the store unlocked, and not
                 // at all for a copy its app marked confidential or short-lived.
                 let rich = if keep_formatting && !marks.confidential && !marks.transient {
-                    crate::clip_rich::read(&mut self.cb)
+                    crate::clip_rich::read(&mut self.cb, generation)
                 } else {
                     None
                 };
