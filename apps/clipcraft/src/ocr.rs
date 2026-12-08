@@ -37,6 +37,9 @@ const REST: Duration = Duration::from_secs(1);
 /// ...and this long when the computer runs on battery.
 const BATTERY_WAIT: Duration = Duration::from_secs(60);
 
+/// A decoded picture as the store holds it: width, height, RGBA.
+pub type Pixels = Arc<(usize, usize, Vec<u8>)>;
+
 /// A picture as the recogniser is given it: 8-bit RGBA, row after row.
 pub struct Picture<'a> {
     pub width: usize,
@@ -73,11 +76,7 @@ pub fn system() -> Option<Arc<dyn Engine>> {
 /// Read the text in a picture with `engine`, tidied (see [`tidy`]). Refuses a picture over
 /// [`MAX_PIXELS`] and gives up after `limit`; a reading that does not finish is left to end by
 /// itself on its own thread, and its result is dropped.
-pub fn read(
-    engine: &Arc<dyn Engine>,
-    pic: Arc<(usize, usize, Vec<u8>)>,
-    limit: Duration,
-) -> Result<String, OcrError> {
+pub fn read(engine: &Arc<dyn Engine>, pic: Pixels, limit: Duration) -> Result<String, OcrError> {
     let (w, h, rgba) = (&pic.0, &pic.1, &pic.2);
     if w.saturating_mul(*h) > MAX_PIXELS || rgba.len() < w.saturating_mul(*h).saturating_mul(4) {
         return Err(OcrError::TooLarge);
@@ -227,7 +226,7 @@ impl Store {
     /// The next picture to read for the search: the newest one nobody has looked at yet, when
     /// Settings asks for it, the picture may be read (it is not hidden, its app is not
     /// excluded) and its file is there. Returns the id and the picture.
-    pub fn ocr_next(&mut self) -> Option<(u64, Arc<(usize, usize, Vec<u8>)>)> {
+    pub fn ocr_next(&mut self) -> Option<(u64, Pixels)> {
         if !self.settings.ocr_index {
             return None;
         }
@@ -388,7 +387,7 @@ impl OnDemand {
         &mut self,
         engine: Arc<dyn Engine>,
         id: u64,
-        img: Arc<(usize, usize, Vec<u8>)>,
+        img: Pixels,
         ctx: eframe::egui::Context,
     ) {
         if self.running.is_some() {
@@ -547,7 +546,7 @@ mod tests {
 
     /// A recogniser that answers what it was told, and counts its readings.
     struct Fake {
-        answer: Result<String, String>,
+        answer: Option<String>,
         calls: AtomicUsize,
         nap: Duration,
     }
@@ -555,7 +554,7 @@ mod tests {
     impl Fake {
         fn saying(text: &str) -> Arc<Fake> {
             Arc::new(Fake {
-                answer: Ok(text.to_string()),
+                answer: Some(text.to_string()),
                 calls: AtomicUsize::new(0),
                 nap: Duration::ZERO,
             })
@@ -566,7 +565,9 @@ mod tests {
         fn recognise(&self, _: &Picture<'_>) -> Result<String, OcrError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(self.nap);
-            self.answer.clone().map_err(OcrError::Engine)
+            self.answer
+                .clone()
+                .ok_or_else(|| OcrError::Engine("no".into()))
         }
     }
 
@@ -574,7 +575,7 @@ mod tests {
         f.clone()
     }
 
-    fn picture() -> Arc<(usize, usize, Vec<u8>)> {
+    fn picture() -> Pixels {
         Arc::new((2, 2, vec![255; 16]))
     }
 
@@ -637,7 +638,7 @@ mod tests {
     #[test]
     fn a_slow_reading_is_given_up_on() {
         let fake = Arc::new(Fake {
-            answer: Ok("late".into()),
+            answer: Some("late".into()),
             calls: AtomicUsize::new(0),
             nap: Duration::from_millis(600),
         });

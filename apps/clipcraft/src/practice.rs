@@ -237,7 +237,7 @@ fn not_saved(before: &CopyMark, real: &Store) -> NotSaved {
 /// What a copy seen in the real store came to.
 enum Seen {
     /// Saved, as this item (now the real top one), with its picture.
-    Saved(Clip, Option<Arc<(usize, usize, Vec<u8>)>>),
+    Saved(Box<Clip>, Option<Arc<(usize, usize, Vec<u8>)>>),
     NotSaved(NotSaved),
 }
 
@@ -264,7 +264,7 @@ impl Sandbox {
                     return;
                 };
                 let img = real.images.get(&c.id).cloned();
-                Seen::Saved(c, img)
+                Seen::Saved(Box::new(c), img)
             } else if second {
                 Seen::NotSaved(not_saved(&before, &real))
             } else {
@@ -275,7 +275,7 @@ impl Sandbox {
         let event = match seen {
             Seen::Saved(c, img) => {
                 let recopy = c.copies > 1;
-                self.mirror(&mut practice.lock_or_recover(), c, img);
+                self.mirror(&mut practice.lock_or_recover(), *c, img);
                 TourEvent::CopySeen {
                     saved: true,
                     recopy,
@@ -2122,6 +2122,8 @@ mod tests {
         ("app.rs", "use_color", 1),
         // Copy one part of a smart detail (#226): its clipboard write.
         ("app.rs", "copy_smart", 1),
+        // "Copy text" on a picture (#227): its text goes to the clipboard.
+        ("ocr.rs", "put_picture_text", 1),
         // Its clipboard branch.
         ("app.rs", "clear_history", 1),
         // The paste key press.

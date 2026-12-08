@@ -78,7 +78,7 @@ mod imp {
                 .map_err(|e| OcrError::Engine(e.localizedDescription().to_string()))?;
             let mut lines = Vec::new();
             if let Some(found) = request.results() {
-                for observation in found.iter() {
+                for observation in &found {
                     if let Some(best) = observation.topCandidates(1).iter().next() {
                         lines.push(best.string().to_string());
                     }
@@ -152,7 +152,7 @@ mod imp {
             }
             // BGRA on white: the recogniser takes no transparency.
             let mut bgra = Vec::with_capacity(pic.rgba.len());
-            for px in pic.rgba.chunks_exact(4) {
+            for px in pic.rgba.as_chunks::<4>().0 {
                 let a = u32::from(px[3]);
                 let over = |c: u8| ((u32::from(c) * a + 255 * (255 - a)) / 255) as u8;
                 bgra.extend_from_slice(&[over(px[2]), over(px[1]), over(px[0]), 255]);
@@ -190,7 +190,7 @@ mod imp {
             BatteryFullLifeTime: 0,
         };
         // SAFETY: `status` is a valid, writable SYSTEM_POWER_STATUS for the call's duration.
-        let ok = unsafe { GetSystemPowerStatus(&mut status) };
+        let ok = unsafe { GetSystemPowerStatus(&raw mut status) };
         ok != 0 && status.ACLineStatus == 0
     }
 }
