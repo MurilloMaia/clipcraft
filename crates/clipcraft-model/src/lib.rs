@@ -16,6 +16,7 @@
 mod app_ref;
 mod clip;
 pub mod dates;
+pub mod files;
 mod lang;
 mod settings;
 mod snippet;

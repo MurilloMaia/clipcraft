@@ -690,6 +690,7 @@ impl ShelfApp {
         let tile = match &texture {
             Some(tex) => Tile::Picture(tex),
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
+            None if c.files().is_some() => Tile::Icon(Icon::File, TileKind::Neutral),
             None => text_tile(c, st),
         };
         // A date, number, email address or file path (#226): its parts under the actions. The
@@ -698,6 +699,8 @@ impl ShelfApp {
             .filter(|_| !matches!(tile, Tile::Swatch(_) | Tile::Icon(Icon::Link, _)));
         let title = match (&c.data, c.sensitive, &tile) {
             (ClipData::Image { .. }, _, _) => t("Picture"),
+            (ClipData::Files { paths }, _, _) if paths.len() == 1 => t("File"),
+            (ClipData::Files { .. }, _, _) => t("Files"),
             (_, Some(k), _) => t(k.label()),
             _ if c.lang.is_some() => t("Code"),
             (_, _, Tile::Swatch(_)) => t("Color"),
@@ -752,6 +755,13 @@ impl ShelfApp {
             .is_some_and(|t| clipcraft_text::link::offers_actions(t, c.sensitive.is_some()));
         if is_link && let Some(act) = link_actions(ui) {
             self.use_link(ctx, c.id, act);
+        }
+
+        // Copied files: Reveal, Copy path and Check, none of them the default (#221).
+        if c.files().is_some()
+            && let Some(act) = crate::files_ui::file_actions(ui)
+        {
+            self.use_files(ctx, c.id, act);
         }
 
         // A colour: its value in each spelling, each with Copy (#219). Not for hidden items.
@@ -876,6 +886,11 @@ impl ShelfApp {
             } else {
                 0.0
             }
+            + if c.files().is_some() {
+                tok::CONTROL_H + GAP
+            } else {
+                0.0
+            }
             + smart.as_ref().map_or(0.0, crate::smart_ui::height);
         let max_h = (ui.available_height() - reserve).max(96.0);
         match &c.data {
@@ -904,6 +919,10 @@ impl ShelfApp {
                         ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
                     });
                 }
+            }
+            ClipData::Files { paths } => {
+                let checked = self.history.files_checked.get(&c.id).map(Vec::as_slice);
+                crate::files_ui::files_list(ui, paths, checked, max_h);
             }
             ClipData::Secret { .. } => {} // secret_preview
         }
@@ -1007,6 +1026,11 @@ impl ShelfApp {
                     ui,
                     t("Dimensions"),
                     &crate::i18n::tf("{} × {} pixels", &[width, height]),
+                ),
+                ClipData::Files { paths } => meta_text(
+                    ui,
+                    t("Files"),
+                    &crate::i18n::tn(paths.len(), "{} file", "{} files"),
                 ),
                 ClipData::Secret { .. } => {}
             }
@@ -1305,7 +1329,8 @@ impl ShelfApp {
                     ui.close();
                 }
             }
-            if c.sensitive.is_none() {
+            // Files are where they are: a snippet of them would be a list of paths that go stale.
+            if c.sensitive.is_none() && c.files().is_none() {
                 // Add this item (text or picture) to a snippet folder of your choice.
                 let sub = widgets::menu_item(
                     ui,

@@ -190,6 +190,10 @@ fn label(store: &Store, c: &store::Clip, n: Option<usize>) -> String {
                 name
             }
         }
+        ClipData::Files { .. } => {
+            let name: String = c.display_name().unwrap_or_default().chars().take(max).collect();
+            if icons { format!("📄 {name}") } else { name }
+        }
         ClipData::Secret { secret_id } => {
             // The padlock always marks secrets.
             format!("🔒 {}", store.secret_name(*secret_id).unwrap_or("Secret"))
