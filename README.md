@@ -357,7 +357,11 @@ history", and what it could not fill is reported), `capture_control` (pause, res
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
 only the tools its access allows. Text that comes from a snippet or the history is marked as
 data the model should not obey; that lowers the chance a model follows what it says, and does
-not prevent it. Putting text on the clipboard is not offered through MCP yet, and secrets never will be.
+not prevent it. With "Put text on the clipboard" (it starts on Never) a tool also has `clipboard_copy` and
+`queue_load` (they only load the clipboard or "paste one by one": no tool presses paste or types
+for you, you paste), `history_pin` (it also needs "Read history") and `secret_open`, which only
+shows you a Secret's entry in ClipCraft, found by the name you gave it, with the value hidden.
+A secret's value never goes through MCP.
 
 **What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
 time; it starts on Never, and when a limited time ends the answer is Never again).

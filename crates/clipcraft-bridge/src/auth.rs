@@ -83,6 +83,10 @@ impl Authorizer for LocalUser {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => {
                 Decision::Deny("this is for a paired AI tool".to_string())
@@ -142,6 +146,21 @@ mod tests {
             },
             Command::TestApprove { scopes: vec![] },
             Command::TestConfirm { allow: true },
+            Command::SecretOpen(crate::clipboard::SecretOpen { name: "n".into() }),
+            Command::HistoryPin(crate::clipboard::HistoryPin {
+                id: 1,
+                pinned: true,
+                title: None,
+            }),
+            Command::QueueLoad(crate::clipboard::QueueLoad {
+                ids: vec![1, 2],
+                items: vec![],
+            }),
+            Command::ClipboardCopy(crate::clipboard::ClipboardCopy {
+                text: Some("x".into()),
+                clip_id: None,
+                keep: None,
+            }),
             Command::SnippetCreate(crate::write::SnippetCreate {
                 title: "t".into(),
                 content: "c".into(),

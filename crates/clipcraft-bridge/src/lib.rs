@@ -38,6 +38,7 @@
 pub mod ai;
 pub mod auth;
 pub mod client;
+pub mod clipboard;
 pub mod endpoint;
 pub mod frame;
 pub mod history;

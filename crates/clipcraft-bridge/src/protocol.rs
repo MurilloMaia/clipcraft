@@ -15,6 +15,7 @@ use crate::ai::{
     Answers, Credentials, GrantList, ListParams, PairStatus, Rendered, SnippetBody, SnippetPage,
     check_answers, claim_is_valid,
 };
+use crate::clipboard::{ClipboardCopy, HistoryPin, QueueLoad, SecretOpen};
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
 use crate::write::{Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate};
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,16 @@ pub enum Command {
     /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
     /// `history:read` as well ([`Command::also_needs`]).
     SnippetFromHistory(SnippetFromHistory),
+    /// Put text, or a history item the tool may read, on the clipboard (`clipboard:write`, #318).
+    /// It never presses the paste key.
+    ClipboardCopy(ClipboardCopy),
+    /// Load the paste queue with history items or texts (`clipboard:write`, #318). The person
+    /// advances it; nothing is pasted.
+    QueueLoad(QueueLoad),
+    /// Pin or unpin a history item the tool may read (`clipboard:write` and `history:read`, #318).
+    HistoryPin(HistoryPin),
+    /// Show a saved secret's entry in the app (`clipboard:write`, #318). Never its value.
+    SecretOpen(SecretOpen),
     /// Approve every waiting pairing request with these scopes, always (test runs only: the
     /// app refuses it, and so does the authorizer outside `--headless`).
     TestApprove { scopes: Vec<Scope> },
@@ -286,6 +297,10 @@ impl Command {
             Command::SnippetCreate(_) => "snippet_create",
             Command::SnippetUpdate(_) => "snippet_update",
             Command::SnippetFromHistory(_) => "snippet_from_history",
+            Command::ClipboardCopy(_) => "clipboard_copy",
+            Command::QueueLoad(_) => "queue_load",
+            Command::HistoryPin(_) => "history_pin",
+            Command::SecretOpen(_) => "secret_open",
             Command::TestApprove { .. } => "test_approve",
             Command::TestConfirm { .. } => "test_confirm",
         }
@@ -295,7 +310,11 @@ impl Command {
     /// are answered by who the caller is, not by a scope).
     pub fn scope(&self) -> Option<Scope> {
         match self {
-            Command::Copy { .. } => Some(Scope::ClipboardWrite),
+            Command::Copy { .. }
+            | Command::ClipboardCopy(_)
+            | Command::QueueLoad(_)
+            | Command::HistoryPin(_)
+            | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
             Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
@@ -321,10 +340,15 @@ impl Command {
     }
 
     /// A second scope the command needs besides [`Command::scope`]: both must be granted.
-    /// `snippet_from_history` reads the history, so it needs `history:read` too.
+    /// `snippet_from_history` reads the history, so it needs `history:read` too; so does
+    /// anything that names a history item by its id (`history_pin`, `clipboard_copy` with a
+    /// `clip_id`, `queue_load` with `ids`): an id is only the tool's to use if it may read the
+    /// history.
     pub fn also_needs(&self) -> Option<Scope> {
         match self {
-            Command::SnippetFromHistory(_) => Some(Scope::HistoryRead),
+            Command::SnippetFromHistory(_) | Command::HistoryPin(_) => Some(Scope::HistoryRead),
+            Command::ClipboardCopy(p) if p.clip_id.is_some() => Some(Scope::HistoryRead),
+            Command::QueueLoad(p) if !p.ids.is_empty() => Some(Scope::HistoryRead),
             _ => None,
         }
     }
@@ -348,6 +372,10 @@ impl Command {
             Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::ClipboardCopy(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::QueueLoad(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::HistoryPin(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SecretOpen(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::TestApprove { scopes } => json!({ "scopes": scope_names(scopes) }),
             Command::TestConfirm { allow } => json!({ "allow": allow }),
             _ => json!({}),
@@ -469,6 +497,30 @@ impl Command {
                 p.check()
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetFromHistory(p))
+            }
+            "clipboard_copy" => {
+                let p: ClipboardCopy = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::ClipboardCopy(p))
+            }
+            "queue_load" => {
+                let p: QueueLoad = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::QueueLoad(p))
+            }
+            "history_pin" => {
+                let p: HistoryPin = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::HistoryPin(p))
+            }
+            "secret_open" => {
+                let p: SecretOpen = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SecretOpen(p))
             }
             "test_confirm" => {
                 let p: ConfirmParams = parse(method, text)?;
@@ -593,6 +645,10 @@ pub enum Reply {
     HistoryItem(HistoryBody),
     /// `snippet_create`, `snippet_update` and `snippet_from_history`: which snippet, and where.
     Saved(Saved),
+    /// `queue_load`: how many items the paste queue holds now.
+    Queued { items: u64 },
+    /// `history_pin`: the item, and whether it is pinned now.
+    Pinned { id: u64, pinned: bool },
     /// `test_approve`: how many requests were approved.
     Approved { count: u64 },
 }
@@ -880,6 +936,32 @@ mod tests {
                 claim: "claim-123".into(),
             },
             Command::AiGrants,
+            Command::ClipboardCopy(ClipboardCopy {
+                text: Some("line one\n\u{1F511}".into()),
+                clip_id: None,
+                keep: Some(crate::clipboard::KeepCopy::Temporary),
+            }),
+            Command::ClipboardCopy(ClipboardCopy {
+                text: None,
+                clip_id: Some(9),
+                keep: None,
+            }),
+            Command::QueueLoad(QueueLoad {
+                ids: vec![3, 4, 5],
+                items: vec![],
+            }),
+            Command::QueueLoad(QueueLoad {
+                ids: vec![],
+                items: vec!["a".into(), "b \u{1F511}".into()],
+            }),
+            Command::HistoryPin(HistoryPin {
+                id: 4,
+                pinned: true,
+                title: Some("Deploy".into()),
+            }),
+            Command::SecretOpen(SecretOpen {
+                name: "Wi-Fi \u{1F511}".into(),
+            }),
             Command::SnippetsList(ListParams {
                 folder: Some("Work/Mail".into()),
                 query: Some("refund \"approved\"".into()),
@@ -1001,6 +1083,11 @@ mod tests {
                 saved: false,
             },
             Reply::Bye,
+            Reply::Queued { items: 3 },
+            Reply::Pinned {
+                id: 4,
+                pinned: true,
+            },
             Reply::PairRequested { request: 3 },
             Reply::Pairing(PairStatus::approved("c1".into(), "tok".into())),
             Reply::Pairing(PairStatus::of(crate::ai::PairState::Pending)),
@@ -1236,7 +1323,11 @@ mod tests {
     fn each_command_names_what_it_needs() {
         for c in every_command() {
             let want = match c {
-                Command::Copy { .. } => Some(Scope::ClipboardWrite),
+                Command::Copy { .. }
+                | Command::ClipboardCopy(_)
+                | Command::QueueLoad(_)
+                | Command::HistoryPin(_)
+                | Command::SecretOpen(_) => Some(Scope::ClipboardWrite),
                 Command::SnippetsList(_)
                 | Command::SnippetGet { .. }
                 | Command::SnippetRender { .. } => Some(Scope::SnippetsRead),
@@ -1254,8 +1345,14 @@ mod tests {
                 _ => Some(Scope::Control),
             };
             assert_eq!(c.scope(), want, "{}", c.method());
-            // Only a snippet made from the history needs a second scope.
-            let also = matches!(c, Command::SnippetFromHistory(_)).then_some(Scope::HistoryRead);
+            // A second scope: whatever names a history item.
+            let also = match &c {
+                Command::SnippetFromHistory(_) | Command::HistoryPin(_) => Some(Scope::HistoryRead),
+                // Naming a history item by its id needs `history:read`; a text does not.
+                Command::ClipboardCopy(p) => p.clip_id.map(|_| Scope::HistoryRead),
+                Command::QueueLoad(p) => (!p.ids.is_empty()).then_some(Scope::HistoryRead),
+                _ => None,
+            };
             assert_eq!(c.also_needs(), also, "{}", c.method());
         }
         assert_eq!(Scope::Control.name(), "control");

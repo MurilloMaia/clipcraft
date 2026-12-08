@@ -685,7 +685,7 @@ impl ShelfApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::Tab;
     use crate::app::tests::{app_frame, test_app};
@@ -2084,7 +2084,7 @@ mod tests {
     }
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
-    fn functions() -> Vec<(String, String, String)> {
+    pub(crate) fn functions() -> Vec<(String, String, String)> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
         for e in std::fs::read_dir(&dir).unwrap() {
@@ -2109,6 +2109,7 @@ mod tests {
     /// `practising()` check in the function, and a new one changes the count: look at it, make
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
+        ("ai_clipboard.rs", "ai_copy", 1),
         ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
