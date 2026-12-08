@@ -1,0 +1,3 @@
+# Fixtures compared byte for byte with what ClipCraft writes (LF on every system):
+# keep them LF on a Windows checkout too.
+crates/clipcraft-snippets/src/files/testdata/** text eol=lf
