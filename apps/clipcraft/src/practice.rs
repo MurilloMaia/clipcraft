@@ -2160,6 +2160,18 @@ mod tests {
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
         (
+            "ai_activity.rs",
+            "record",
+            1,
+            "appends to the activity log's own file; the practice store has no data folder (its log has no file), and Settings → AI tools is read-only in practice mode",
+        ),
+        (
+            "ai_activity.rs",
+            "clear",
+            1,
+            "deletes the activity log's own file; the practice store has no data folder (its log has no file), and Settings → AI tools is read-only in practice mode",
+        ),
+        (
             "backup.rs",
             "save_backup_text",
             5,

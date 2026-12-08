@@ -178,6 +178,74 @@ pub(crate) fn start_watchdog(finish: Arc<Finish>) {
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
+/// What `CLIPCRAFT_AI_TOOLS=on|empty` sets up (see docs/dev/testing.md).
+fn sample_ai_tools(s: &mut Store, mode: &str) {
+    use clipcraft_model::ai_tools::{Grant, Scope, activity::Entry};
+    if mode != "on" && mode != "empty" {
+        return;
+    }
+    let now = crate::store::now_secs();
+    let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
+    s.settings.ai_tools.enabled = true;
+    if mode == "empty" {
+        return;
+    }
+    let ai = &mut s.settings.ai_tools;
+    ai.add_client(
+        "Claude Desktop",
+        &[
+            (Scope::Control, Grant::Always),
+            (Scope::SnippetsRead, Grant::Always),
+            (Scope::SnippetsWrite, Grant::Never),
+            // 1 day, 2 hours, 5 minutes left.
+            (Scope::HistoryRead, Grant::Until(now + 26 * 3_600 + 5 * 60)),
+        ],
+        ts,
+    );
+    ai.add_client(
+        "Cursor",
+        &[(Scope::SnippetsRead, Grant::Until(now + 40 * 60))],
+        ts,
+    );
+    let _ = s.request_ai_pairing(
+        "Claude Code",
+        &[
+            Scope::SnippetsRead,
+            Scope::HistoryRead,
+            Scope::ClipboardWrite,
+        ],
+        now,
+    );
+    for (ago, tool, client, count, ids, search) in [
+        (7_200, "snippet_render", "c1", 1, &[3u64][..], None),
+        (
+            3_700,
+            "history_search",
+            "c1",
+            2,
+            &[41, 38][..],
+            Some("kubectl rollout"),
+        ),
+        (600, "snippets_list", "c2", 12, &[1, 2, 3, 4][..], None),
+        (95, "history_search", "c1", 0, &[][..], Some("invoice 4411")),
+    ] {
+        let name = if client == "c1" {
+            "Claude Desktop"
+        } else {
+            "Cursor"
+        };
+        s.record_ai_call(Entry::new(
+            now - ago,
+            tool,
+            client,
+            name,
+            count,
+            ids,
+            search,
+        ));
+    }
+}
+
 /// The store a check picture draws: sample data, never the person's own, with the hooks that
 /// change it applied.
 pub(crate) fn check_store() -> Store {
@@ -216,6 +284,11 @@ pub(crate) fn check_store() -> Store {
     // Settings → Advanced "⇧⏎ pastes and deletes" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
+    }
+    // Settings → AI tools (#314): `on` has two paired clients, a request waiting and some
+    // activity; `empty` is on with nobody paired; anything else leaves it off.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
+        sample_ai_tools(&mut s, mode.trim());
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
     if crate::hooks::var("CLIPCRAFT_POPUP_PREVIEW").as_deref() == Some("off") {

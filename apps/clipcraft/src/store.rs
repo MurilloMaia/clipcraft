@@ -231,6 +231,10 @@ pub struct Store {
     pub last_copy: LastCopy,
     /// The newest copy the tray icon may react to (#232); not saved.
     pub copy_feedback: crate::feedback::Last,
+    /// Clients asking to pair with AI tools, waiting for an answer in Settings (#314); not saved.
+    pub ai_pairing: clipcraft_model::ai_tools::PairingQueue,
+    /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
+    pub ai_activity: crate::ai_activity::ActivityLog,
     /// The history database and what is known of the files on disk, behind their own lock so
     /// a save writes with the store unlocked (see `save.rs`).
     pub(crate) disk: Arc<std::sync::Mutex<crate::save::Disk>>,
@@ -312,6 +316,8 @@ impl Store {
             ignore_next: false,
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
+            ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
+            ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),
             text_index: None,
             history_open: false,
@@ -402,6 +408,7 @@ impl Store {
                 s.settings.tours.start_rev = Some(crate::tours::start_rev_for(s.first_run));
                 s.touch();
             }
+            s.ai_activity = crate::ai_activity::ActivityLog::load(Some(dir), now_secs());
             s.load_history(dir);
             // Starter snippets come in the computer's language.
             crate::i18n::set_language(s.settings.language);
@@ -2070,6 +2077,38 @@ impl Store {
             return true;
         }
         false
+    }
+
+    /// AI tools (#314): a client asks to pair. It waits in Settings → AI tools until the person
+    /// answers; the id it gets back is read with `ai_pairing.status`. Refused while AI tools
+    /// are off and when too many wait. The bridge's door (#315); until then only the check
+    /// picture hook `CLIPCRAFT_AI_TOOLS` calls it.
+    pub fn request_ai_pairing(
+        &mut self,
+        client_name: &str,
+        scopes: &[clipcraft_model::ai_tools::Scope],
+        now: u64,
+    ) -> Result<u64, clipcraft_model::ai_tools::PairingError> {
+        self.ai_pairing
+            .request(&self.settings.ai_tools, client_name, scopes, now)
+    }
+
+    /// AI tools (#314): write down what a call asked for (`Entry` never holds content). A
+    /// failure to write is said on stderr; the call is not held up by it.
+    pub fn record_ai_call(&mut self, entry: clipcraft_model::ai_tools::activity::Entry) {
+        if let Err(e) = self.ai_activity.record(entry) {
+            eprintln!("ai_activity.jsonl couldn't be written ({e})");
+        }
+    }
+
+    /// AI tools (#314), about once an hour and when the window asks: drop activity older than 7
+    /// days and requests nobody answered. True if the Settings page has something new to show.
+    pub fn ai_housekeeping(&mut self, now: u64) -> bool {
+        let mut changed = self.ai_pairing.expire(now);
+        if self.ai_activity.prune_due(now) {
+            changed |= self.ai_activity.prune(now);
+        }
+        changed
     }
 
     /// Does the text match one of the "ignore text matching" patterns in Settings?

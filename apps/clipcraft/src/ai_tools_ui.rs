@@ -1,0 +1,492 @@
+//! Settings → AI tools (MCP) (#314): the switch, the requests waiting for an answer, the paired
+//! tools with a grant per scope, and the activity log. The data and its rules are
+//! `clipcraft_model::ai_tools`; the file of the log is `ai_activity.rs`. The bridge that feeds
+//! the queue is a later phase (#315), so the page says that no tool can connect yet.
+
+use crate::app::ShelfApp;
+use crate::i18n::{t, tf, tn};
+use crate::settings_ui::{group, note, row};
+use crate::store::{self, now_secs, shown_date};
+use crate::sync::LockExt;
+use crate::theme::{self as th, Step, Weight, tok};
+use crate::widgets::{self as w, Kind, StatusKind};
+use clipcraft_model::ai_tools::{Grant, Limited, PairingRequest, Scope, activity::Entry};
+use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
+
+/// The most activity rows drawn (the newest); the rest is still in the file.
+const SHOWN_ACTIVITY: usize = 50;
+
+/// What a grant picker offers. A time-limited grant starts when it is picked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Choice {
+    Always,
+    Never,
+    For(Limited),
+}
+
+impl Choice {
+    fn grant(self, now: u64) -> Grant {
+        match self {
+            Choice::Always => Grant::Always,
+            Choice::Never => Grant::Never,
+            Choice::For(length) => Grant::Until(now.saturating_add(length.secs())),
+        }
+    }
+}
+
+/// What the person is choosing for a request that waits, before approving it.
+pub(crate) type Draft = Vec<(Scope, Choice)>;
+
+/// What a request's picker starts on for a scope it asked for. Only the low-risk scopes start
+/// open (for an hour); the history, snippet writes and the clipboard start on Never, so that a
+/// single click on Approve never hands out the history (docs/dev/mcp.md §3.2).
+pub(crate) fn default_choice(s: Scope) -> Choice {
+    match s {
+        Scope::Control | Scope::SnippetsRead => Choice::For(Limited::Hour),
+        Scope::SnippetsWrite | Scope::HistoryRead | Scope::ClipboardWrite => Choice::Never,
+    }
+}
+
+/// A scope in words (the rows of a grant list).
+pub(crate) fn scope_label(s: Scope) -> &'static str {
+    match s {
+        Scope::Control => "Status and pause",
+        Scope::SnippetsRead => "Read snippets",
+        Scope::SnippetsWrite => "Save snippets",
+        Scope::HistoryRead => "Read history",
+        Scope::ClipboardWrite => "Put text on the clipboard",
+    }
+}
+
+/// How long is left of a time-limited grant: "1 d 2 h", "1 h 5 min", "40 min".
+pub(crate) fn left_text(secs: u64) -> String {
+    let mins = secs.div_ceil(60).max(1);
+    let (d, h, m) = (mins / 1_440, mins % 1_440 / 60, mins % 60);
+    if d > 0 {
+        format!("{d} d {h} h")
+    } else if h > 0 {
+        format!("{h} h {m} min")
+    } else {
+        format!("{m} min")
+    }
+}
+
+/// The drop-down of one grant. `current` is what it shows; the menu has Always, Never and, under
+/// "For a limited time", the three lengths. Returns what was picked.
+fn grant_menu(
+    ui: &mut egui::Ui,
+    salt: &str,
+    name: &str,
+    current: &str,
+    checked: Option<Choice>,
+) -> Option<Choice> {
+    let mut picked = None;
+    w::select_named(ui, salt, Some(name), current, 190.0, |ui| {
+        ui.set_min_width(190.0);
+        let flags = |on: bool| w::MenuFlags {
+            checked: Some(on),
+            ..Default::default()
+        };
+        for (c, text) in [(Choice::Always, "Always"), (Choice::Never, "Never")] {
+            if w::menu_item(ui, None, text, None, flags(checked == Some(c))).clicked() {
+                picked = Some(c);
+                ui.close();
+            }
+        }
+        w::menu_separator(ui);
+        w::menu_header(ui, "For a limited time");
+        for (length, text) in [
+            (Limited::Hour, "1 hour"),
+            (Limited::Day, "1 day"),
+            (Limited::Week, "1 week"),
+        ] {
+            let c = Choice::For(length);
+            if w::menu_item(ui, None, text, None, flags(checked == Some(c))).clicked() {
+                picked = Some(c);
+                ui.close();
+            }
+        }
+    });
+    picked
+}
+
+fn choice_text(c: Choice) -> String {
+    match c {
+        Choice::Always => t("Always").to_string(),
+        Choice::Never => t("Never").to_string(),
+        Choice::For(Limited::Hour) => t("For 1 hour").to_string(),
+        Choice::For(Limited::Day) => t("For 1 day").to_string(),
+        Choice::For(Limited::Week) => t("For 1 week").to_string(),
+    }
+}
+
+/// A card: the exclude list's frame, around one request or one paired tool.
+fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let pal = th::pal(ui.ctx());
+    egui::Frame::new()
+        .fill(pal.window)
+        .stroke(Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(CornerRadius::same(tok::R_CARD))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            add(ui)
+        })
+        .inner
+}
+
+/// A card's title: the tool's name (what it called itself), in `Body` Medium.
+fn card_title(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Body, Weight::SemiBold))
+                .color(pal.text_primary),
+        )
+        .wrap(),
+    );
+}
+
+/// A line of body text in `text_secondary`, shown as given (not translated: it holds a name).
+fn plain(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                .color(pal.text_secondary),
+        )
+        .wrap(),
+    );
+}
+
+/// What one paired tool's card asked for.
+enum Act {
+    Remove(String),
+    Set(String, Scope, Grant),
+}
+
+impl ShelfApp {
+    pub(crate) fn ai_tools(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        let now = now_secs();
+        let was_on = st.ai_tools.enabled;
+        ui.add_space(8.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("Let an AI tool you trust, such as an assistant in a chat app or a code editor, use ClipCraft through MCP, the Model Context Protocol. Nothing is shared until you turn this on, pair a tool and give it access."))
+                    .font(crate::settings_ui::body_font(ui))
+                    .color(th::pal(ui.ctx()).text_secondary),
+            )
+            .wrap(),
+        );
+        // Until the bridge (#315) exists nothing can ask: say so rather than look ready.
+        w::status(
+            ui,
+            StatusKind::Info,
+            t(
+                "No AI tool can connect yet. The connection arrives in a later version; these settings are ready for it.",
+            ),
+        );
+        row(ui, "Allow AI tools", |ui| {
+            w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
+            note(
+                ui,
+                "Off: no tool can connect or ask for anything, whatever is set below.",
+            );
+        });
+        if was_on && !st.ai_tools.enabled {
+            self.store.lock_or_recover().ai_pairing.clear();
+        }
+
+        group(ui, "What stays private");
+        ui.spacing_mut().item_spacing.y = 4.0;
+        note(
+            ui,
+            "Secrets: a tool can see their names, never their values.",
+        );
+        note(
+            ui,
+            "Copies from the apps in Exclude apps are never saved, so a tool never gets them.",
+        );
+        note(
+            ui,
+            "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.",
+        );
+        ui.spacing_mut().item_spacing.y = 8.0;
+
+        self.ai_pending(ui, st, now);
+        self.ai_clients(ui, st, now);
+        self.ai_activity(ui);
+    }
+
+    /// The requests waiting for an answer, each with a grant per scope it asked for.
+    fn ai_pending(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
+        let pending: Vec<PairingRequest> =
+            self.store.lock_or_recover().ai_pairing.pending().to_vec();
+        if pending.is_empty() {
+            return;
+        }
+        group(ui, "Waiting for your answer");
+        // One minute of the clock is enough for a request's age; the page redraws on its own.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(30));
+        let mut approve: Option<(u64, Vec<(Scope, Grant)>)> = None;
+        let mut deny: Option<u64> = None;
+        for req in &pending {
+            let draft = self.settings.ai_drafts.entry(req.id).or_insert_with(|| {
+                req.scopes
+                    .iter()
+                    .map(|s| (*s, default_choice(*s)))
+                    .collect()
+            });
+            card(ui, |ui| {
+                card_title(ui, &tf("{} wants to connect", &[&req.client_name]));
+                if draft.is_empty() {
+                    note(ui, "It did not ask for any access yet.");
+                } else {
+                    note(
+                        ui,
+                        "Choose what it may do, then approve. Anything left on Never stays closed.",
+                    );
+                }
+                for (scope, choice) in draft.iter_mut() {
+                    row(ui, scope_label(*scope), |ui| {
+                        let salt = format!("ai-draft-{}-{}", req.id, scope.id());
+                        let name = format!("{}: {}", req.client_name, t(scope_label(*scope)));
+                        if let Some(c) =
+                            grant_menu(ui, &salt, &name, &choice_text(*choice), Some(*choice))
+                        {
+                            *choice = c;
+                        }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    let ok = w::name_control(
+                        w::button(ui, Kind::Primary, "Approve"),
+                        Some(&tf("Approve {}", &[&req.client_name])),
+                    );
+                    if ok.clicked() {
+                        approve = Some((
+                            req.id,
+                            draft.iter().map(|(s, c)| (*s, c.grant(now))).collect(),
+                        ));
+                    }
+                    let no = w::name_control(
+                        w::button(ui, Kind::Secondary, "Deny"),
+                        Some(&tf("Deny {}", &[&req.client_name])),
+                    );
+                    if no.clicked() {
+                        deny = Some(req.id);
+                    }
+                });
+            });
+        }
+        let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
+        if let Some((id, grants)) = approve {
+            self.settings.ai_drafts.remove(&id);
+            self.store
+                .lock_or_recover()
+                .ai_pairing
+                .approve(&mut st.ai_tools, id, &grants, ts);
+        }
+        if let Some(id) = deny {
+            self.settings.ai_drafts.remove(&id);
+            self.store.lock_or_recover().ai_pairing.deny(id);
+        }
+        // Drafts of requests that are gone (answered, expired) are forgotten.
+        let alive: Vec<u64> = self
+            .store
+            .lock_or_recover()
+            .ai_pairing
+            .pending()
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        self.settings.ai_drafts.retain(|id, _| alive.contains(id));
+    }
+
+    /// The paired tools: a grant per scope, and Remove.
+    fn ai_clients(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
+        group(ui, "Paired tools");
+        if st.ai_tools.clients.is_empty() {
+            note(
+                ui,
+                "No tool is paired yet. When one asks to connect, it appears here.",
+            );
+            return;
+        }
+        let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
+        let mut acts = Vec::new();
+        for client in &st.ai_tools.clients {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        card_title(ui, &client.name);
+                        plain(ui, &tf("Paired {}", &[&shown_date(client.paired_at)]));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                        let rm = w::name_control(
+                            w::button(ui, Kind::Danger, "Remove"),
+                            Some(&tf("Remove {}", &[&client.name])),
+                        );
+                        if rm.clicked() {
+                            acts.push(Act::Remove(client.id.clone()));
+                        }
+                    });
+                });
+                for scope in Scope::ALL {
+                    let grant = client.grant(scope);
+                    let (current, checked) = match grant {
+                        Grant::Always => (choice_text(Choice::Always), Some(Choice::Always)),
+                        Grant::Never => (choice_text(Choice::Never), Some(Choice::Never)),
+                        Grant::Until(_) => match grant.remaining_secs(ts) {
+                            Some(left) => (tf("{} left", &[&left_text(left)]), None),
+                            // Ran out: it is Never now.
+                            None => (choice_text(Choice::Never), Some(Choice::Never)),
+                        },
+                    };
+                    row(ui, scope_label(scope), |ui| {
+                        let salt = format!("ai-grant-{}-{}", client.id, scope.id());
+                        let name = format!("{}: {}", client.name, t(scope_label(scope)));
+                        if let Some(c) = grant_menu(ui, &salt, &name, &current, checked) {
+                            acts.push(Act::Set(client.id.clone(), scope, c.grant(now)));
+                        }
+                    });
+                }
+            });
+        }
+        for act in acts {
+            match act {
+                Act::Remove(id) => {
+                    st.ai_tools.remove_client(&id);
+                }
+                Act::Set(id, scope, grant) => {
+                    if let Some(c) = st.ai_tools.clients.iter_mut().find(|c| c.id == id) {
+                        c.set_grant(scope, grant);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The last 7 days of what tools asked for, and Clear.
+    fn ai_activity(&mut self, ui: &mut egui::Ui) {
+        group(ui, "Activity");
+        note(
+            ui,
+            "What each tool asked for in the last 7 days: which tool, when, how many items and which, and the text it searched for. Never the content of an item.",
+        );
+        let (entries, total): (Vec<Entry>, usize) = {
+            let s = self.store.lock_or_recover();
+            let all = s.ai_activity.entries();
+            (
+                all.iter().rev().take(SHOWN_ACTIVITY).cloned().collect(),
+                all.len(),
+            )
+        };
+        if entries.is_empty() {
+            note(ui, "Nothing yet.");
+        }
+        let pal = th::pal(ui.ctx());
+        for e in &entries {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(
+                    RichText::new(shown_date(e.time))
+                        .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                        .color(pal.text_tertiary),
+                );
+                ui.label(
+                    RichText::new(format!("{} · {}", e.client, e.tool))
+                        .font(th::font_at(ui.ctx(), Step::Label, Weight::Medium))
+                        .color(pal.text_primary),
+                );
+                let mut detail = Vec::new();
+                if e.refused {
+                    detail.push(t("refused").to_string());
+                } else {
+                    detail.push(tn(e.count as usize, "{} item", "{} items"));
+                }
+                if !e.ids.is_empty() {
+                    let ids: Vec<String> = e.ids.iter().take(8).map(|i| format!("#{i}")).collect();
+                    let more = if e.ids.len() > 8 { " …" } else { "" };
+                    detail.push(format!("{}{more}", ids.join(" ")));
+                }
+                if let Some(q) = &e.search {
+                    detail.push(tf("searched for “{}”", &[q]));
+                }
+                ui.label(
+                    RichText::new(detail.join(" · "))
+                        .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+                        .color(pal.text_secondary),
+                );
+            });
+        }
+        if total > entries.len() {
+            plain(
+                ui,
+                &tf("Showing the last {} of {}", &[&entries.len(), &total]),
+            );
+        }
+        if let Some(e) = &self.settings.ai_clear_error {
+            w::status(ui, StatusKind::Danger, e);
+        }
+        ui.add_enabled_ui(total > 0, |ui| {
+            if w::button(ui, Kind::Danger, "Clear activity").clicked() {
+                let r = self.store.lock_or_recover().ai_activity.clear();
+                self.settings.ai_clear_error = r
+                    .err()
+                    .map(|e| tf("Couldn't clear the activity: {}", &[&e]));
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_left_is_rounded_up_to_the_minute() {
+        assert_eq!(left_text(1), "1 min");
+        assert_eq!(left_text(60), "1 min");
+        assert_eq!(left_text(61), "2 min");
+        assert_eq!(left_text(40 * 60), "40 min");
+        assert_eq!(left_text(3_600), "1 h 0 min");
+        assert_eq!(left_text(3_600 + 5 * 60), "1 h 5 min");
+        assert_eq!(left_text(86_400), "1 d 0 h");
+        assert_eq!(left_text(26 * 3_600 + 5 * 60), "1 d 2 h");
+    }
+
+    #[test]
+    fn a_limited_choice_starts_when_it_is_picked() {
+        for l in Limited::ALL {
+            assert_eq!(Choice::For(l).grant(1_000), Grant::Until(1_000 + l.secs()));
+        }
+        assert_eq!(Choice::Always.grant(5), Grant::Always);
+        assert_eq!(Choice::Never.grant(5), Grant::Never);
+    }
+
+    #[test]
+    fn approving_without_changes_never_opens_the_history_or_a_write() {
+        for s in [
+            Scope::HistoryRead,
+            Scope::SnippetsWrite,
+            Scope::ClipboardWrite,
+        ] {
+            assert_eq!(default_choice(s), Choice::Never, "{s:?}");
+        }
+        for s in Scope::ALL {
+            assert!(!matches!(default_choice(s), Choice::Always), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn every_scope_has_a_label() {
+        for s in Scope::ALL {
+            assert!(!scope_label(s).is_empty());
+        }
+    }
+}

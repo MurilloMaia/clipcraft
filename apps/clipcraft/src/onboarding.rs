@@ -766,7 +766,13 @@ impl ShelfApp {
                 s.folders = store::starter_folders(&mut s.next_id);
                 s.recent_apps.clear();
                 s.first_run = true;
+                // What AI tools asked for goes with everything else (#314).
+                if let Err(e) = s.ai_activity.clear() {
+                    eprintln!("ai_activity.jsonl couldn't be deleted ({e})");
+                }
             }
+            // The settings are back to the defaults: AI tools are off and nobody is paired.
+            s.ai_pairing.clear();
             s.paused = false;
             s.touch();
         }

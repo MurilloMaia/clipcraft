@@ -76,8 +76,8 @@ also be listed on this page.
 ## Which screen and which state
 
 - `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
-  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `advanced`,
-  `about`).
+  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `aitools`, `data`, `advanced`,
+  `help`, `about`).
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
@@ -113,6 +113,12 @@ also be listed on this page.
 - `CLIPCRAFT_EMPTY=1` starts with nothing in History, Snippets or Secrets, to check the empty
   states.
 - `CLIPCRAFT_PAUSED=1` starts with saving paused.
+- `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
+  `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
+  that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
+  waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
+  no request and no activity. Without the hook the page shows its default: off. Nothing is
+  written: the sample data has no data folder.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
   permission), as after choosing an item without it: the History banner, Settings → General
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:

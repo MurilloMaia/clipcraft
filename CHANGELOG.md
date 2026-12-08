@@ -15,6 +15,18 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Settings → AI tools (#314).** Off by default. It holds the pairing requests that wait
+  for your answer (you pick the access, or deny), the paired tools with a grant for each thing
+  they can do (status and pause, read or save snippets, read history, put text on the clipboard:
+  always, never, or for 1 hour, 1 day or 1 week, with the time left shown), and an activity log
+  (the tool, the client, when, how many items and which, and the text searched for, never an
+  item's content) kept 7 days and deletable. Secrets are names only, and Exclude apps still
+  applies. The MCP server itself comes in later versions, so no tool can connect yet and the
+  page says so. The log is the file `ai_activity.jsonl` in the data folder, outside
+  `history.db`, backups and exports, and restoring a backup never turns AI tools on or pairs a tool.
+  README and `docs/user/privacy.md` explain it.
+
 ### Fixed
 - **Restoring a backup and restoring factory settings no longer share a word in Spanish and
   French.** One English text served both actions, so Spanish showed *Restablecer* above

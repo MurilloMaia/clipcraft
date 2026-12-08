@@ -40,6 +40,10 @@ pub(crate) struct SettingsState {
     pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
     /// About page: (when measured, bytes on disk).
     pub(crate) about_disk: Option<(f64, u64)>,
+    /// AI tools: the grants chosen so far for each request that waits, by request id (#314).
+    pub(crate) ai_drafts: std::collections::HashMap<u64, crate::ai_tools_ui::Draft>,
+    /// AI tools: why "Clear activity" failed, if it did.
+    pub(crate) ai_clear_error: Option<String>,
 }
 
 impl Default for SettingsState {
@@ -52,6 +56,8 @@ impl Default for SettingsState {
             pattern_new: String::new(),
             app_picker: None,
             about_disk: None,
+            ai_drafts: std::collections::HashMap::new(),
+            ai_clear_error: None,
         }
     }
 }
@@ -66,6 +72,8 @@ pub enum Section {
     Exclude,
     Shortcuts,
     Privacy,
+    /// AI tools (MCP): pairing, grants and the activity log (#314).
+    AiTools,
     /// Backup, restore and import from other apps (#217).
     Data,
     Advanced,
@@ -75,7 +83,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 12] = [
+    pub const ALL: [Section; 13] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
@@ -84,6 +92,7 @@ impl Section {
         Section::Exclude,
         Section::Shortcuts,
         Section::Privacy,
+        Section::AiTools,
         Section::Data,
         Section::Advanced,
         Section::Help,
@@ -121,6 +130,7 @@ impl Section {
             Section::Exclude => crate::i18n::t("Exclude apps"),
             Section::Shortcuts => crate::i18n::t("Shortcuts"),
             Section::Privacy => crate::i18n::t("Privacy & secrets"),
+            Section::AiTools => crate::i18n::t("AI tools"),
             Section::Data => crate::i18n::t("Backup & import"),
             Section::Advanced => crate::i18n::t("Advanced"),
             Section::Help => crate::i18n::t("Help"),
@@ -139,6 +149,7 @@ impl Section {
             Section::Appearance => Icon::Palette,
             Section::Shortcuts => Icon::Keyboard,
             Section::Privacy => Icon::Shield,
+            Section::AiTools => Icon::Link,
             Section::Data => Icon::Export,
             Section::Advanced => Icon::Wrench,
             Section::Help => Icon::Help,
@@ -353,7 +364,7 @@ pub(crate) fn group(ui: &mut egui::Ui, title: &str) {
 
 /// A form line: the label in the 200-point column (wrapping when it is long, so the row grows
 /// rather than clips), the controls beside it. In a narrow pane the label goes above. Translated.
-fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let label = t(label);
     let pal = th::pal(ui.ctx());
     let font = body_font(ui);
@@ -2171,6 +2182,7 @@ impl ShelfApp {
                                     Section::Exclude => self.exclude(ui, &mut st),
                                     Section::Shortcuts => self.shortcuts(ui, &mut st),
                                     Section::Privacy => self.privacy(ui, &mut st),
+                                    Section::AiTools => self.ai_tools(ui, &mut st),
                                     Section::Data => self.data_section(ui, &mut st),
                                     Section::Advanced => self.advanced(ui, &mut st),
                                     Section::Help => {}
