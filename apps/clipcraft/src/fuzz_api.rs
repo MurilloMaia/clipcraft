@@ -89,7 +89,7 @@ fn snippet_count(store: &Store) -> usize {
     store.folders.iter().map(|f| f.snippets.len()).sum()
 }
 
-/// A file someone picks in Settings → Backup & import (#217): a backup, or what any source reads
+/// A file someone picks in Settings → Backup & data (#217): a backup, or what any source reads
 /// (Clipy's XML, text, CSV, JSON, and Maccy's database; the reading itself is the
 /// `import_sources` target of `clipcraft-import`). Whatever reads is added to a store that
 /// already has items: nothing that was there changes, and adding the same file again adds

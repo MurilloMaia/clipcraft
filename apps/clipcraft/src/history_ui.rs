@@ -467,7 +467,7 @@ impl ShelfApp {
         }
     }
 
-    /// Choosing an item while holding a modifier key (Settings → Advanced). Returns true if handled.
+    /// Choosing an item while holding a modifier key (Settings → Shortcuts). Returns true if handled.
     fn modified_use(&mut self, ctx: &egui::Context, id: u64, alt: bool, shift: bool) -> bool {
         let (alt_on, shift_on) = {
             let s = self.store.lock_or_recover();
@@ -2433,7 +2433,7 @@ mod tests {
     }
 
     /// #182: no other list key acts on the picture while its name is being typed: ⌥⏎ and ⇧⏎
-    /// (which delete with Settings → Advanced on), ⌘⏎, ⌘1, Delete, ⌘⌫, ↑ ↓, ⌘P.
+    /// (which delete with Settings → Shortcuts on), ⌘⏎, ⌘1, Delete, ⌘⌫, ↑ ↓, ⌘P.
     #[test]
     fn list_keys_leave_the_picture_alone_while_naming_it() {
         for (k, m) in [
@@ -2462,7 +2462,7 @@ mod tests {
         }
     }
 
-    /// #220: ⇧⏎ on a formatted item uses it as plain text; with Settings → Advanced "⇧⏎ pastes
+    /// #220: ⇧⏎ on a formatted item uses it as plain text; with Settings → Shortcuts "⇧⏎ pastes
     /// and deletes" on, that setting keeps the key (the item is used as Enter would and goes);
     /// plain Enter follows "Paste with the formatting".
     #[test]
@@ -2584,7 +2584,7 @@ mod tests {
         );
     }
 
-    /// Settings → Advanced's ⌥⏎ from the list: it deletes the selected item while the setting
+    /// Settings → Shortcuts' ⌥⏎ from the list: it deletes the selected item while the setting
     /// is on. Before, the plain Enter took it first (egui ignores the extra ⌥) and used the item.
     /// With the setting off, ⌥⏎ still uses it.
     #[test]

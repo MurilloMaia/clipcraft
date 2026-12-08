@@ -55,6 +55,20 @@ build-provenance attestation for every file.
 ## [0.13.0] - 2026-12-08
 
 ### Changed
+- **Settings is regrouped: fourteen sections under four headings.** The sidebar (and the section
+  menu of the narrow window) now reads App (General, Appearance, Pop-up, Menu bar or Tray menu,
+  Shortcuts), Copy and paste (History & clearing, Content types, Pasting), Privacy and access
+  (Privacy & secrets, Exclusions, AI tools) and Data and help (Backup & data, Help, About). Things
+  that were spread out are together: the history's limit, order, automatic deletion and "Clear
+  history…" with its two options are in **History & clearing**; paste automatically, formatting,
+  what goes between several items and `{cursor}` are in **Pasting**; confidential copies are in
+  Privacy & secrets; the ⌥ and ⇧ keys while choosing are in Shortcuts; "Check for updates
+  automatically" is in About beside the button; "Export history…" and "Restore factory
+  settings…" are in **Backup & data**. "Types" is now Content types, "Exclude apps" is Exclusions,
+  "Backup & import" is Backup & data, and Advanced is gone (everything in it moved). No setting
+  changed its meaning and `settings.json` is the same; the tours point at the new places, and
+  `CLIPCRAFT_START_TAB=settings:advanced` still works. The map is in
+  [docs/specs/settings-ia.md](docs/specs/settings-ia.md).
 - **One "Import from another app…" button, and Clipy's settings moved (#342).** Settings →
   Backup & import no longer lists a source and a "Choose file…" button for each. You pick a file,
   and ClipCraft decides from its content what it is: Maccy's database (only with Maccy's tables),
@@ -166,6 +180,10 @@ build-provenance attestation for every file.
   and serves only your own account.
 
 ### Fixed
+- **A tour's card no longer jumps between two places.** When the row a step points at sat
+  where the card fitted beside it only at its shorter, docked height, the card moved beside
+  the row, grew, docked again, and so on every frame. The docked height no longer decides
+  where the next frame puts it.
 - **The macOS app icon no longer turns to coloured noise at small sizes.** Its 16 and 32 px
   images were stored as PNGs in ICNS types that current macOS reads only as ARGB, so Finder's
   list view and Force Quit showed garbage. The icon file is now laid out as Apple's `iconutil`

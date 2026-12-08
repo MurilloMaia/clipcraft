@@ -796,7 +796,7 @@ impl ShelfApp {
 }
 
 /// Clipy's settings as a picker: the tick box (off until the person ticks it) and the list of
-/// what would come over. The welcome's Clipy block and Settings → Backup & import share it.
+/// what would come over. The welcome's Clipy block and Settings → Backup & data share it.
 pub(crate) fn clipy_settings_picker(ui: &mut egui::Ui, c: &ClipyPrefs, tick: &mut bool) {
     let found = c.describe();
     if found.is_empty() {
@@ -863,10 +863,10 @@ pub(crate) fn privacy_line(st: &Settings) -> String {
 fn updates_line(st: &Settings) -> &'static str {
     if st.check_updates {
         t(
-            "ClipCraft checks for updates once a day, sending only its version and your system's name. You can turn this off in Settings → Privacy & secrets.",
+            "ClipCraft checks for updates once a day, sending only its version and your system's name. You can turn this off in Settings → About.",
         )
     } else {
-        t("Automatic update checks are off. You can turn them on in Settings → Privacy & secrets.")
+        t("Automatic update checks are off. You can turn them on in Settings → About.")
     }
 }
 

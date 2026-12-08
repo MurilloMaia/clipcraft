@@ -5,7 +5,10 @@ use super::appearance::*;
 use super::controls::*;
 use super::exclude::*;
 use super::menu::*;
+use super::pasting::formatting;
 use super::popup::*;
+use super::privacy::confidential;
+use super::{Section, SectionGroup};
 use super::types::*;
 use crate::i18n::t;
 use crate::store::{self, TrayIconMark};
@@ -243,7 +246,73 @@ fn sections() -> Vec<(&'static str, Page)> {
             "search",
             Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| search_mode(ui, st)),
         ),
+        // They were part of Types; now Pasting and Privacy & secrets draw them.
+        (
+            "formatting",
+            Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| formatting(ui, st)),
+        ),
+        (
+            "confidential",
+            Box::new(|ui: &mut egui::Ui, st: &mut store::Settings| confidential(ui, st)),
+        ),
     ]
+}
+
+/// `CLIPCRAFT_START_TAB=settings:<name>` (docs/dev/testing.md): every name a section ever
+/// had still opens a section, and the one that was merged away opens where its controls
+/// went. A section's own name gives itself, so a new one is reachable by its name too.
+#[test]
+fn every_section_name_old_and_new_opens_a_section() {
+    for (name, section) in [
+        ("general", Section::General),
+        ("appearance", Section::Appearance),
+        ("popup", Section::Popup),
+        ("menu", Section::Menu),
+        ("types", Section::Types),
+        ("exclude", Section::Exclude),
+        ("shortcuts", Section::Shortcuts),
+        ("privacy", Section::Privacy),
+        ("aitools", Section::AiTools),
+        ("data", Section::Data),
+        ("advanced", Section::Data),
+        ("help", Section::Help),
+        ("about", Section::About),
+        ("history", Section::History),
+        ("pasting", Section::Pasting),
+    ] {
+        assert_eq!(Section::from_name(name), section, "{name}");
+        assert_eq!(Section::from_name(&name.to_uppercase()), section, "{name}");
+    }
+    for s in Section::ALL {
+        assert_eq!(Section::from_name(&format!("{s:?}")), s);
+    }
+    assert_eq!(Section::from_name("nowhere"), Section::General);
+}
+
+/// Every section is under one heading, the headings come in one run each, and stepping
+/// with ⌥⌘↑ ↓ goes through all of them once.
+#[test]
+fn sections_are_grouped_and_stepped_in_the_sidebar_order() {
+    let headings: Vec<SectionGroup> = Section::ALL.iter().filter_map(|s| s.heading()).collect();
+    assert_eq!(
+        headings,
+        [
+            SectionGroup::App,
+            SectionGroup::Clipboard,
+            SectionGroup::Privacy,
+            SectionGroup::Data
+        ]
+    );
+    for s in Section::ALL {
+        assert_eq!(s.step(1).step(-1), s);
+    }
+    let mut seen = vec![Section::General];
+    while seen.len() < Section::ALL.len() {
+        let next = seen[seen.len() - 1].step(1);
+        assert!(!seen.contains(&next), "{next:?} twice");
+        seen.push(next);
+    }
+    assert_eq!(seen, Section::ALL);
 }
 
 /// The old settings file (and one in every theme card, High contrast's disabled rows

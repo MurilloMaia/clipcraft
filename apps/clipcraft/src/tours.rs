@@ -542,11 +542,11 @@ pub enum SettingKey {
     CodeAutoDetect,
     SortBy,
     // The rows the batch C tours point at and never wait on (T9).
-    /// Advanced → "Skip one copy" (Ignore next copy is in the menu-bar / tray menu).
+    /// Exclusions → "Skip one copy" (Ignore next copy is in the menu-bar / tray menu).
     SkipOneCopy,
-    /// Exclude apps: which apps' copies are ignored.
+    /// Exclusions: which apps' copies are ignored.
     ExcludedApps,
-    /// Exclude apps → "Don't save text like this".
+    /// Exclusions → "Don't save text like this".
     IgnoreText,
     /// Appearance → Interface size.
     UiScale,
@@ -558,21 +558,21 @@ pub enum SettingKey {
     OpenMode,
     /// General → Window: keep running when the window is closed.
     KeepRunning,
-    /// Privacy & secrets → Export history….
+    /// Backup & data → Export history….
     ExportHistory,
     /// Privacy & secrets → Screen sharing: hide ClipCraft from screen sharing and recordings.
     HideFromCapture,
-    /// Privacy & secrets → Network: the daily update check.
+    /// About → Updates: the daily update check.
     CheckUpdates,
-    /// Advanced → Restore factory settings….
+    /// Backup & data → Restore factory settings….
     FactoryReset,
     /// About → "Is everything working?".
     Health,
     /// About → Copy support details.
     SupportDetails,
-    /// Types → Confidential copies.
+    /// Privacy & secrets → Confidential copies.
     Confidential,
-    /// General → "Copying the same thing".
+    /// History & clearing → "Copying the same thing".
     Duplicates,
     /// Menu bar / Tray menu → Icon.
     TrayIcon,

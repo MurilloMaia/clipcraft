@@ -6,7 +6,7 @@
 //!
 //! * is not hidden (`sensitive`) and not temporary (`expires_at`), so such an item is not even
 //!   counted (the same rule as `Store::shows_text`);
-//! * does not come from an app that is in Exclude apps *now* (a copy from one never enters the
+//! * does not come from an app that is in Exclusions *now* (a copy from one never enters the
 //!   history, but the list may have grown since it was saved), and does not match an "Ignore
 //!   text matching" pattern now (the same reason);
 //! * is not a saved secret's value, and is not what the detector for passwords, keys and card
@@ -136,7 +136,7 @@ fn has_secret_word(text: &str) -> bool {
 }
 
 /// The "Ignore text matching" patterns of Settings, compiled once for one call. A copy that
-/// matches one is never saved; like Exclude apps, the list may have grown since an item was
+/// matches one is never saved; like Exclusions, the list may have grown since an item was
 /// saved, so an item that matches one *now* is not shared either.
 fn compile_rules(patterns: &[String]) -> Vec<regex::Regex> {
     patterns

@@ -41,7 +41,7 @@ impl KeyScreen {
     }
 }
 
-/// What ⇧⏎ does in History (#326): "Paste as plain text" (#220), or, when Settings → Advanced
+/// What ⇧⏎ does in History (#326): "Paste as plain text" (#220), or, when Settings → Shortcuts
 /// "⇧⏎ pastes and deletes" owns the key, "Paste and delete".
 pub fn shift_enter_label(shift_deletes: bool) -> &'static str {
     if shift_deletes {
@@ -53,7 +53,7 @@ pub fn shift_enter_label(shift_deletes: bool) -> &'static str {
 
 /// The shortcuts of one screen: (keys as shown on this computer, what they do). Enter is
 /// "Paste" or "Copy", as on the main button, by the "Paste automatically" setting (#27).
-/// `shift_deletes` is Settings → Advanced "⇧⏎ pastes and deletes": ⇧⏎ then says so, and the
+/// `shift_deletes` is Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it": ⇧⏎ then says so, and the
 /// way to paste as plain text is listed under ⇧⌘A instead (#326).
 pub fn lines(
     screen: KeyScreen,
@@ -1410,7 +1410,7 @@ mod tests {
     }
 
     /// #326: ⇧⏎ is listed as what it does: "Paste as plain text" (#220), or "Paste and delete"
-    /// while Settings → Advanced "⇧⏎ pastes and deletes" owns the key, with the plain-text paste
+    /// while Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" owns the key, with the plain-text paste
     /// then listed under ⇧⌘A. The strip and the full list read the same lines.
     #[test]
     fn shift_enter_is_listed_as_what_it_does() {

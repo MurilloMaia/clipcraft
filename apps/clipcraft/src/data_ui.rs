@@ -1,4 +1,4 @@
-//! Settings → Backup & import (#217): back up now, restore from a backup, and import from other
+//! Settings → Backup & data (#217): back up now, restore from a backup, and import from other
 //! clipboard managers, each with a dialog that says what will happen before anything does.
 //!
 //! The logic is in `backup.rs` (files, safety backups, restore), `sources.rs` (the formats) and
@@ -12,6 +12,7 @@ use crate::sources::{self, ImportSource, Parsed};
 use crate::store::{self, Settings, now_secs};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight};
+use crate::tour_ui::TourAnchor as _;
 use crate::transfer::{self, HistoryPlan, Plan};
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
@@ -285,11 +286,72 @@ impl ShelfApp {
         }
 
         group(ui, "Export");
+        self.export_history_button(ui);
         note(
             ui,
-            "Export history… is in Privacy & secrets, and each folder of snippets exports from the Snippets screen.",
+            "Each folder of snippets exports from the Snippets screen.",
         );
         self.storage_section(ui);
+
+        group(ui, "Start over");
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(Icon::Undo),
+            "Restore factory settings…",
+        )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::FactoryReset,
+        ))
+        .clicked()
+        {
+            self.dialogs.reset = Some(crate::onboarding::ResetDialog {
+                level: crate::onboarding::ResetLevel::Settings,
+                confirm: String::new(),
+            });
+        }
+        note(ui, "Choose how much to reset; you can save a backup first.");
+        // Only while history.db couldn't be read or is from a newer ClipCraft (#137).
+        if self.store.lock_or_recover().history_can_be_set_aside() {
+            group(ui, "History file");
+            note(
+                ui,
+                "The saved history can't be used, so new copies aren't saved. Set it aside to start a new one: the old file is kept and renamed, and nothing is deleted.",
+            );
+            if w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(Icon::History),
+                "Set the old history aside and start fresh…",
+            )
+            .clicked()
+            {
+                self.ask_set_history_aside();
+            }
+        }
+    }
+
+    /// "Export history…": pick a file and write the history to it as JSON. Never while
+    /// practising (the page is read-only then, too).
+    fn export_history_button(&mut self, ui: &mut egui::Ui) {
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(crate::icons::Icon::Export),
+            "Export history…",
+        )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::ExportHistory,
+        ))
+        .clicked()
+            && !self.practising()
+            && let Some(path) = rfd::FileDialog::new()
+                .set_file_name("history.json")
+                .save_file()
+        {
+            let done = crate::settings_ui::export_history(&self.store, &path);
+            self.history_exported(ui.ctx(), done);
+        }
     }
 
     /// Automatic backups (#328): the switch, how often, how many to keep, what goes in, and when

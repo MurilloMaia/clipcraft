@@ -213,7 +213,7 @@ impl ShelfApp {
         );
         note(
             ui,
-            "Copies from the apps in Exclude apps are never saved, so a tool never gets them.",
+            "Copies from the apps in Exclusions are never saved, so a tool never gets them.",
         );
         note(
             ui,

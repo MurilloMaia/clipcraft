@@ -249,7 +249,7 @@ impl Choice {
 }
 
 impl ShelfApp {
-    /// Settings → Backup & import → Storage: what the data takes, and "Free up space…".
+    /// Settings → Backup & data → Storage: what the data takes, and "Free up space…".
     pub(crate) fn storage_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         group(ui, "Storage");
