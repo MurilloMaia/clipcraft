@@ -4,7 +4,6 @@
 use crate::sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::hash::Hasher;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,10 +15,17 @@ pub use clipcraft_model::{
     PopupPosition, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy, ThemeChoice,
     TrayIconStyle, default_picture_name,
 };
-// The date forms are in `clipcraft-model` too (`dates`), for the same reason.
+// The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
+// reason.
 #[cfg(test)]
-use clipcraft_model::dates::MONTHS;
-pub(crate) use clipcraft_model::dates::{day_month_year, hm, ymd};
+use clipcraft_model::dates::{MONTHS, shown_date_at};
+pub(crate) use clipcraft_model::dates::{day_month_year, local_datetime, shown_date_seen_at};
+pub use clipcraft_model::dates::{local_time, local_zone, parse_local_time, shown_day};
+// The content hashes saved in `history.db` (#127).
+pub use clipcraft_model::hash::{HASH_SCHEME, hash_image, hash_text, rehash_clips, secret_hash};
+// What is not as it should be after the move of the snippets to files (#273), and the snippets a
+// new install starts with.
+pub use clipcraft_snippets::{SnippetProblem, starter_folders};
 
 /// Why a secret couldn't be added, read, changed or deleted.
 #[derive(Debug, thiserror::Error)]
@@ -59,15 +65,6 @@ pub enum SetAsideError {
     /// This session's items couldn't be written into it.
     #[error(transparent)]
     Write(#[from] rusqlite::Error),
-}
-
-/// What is not as it should be after the move of the snippets to one file per folder (#273).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SnippetProblem {
-    /// They couldn't be moved (the system's words): they stay in `snippets.json`.
-    Stayed(String),
-    /// They are in files, but `snippets.json` couldn't be renamed (the system's words).
-    NotRenamed(String),
 }
 
 /// One thing a save couldn't write.
@@ -121,68 +118,6 @@ pub fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-/// The scheme of the content hashes saved in `Clip.hash` (#127). In `history.db` it is schema
-/// version 2 (migration `rehash_rows` in `db.rs`); an old `history.json` has a `hash_scheme`
-/// field. Scheme 1 (0.6.0 and earlier, no marker)
-/// was `std`'s `DefaultHasher`, whose algorithm may change between Rust releases. Scheme 2 is
-/// SipHash-1-3 with zero keys from the `siphasher` crate, over the byte layout spelled out in
-/// [`content_hasher`]'s callers: a fixed algorithm, and the one `DefaultHasher` has used so far,
-/// so the values 0.6.0 saved come out the same. On loading data without the marker, every hash
-/// that can be made again from what is saved (text and secret items) is made again.
-pub const HASH_SCHEME: u32 = 2;
-
-/// SipHash-1-3 with zero keys (see [`HASH_SCHEME`]). Integers are fed as 8 little-endian bytes
-/// and strings as their UTF-8 bytes and `0xff`: what `Hash` fed `DefaultHasher` on the 64-bit
-/// little-endian systems ClipCraft ships for.
-fn content_hasher(kind: u8) -> siphasher::sip::SipHasher13 {
-    let mut h = siphasher::sip::SipHasher13::new();
-    h.write(&[kind]);
-    h
-}
-
-/// The content hash of a text item.
-pub fn hash_text(t: &str) -> u64 {
-    let mut h = content_hasher(0);
-    h.write(t.as_bytes());
-    h.write(&[0xff]);
-    h.finish()
-}
-
-/// The content hash of a saved secret's name-only item.
-pub fn secret_hash(id: u64) -> u64 {
-    let mut h = content_hasher(2);
-    h.write(&id.to_le_bytes());
-    h.finish()
-}
-
-/// The content hash of a picture: its size, then its RGBA bytes (with their count first).
-pub fn hash_image(w: usize, hgt: usize, bytes: &[u8]) -> u64 {
-    let mut h = content_hasher(1);
-    h.write(&(w as u64).to_le_bytes());
-    h.write(&(hgt as u64).to_le_bytes());
-    h.write(&(bytes.len() as u64).to_le_bytes());
-    h.write(bytes);
-    h.finish()
-}
-
-/// Make the content hashes again where what is saved allows it (text and secret items;
-/// a picture's pixels are not at hand, so its hash is kept). Returns how many changed.
-pub fn rehash_clips(clips: &mut [Clip]) -> usize {
-    let mut changed = 0;
-    for c in clips {
-        let h = match &c.data {
-            ClipData::Text(t) => hash_text(t),
-            ClipData::Secret { secret_id } => secret_hash(*secret_id),
-            ClipData::Image { .. } => continue,
-        };
-        if c.hash != h {
-            c.hash = h;
-            changed += 1;
-        }
-    }
-    changed
 }
 
 /// What happened to the last copy (shown in Settings → Exclude apps, and for a few seconds in
@@ -2131,59 +2066,6 @@ fn too_old(c: &Clip, days: u32, now: u64) -> bool {
     days > 0 && !c.pinned && now.saturating_sub(c.created) > days as u64 * 86_400
 }
 
-pub fn starter_folders(next_id: &mut u64) -> Vec<Folder> {
-    let mut id = || {
-        let v = *next_id;
-        *next_id += 1;
-        v
-    };
-    vec![
-        Folder {
-            id: id(),
-            name: crate::i18n::t("Replies").into(),
-            enabled: true,
-            snippets: vec![
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Thanks").into(),
-                    content: crate::i18n::t(
-                        "Thanks for getting in touch! I'll get back to you soon.",
-                    )
-                    .into(),
-                    ..Default::default()
-                },
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Signature").into(),
-                    content: crate::i18n::t("Best regards,\nYour Name").into(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        },
-        Folder {
-            id: id(),
-            name: crate::i18n::t("Stamps").into(),
-            enabled: true,
-            snippets: vec![
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Today's date").into(),
-                    content: "{date}".into(),
-                    ..Default::default()
-                },
-                Snippet {
-                    id: id(),
-                    title: crate::i18n::t("Date and time").into(),
-                    content: "{date} {time}".into(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        },
-    ]
-}
-
 /// The text of a snippet at `now` (Unix seconds), in local time, with no typed answers. Kept
 /// for the tests that pin that snippets written before #225 expand as they always did; the
 /// work is `placeholders::expand`.
@@ -2197,148 +2079,10 @@ fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> S
     crate::placeholders::expand(content, &env).text
 }
 
-/// The local time zone: the one TZ names when it is set and valid, else the computer's own,
-/// else UTC. Never panics.
-///
-/// jiff alone falls back to UTC when TZ is set but invalid; chrono, which ClipCraft used up to
-/// 0.4.3, fell back to the computer's zone (#83), and so does this.
-pub fn local_zone() -> jiff::tz::TimeZone {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    // jiff caches the zone it finds, but not a failure: keep the fallback for a while, so a bad
-    // TZ isn't parsed again for every date on screen.
-    static FALLBACK: Mutex<Option<(Instant, jiff::tz::TimeZone)>> = Mutex::new(None);
-    let mut fallback = FALLBACK.lock_or_recover();
-    if let Some((at, tz)) = &*fallback
-        && at.elapsed() < Duration::from_secs(300)
-    {
-        return tz.clone();
-    }
-    match jiff::tz::TimeZone::try_system() {
-        Ok(tz) => {
-            *fallback = None;
-            tz
-        }
-        Err(_) => {
-            let tz = zone_without_tz_variable().unwrap_or(jiff::tz::TimeZone::UTC);
-            *fallback = Some((Instant::now(), tz.clone()));
-            tz
-        }
-    }
-}
-
-/// The computer's own zone, ignoring TZ: /etc/localtime, as jiff reads it when TZ is unset.
-#[cfg(unix)]
-fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
-    const LOCALTIME: &str = "/etc/localtime";
-    if let Ok(target) = std::fs::read_link(LOCALTIME) {
-        let target = target.to_string_lossy();
-        if let Some(i) = target.rfind("zoneinfo/")
-            && let Ok(tz) = jiff::tz::TimeZone::get(&target[i + "zoneinfo/".len()..])
-        {
-            return Some(tz);
-        }
-    }
-    jiff::tz::TimeZone::tzif("Local", &std::fs::read(LOCALTIME).ok()?).ok()
-}
-
-/// Windows: jiff reads the zone from Windows itself only when TZ is unset, and TZ is rarely set
-/// there (chrono ignored it). An invalid one gives UTC.
-#[cfg(not(unix))]
-fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {
-    None
-}
-
-/// Unix seconds as a local date and time, in `local_zone`. `None` past the years jiff covers
-/// (-9999 to 9999); chrono covered more, but no saved time is anywhere near.
-pub(crate) fn local_datetime(secs: u64) -> Option<jiff::civil::DateTime> {
-    // Cast as chrono's callers did, so a (corrupt) value above i64::MAX means the same.
-    let t = jiff::Timestamp::from_second(secs as i64).ok()?;
-    Some(local_zone().to_datetime(t))
-}
-
-/// A fixed "2026-11-24 20:37", for files ClipCraft writes (exports): the same in every language.
-/// Dates shown on screen use `shown_date`.
-pub fn local_time(secs: u64) -> String {
-    local_datetime(secs)
-        .map(|t| format!("{} {}", ymd(t.date()), hm(t)))
-        .unwrap_or_default()
-}
-
-/// The reverse of [`local_time`], for dates in files that come from outside (#217): local
-/// "2026-11-24 20:37" (seconds and a `T` are allowed), or a full RFC 3339 time with its zone.
-/// None when it isn't a date, or is before 1970.
-pub fn parse_local_time(text: &str) -> Option<u64> {
-    let text = text.trim();
-    if text.len() > 64 {
-        return None;
-    }
-    let secs = if let Ok(ts) = text.parse::<jiff::Timestamp>() {
-        ts.as_second()
-    } else {
-        let normal = text.replacen('T', " ", 1);
-        let (date, time) = normal.split_once(' ')?;
-        let mut d = date.split('-');
-        let (y, m, day) = (d.next()?, d.next()?, d.next()?);
-        if d.next().is_some() {
-            return None;
-        }
-        let mut t = time.split(':');
-        let (h, mi) = (t.next()?, t.next()?);
-        let sec = t.next().unwrap_or("0");
-        let sec = sec.split('.').next().unwrap_or("0");
-        let civil = jiff::civil::DateTime::new(
-            y.parse().ok()?,
-            m.parse().ok()?,
-            day.parse().ok()?,
-            h.parse().ok()?,
-            mi.parse().ok()?,
-            sec.parse().ok()?,
-            0,
-        )
-        .ok()?;
-        local_zone()
-            .to_ambiguous_timestamp(civil)
-            .compatible()
-            .ok()?
-            .as_second()
-    };
-    u64::try_from(secs).ok()
-}
-
 /// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
 /// then "24 Nov 2026" / "24 de nov. de 2026".
 pub fn shown_date(secs: u64) -> String {
     shown_date_seen_at(secs, now_secs())
-}
-
-/// `shown_date` seen at `now` (both Unix seconds), in local time.
-fn shown_date_seen_at(secs: u64, now: u64) -> String {
-    match (local_datetime(secs), local_datetime(now)) {
-        (Some(t), Some(now)) => shown_date_at(t, now),
-        _ => String::new(),
-    }
-}
-
-/// `shown_date` for local time `t` seen at local time `now`.
-pub fn shown_date_at(t: jiff::civil::DateTime, now: jiff::civil::DateTime) -> String {
-    let time = hm(t);
-    let (day, today) = (t.date(), now.date());
-    if day == today {
-        return crate::i18n::tf("Today {}", &[&time]);
-    }
-    if today.yesterday().ok() == Some(day) {
-        return crate::i18n::tf("Yesterday {}", &[&time]);
-    }
-    day_month_year(day)
-}
-
-/// Only the day, for inside a sentence ("kept since 24 Nov 2026"): "24 Nov 2026" /
-/// "24 de nov. de 2026", today too.
-pub fn shown_day(secs: u64) -> String {
-    local_datetime(secs)
-        .map(|t| day_month_year(t.date()))
-        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- sensitive detection
@@ -3017,56 +2761,6 @@ pub(crate) mod tests {
             crate::folder_tree::snippet_count(&s.folders)
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The content hashes are fixed (#127): these values were computed outside Rust (a Python
-    /// SipHash-1-3 with zero keys written from the paper, checked against its test vector, over
-    /// the same bytes), so a change of algorithm fails here.
-    #[test]
-    fn content_hashes_are_pinned() {
-        assert_eq!(hash_text("meeting notes"), 644_727_850_420_431_080);
-        assert_eq!(hash_text("old note"), 5_041_229_884_180_591_876);
-        assert_eq!(secret_hash(40), 14_133_258_160_708_312_891);
-        let px: Vec<u8> = (0..24).collect();
-        assert_eq!(hash_image(3, 2, &px), 11_774_531_605_988_737_272);
-    }
-
-    /// 0.6.0 computed these hashes with `DefaultHasher`; the fixed scheme gives the same values,
-    /// so hashes 0.6.0 saved (pictures' too, which can't be made again) still match. This
-    /// compares with `DefaultHasher` itself: if a later Rust changes it, this test (only) may
-    /// fail, and the pinned values above are what matters.
-    #[test]
-    fn content_hashes_match_what_0_6_0_saved() {
-        use std::hash::Hash;
-        let old_text = |t: &str| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            0u8.hash(&mut h);
-            t.hash(&mut h);
-            h.finish()
-        };
-        let old_secret = |id: u64| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            2u8.hash(&mut h);
-            id.hash(&mut h);
-            h.finish()
-        };
-        let old_image = |w: usize, hgt: usize, bytes: &[u8]| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            1u8.hash(&mut h);
-            w.hash(&mut h);
-            hgt.hash(&mut h);
-            bytes.hash(&mut h);
-            h.finish()
-        };
-        for t in ["", "meeting notes", "ünïcödé ✓", &"x".repeat(1000)] {
-            assert_eq!(hash_text(t), old_text(t), "{t:?}");
-        }
-        for id in [0, 1, 40, u64::MAX] {
-            assert_eq!(secret_hash(id), old_secret(id));
-        }
-        let px: Vec<u8> = (0..=255).cycle().take(4 * 7 * 5).collect();
-        assert_eq!(hash_image(7, 5, &px), old_image(7, 5, &px));
-        assert_eq!(hash_image(0, 0, &[]), old_image(0, 0, &[]));
     }
 
     /// A fresh data folder (tests only: never the person's own).

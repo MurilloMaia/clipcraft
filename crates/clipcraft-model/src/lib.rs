@@ -9,6 +9,9 @@
 //! `dates` holds the forms of a date and a time (`2026-11-24`, `20:37`, the month names of the
 //! language in use): pure functions of a civil date, used by the app and by the placeholders.
 //!
+//! `hash` holds the content hashes saved in `history.db` and the scheme that says how they were
+//! made, so an item that is copied again is the same item.
+//!
 //! `Settings` (every preference, its defaults and `from_file`, the reader of `settings.json`) is
 //! here with what it is made of: the appearance choices (`theme`), the tours' progress (`tours`)
 //! and the update notice (`update`). `Store` (loading, saving, the lists and their rules) stays
@@ -17,6 +20,7 @@
 mod app_ref;
 mod clip;
 pub mod dates;
+pub mod hash;
 mod lang;
 mod settings;
 mod settings_file;

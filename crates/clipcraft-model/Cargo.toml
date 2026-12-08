@@ -21,8 +21,11 @@ clipcraft-i18n.workspace = true
 clipcraft-selection.workspace = true
 # ...and the "Paste as" transform and the smart details that are read.
 clipcraft-text.workspace = true
-# The date forms (`dates`).
+# The date forms (`dates`) and the local time zone.
 jiff.workspace = true
 serde.workspace = true
+# The content hashes saved in history.db (#127): SipHash-1-3, the algorithm DefaultHasher uses
+# today, but fixed (already in the tree through phf).
+siphasher = "1.0.4"
 # The readers that never fail a whole file for one field (`tours`, `theme`).
 serde_json.workspace = true

@@ -6,8 +6,9 @@ code in), `Settings` (every preference, its defaults and `Settings::from_file`) 
 it stores by name (`SortBy`, `SearchMode`, `ClearEvery`, …), the appearance choices (`theme`:
 `ColorTheme`, `Accent`, `Backdrop`, `Density`), the tours' progress (`tours`: `ToursState`,
 `TourId`; `TourMeta` is what it asks of a tour of the app's catalogue) and the update notice
-(`update`: `Release`), and the date forms of the app (`dates`: `2026-11-24`, `20:37`, the month
-names). No egui, no system call, so it is tested alone.
+(`update`: `Release`), the date forms of the app and the local time zone they are read in
+(`dates`: `2026-11-24`, `20:37`, the month names, `local_zone`, `parse_local_time`) and the content
+hashes saved in `history.db` (`hash`). No egui, no system call, so it is tested alone.
 
 `history.db`, `snippets/*.json`, `settings.json`, backups and exports are written from and read
 into these types, so a change here is a file-format change: a field's name, its `#[serde(default)]`

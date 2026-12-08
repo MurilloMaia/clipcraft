@@ -22,8 +22,8 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
-| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), and the date forms (`dates`: `ymd`, `hm`, the month names). What the data files contain is written from these, so a change here is a file-format change. |
-| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); and the placeholders of a snippet's text (`placeholders`, #225). |
+| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); the placeholders of a snippet's text (`placeholders`, #225); and what a new install starts with (`starter_folders`) and the `SnippetProblem` About reports after the move to files. |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
@@ -40,7 +40,7 @@ in the app and reaches them through small seams: `theme::AccentColors` turns `Ac
 colours, `tours::Tour` implements `TourMeta` (what `ToursState` asks of a tour), and
 `store::first_install_settings` asks the system for Reduce motion and hands it to
 `Settings::first_install`. `Store` (the files, the save thread, the vault and the platform calls) is
-still in `store.rs`.
+still in `store.rs`, with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
@@ -168,7 +168,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 ## The main data flow
 
 1. **Watch.** `monitor::spawn` starts the `clipboard-watch` thread. Every 500 ms it reads the
-   clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`). If the
+   clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`, from `clipcraft-model`'s `hash`). If the
    hash differs from `Store::last_seen`, it is a new copy. Whatever is on the clipboard at
    start-up counts as already seen.
 2. **Decide.** The watcher reads the clipboard's marks (`platform::clipboard_marks`) with the
@@ -419,7 +419,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   frozen inside the step (not `Clip`), and add its database to the tests in `db.rs` (built
   with raw SQL at the version before). There are no down migrations.
 - **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
-  is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
+  is saved with it. It uses a fixed algorithm, `HASH_SCHEME` 2 (`clipcraft-model`, `hash`): SipHash-1-3 with zero
   keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the
   algorithm 0.6.0's `DefaultHasher` used, so the values 0.6.0 saved stay the same; but
   `DefaultHasher` may change in a later Rust release, and this crate won't. In the database
