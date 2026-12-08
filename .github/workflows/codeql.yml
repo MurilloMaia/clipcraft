@@ -7,7 +7,10 @@ name: CodeQL
 # Runs on every pull request and every push to main, docs-only ones included: OpenSSF
 # Scorecard's SAST check counts the merged pull requests whose head commit has a code
 # scanning check run, so a path filter here would leave some commits without one and cost
-# score. Not a required check, so it never blocks a merge.
+# score. A docs-only pull request (scripts/ci-code-changed.sh lists what counts) analyses only
+# the workflows, which still gives it a code scanning check run, and skips the Rust analysis.
+# Pushes to main, the weekly run and a manual run always analyse both. Not a required check,
+# so it never blocks a merge.
 on:
   push:
     branches: [main]
@@ -28,10 +31,45 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  languages:
+    name: Languages to analyse
+    # A draft pull request runs nothing (see `on:` above): this job is skipped, and so is
+    # `analyze`, which needs it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      - name: Code or docs only?
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ] &&
+            files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
+            code="$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)"
+          fi
+          # Only a clear `false` skips the Rust analysis; an error or empty answer runs both.
+          if [ "$code" = false ]; then
+            echo 'list=["actions"]' >> "$GITHUB_OUTPUT"
+            echo "Docs-only pull request: only the workflows are analysed."
+          else
+            echo 'list=["rust","actions"]' >> "$GITHUB_OUTPUT"
+            echo "Code changed: Rust and the workflows are analysed."
+          fi
+
   analyze:
     name: Analyze (${{ matrix.language }})
-    # A draft pull request runs nothing (see `on:` above).
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: languages
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -40,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [rust, actions]
+        language: ${{ fromJSON(needs.languages.outputs.list) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
