@@ -140,3 +140,10 @@ path = "fuzz_targets/transfer_sources.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "history_search"
+path = "fuzz_targets/history_search.rs"
+test = false
+doc = false
+bench = false

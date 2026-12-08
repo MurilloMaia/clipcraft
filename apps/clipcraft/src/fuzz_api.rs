@@ -31,6 +31,7 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("sha256sums", sha256sums),
     ("minisig", minisig),
     ("transfer_sources", transfer_sources),
+    ("history_search", history_search),
 ];
 
 /// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
@@ -212,6 +213,108 @@ pub fn sha256sums(data: &[u8]) {
     for name in ["ClipCraft_0.8.0_universal.dmg", "SHA256SUMS.txt"] {
         let _ = update_install::expected_sum(&sums, name);
         let _ = update_install::expected_sum(&sums, &name.to_uppercase());
+    }
+}
+
+/// What an AI tool with a history grant types as a search (#317): the first byte picks the mode
+/// and a filter, the rest is the search text (as lossy UTF-8, cut to the length the bridge
+/// allows), which may be a pattern written to be slow or huge. Run against a history that holds
+/// items that may be shared and one of each kind that may not. Whatever the text is: no panic,
+/// nothing is listed, counted or found by id that may not be shared, and a page is within its
+/// limit.
+pub fn history_search(data: &[u8]) {
+    use crate::ai_bridge::history;
+    use clipcraft_bridge::ai::MAX_QUERY_CHARS;
+    use clipcraft_bridge::history::{HistoryMode, HistorySearch};
+    use clipcraft_bridge::protocol::{ErrorCode, Reply};
+    use clipcraft_model::{Clip, ClipData, Sensitive};
+
+    let Some((flags, rest)) = data.split_first() else {
+        return;
+    };
+    let query: String = String::from_utf8_lossy(rest)
+        .chars()
+        .take(MAX_QUERY_CHARS)
+        .collect();
+    let clip = |id: u64, text: &str| Clip {
+        id,
+        data: ClipData::Text(text.into()),
+        hash: id,
+        created: 1_000 + id,
+        last_used: 0,
+        uses: 0,
+        pinned: false,
+        sensitive: None,
+        expires_at: None,
+        name: None,
+        first_copied: 0,
+        copies: 1,
+        source: None,
+        lang: None,
+        pin_order: 0,
+        rich: None,
+        ocr_text: None,
+        ocr_failed: None,
+    };
+    let mut hidden = clip(3, "sensitive hunter2 password");
+    hidden.sensitive = Some(Sensitive::Password);
+    let mut temporary = clip(4, "temporary hunter2 text");
+    temporary.expires_at = Some(u64::MAX);
+    let mut picture = clip(5, "");
+    picture.data = ClipData::Image {
+        width: 1,
+        height: 1,
+    };
+    picture.ocr_text = Some("hunter2 in a picture".into());
+    let mut store = Store::empty(None);
+    store.clips = vec![
+        clip(1, "meeting notes for Monday, plain words"),
+        clip(2, "select * from users where id = 7"),
+        hidden,
+        temporary,
+        picture,
+        clip(6, "4111 1111 1111 1111"),
+        clip(7, "ghp_abcdefghijklmnop1234"),
+    ];
+    let store = std::sync::Mutex::new(store);
+
+    let p = HistorySearch {
+        query: Some(query),
+        mode: match flags % 4 {
+            0 => None,
+            1 => Some(HistoryMode::Exact),
+            2 => Some(HistoryMode::Fuzzy),
+            _ => Some(HistoryMode::Pattern),
+        },
+        since: None,
+        until: None,
+        source_app: None,
+        pinned: (flags & 0b100 != 0).then_some(flags & 0b1000 != 0),
+        limit: 1 + u32::from(*flags >> 4),
+        cursor: None,
+    };
+    if p.check().is_err() {
+        return;
+    }
+    match history::search(&store, &p) {
+        Ok(Reply::HistoryPage(page)) => {
+            assert!(page.items.len() <= p.limit as usize);
+            assert!(page.total <= 2, "only two items may be shared");
+            for it in &page.items {
+                assert!(
+                    matches!(it.id, 1 | 2),
+                    "an item that may not be shared: {}",
+                    it.id
+                );
+                assert!(!it.preview.contains("hunter2"));
+            }
+        }
+        Ok(other) => panic!("not a page: {other:?}"),
+        Err(e) => assert_eq!(e.code, ErrorCode::BadRequest),
+    }
+    for id in 3..=7 {
+        let e = history::get(&store, id, 100).expect_err("an item that may not be shared");
+        assert_eq!(e.code, ErrorCode::NotFound);
     }
 }
 

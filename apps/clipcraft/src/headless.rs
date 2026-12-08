@@ -70,6 +70,9 @@ impl Executor for HeadlessExecutor {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
             | Command::TestApprove { .. } => Err(ops::unsupported("not for this run")),
         }
     }

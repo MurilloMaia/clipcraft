@@ -1,6 +1,7 @@
 //! `clipcraft-cli mcp` (#315): an MCP server over stdio for the running ClipCraft.
 //!
 //! * [`server`]: the MCP handler (`rmcp`), the pairing, and the words of a refusal.
+//! * [`history`]: the history tools and the recent-items resource (#317).
 //! * [`tools`]: the tools, their schemas and what a call becomes on the bridge.
 //! * [`link`]: the way to the app (the control channel), behind a trait for the tests.
 //! * [`clients`]: `mcp-clients.json`, the tokens of the paired tools.
@@ -11,6 +12,7 @@
 //! rights are whatever the app says each request is allowed (docs/dev/mcp.md).
 
 pub mod clients;
+pub mod history;
 pub mod link;
 pub mod roots;
 pub mod server;

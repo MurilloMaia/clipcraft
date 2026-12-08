@@ -361,6 +361,9 @@ impl Executor for AppExecutor {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
             | Command::TestApprove { .. } => {
                 return ai_bridge::handle(&self.store, caller, &command, false)
                     .unwrap_or_else(|| Err(ops::unsupported("not for an AI tool")));
@@ -566,6 +569,9 @@ impl crate::app::ShelfApp {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
             | Command::TestApprove { .. } => Err(ops::unsupported("not a window command")),
         }
     }

@@ -17,10 +17,12 @@
 //!   revokes it.
 //!
 //! What is answered is only what the commands name: counts and states, snippets (text snippets
-//! of folders that are switched on), and snippets filled in. Nothing here reaches the secrets
-//! vault or the history: a test reads this file's source to pin that. Text from a snippet is
-//! only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
-//! reaches a preview is cleaned of control, direction and invisible characters.
+//! of folders that are switched on), snippets filled in, and, for a client with `history:read`,
+//! the history through `history.rs` (#317), which has its own rule for what may be shared. Nothing
+//! in this file reaches the secrets vault or the history: a test reads its source to pin that,
+//! and another does the same for `history.rs`. Text from a snippet is only ever put in `content`,
+//! `text`, `title`, `description` and `preview` fields, and what reaches a preview is cleaned of
+//! control, direction and invisible characters.
 
 use crate::store::{Store, local_datetime, now_secs};
 use crate::sync::LockExt;
@@ -172,6 +174,9 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetsList(_) => "snippets_list",
         Command::SnippetGet { .. } => "snippet_get",
         Command::SnippetRender { .. } => "snippet_render",
+        Command::HistorySearch(_) => "history_search",
+        Command::HistoryGet { .. } => "history_get",
+        Command::HistoryRecent => "history_recent",
         Command::AiGrants => "tools_list",
         _ => return None,
     })
@@ -181,6 +186,7 @@ fn tool_name(command: &Command) -> Option<&'static str> {
 fn search_of(command: &Command) -> Option<&str> {
     match command {
         Command::SnippetsList(p) => p.query.as_deref(),
+        Command::HistorySearch(p) => p.query.as_deref(),
         _ => None,
     }
 }
@@ -188,7 +194,9 @@ fn search_of(command: &Command) -> Option<&str> {
 /// The id a command is about, for the log.
 fn id_of(command: &Command) -> Option<u64> {
     match command {
-        Command::SnippetGet { id } | Command::SnippetRender { id, .. } => Some(*id),
+        Command::SnippetGet { id }
+        | Command::SnippetRender { id, .. }
+        | Command::HistoryGet { id, .. } => Some(*id),
         _ => None,
     }
 }
@@ -298,7 +306,13 @@ impl<E: Executor> Executor for Logged<E> {
                     u32::try_from(page.items.len()).unwrap_or(u32::MAX),
                     page.items.iter().map(|i| i.id).collect(),
                 ),
-                Ok(Reply::Snippet(_) | Reply::Rendered(_)) => (1, id.into_iter().collect()),
+                Ok(Reply::HistoryPage(page)) => (
+                    u32::try_from(page.items.len()).unwrap_or(u32::MAX),
+                    page.items.iter().map(|i| i.id).collect(),
+                ),
+                Ok(Reply::Snippet(_) | Reply::Rendered(_) | Reply::HistoryItem(_)) => {
+                    (1, id.into_iter().collect())
+                }
                 _ => (0, Vec::new()),
             };
             let mut s = self.store.lock_or_recover();
@@ -490,6 +504,9 @@ pub(crate) fn handle(
         Command::SnippetsList(p) => list(&store.lock_or_recover(), p),
         Command::SnippetGet { id } => get(&store.lock_or_recover(), *id),
         Command::SnippetRender { id, answers } => render(store, *id, answers, Clip::Off),
+        Command::HistorySearch(p) => history::search(store, p),
+        Command::HistoryGet { id, max_chars } => history::get(store, *id, *max_chars),
+        Command::HistoryRecent => history::recent(store),
         Command::TestApprove { scopes } if headless => test_approve(store, scopes),
         Command::TestApprove { .. } => Err(ErrorBody::new(
             ErrorCode::Unsupported,
@@ -741,6 +758,8 @@ pub(crate) fn render(
         unfilled,
     }))
 }
+
+pub(crate) mod history;
 
 #[cfg(test)]
 mod tests;

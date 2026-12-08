@@ -77,6 +77,9 @@ impl Authorizer for LocalUser {
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
+            | Command::HistorySearch(_)
+            | Command::HistoryGet { .. }
+            | Command::HistoryRecent
             | Command::TestApprove { .. } => {
                 Decision::Deny("this is for a paired AI tool".to_string())
             }
@@ -128,6 +131,11 @@ mod tests {
         for c in [
             Command::AiGrants,
             Command::SnippetGet { id: 1 },
+            Command::HistoryRecent,
+            Command::HistoryGet {
+                id: 1,
+                max_chars: 10,
+            },
             Command::TestApprove { scopes: vec![] },
         ] {
             assert!(matches!(

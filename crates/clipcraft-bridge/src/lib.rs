@@ -40,6 +40,7 @@ pub mod auth;
 pub mod client;
 pub mod endpoint;
 pub mod frame;
+pub mod history;
 pub mod protocol;
 pub mod serve;
 

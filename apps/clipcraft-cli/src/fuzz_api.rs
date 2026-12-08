@@ -43,8 +43,14 @@ pub fn tool_args(data: &[u8]) {
                 decode_request(&line).map(|r| r.command),
                 Ok(command.clone())
             );
-            if let Command::SnippetsList(p) = &command {
-                assert!(p.check().is_ok());
+            match &command {
+                Command::SnippetsList(p) => assert!(p.check().is_ok()),
+                // The history tools: what the app checks again is already true (#317).
+                Command::HistorySearch(p) => assert!(p.check().is_ok()),
+                Command::HistoryGet { max_chars, .. } => {
+                    assert!(clipcraft_bridge::history::check_max_chars(*max_chars).is_ok());
+                }
+                _ => {}
             }
         }
         Err(ArgsError::UnknownTool(_)) => assert!(!known, "a known tool was called unknown"),
@@ -67,7 +73,7 @@ mod tests {
             super::tool_args(&bytes);
             seeds += 1;
         }
-        assert!(seeds >= 12, "{seeds} seeds");
+        assert!(seeds >= 24, "{seeds} seeds");
         super::tool_args(b"");
         super::tool_args(b"\n");
         super::tool_args(&[0xff; 64]);
