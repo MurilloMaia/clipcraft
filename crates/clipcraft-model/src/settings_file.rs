@@ -57,6 +57,9 @@ pub struct Settings {
     /// Keep ClipCraft's window and pop-up out of screen sharing and recordings (#230). macOS and
     /// Windows only; a missing field reads as off.
     pub hide_from_capture: bool,
+    /// Show the splash screen when ClipCraft is opened by hand and takes a moment to start
+    /// (#294). On unless turned off, also for a settings file from before it.
+    pub show_splash: bool,
     /// "ClipCraft is still running" was shown the first time the window was closed.
     pub close_hint_shown: bool,
     pub tray_inline: usize,
@@ -283,6 +286,7 @@ impl Default for Settings {
             start_in_tray: false,
             hide_dock_in_tray: true,
             hide_from_capture: false,
+            show_splash: true,
             close_hint_shown: false,
             tray_inline: 10,
             launch_at_login: false,

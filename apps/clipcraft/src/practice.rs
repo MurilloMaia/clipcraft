@@ -2178,6 +2178,18 @@ mod tests {
             "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
         ),
         (
+            "startup.rs",
+            "note_update_relaunch",
+            1,
+            "writes the marker file the update's relaunch reads; called only by the update's hand-off, which is guarded",
+        ),
+        (
+            "startup.rs",
+            "take_update_relaunch",
+            1,
+            "removes that marker at the start of the app, before any window or practice mode exists",
+        ),
+        (
             "fuzz_api.rs",
             "transfer_sources",
             3,

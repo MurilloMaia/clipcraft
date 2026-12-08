@@ -1781,3 +1781,6 @@
 "{} file": "{} archivo"
 "{} files": "{} archivos"
 "{} of the files are no longer there and were left out": "{} de los archivos ya no están y se dejaron fuera"
+"ClipCraft is starting": "ClipCraft se está iniciando"
+"Version {}": "Versión {}"
+"Show a splash screen when opening ClipCraft": "Mostrar una pantalla de inicio al abrir ClipCraft"
