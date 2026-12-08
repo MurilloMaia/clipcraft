@@ -16,7 +16,7 @@ use crate::store::{
     TrayIconStyle,
 };
 use crate::sync::LockExt;
-use crate::theme::{self as th, ColorTheme, Step, Weight, tok};
+use crate::theme::{self as th, AccentColors as _, ColorTheme, Step, Weight, tok};
 use crate::tour_ui::TourAnchor;
 use crate::views::paste_permission_row;
 use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};

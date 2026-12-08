@@ -751,7 +751,7 @@ impl ShelfApp {
         let was_login;
         let mut vault_error = None;
         // Asks the system (Reduce motion), so it is done before taking the store's lock.
-        let fresh = Settings::first_install();
+        let fresh = crate::store::first_install_settings();
         {
             let mut s = self.store.lock_or_recover();
             was_login = s.settings.launch_at_login;
