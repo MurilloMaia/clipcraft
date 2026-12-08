@@ -16,7 +16,7 @@ use crate::store::{
     TrayIconStyle,
 };
 use crate::sync::LockExt;
-use crate::theme::{self as th, ColorTheme, Step, Weight, tok};
+use crate::theme::{self as th, AccentColors as _, ColorTheme, Step, Weight, tok};
 use crate::tour_ui::TourAnchor;
 use crate::views::paste_permission_row;
 use crate::widgets::{self as w, Kind, StatusKind, checkbox, radio, segmented};
@@ -416,7 +416,9 @@ fn setting_events(old: &store::Settings, new: &store::Settings) -> Vec<crate::to
     if old.language != new.language {
         out.push(TourEvent::LanguageChosen);
     }
-    if (old.save_text, old.save_images) != (new.save_text, new.save_images) {
+    if (old.save_text, old.save_images, old.save_files)
+        != (new.save_text, new.save_images, new.save_files)
+    {
         out.push(TourEvent::SettingChanged(SettingKey::SaveText));
     }
     if old.code_auto_detect != new.code_auto_detect {
@@ -1532,11 +1534,57 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
         checkbox(
             ui,
             &mut st.save_text,
-            "Text (also links, rich text and HTML, kept as plain text)",
+            "Text (also links, rich text and HTML)",
             None,
         );
-        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None)
+        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
+        // Only the paths: a copied file's contents are never read or saved (#221).
+        checkbox(
+            ui,
+            &mut st.save_files,
+            "Copied files (their paths, never their contents)",
+            None,
+        )
     });
+
+    // The formatting kept beside the text (#220).
+    group(ui, "Formatting");
+    checkbox(
+        ui,
+        &mut st.keep_formatting,
+        "Keep the formatting of copied text (bold, links, tables)",
+        None,
+    );
+    ui.add_enabled_ui(st.keep_formatting, |ui| {
+        checkbox(
+            ui,
+            &mut st.paste_formatting,
+            "Paste with the formatting",
+            None,
+        );
+    });
+    note(
+        ui,
+        "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
+    );
+    note(
+        ui,
+        "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
+    );
+    // Text in pictures (#227): read on this computer, off by default.
+    group(ui, "Text in pictures");
+    if crate::ocr::system().is_some() {
+        checkbox(ui, &mut st.ocr_index, "Find pictures by their text", None);
+        note(
+            ui,
+            "New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.",
+        );
+    } else {
+        note(
+            ui,
+            "This computer has no way to read text from pictures. On Linux, install tesseract.",
+        );
+    }
 
     group(ui, "Confidential copies");
     anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
@@ -2129,7 +2177,12 @@ impl ShelfApp {
                                         for e in setting_events(&s.settings, &st) {
                                             self.tours.observe(e);
                                         }
+                                        // Text read from pictures goes when its switch does (#227).
+                                        let forget_text = s.settings.ocr_index && !st.ocr_index;
                                         s.settings = st;
+                                        if forget_text {
+                                            s.clear_ocr_text();
+                                        }
                                         s.trim();
                                         s.touch();
                                     }
@@ -2202,6 +2255,12 @@ impl ShelfApp {
         }
         checkbox(
             ui,
+            &mut st.show_splash,
+            "Show a splash screen when opening ClipCraft",
+            None,
+        );
+        checkbox(
+            ui,
             &mut st.auto_paste,
             "Paste automatically after choosing an item",
             None,
@@ -2239,7 +2298,8 @@ impl ShelfApp {
         group(ui, "History");
         row(ui, "History limit", |ui| {
             ui.horizontal(|ui| {
-                if let Some(v) = committed_number(ui, "max-history", st.max_history, 5..=10_000, "")
+                if let Some(v) =
+                    committed_number(ui, "max-history", st.max_history, 5..=100_000, "")
                 {
                     self.lower_or_ask(ui.ctx(), st, Lowering::Limit(v));
                 }

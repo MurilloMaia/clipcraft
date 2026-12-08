@@ -717,6 +717,15 @@ pub struct Migrated {
     pub warning: Option<String>,
 }
 
+/// What is not as it should be after the move of the snippets to one file per folder (#273).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SnippetProblem {
+    /// They couldn't be moved (the system's words): they stay in `snippets.json`.
+    Stayed(String),
+    /// They are in files, but `snippets.json` couldn't be renamed (the system's words).
+    NotRenamed(String),
+}
+
 /// Why [`migrate`] changed nothing. The texts are what About shows (`Display`).
 #[derive(Debug, thiserror::Error)]
 pub enum MigrateError {

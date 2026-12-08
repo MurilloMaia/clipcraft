@@ -10,21 +10,29 @@ cargo-fuzz crate and lockfile, outside the workspace (the root `Cargo.toml` list
 under `exclude`), with the function in the crate's `fuzz_api` module (built only for `cargo fuzz`
 and for the crate's tests).
 
-| Target            | Reads                                                                        |
-| ----------------- | ---------------------------------------------------------------------------- |
-| `import_snippets` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML |
-| `settings_file`   | `settings.json` from any version (unknown fields, old values)              |
-| `release_json`    | GitHub's `releases/latest` answer, the asset choice and the link checks    |
-| `sha256sums`      | a release's `SHA256SUMS.txt`                                               |
-| `minisig`         | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
-| `import_sources`  | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON   |
+| Target             | Reads                                                                        |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `merge_snippets`   | a snippets file someone imports, merged into a store, exported and read back (needs the `Store`) |
+| `transfer_sources` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON, previewed and added to a store that has items (needs the `Store`) |
+| `release_json`     | GitHub's `releases/latest` answer, the asset choice and the link checks    |
+| `sha256sums`       | a release's `SHA256SUMS.txt`                                               |
+| `minisig`          | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
 
 Next to a crate:
 
-| Target  | Folder                      | Reads                                                                       |
-| ------- | --------------------------- | --------------------------------------------------------------------------- |
-| `color` | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
-| `smart` | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
+| Target            | Folder                        | Reads                                                                       |
+| ----------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `color`           | `crates/clipcraft-color/fuzz` | any copied text, read as a colour (HEX, RGB, HSL, names) and written back |
+| `smart`           | `crates/clipcraft-text/fuzz`  | any copied text, read as a date, number, email address, file path or JSON, and written back |
+| `settings_file`   | `crates/clipcraft-model/fuzz` | `settings.json` from any version (unknown fields, old values), saved and read back |
+| `history_row`     | `crates/clipcraft-model/fuzz` | a `history.db` row or any JSON item, with its kept formatting (a deflated value is size-limited as it is unpacked), written and read back |
+| `file_paths`     | `crates/clipcraft-model/fuzz` | the paths of a copy of files, one to a line: which are kept, split into folder and name, and the paste payload |
+| `import_snippets` | `crates/clipcraft-import/fuzz` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML (the reading) |
+| `import_sources`  | `crates/clipcraft-import/fuzz` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON (the reading) |
+
+`import_snippets` and `import_sources` check what is read; what happens next needs the `Store`,
+so `merge_snippets` and `transfer_sources` stay in `fuzz/`, with their own copies of the seeds. The
+updater's checks (`release_json`, `sha256sums`, `minisig`) stay in `fuzz/` until the updater is a crate.
 
 ## Running
 
@@ -42,8 +50,8 @@ cargo install cargo-fuzz --version 0.13.2 --locked
 cd fuzz
 cargo +nightly fuzz list
 # A scratch folder first: new inputs go there, the committed seeds stay as they are.
-mkdir -p /tmp/corpus-import
-cargo +nightly fuzz run import_snippets /tmp/corpus-import corpus/import_snippets -- -max_total_time=120
+mkdir -p /tmp/corpus-merge
+cargo +nightly fuzz run merge_snippets /tmp/corpus-merge corpus/merge_snippets -- -max_total_time=120
 ```
 
 A target next to a crate is run the same way from that crate's `fuzz/` folder, or from the top with

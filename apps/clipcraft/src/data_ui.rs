@@ -127,7 +127,7 @@ fn snippet_lines(p: &Plan) -> Vec<String> {
     v
 }
 
-fn line(ui: &mut egui::Ui, text: &str, strong: bool) {
+pub(crate) fn line(ui: &mut egui::Ui, text: &str, strong: bool) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
@@ -264,6 +264,7 @@ impl ShelfApp {
             ui,
             "Export history… is in Privacy & secrets, and each folder of snippets exports from the Snippets screen.",
         );
+        self.storage_section(ui);
     }
 
     /// "Back up now": save to the folder, and say where.
@@ -371,7 +372,7 @@ impl ShelfApp {
         src: &'static dyn ImportSource,
         path: &std::path::Path,
     ) {
-        match src.parse_file(path) {
+        match src.parse_file(path, &crate::sources::AppHost) {
             Ok(parsed) => {
                 let (plan, folder) = {
                     let mut s = self.store.lock_or_recover();

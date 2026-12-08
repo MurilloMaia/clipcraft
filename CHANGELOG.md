@@ -15,6 +15,59 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Text from pictures.** A picture's details have **Copy text** (⇧⌘C): ClipCraft reads the
+  text in the picture with the system's own recogniser, on this computer only (Vision on macOS,
+  Windows' text recognition on Windows, the `tesseract` program on Linux when it is installed;
+  otherwise the action is hidden), and puts it on the clipboard without adding it to the history
+  (#227). A new setting, Types → **Find pictures by their text** (off by default), also reads
+  new pictures in the background, one at a time, never on battery and with a size and time
+  limit; the search then finds a picture by its text and its row shows the line that matched.
+  The text stays in the picture's own row, goes with it (Clear history, removing it) and is
+  forgotten when the setting is turned off; text that looks like a secret, matches an Ignore
+  pattern or holds a saved secret is never kept, and a picture from an excluded app is never
+  read. `history.db` moves to schema 5 for this (4 is copied files); the file keeps opening in this build only
+  (older builds refuse it).
+- **Copied files are an item kind (#221).** Files copied in Finder, Explorer or a Linux file
+  manager (macOS file URLs, Windows `CF_HDROP`, Linux `text/uri-list`) appear in History as one
+  **Files** item: the name (or "3 files") with the folder under it. Only the paths are kept,
+  never the files' contents, and no file is opened or looked at until you ask: **Reveal** (⌘R)
+  shows it in the file manager, **Copy path** (⇧⌘C) copies the paths as text, and **Check
+  files** shows which are still there, with size and date, or "No longer there". Enter puts the
+  files that are still there on the clipboard as a file list, so pasting into a file manager
+  copies them; when none is there any more, or the system takes no file list, their paths go as
+  text and a toast says so. There is a "Files" filter in the sidebar, a "Files copied in a file
+  manager" switch in Settings → Types, and the search finds a name, folder or extension.
+  Excluded apps, a pause, "Ignore next copy" and "Don't save text like this" (on each path) apply
+  as for text. A copy that is not a clean list of absolute paths, or has more than 1,000, is not
+  saved in part. Backups list them as `files`. `history.db` moves to schema 4: an older build
+  refuses it instead of failing on the new kind. Wayland support depends on the compositor.
+- **A splash screen** when you open ClipCraft by hand and it takes a moment to start (300 ms or more): the icon, the name and the version on a small card in the current theme, shown at least 0.4 s and at most 1.5 s, closed at once by a click or Esc, never taking the keyboard from the app in front. Never at login, with a hidden start, or after an update restart. On by default; Settings → General turns it off (#294).
+- **Keep formatting (#220).** A copy that comes with HTML (and, on a Mac, RTF) keeps it beside its
+  plain text, up to 256 KB per form (above that the item is saved as plain text, with no error;
+  larger texts are stored deflated). Using the item puts both back on the clipboard, so bold,
+  links and tables survive a paste into a word processor. Items show a "Formatted" badge, the
+  detail panel lists which forms are kept, and More actions has "Paste as plain text" (⇧⏎ in
+  History), "Paste with formatting" and "Remove formatting"; ⇧⌘A also offers P (plain text) and
+  F (with formatting). Settings → Types → Formatting has "Keep the formatting of copied text" and
+  "Paste with the formatting" (what Enter does). The list, the search and the detection of
+  passwords still use the plain text only; the formatting is never shown or rendered and nothing
+  it points to is loaded. Temporary items, copies marked confidential and saved secrets never
+  keep it, and backups carry it as `html` and `rtf`. `history.db` moves to schema 6 (4 is copied
+  files, 5 picture text): older builds refuse the file instead of dropping the formatting. RTF is read and written on macOS only for
+  now; on Windows and Linux the HTML is kept.
+- **Large histories (#234).** `history.db` moves to schema 7 (6 is kept formatting) and keeps a full-text index of the saved texts
+  (SQLite FTS5, three-letter pieces; the plain text only, never the formatting of a rich item, and not the words read from a picture, which the search checks as before), made again from the rows whenever it is missing or does
+  not match them, kept in step with every save, and never holding hidden or temporary text;
+  deleted text is removed from it too. With "Exact" search a long History asks the index
+  instead of reading every item, and a search in any mode is worked out once per change (on
+  several threads) instead of item by item every frame; results are the same as before. The
+  History limit can go up to 100,000 items. Settings → Backup & import → **Storage** shows
+  what the history database (and its search index), the pictures and the snippets take on disk,
+  and **Free up space…** removes pictures or texts older than N days or larger than a size,
+  showing what goes first. Pinned items, secrets and hidden items are never removed, and a
+  clean-up can be undone unless it is very large.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

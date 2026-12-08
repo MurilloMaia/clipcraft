@@ -773,12 +773,14 @@ dependencies = [
 name = "clipcraft"
 version = "0.11.0"
 dependencies = [
+ "ab_glyph",
  "arboard",
  "auto-launch",
  "base64",
  "block2 0.6.2",
  "clipcraft-color",
  "clipcraft-i18n",
+ "clipcraft-import",
  "clipcraft-model",
  "clipcraft-search",
  "clipcraft-selection",
@@ -800,6 +802,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "objc2-vision",
  "plist",
  "regex",
  "resvg",
@@ -813,6 +816,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tray-icon",
  "ureq",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "winit",
  "wl-clipboard-rs",
@@ -834,13 +838,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipcraft-import"
+version = "0.11.0"
+dependencies = [
+ "base64",
+ "clipcraft-i18n",
+ "clipcraft-model",
+ "clipcraft-snippets",
+ "image",
+ "plist",
+ "rusqlite",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "clipcraft-model"
 version = "0.11.0"
 dependencies = [
+ "base64",
+ "clipcraft-color",
  "clipcraft-i18n",
+ "clipcraft-selection",
+ "clipcraft-text",
+ "flate2",
  "jiff",
  "serde",
  "serde_json",
+ "siphasher",
 ]
 
 [[package]]
@@ -3386,6 +3411,16 @@ name = "objc2-user-notifications"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-vision"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

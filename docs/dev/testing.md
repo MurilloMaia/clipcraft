@@ -78,11 +78,13 @@ also be listed on this page.
 - `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
   `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `advanced`,
   `about`).
-- `CLIPCRAFT_FILTER=all|text|images|pinned|temporary|secrets` opens History on that filter.
+- `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
+- `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
+- `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
@@ -117,6 +119,10 @@ also be listed on this page.
 - `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the
   second, so the indicator reads "2 of 5" (drawn over the window; the real one is a window of its
   own).
+- `CLIPCRAFT_SPLASH=1` draws the splash screen's window (#294) in the middle of the main window,
+  as it looks over the app; `CLIPCRAFT_SPLASH=opaque` draws the square card Linux gets. The real
+  splash is a window of its own, shown only for a start that takes 300 ms or more by hand, so
+  a picture needs this hook.
 - `CLIPCRAFT_BANNER=shortcuts|tray` shows the "global shortcuts unavailable" or "tray icon
   couldn't be created" banner.
 - `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by
@@ -341,10 +347,23 @@ Run them alone with `cargo test --locked practice` or `cargo test --locked tour`
 ## Which tests run where
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
-(`apps/clipcraft`) and those of `crates/clipcraft-color` (which also runs its fuzz seeds),
-`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search`, `clipcraft-model` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
+(`apps/clipcraft`) and those of `crates/clipcraft-color`, `-model` and `-import` (which also run their fuzz seeds),
+`clipcraft-text`, `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
+
+## Large histories (#234)
+
+`apps/clipcraft/src/synthetic.rs` makes a repeatable history of any size. The benchmark (`CLIPCRAFT_BENCH_ITEMS` sets the number of items, default 100,000) times
+saving, opening, loading and searching it (every mode, with the full-text index and without):
+
+```sh
+CLIPCRAFT_BENCH_ITEMS=100000 cargo test --release -p clipcraft --bin clipcraft \
+  large_history_benchmark -- --ignored --nocapture
+```
+
+It writes only under `apps/clipcraft/target/test-tmp`. Run it on an otherwise idle machine:
+the timings are wall-clock.
 
 ## Read only by `cargo test`
 
@@ -362,3 +381,18 @@ These are read by test code alone (`#[cfg(test)]`), never by the app:
 
 To render Linux screenshots on a Mac, run the build inside Docker under `xvfb-run`; see
 [CONTRIBUTING.md](../../CONTRIBUTING.md#linux-check-in-docker).
+
+## Startup time
+
+`CLIPCRAFT_STARTUP_TIMING=1` (read in any real run, not only `--screenshot`) prints one line to
+stderr at the creation callback, when the store is loaded, when `ShelfApp` is built and at the
+first frame, in ms since `main` began. Use it only with a throw-away data folder (and `HOME`):
+
+```sh
+CLIPCRAFT_DATA_DIR=$(mktemp -d) HOME=$(mktemp -d) CLIPCRAFT_STARTUP_TIMING=1 target/release/clipcraft
+```
+
+For a large history, fill a folder first: `CLIPCRAFT_SYNTH_DIR=<new empty dir> cargo test -p
+clipcraft write_synthetic_data_folder -- --ignored` (10 000 History items and 50 folders of 20
+snippets; `CLIPCRAFT_SYNTH_CLIPS` and `CLIPCRAFT_SYNTH_FOLDERS` change that), then copy it to a
+fresh data folder for each run. The app stays open: stop it yourself.

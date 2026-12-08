@@ -6,15 +6,25 @@
 //! top rewrites just that item. Temporary and hidden items are never written.
 
 use crate::store::Clip;
+use crate::sync::LockExt;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, Transaction, params};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 pub struct HistoryDb {
     conn: Connection,
+    /// Where the file is (the search index opens its own read-only connection to it).
+    path: std::path::PathBuf,
+    /// What the full-text index holds, shared with [`crate::text_index::TextIndex`] (#234).
+    index: Arc<Mutex<crate::text_index::Shared>>,
+    /// The index was checked (and made again if it didn't match) since the history was known to
+    /// read: done by the first `load` or `sync`, never by `open`, so a database that can't be
+    /// read is left byte for byte.
+    index_checked: bool,
     /// Closing must not checkpoint a write-ahead log that was already there when it was opened
     /// (left by a crash) until the history has been read to the end: if it can't be, the file
     /// is left byte for byte. Set by `open` when there was such a log; cleared by the first
@@ -43,7 +53,15 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
+pub const MIGRATIONS: &[Migration] = &[
+    (1, create_tables),
+    (2, rehash_rows),
+    (3, pin_places),
+    (4, files_kind),
+    (5, picture_text),
+    (6, rich_formatting),
+    (7, text_index),
+];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -71,6 +89,185 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
 /// opening it and writing the rows back without the titles and the order.
 fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
+}
+
+/// 4 (#221): a new kind of item, `{"Files":{"paths":[...]}}` (copied files, by their paths). No
+/// row is touched: an older row is not one of them, and a database that never gets one reads as
+/// before. The step stamps the file, so a build that doesn't know the kind refuses a database
+/// that may have it (see [`OpenError::Newer`]) instead of failing on the rows or dropping them.
+fn files_kind(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 5 (#227): a picture can carry the text read from it on this computer (the item's `ocr_text`).
+/// Like step 3 it is a field of the item's JSON that an older row simply doesn't have (it loads
+/// as "not read yet"), so no row is touched. The step stamps the file: a build that doesn't know
+/// the field refuses a database that may have it (see [`OpenError::Newer`]) instead of opening
+/// it and writing the rows back without the text, which would also start reading every picture
+/// again. (It is 5 because #221's `files_kind` took 4 first; nothing else depends on the number.)
+fn picture_text(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 6 (#220): a text item can keep the formatting it was copied with (its `rich` field: HTML, and
+/// RTF where the system gives it). Like step 3 it adds only a field of the item's JSON that an
+/// older row doesn't have (it loads with none, `serde(default)`) and a row without any is written
+/// as before, so no row is touched here. The step stamps the file: a build that doesn't know the
+/// field refuses a database that may have it (see [`OpenError::Newer`]) instead of opening it and
+/// writing every changed row back without the formatting.
+fn rich_formatting(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 7 (#234): the full-text index. A column `text_lc` holds each text row's text lowercased the
+/// way search lowercases it ([`fold`]), and `clips_fts`, an FTS5 table over that column with the
+/// trigram tokenizer, indexes it, so a search for "any three letters or more, anywhere in the
+/// text" asks the index instead of reading every item. Triggers keep the table in step with
+/// `clips`, whatever writes to it.
+///
+/// Only rows whose `text` column holds text are indexed. An item kind that keeps its words
+/// elsewhere (a copied file's paths, #221) has a NULL `text`, is left out of the index, and is
+/// found by the search as it always was: `text_hits` covers text items only.
+///
+/// The index is a help and never the source of truth: `clips` has everything, [`ensure_index`]
+/// rebuilds the index whenever it is missing or does not match the rows, and a build that can't
+/// make it (no FTS5) goes on without it. So no row is changed here except the new column, and the
+/// step can be renumbered: it only has to run after step 1.
+fn text_index(tx: &Transaction) -> rusqlite::Result<()> {
+    if let Err(e) = rebuild_index(tx) {
+        eprintln!("the search index couldn't be made ({e}); search reads every item instead");
+    }
+    Ok(())
+}
+
+/// What the index holds is made the way this version makes it. Changing how text is folded or
+/// tokenized changes this, so every index is made again.
+const INDEX_SCHEME: &str = "1";
+
+/// The text as the index (and exact search) sees it: lowercase.
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+}
+
+/// Drop the index's table and triggers (never `clips`).
+const DROP_INDEX: &str = "DROP TRIGGER IF EXISTS clips_fts_ai;
+     DROP TRIGGER IF EXISTS clips_fts_ad;
+     DROP TRIGGER IF EXISTS clips_fts_au;
+     DROP TABLE IF EXISTS clips_fts;";
+
+/// The index's table and triggers. `secure-delete` makes a deleted row's entries be removed from
+/// the index's own pages (and zeroed, with `PRAGMA secure_delete`), not just marked, so removed
+/// text doesn't stay readable there (see [`HistoryDb::scrub`]).
+const CREATE_INDEX: &str = "CREATE VIRTUAL TABLE clips_fts USING fts5(
+         text_lc, content = 'clips', content_rowid = 'id',
+         tokenize = 'trigram case_sensitive 1', detail = column);
+     INSERT INTO clips_fts(clips_fts, rank) VALUES ('secure-delete', 1);
+     CREATE TRIGGER clips_fts_ai AFTER INSERT ON clips WHEN new.text_lc IS NOT NULL BEGIN
+         INSERT INTO clips_fts(rowid, text_lc) VALUES (new.id, new.text_lc);
+     END;
+     CREATE TRIGGER clips_fts_ad AFTER DELETE ON clips WHEN old.text_lc IS NOT NULL BEGIN
+         INSERT INTO clips_fts(clips_fts, rowid, text_lc) VALUES ('delete', old.id, old.text_lc);
+     END;
+     CREATE TRIGGER clips_fts_au AFTER UPDATE OF text_lc ON clips
+     WHEN old.text_lc IS NOT new.text_lc BEGIN
+         INSERT INTO clips_fts(clips_fts, rowid, text_lc)
+             SELECT 'delete', old.id, old.text_lc WHERE old.text_lc IS NOT NULL;
+         INSERT INTO clips_fts(rowid, text_lc)
+             SELECT new.id, new.text_lc WHERE new.text_lc IS NOT NULL;
+     END;";
+
+/// Make the index again from `clips.text`: fold every text, then make the table and fill it.
+/// Everything the index needs comes from the rows, so nothing is lost by doing this at any time.
+fn rebuild_index(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('clips') WHERE name = 'text_lc'")?
+        .exists([])?;
+    if !has_column {
+        conn.execute_batch("ALTER TABLE clips ADD COLUMN text_lc TEXT")?;
+    }
+    // Without the triggers, so the table isn't kept in step with rows it is about to be rebuilt
+    // from.
+    conn.execute_batch(DROP_INDEX)?;
+    let rows: Vec<(i64, String)> = {
+        let mut q = conn.prepare("SELECT id, text FROM clips WHERE text IS NOT NULL")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut up = conn.prepare("UPDATE clips SET text_lc = ?2 WHERE id = ?1")?;
+    for (id, text) in rows {
+        up.execute(params![id, fold(&text)])?;
+    }
+    // Rows without text (pictures, secrets) have no folded text either.
+    conn.execute("UPDATE clips SET text_lc = NULL WHERE text IS NULL", [])?;
+    conn.execute_batch(CREATE_INDEX)?;
+    // Just the rows with text, as the triggers would have (a row without keeps no entry).
+    conn.execute(
+        "INSERT INTO clips_fts(rowid, text_lc) SELECT id, text_lc FROM clips WHERE text_lc IS NOT NULL",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('text_index', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![INDEX_SCHEME],
+    )?;
+    Ok(())
+}
+
+/// Is the index there, made by this version, and does it hold exactly the rows with text? (A
+/// count and a join of integers: milliseconds for 100,000 rows.)
+fn index_matches(conn: &Connection) -> rusqlite::Result<bool> {
+    let objects: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name IN
+             ('clips_fts', 'clips_fts_ai', 'clips_fts_ad', 'clips_fts_au')",
+        [],
+        |r| r.get(0),
+    )?;
+    if objects != 4 {
+        return Ok(false);
+    }
+    let scheme: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'text_index'", [], |r| {
+            r.get(0)
+        })
+        .ok();
+    if scheme.as_deref() != Some(INDEX_SCHEME) {
+        return Ok(false);
+    }
+    // (rows with text, of them folded, rows in the index, rows in both)
+    let (with_text, folded): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COUNT(text_lc) FROM clips WHERE text IS NOT NULL",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let in_index: i64 =
+        conn.query_row("SELECT COUNT(*) FROM clips_fts_docsize", [], |r| r.get(0))?;
+    let both: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM clips c JOIN clips_fts_docsize d ON d.id = c.id
+         WHERE c.text_lc IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(with_text == folded && folded == in_index && in_index == both)
+}
+
+/// Make sure the search index is there and matches the rows, rebuilding it if it is missing or
+/// not (dropped, made by another version, rows written by something that doesn't keep it).
+/// Returns whether search can use it; an index that can't be made is only logged.
+fn ensure_index(conn: &mut Connection) -> bool {
+    if index_matches(conn).unwrap_or(false) {
+        return true;
+    }
+    let made = conn.transaction().and_then(|tx| {
+        rebuild_index(&tx)?;
+        tx.commit()
+    });
+    match made {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!("the search index couldn't be made ({e}); search reads every item instead");
+            false
+        }
+    }
 }
 
 /// 2 (#127): every text and secret item's saved hash in the fixed scheme
@@ -306,6 +503,9 @@ impl HistoryDb {
         }
         Ok(Self {
             conn,
+            path: path.to_path_buf(),
+            index: Arc::new(Mutex::new(crate::text_index::Shared::new(false))),
+            index_checked: false,
             guard_wal,
             saved: HashMap::new(),
             ranks: HashMap::new(),
@@ -320,6 +520,11 @@ impl HistoryDb {
             self.conn
                 .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
             self.guard_wal = false;
+        }
+        if !self.index_checked {
+            self.index_checked = true;
+            let usable = ensure_index(&mut self.conn);
+            self.index.lock_or_recover().usable = usable;
         }
         Ok(())
     }
@@ -339,12 +544,17 @@ impl HistoryDb {
     /// this database (see `Store::load_history`).
     pub fn load(&mut self) -> rusqlite::Result<(Vec<Clip>, u64)> {
         let mut clips = Vec::new();
+        let mut indexed = HashMap::new();
         for (id, rank, data, c) in read_rows(&self.conn)? {
             self.saved.insert(id as u64, row_hash(&data, rank));
             self.ranks.insert(id as u64, rank);
             self.next_rank = self.next_rank.max(rank + 1);
+            if c.text().is_some() {
+                indexed.insert(id as u64, c.hash);
+            }
             clips.push(c);
         }
+        self.index.lock_or_recover().indexed = indexed;
         let next_id: u64 = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'next_id'", [], |r| {
@@ -393,19 +603,28 @@ impl HistoryDb {
         let tx = self.conn.transaction()?;
         let mut changes = 0;
         let mut written: Vec<(u64, u64)> = Vec::new();
+        // (id, the item's `hash`) of the texts written, for what the index is known to hold.
+        let mut text_written: Vec<(u64, u64)> = Vec::new();
         let mut removed: Vec<u64> = Vec::new();
         {
+            // `text_lc` is what the search index is made from; its triggers keep the index in
+            // step with it (only when it changed, so a moved or used item costs no re-indexing).
             let mut upsert = tx.prepare_cached(
-                "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(id) DO UPDATE SET rank = excluded.rank, data = excluded.data, text = excluded.text",
+                "INSERT INTO clips (id, rank, data, text, text_lc) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET rank = excluded.rank, data = excluded.data,
+                     text = excluded.text, text_lc = excluded.text_lc",
             )?;
             for c in &keep {
                 let rank = self.ranks[&c.id];
                 let data = serde_json::to_string(c).unwrap_or_default();
                 let h = row_hash(&data, rank);
                 if self.saved.get(&c.id) != Some(&h) {
-                    upsert.execute(params![c.id as i64, rank, data, c.text()])?;
+                    let folded = c.text().map(fold);
+                    upsert.execute(params![c.id as i64, rank, data, c.text(), folded])?;
                     written.push((c.id, h));
+                    if c.text().is_some() {
+                        text_written.push((c.id, c.hash));
+                    }
                     changes += 1;
                 }
             }
@@ -430,7 +649,16 @@ impl HistoryDb {
                 )?;
             }
         }
+        // The index's lock is held across the commit, so a search never sees the rows and
+        // `indexed` disagree (see `TextIndex::candidates`).
+        let index = self.index.clone();
+        let mut known = index.lock_or_recover();
         tx.commit()?;
+        known.indexed.extend(text_written);
+        for id in &removed {
+            known.indexed.remove(id);
+        }
+        drop(known);
         self.saved.extend(written);
         for id in removed {
             self.saved.remove(&id);
@@ -473,6 +701,31 @@ impl HistoryDb {
             .conn
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
         Ok(busy == 0)
+    }
+}
+
+impl HistoryDb {
+    /// A way to ask the full-text index (see [`crate::text_index`]), with a connection of its
+    /// own.
+    pub fn text_index(&self) -> crate::text_index::TextIndex {
+        crate::text_index::TextIndex::new(self.path.clone(), self.index.clone())
+    }
+
+    /// Whether the full-text index exists and matches the rows (false: search reads every item).
+    #[cfg(test)]
+    pub fn index_usable(&self) -> bool {
+        self.index.lock_or_recover().usable
+    }
+
+    /// How many bytes of the database file the full-text index takes, 0 if that can't be told.
+    pub fn index_bytes(&self) -> u64 {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(SUM(pgsize), 0) FROM dbstat WHERE name LIKE 'clips_fts%'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_or(0, |n| n.max(0) as u64)
     }
 }
 
@@ -848,7 +1101,7 @@ mod tests {
     }
 
     /// A database a 0.9 build wrote (schema 2: pinned items, no titles, no places) opens at
-    /// schema 3 with every row as it was; nothing is rewritten by the upgrade or by the first
+    /// the current schema with every row as it was; nothing is rewritten by the upgrade or by the first
     /// save; and a title and an order given later are kept across a restart (#228).
     #[test]
     fn a_0_9_database_gets_pin_places_and_keeps_them() {
@@ -869,6 +1122,8 @@ mod tests {
             source: None,
             lang: None,
             pin_order: 0,
+            rich: None,
+            ocr_text: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -900,7 +1155,7 @@ mod tests {
         }
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let (mut clips, next_id) = db.load().unwrap();
         assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
@@ -924,6 +1179,192 @@ mod tests {
         );
         // A build that doesn't know pins would refuse this file, not rewrite it.
         assert_eq!(user_version(&path), SCHEMA_VERSION);
+    }
+
+    /// A database a 0.11 build wrote (schema 3, text only) opens at the current schema with
+    /// every row as it was; copied files (#221) are then saved, read back with their paths in
+    /// order, and a build that knows only schema 3 refuses the file instead of failing on the
+    /// rows or dropping the files.
+    #[test]
+    fn a_0_11_database_gets_the_files_kind_and_older_builds_refuse_it() {
+        use crate::store::{Clip, ClipData};
+        let path = fresh_db("schema-v3-files");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = wal;
+                 CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('next_id', '5');
+                 INSERT INTO meta (key, value) VALUES ('hash_scheme', '2');",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 3).unwrap();
+            let text = "plain";
+            let json = format!(
+                r#"{{"id":1,"data":{{"Text":"{text}"}},"hash":{},"created":100}}"#,
+                crate::store::hash_text(text)
+            );
+            conn.execute(
+                "INSERT INTO clips (id, rank, data, text) VALUES (1, 10, ?1, ?2)",
+                params![json, text],
+            )
+            .unwrap();
+        }
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+
+        let (mut clips, next_id) = db.load().unwrap();
+        let paths = vec![
+            "/Users/a/My File.txt".to_string(),
+            "C:\\x\\y.txt".to_string(),
+        ];
+        clips.insert(
+            0,
+            Clip {
+                id: 2,
+                data: ClipData::Files {
+                    paths: paths.clone(),
+                },
+                hash: crate::store::hash_files(&paths),
+                created: 200,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: None,
+                expires_at: None,
+                name: None,
+                first_copied: 200,
+                copies: 1,
+                source: None,
+                lang: None,
+                pin_order: 0,
+                rich: None,
+                ocr_text: None,
+            },
+        );
+        // The new item, and the hand-written text row in today's form (its JSON has no defaults).
+        assert_eq!(db.sync(&clips, next_id.max(3)).unwrap(), 2);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        assert_eq!(back.iter().map(|c| c.id).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(back[0].files(), Some(paths.as_slice()));
+        assert_eq!(back[0].hash, crate::store::hash_files(&paths));
+        assert_eq!(back[1].text(), Some("plain"));
+        drop(db);
+
+        // A build whose last step is 3 knows nothing of the kind: it refuses.
+        match HistoryDb::open_with(&path, &MIGRATIONS[..3]) {
+            Err(OpenError::Newer { found, known }) => {
+                assert_eq!((found, known), (SCHEMA_VERSION, 3));
+            }
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("opened"),
+        }
+    }
+
+    /// A database a 0.11 build wrote (schema 3: no picture text) opens at schema 5 with every
+    /// row as it was; nothing is rewritten by the upgrade or by the first save; and the text read
+    /// from a picture is saved and read again, and goes with the picture (#227).
+    #[test]
+    fn a_0_11_database_gets_picture_text_and_keeps_it() {
+        let path = older_db("schema-v3-picture-text", 3, Some("2"));
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        const { assert!(SCHEMA_VERSION >= 5) };
+        let (mut clips, next_id) = db.load().unwrap();
+        assert!(clips.iter().all(|c| c.ocr_text.is_none()));
+        db.sync(&clips, next_id).unwrap(); // (the fixture rows are not written as today's are)
+        // The text read from the picture, saved and read again.
+        let pic = clips.iter_mut().find(|c| c.is_image()).unwrap();
+        pic.ocr_text = Some("Invoice 42".into());
+        let pic_id = pic.id;
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.picture_text(), Some("Invoice 42"));
+        assert_eq!(back.iter().filter(|c| c.ocr_text.is_some()).count(), 1);
+        // "Looked at, nothing kept" is kept too, so the picture is not read again.
+        let mut again = back;
+        again.iter_mut().find(|c| c.id == pic_id).unwrap().ocr_text = Some(String::new());
+        assert_eq!(db.sync(&again, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.ocr_text.as_deref(), Some(""));
+        assert_eq!(pic.picture_text(), None);
+        // Removing the picture removes its row, and the text with it.
+        let rest: Vec<_> = back.into_iter().filter(|c| c.id != pic_id).collect();
+        assert_eq!(db.sync(&rest, next_id).unwrap(), 1);
+        drop(db);
+        assert!(rows(&path).iter().all(|r| !r.2.contains("ocr_text")));
+    }
+
+    /// A database of the build with copied files (schema 4, #221) opens at schema 5 (picture
+    /// text, #227) with no row touched, and a build that knows only schema 4 refuses it (#227).
+    /// (Opened with the first five steps: what the newest step adds is tested below.)
+    #[test]
+    fn a_schema_4_database_opens_at_5_and_a_build_of_4_refuses_it() {
+        let path = older_db("schema-v4-to-v5", 3, Some("2"));
+        drop(HistoryDb::open_with(&path, &MIGRATIONS[..4]).unwrap());
+        assert_eq!(user_version(&path), 4);
+        let before = rows(&path);
+        // (Opened with the steps up to 5: later steps have their own tests.)
+        let db = HistoryDb::open_with(&path, &MIGRATIONS[..5]).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(MIGRATIONS[4].0, 5);
+        drop(db);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+        match HistoryDb::open_with(&path, &MIGRATIONS[..4]) {
+            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (5, 4)),
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("opened"),
+        }
+    }
+
+    /// A database of the build with picture text (schema 5, #227) opens at schema 6 (kept
+    /// formatting, #220) with no row touched: the step only stamps the file.
+    #[test]
+    fn a_schema_5_database_opens_at_6_untouched() {
+        let path = older_db("schema-v5-to-v6", 3, Some("2"));
+        drop(HistoryDb::open_with(&path, &MIGRATIONS[..5]).unwrap());
+        assert_eq!(user_version(&path), 5);
+        let before = rows(&path);
+        // (Opened with the steps up to 6: the index, step 7, has its own tests below.)
+        let db = HistoryDb::open_with(&path, &MIGRATIONS[..6]).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(MIGRATIONS[5].0, 6);
+        drop(db);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+    }
+
+    /// A schema 6 database (kept formatting, #220) opens at 7 with the search index (#234), every
+    /// row as it was, and a build that knows only schema 6 refuses it.
+    #[test]
+    fn a_schema_6_database_gets_the_index_and_a_build_of_6_refuses_it() {
+        let path = older_db("schema-v6-to-v7", 3, Some("2"));
+        drop(HistoryDb::open_with(&path, &MIGRATIONS[..6]).unwrap());
+        assert_eq!(user_version(&path), 6);
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        assert_eq!(db.schema_version().unwrap(), 7);
+        assert_eq!(SCHEMA_VERSION, 7);
+        assert!(db.index_usable());
+        drop(db);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+        match HistoryDb::open_with(&path, &MIGRATIONS[..6]) {
+            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (7, 6)),
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("opened"),
+        }
     }
 
     /// Opening an up-to-date database again changes nothing, byte for byte.
@@ -1251,5 +1692,490 @@ mod tests {
             Ok(_) => panic!("opened"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    // ---- Kept formatting (#220) ----
+
+    fn rich_clip(id: u64, text: &str, html: &str) -> Clip {
+        use crate::store::ClipData;
+        Clip {
+            id,
+            data: ClipData::Text(text.into()),
+            hash: crate::store::hash_text(text),
+            created: 100 + id,
+            last_used: 0,
+            uses: 0,
+            pinned: false,
+            sensitive: None,
+            expires_at: None,
+            name: None,
+            first_copied: 100 + id,
+            copies: 1,
+            source: None,
+            lang: None,
+            pin_order: 0,
+            rich: clipcraft_model::Rich::new(Some(html.into()), None),
+            ocr_text: None,
+        }
+    }
+
+    /// A database at schema 3 as a 0.11 build left it: three items, serialised as that build did
+    /// (no `rich` key at all).
+    fn db_at_0_11(name: &str) -> std::path::PathBuf {
+        let path = fresh_db(name);
+        let mut clips = vec![
+            rich_clip(7, "meeting notes", "x"),
+            rich_clip(6, "old note", "x"),
+            rich_clip(5, "third", "x"),
+        ];
+        for c in &mut clips {
+            c.rich = None;
+        }
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = wal;
+             CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+             CREATE INDEX clips_rank ON clips(rank);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta (key, value) VALUES ('next_id', '40');
+             INSERT INTO meta (key, value) VALUES ('hash_scheme', '2');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        for (i, c) in clips.iter().enumerate() {
+            let json = serde_json::to_string(c).unwrap();
+            assert!(!json.contains("rich"));
+            conn.execute(
+                "INSERT INTO clips (id, rank, data, text) VALUES (?1, ?2, ?3, ?4)",
+                params![c.id as i64, 30 - 10 * i as i64, json, c.text()],
+            )
+            .unwrap();
+        }
+        path
+    }
+
+    /// A database a 0.11 build wrote (schema 3, no formatting anywhere) opens at the newest
+    /// schema with every row as it was; nothing is rewritten by the upgrade or by the first save;
+    /// and formatting added later, small and packed, survives a restart.
+    #[test]
+    fn a_0_11_database_gets_formatting_and_keeps_it() {
+        let path = db_at_0_11("schema-v3-rich");
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        let (mut clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [7, 6, 5]);
+        assert!(clips.iter().all(|c| c.rich.is_none()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 0, "nothing is rewritten");
+        assert_eq!(rows(&path), before, "every row is as it was");
+
+        let big = format!("<p>{}</p>", "formatted words ".repeat(2000));
+        let rtf = "{\\rtf1\\ansi old {\\b note}}";
+        clips[0].rich = clipcraft_model::Rich::new(Some("<b>meeting</b> notes".into()), None);
+        clips[1].rich = clipcraft_model::Rich::new(Some(big.clone()), Some(rtf.into()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 2);
+        drop(db);
+        let after = rows(&path);
+        // `rows` is by id: 5, 6, 7.
+        assert!(
+            after[2]
+                .2
+                .contains(r#""rich":{"html":"<b>meeting</b> notes"}"#)
+        );
+        assert!(
+            after[1].2.contains(r#""z":"#) && after[1].2.len() < big.len() / 4,
+            "a large one is stored deflated"
+        );
+        assert_eq!(after[0], before[0], "the third item's row is untouched");
+
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let rich = |id: u64| back.iter().find(|c| c.id == id).unwrap().rich.clone();
+        assert_eq!(
+            rich(7).and_then(|r| r.html).as_deref(),
+            Some("<b>meeting</b> notes")
+        );
+        let r6 = rich(6).unwrap();
+        assert_eq!(r6.html.as_deref(), Some(big.as_str()));
+        assert_eq!(r6.rtf.as_deref(), Some(rtf));
+        assert_eq!(rich(5), None);
+        assert_eq!(
+            db.sync(&back, 40).unwrap(),
+            0,
+            "read back, nothing to write"
+        );
+    }
+
+    /// A build that doesn't know the formatting (steps 1 to 5: the build with picture text) refuses
+    /// a database that has the new step, with the file untouched, instead of opening it and writing every
+    /// row it changes back without the formatting.
+    #[test]
+    fn an_older_build_refuses_a_database_with_formatting() {
+        let path = fresh_db("rich-older-build");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let clips = vec![rich_clip(1, "styled", "<b>styled</b>")];
+        db.sync(&clips, 2).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        match HistoryDb::open_with(&path, &MIGRATIONS[..5]) {
+            Err(OpenError::Newer { found, known }) => {
+                assert_eq!((found, known), (SCHEMA_VERSION, 5));
+                assert_eq!(MIGRATIONS[5].0, 6, "the formatting is step 6");
+            }
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("an older build opened it"),
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before, "not changed");
+        // And this build still reads it all.
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert!(db.load().unwrap().0[0].is_formatted());
+    }
+
+    /// A damaged `rich` value never fails the load: the item and its text come back, without
+    /// formatting, and the next save writes the row without the damaged value.
+    #[test]
+    fn a_damaged_formatting_value_keeps_the_text() {
+        let path = db_at_0_11("schema-damaged-rich");
+        let good = rows(&path)[1].2.clone();
+        let damaged = format!(r#"{},"rich":{{"z":"%%%"}}}}"#, &good[..good.len() - 1]);
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE clips SET data = ?1 WHERE id = 6", [&damaged])
+            .unwrap();
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.len(), 3, "every item loads");
+        let c = clips.iter().find(|c| c.id == 6).unwrap();
+        assert_eq!(c.text(), Some("old note"));
+        assert!(c.rich.is_none());
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        assert_eq!(
+            rows(&path)[1].2,
+            good,
+            "written as any item without formatting"
+        );
+    }
+
+    /// Formatting is part of the row, so everything that removes a row removes it too: a deleted
+    /// item, and "Remove formatting" once the log is emptied; and a hidden item never has a row.
+    #[test]
+    fn removed_formatting_does_not_stay_in_the_files() {
+        const MARK: &str = "QXZ-MARK-7731";
+        let on_disk = |path: &Path| -> bool {
+            [path.to_path_buf(), sidecar(path, "-wal")].iter().any(|f| {
+                std::fs::read(f).is_ok_and(|b| b.windows(MARK.len()).any(|w| w == MARK.as_bytes()))
+            })
+        };
+        let path = fresh_db("rich-scrub");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut clips = vec![
+            rich_clip(1, "kept", &format!("<b>{MARK}</b>")),
+            rich_clip(2, "hidden", &format!("<b>{MARK}</b>")),
+        ];
+        clips[1].sensitive = Some(crate::store::Sensitive::Manual);
+        db.sync(&clips, 3).unwrap();
+        assert!(on_disk(&path), "the formatting is in the row (sanity)");
+        assert_eq!(rows(&path).len(), 1, "the hidden item has no row");
+
+        // "Remove formatting": the row is rewritten, and the old one is gone after the scrub.
+        clips[0].rich = None;
+        db.sync(&clips, 3).unwrap();
+        assert!(db.scrub(Scrub::Checkpoint).unwrap());
+        assert!(
+            !on_disk(&path),
+            "removed formatting is not left in the files"
+        );
+
+        // "Clear history": the item and its formatting are overwritten.
+        clips[0].rich = clipcraft_model::Rich::new(Some(format!("<i>{MARK}</i>")), None);
+        db.sync(&clips, 3).unwrap();
+        assert!(on_disk(&path));
+        db.sync(&[], 3).unwrap();
+        assert!(db.scrub(Scrub::Vacuum).unwrap());
+        assert!(!on_disk(&path), "a cleared history leaves nothing");
+    }
+
+    // ---- The full-text index (#234) ----
+
+    /// The ids the index finds for `needle` (folded), read beside the writer, in ascending order.
+    fn indexed_ids(path: &Path, needle: &str) -> Vec<i64> {
+        let conn = Connection::open(path).unwrap();
+        let expr = crate::text_index::match_expr(needle).unwrap();
+        let mut q = conn
+            .prepare("SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?1 ORDER BY rowid")
+            .unwrap();
+        q.query_map([expr], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn id_of(s: &Store, text: &str) -> i64 {
+        s.clips.iter().find(|c| c.text() == Some(text)).unwrap().id as i64
+    }
+
+    /// The index follows every write: a new item, a changed text, a moved item (no re-index), and
+    /// a removed one; and it is the same after reopening.
+    #[test]
+    fn the_index_follows_inserts_edits_and_deletes() {
+        let path = fresh_db("index-sync");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut s = Store::empty(None);
+        s.settings.max_history = 1000;
+        for t in ["Meeting NOTES for Thursday", "shopping list", "notebook"] {
+            s.add_text(t.into());
+        }
+        db.sync(&s.clips, s.next_id).unwrap();
+        let (notes, list, book) = (
+            id_of(&s, "Meeting NOTES for Thursday"),
+            id_of(&s, "shopping list"),
+            id_of(&s, "notebook"),
+        );
+        assert_eq!(
+            indexed_ids(&path, "notes"),
+            vec![notes],
+            "folded, so any case"
+        );
+        assert_eq!(indexed_ids(&path, "note"), vec![notes, book]);
+        assert_eq!(indexed_ids(&path, "ing l"), vec![list], "across a space");
+
+        // Edited text: the old words go, the new ones come.
+        let c = s.clips.iter_mut().find(|c| c.id as i64 == list).unwrap();
+        c.data = crate::store::ClipData::Text("grocery list".into());
+        c.hash = crate::store::hash_text("grocery list");
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "shopping").is_empty());
+        assert_eq!(indexed_ids(&path, "grocery"), vec![list]);
+
+        // Moved to the top (only its rank changes): still found, once.
+        s.add_text("notebook".into());
+        assert_eq!(db.sync(&s.clips, s.next_id).unwrap(), 1);
+        assert_eq!(indexed_ids(&path, "notebook"), vec![book]);
+
+        // Deleted.
+        s.remove(notes as u64);
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert_eq!(indexed_ids(&path, "note"), vec![book]);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        assert!(db.index_usable());
+        assert_eq!(indexed_ids(&path, "note"), vec![book]);
+    }
+
+    /// A database from before the index (schema 3) gets it, with every text found, and keeps
+    /// every row as it was.
+    #[test]
+    fn an_older_database_is_indexed_when_it_opens() {
+        let path = older_db("index-migrate", 3, None);
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        assert!(db.index_usable());
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(indexed_ids(&path, "note"), vec![6, 7]);
+        assert_eq!(indexed_ids(&path, "meeting"), vec![7]);
+        assert_eq!(
+            rows(&path),
+            before,
+            "every row (data, rank and text) is as it was"
+        );
+        let (loaded, _) = db.load().unwrap();
+        assert_eq!(loaded.len(), 3, "the picture has no text and is kept");
+    }
+
+    /// The index is rebuilt from the rows when it is missing, made by another version, or does not
+    /// match them, and the rows are never touched.
+    #[test]
+    fn the_index_is_rebuilt_when_missing_or_out_of_date() {
+        let make = |name: &str| {
+            let path = fresh_db(name);
+            let mut db = HistoryDb::open(&path).unwrap();
+            let mut s = Store::empty(None);
+            s.settings.max_history = 1000;
+            for t in ["alpha beta gamma", "delta epsilon", "zeta"] {
+                s.add_text(t.into());
+            }
+            db.sync(&s.clips, s.next_id).unwrap();
+            (path, s)
+        };
+        let check = |path: &Path, s: &Store, what: &str| {
+            let mut db = HistoryDb::open(path).unwrap();
+            db.load().unwrap();
+            assert!(db.index_usable(), "{what}");
+            assert_eq!(
+                indexed_ids(path, "epsilon"),
+                vec![id_of(s, "delta epsilon")],
+                "{what}"
+            );
+            assert_eq!(
+                indexed_ids(path, "gamma"),
+                vec![id_of(s, "alpha beta gamma")]
+            );
+            assert!(db.index_bytes() > 0, "{what}: the index has a size to show");
+        };
+
+        // Dropped, with its triggers.
+        let (path, s) = make("index-dropped");
+        let before = rows(&path);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(DROP_INDEX)
+            .unwrap();
+        check(&path, &s, "dropped");
+        assert_eq!(rows(&path), before);
+
+        // Only the table gone: the triggers would fail every write, so it is made again whole.
+        let (path, s) = make("index-table-gone");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE clips_fts;")
+            .unwrap();
+        check(&path, &s, "table gone");
+
+        // Rows written by something that doesn't keep the index: text without folded text, and
+        // folded text the index never saw.
+        let (path, s) = make("index-stale");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "DROP TRIGGER clips_fts_ai; DROP TRIGGER clips_fts_au; DROP TRIGGER clips_fts_ad;
+                 UPDATE clips SET text_lc = NULL WHERE text = 'zeta';
+                 INSERT INTO clips (id, rank, data, text, text_lc)
+                     VALUES (900, 900,
+                         '{\"id\":900,\"data\":{\"Text\":\"unseen words\"},\"hash\":1,\"created\":1}',
+                         'unseen words', 'unseen words');",
+            )
+            .unwrap();
+        }
+        assert!(indexed_ids(&path, "unseen").is_empty());
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        assert!(db.index_usable());
+        assert_eq!(indexed_ids(&path, "unseen"), vec![900]);
+        assert_eq!(indexed_ids(&path, "zeta"), vec![id_of(&s, "zeta")]);
+
+        // Made by another version of the index.
+        let (path, s) = make("index-scheme");
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE meta SET value = '0' WHERE key = 'text_index'", [])
+            .unwrap();
+        check(&path, &s, "other scheme");
+        let scheme: String = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT value FROM meta WHERE key = 'text_index'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(scheme, INDEX_SCHEME);
+    }
+
+    /// Hidden and temporary items are never written, so their text can't be in the index, in the
+    /// table or anywhere in the file.
+    #[test]
+    fn hidden_text_never_enters_the_index() {
+        let path = fresh_db("index-hidden");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut s = Store::empty(None);
+        s.settings.max_history = 1000;
+        s.add_text("an ordinary xylophone note".into());
+        let card = "4111 1111 1111 1111";
+        s.add_text(card.into());
+        s.add_text("quixotic by hand".into());
+        s.clips[0].sensitive = Some(crate::store::Sensitive::Manual);
+        assert!(
+            s.clips
+                .iter()
+                .any(|c| c.text() == Some(card) && c.sensitive.is_some()),
+            "the card number is hidden"
+        );
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "quixotic").is_empty());
+        assert!(indexed_ids(&path, "4111 1111").is_empty());
+        assert_eq!(indexed_ids(&path, "xylophone").len(), 1);
+        db.scrub(Scrub::Vacuum).unwrap();
+        drop(db);
+        for ext in ["", "-wal"] {
+            let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
+            assert!(
+                !bytes.windows(7).any(|w| w == b"quixoti"),
+                "hidden text isn't in the file{ext}"
+            );
+        }
+
+        // An item that turns hidden after it was saved (Save to Secrets, Make temporary) leaves
+        // the index with its row.
+        let mut db = HistoryDb::open(&path).unwrap();
+        db.load().unwrap();
+        let id = id_of(&s, "an ordinary xylophone note");
+        s.clips
+            .iter_mut()
+            .find(|c| c.id as i64 == id)
+            .unwrap()
+            .sensitive = Some(crate::store::Sensitive::Password);
+        db.sync(&s.clips, s.next_id).unwrap();
+        assert!(indexed_ids(&path, "xylophone").is_empty());
+    }
+
+    /// An item that keeps its formatting (#220) is indexed by its plain text only: the HTML and RTF
+    /// it carries are in the row's JSON and nowhere in the index or the folded text.
+    #[test]
+    fn formatting_never_enters_the_index() {
+        let path = fresh_db("index-rich");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut c = rich_clip(1, "plain words here", "x");
+        c.rich = clipcraft_model::Rich::new(
+            Some("<b class=\"zqhtmlmark\">plain</b> words".into()),
+            Some("{\\rtf1 zqrtfmark plain words}".into()),
+        );
+        assert!(c.rich.is_some());
+        db.sync(&[c], 2).unwrap();
+        assert_eq!(indexed_ids(&path, "plain wor"), vec![1]);
+        for mark in ["zqhtmlmark", "zqrtfmark", "rtf1", "class"] {
+            assert!(indexed_ids(&path, mark).is_empty(), "{mark} is not indexed");
+        }
+        let conn = Connection::open(&path).unwrap();
+        let folded: String = conn
+            .query_row("SELECT text_lc FROM clips WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(folded, "plain words here");
+    }
+
+    /// Deleted text doesn't stay readable in the index: after the delete (and the checkpoint a
+    /// scrub makes) the file and its log hold none of the words, not even their pieces.
+    #[test]
+    fn deleted_text_is_overwritten_in_the_index_too() {
+        let path = fresh_db("index-scrub");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut s = Store::empty(None);
+        s.settings.max_history = 5000;
+        // Many neighbours, so the index is not one tiny page.
+        for t in crate::synthetic::history(600, 3) {
+            if let Some(x) = t.text() {
+                s.add_text(x.to_string());
+            }
+        }
+        s.add_text("an unmistakable zqxjvk phrase".into());
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        let has = |ext: &str, needle: &[u8]| {
+            let bytes = std::fs::read(format!("{}{ext}", path.display())).unwrap_or_default();
+            bytes.windows(needle.len()).any(|w| w == needle)
+        };
+        assert!(has("", b"zqxjvk"), "the word is in the file");
+        assert!(has("", b"qxj"), "and so is its trigram, in the index");
+        let id = id_of(&s, "an unmistakable zqxjvk phrase") as u64;
+        s.remove(id);
+        db.sync(&s.clips, s.next_id).unwrap();
+        db.scrub(Scrub::Checkpoint).unwrap();
+        drop(db);
+        for needle in [&b"zqxjvk"[..], b"qxj", b"xjv", b"jvk", b"unmistakable"] {
+            assert!(
+                !has("", needle) && !has("-wal", needle),
+                "{} is gone from the file and its log",
+                String::from_utf8_lossy(needle)
+            );
+        }
     }
 }

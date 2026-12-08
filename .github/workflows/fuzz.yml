@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Every folder that holds a cargo-fuzz crate (the `dir` values of the matrix below).
-      FUZZ_CRATES: fuzz crates/clipcraft-color/fuzz crates/clipcraft-text/fuzz
+      FUZZ_CRATES: fuzz crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-model/fuzz crates/clipcraft-text/fuzz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +82,8 @@ jobs:
           workspaces: |
             fuzz
             crates/clipcraft-color/fuzz
+            crates/clipcraft-import/fuzz
+            crates/clipcraft-model/fuzz
             crates/clipcraft-text/fuzz
           # Only runs on main write the cache: a pull request never writes the cache it reads.
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -134,13 +136,17 @@ jobs:
         # `dir` is the fuzz crate the target is in. A new crate's target is one more line here
         # (and its folder in FUZZ_CRATES and in the cache's `workspaces` above).
         include:
-          - { target: import_snippets, dir: fuzz }
-          - { target: settings_file, dir: fuzz }
+          - { target: merge_snippets, dir: fuzz }
           - { target: release_json, dir: fuzz }
           - { target: sha256sums, dir: fuzz }
           - { target: minisig, dir: fuzz }
           - { target: color, dir: crates/clipcraft-color/fuzz }
-          - { target: import_sources, dir: fuzz }
+          - { target: import_snippets, dir: crates/clipcraft-import/fuzz }
+          - { target: import_sources, dir: crates/clipcraft-import/fuzz }
+          - { target: settings_file, dir: crates/clipcraft-model/fuzz }
+          - { target: history_row, dir: crates/clipcraft-model/fuzz }
+          - { target: file_paths, dir: crates/clipcraft-model/fuzz }
+          - { target: transfer_sources, dir: fuzz }
           - { target: smart, dir: crates/clipcraft-text/fuzz }
     runs-on: ubuntu-26.04
     timeout-minutes: 15

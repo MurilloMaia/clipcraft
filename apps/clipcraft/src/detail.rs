@@ -690,6 +690,7 @@ impl ShelfApp {
         let tile = match &texture {
             Some(tex) => Tile::Picture(tex),
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
+            None if c.files().is_some() => Tile::Icon(Icon::File, TileKind::Neutral),
             None => text_tile(c, st),
         };
         // A date, number, email address or file path (#226): its parts under the actions. The
@@ -698,6 +699,8 @@ impl ShelfApp {
             .filter(|_| !matches!(tile, Tile::Swatch(_) | Tile::Icon(Icon::Link, _)));
         let title = match (&c.data, c.sensitive, &tile) {
             (ClipData::Image { .. }, _, _) => t("Picture"),
+            (ClipData::Files { paths }, _, _) if paths.len() == 1 => t("File"),
+            (ClipData::Files { .. }, _, _) => t("Files"),
             (_, Some(k), _) => t(k.label()),
             _ if c.lang.is_some() => t("Code"),
             (_, _, Tile::Swatch(_)) => t("Color"),
@@ -752,6 +755,13 @@ impl ShelfApp {
             .is_some_and(|t| clipcraft_text::link::offers_actions(t, c.sensitive.is_some()));
         if is_link && let Some(act) = link_actions(ui) {
             self.use_link(ctx, c.id, act);
+        }
+
+        // Copied files: Reveal, Copy path and Check, none of them the default (#221).
+        if c.files().is_some()
+            && let Some(act) = crate::files_ui::file_actions(ui)
+        {
+            self.use_files(ctx, c.id, act);
         }
 
         // A colour: its value in each spelling, each with Copy (#219). Not for hidden items.
@@ -876,8 +886,21 @@ impl ShelfApp {
             } else {
                 0.0
             }
+            + if c.files().is_some() {
+                tok::CONTROL_H + GAP
+            } else {
+                0.0
+            }
             + smart.as_ref().map_or(0.0, crate::smart_ui::height);
+        // A picture also has the "Copy text" row, and a line for the text found in it (#227).
+        let reserve = reserve
+            + if c.is_image() {
+                (tok::CONTROL_H + GAP) + Step::Body.line_height() + 12.0
+            } else {
+                0.0
+            };
         let max_h = (ui.available_height() - reserve).max(96.0);
+        let mut copy_text = false;
         match &c.data {
             ClipData::Text(text) => {
                 let marks = st.show_marks && c.sensitive.is_none();
@@ -904,8 +927,32 @@ impl ShelfApp {
                         ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
                     });
                 }
+                // The text in the picture, read on this computer (#227). Not offered where this
+                // computer has no recogniser (Linux without tesseract), nor for a hidden item.
+                if c.sensitive.is_none() && crate::ocr::system().is_some() {
+                    let busy = self.history.ocr.busy(c.id);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Text), "Copy text")
+                            .hint("⇧⌘", "C")
+                            .on_hover_text(t(
+                                "Read the text in this picture and copy it. It is read on this computer; the picture goes nowhere.",
+                            ))
+                            .clicked()
+                        {
+                            copy_text = true;
+                        }
+                    });
+                }
+            }
+            ClipData::Files { paths } => {
+                let checked = self.history.files_checked.get(&c.id).map(Vec::as_slice);
+                crate::files_ui::files_list(ui, paths, checked, max_h);
             }
             ClipData::Secret { .. } => {} // secret_preview
+        }
+
+        if copy_text {
+            self.copy_picture_text(ctx, c.id);
         }
 
         // Temporary text: keep it, or put it in the vault (spec §6.1). Not for an item that is
@@ -1008,7 +1055,30 @@ impl ShelfApp {
                     t("Dimensions"),
                     &crate::i18n::tf("{} × {} pixels", &[width, height]),
                 ),
+                ClipData::Files { paths } => meta_text(
+                    ui,
+                    t("Files"),
+                    &crate::i18n::tn(paths.len(), "{} file", "{} files"),
+                ),
                 ClipData::Secret { .. } => {}
+            }
+            // Kept formatting (#220): which forms, never their content.
+            if let (Some(r), true) = (&c.rich, c.sensitive.is_none() && !masked) {
+                let kinds = match (r.html.is_some(), r.rtf.is_some()) {
+                    (true, true) => "HTML, RTF",
+                    (false, true) => "RTF",
+                    _ => "HTML",
+                };
+                meta_text(ui, t("Formatting"), kinds);
+            }
+            if let Some(text) = c.picture_text() {
+                // What the search matches (#227): the first line, the rest is one click away.
+                let first = text.lines().next().unwrap_or("");
+                let mut shown: String = first.chars().take(60).collect();
+                if first.chars().count() > 60 || text.lines().nth(1).is_some() {
+                    shown.push('…');
+                }
+                meta_text(ui, t("Text in it"), &shown);
             }
             if let Some(app) = &c.source {
                 meta_text(ui, t("From"), &app.name);
@@ -1238,6 +1308,10 @@ impl ShelfApp {
         let transforms = text && c.sensitive.is_none();
         let mut paste_as = None;
         let mut transform = None;
+        // Plain text / with formatting, and "Remove formatting" (#220), on an item that kept some.
+        let formatted = c.is_formatted() && c.sensitive.is_none();
+        let mut form = None;
+        let mut strip_rich = false;
         let mut secrets = false;
         let mut temporary = false;
         let mut edit = false;
@@ -1253,6 +1327,50 @@ impl ShelfApp {
                     crate::transform_ui::paste_as_menu(ui, colour.is_some(), last_transform);
                 paste_as = paste_as.or(fmt);
                 transform = transform.or(tr);
+            }
+            if formatted {
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste as plain text",
+                    Some(&sc("⇧", "⏎")),
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t(
+                    "Paste the text only, without its bold, links and other formatting",
+                ))
+                .clicked()
+                {
+                    form = Some(crate::app::Format::Plain);
+                    ui.close();
+                }
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste with formatting",
+                    None,
+                    MenuFlags::default(),
+                )
+                .clicked()
+                {
+                    form = Some(crate::app::Format::Formatted);
+                    ui.close();
+                }
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Trash),
+                    "Remove formatting",
+                    None,
+                    MenuFlags::default(),
+                )
+                .on_hover_text(t(
+                    "Forget the formatting this item was copied with. The text stays.",
+                ))
+                .clicked()
+                {
+                    strip_rich = true;
+                    ui.close();
+                }
             }
             if text {
                 if widgets::menu_item(
@@ -1305,7 +1423,8 @@ impl ShelfApp {
                     ui.close();
                 }
             }
-            if c.sensitive.is_none() {
+            // Files are where they are: a snippet of them would be a list of paths that go stale.
+            if c.sensitive.is_none() && c.files().is_none() {
                 // Add this item (text or picture) to a snippet folder of your choice.
                 let sub = widgets::menu_item(
                     ui,
@@ -1373,6 +1492,13 @@ impl ShelfApp {
         }
         if let Some(tr) = transform {
             self.use_transformed(ctx, &crate::transform_ui::Target::Clips(vec![c.id]), tr);
+        }
+        if let Some(f) = form {
+            self.pick_as(ctx, Pick::Clip(c.id), How::Paste, f);
+        }
+        if strip_rich && self.store.lock_or_recover().strip_rich(c.id) {
+            self.toasts
+                .success(ctx, crate::i18n::t("Formatting removed"));
         }
         if secrets {
             self.save_clip_to_secrets(c.id);

@@ -10,7 +10,7 @@
 //! * T4, T7–T9: the tours themselves (the catalogue, `tour_ui::catalogue`), the per-tour and
 //!   per-step `when`, and the `observe(TourEvent::…)` calls that emit events.
 //!
-//! It is wired in through [`ToursState`], the `tours` field of [`crate::store::Settings`] (with
+//! It is wired in through [`ToursState`] (in `clipcraft-model`), the `tours` field of [`crate::store::Settings`] (with
 //! `start_rev` set once by `Store::load_from`, §8.2), through practice mode (`practice.rs`),
 //! which runs a [`Tour`], records its [`Progress`] when left from outside, and reports the
 //! [`TourEvent`]s it notices, and through the overlay (`tour_ui.rs`).
@@ -23,24 +23,14 @@ use crate::settings_ui::Section;
 use crate::shortcuts::RecKey;
 use crate::tour_ui::{Anchor, Side};
 use eframe::egui;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-/// The catalogue's revision (§8.3). Bumped when a release adds a tour or rewrites one, and that
-/// tour's [`Tour::rev`] is set to the new value. Plain copy fixes don't bump it.
-pub const CATALOGUE_REV: u32 = 2;
-
-/// After this many offers turned down, a tour is never offered again (§3.6, Q7). Not now, ×,
-/// and a card closed without an answer (its screen left, the app quit) all count. It stays in
-/// the hub.
-pub const OFFER_IGNORES: u8 = 2;
-
-/// The highest catalogue revision of tours that already existed for someone who used
-/// ClipCraft before tours (Q12): the welcome tour (1, shipped alone in 0.6.5) and batch A
-/// (2). Their offer cards go to new installs only (`start_rev == 0`). An install from before
-/// tours that ran 0.6.5 has `start_rev == 1`: it sees batch A as New (the badge and the Help
-/// dot) but gets no card for it. Tours above this revision are offered to everyone.
-pub const PRE_TOURS_REV: u32 = 2;
+// The ids of the catalogue and the progress kept in `settings.json` are plain data, in
+// `clipcraft-model` (`tours`), which reads a tour through `TourMeta` (implemented below).
+pub use clipcraft_model::tours::{
+    CATALOGUE_REV, OfferTrigger, Progress, Slot, TourId, TourMeta, ToursState, start_rev_for,
+};
+#[cfg(test)]
+pub use clipcraft_model::tours::{PRE_TOURS_REV, TourRecord};
 
 /// Keys of tours that were removed (§8.3). Their records stay in the file and are ignored, and
 /// a key here is never used again for a different tour.
@@ -51,116 +41,6 @@ pub const PRE_TOURS_REV: u32 = 2;
 pub const RETIRED: &[&str] = &[];
 
 // ------------------------------------------------------------------ the catalogue's types
-
-/// One tour per user flow (§2.1), in rank order. The stored id is [`TourId::key`].
-#[allow(
-    dead_code,
-    reason = "the catalogue's tours arrive with T4 and T7–T9; T2 runs only the demo"
-)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum TourId {
-    Welcome,
-    Popup,
-    History,
-    Search,
-    Pins,
-    Temporary,
-    Secrets,
-    Snippets,
-    Delete,
-    Detail,
-    Pictures,
-    Privacy,
-    Appearance,
-    Shortcuts,
-    Tray,
-    ImportExport,
-    PopupOptions,
-    Updates,
-    Health,
-    Reset,
-    StartFresh,
-    Types,
-    Order,
-    Menu,
-    /// The overlay's own demo (T2, `tour_ui::DEMO`): reached only through the check-picture
-    /// hook and the tests, never listed in [`TourId::ALL`], and its progress is never saved.
-    Demo,
-}
-
-impl TourId {
-    #[allow(
-        dead_code,
-        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
-    )]
-    /// Every tour, in the §2.1 rank (the hub's order inside each group).
-    pub const ALL: [TourId; 24] = [
-        TourId::Welcome,
-        TourId::Popup,
-        TourId::History,
-        TourId::Search,
-        TourId::Pins,
-        TourId::Temporary,
-        TourId::Secrets,
-        TourId::Snippets,
-        TourId::Delete,
-        TourId::Detail,
-        TourId::Pictures,
-        TourId::Privacy,
-        TourId::Appearance,
-        TourId::Shortcuts,
-        TourId::Tray,
-        TourId::ImportExport,
-        TourId::PopupOptions,
-        TourId::Updates,
-        TourId::Health,
-        TourId::Reset,
-        TourId::StartFresh,
-        TourId::Types,
-        TourId::Order,
-        TourId::Menu,
-    ];
-
-    /// The id saved in `settings.json`. Never renamed: a rename loses saved progress (§9.4).
-    pub fn key(self) -> &'static str {
-        match self {
-            TourId::Welcome => "welcome",
-            TourId::Popup => "popup",
-            TourId::History => "history",
-            TourId::Search => "search",
-            TourId::Pins => "pins",
-            TourId::Temporary => "temporary",
-            TourId::Secrets => "secrets",
-            TourId::Snippets => "snippets",
-            TourId::Delete => "delete",
-            TourId::Detail => "detail",
-            TourId::Pictures => "pictures",
-            TourId::Privacy => "privacy",
-            TourId::Appearance => "appearance",
-            TourId::Shortcuts => "shortcuts",
-            TourId::Tray => "tray",
-            TourId::ImportExport => "import-export",
-            TourId::PopupOptions => "popup-options",
-            TourId::Updates => "updates",
-            TourId::Health => "health",
-            TourId::Reset => "reset",
-            TourId::StartFresh => "start-fresh",
-            TourId::Types => "types",
-            TourId::Order => "order",
-            TourId::Menu => "menu",
-            TourId::Demo => "demo",
-        }
-    }
-
-    #[allow(
-        dead_code,
-        reason = "used by the tours, offers and hub of T4–T9 (docs/specs/tours.md §10)"
-    )]
-    /// The tour saved under `key`, if this build knows it.
-    pub fn from_key(key: &str) -> Option<TourId> {
-        TourId::ALL.into_iter().find(|t| t.key() == key)
-    }
-}
 
 /// Where a tour's actions land (§4.1).
 ///
@@ -1140,389 +1020,56 @@ impl Run {
 
 // ------------------------------------------------------------------ progress in settings.json
 
-/// The tours part of `settings.json` (§8.1). Read leniently, part by part: a part this build
-/// can't read keeps its default (or, for one record, its raw value) and never fails the file.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ToursState {
-    /// Welcome, contextual and "new" offers. The hub always works. Default: true.
-    #[serde(deserialize_with = "lenient_offers")]
-    pub offers: bool,
-    /// The catalogue revision this install started at: Some(0) for a new install (every tour
-    /// is new to them), Some(CATALOGUE_REV) for an install that existed before tours. None
-    /// until `Store::load_from` sets it once (§8.2).
-    #[serde(deserialize_with = "lenient")]
-    pub start_rev: Option<u32>,
-    /// The highest revision whose new tours were already announced (the Help dot, §5.7).
-    #[serde(deserialize_with = "lenient")]
-    pub announced_rev: u32,
-    /// Per tour, by its stable key ("welcome", "import-export", …). Each record is read on its
-    /// own ([`Slot`]), so one record this build can't read never costs the others. Records for
-    /// tours this build doesn't know (a later build's, or [`RETIRED`] ones) are kept as written.
-    #[serde(deserialize_with = "lenient")]
-    pub records: BTreeMap<String, Slot>,
-}
-
-impl Default for ToursState {
-    fn default() -> Self {
-        Self {
-            offers: true,
-            start_rev: None,
-            announced_rev: 0,
-            records: BTreeMap::new(),
-        }
-    }
-}
-
-/// One record as read: understood, or kept exactly as written and written back unchanged (a
-/// record from a later build, such as a `state` this build doesn't know). It reads as
-/// NotStarted, and is replaced only when the person starts, leaves, skips or finishes that
-/// tour here.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum Slot {
-    Known(TourRecord),
-    Raw(serde_json::Value),
-}
-
-impl<'de> Deserialize<'de> for Slot {
-    /// Known only for an object that reads as a [`TourRecord`]; anything else is kept raw. (An
-    /// untagged derive would also read a record from a JSON array, field by field.)
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let v = serde_json::Value::deserialize(d)?;
-        Ok(only_object(&v)
-            .and_then(|()| TourRecord::deserialize(&v).ok())
-            .map_or(Slot::Raw(v), Slot::Known))
-    }
-}
-
-/// `Some` for a JSON object. serde reads a struct from an array too (its fields in order),
-/// which for a value this build can't read would be a guess.
-fn only_object(v: &serde_json::Value) -> Option<()> {
-    v.is_object().then_some(())
-}
-
-/// One tour's progress.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct TourRecord {
-    pub progress: Progress,
-    /// The tour's `rev` when this record was last written (to show "Updated").
-    pub rev: u32,
-    /// When it last changed (seconds since 1970).
-    pub at: u64,
-    /// Contextual offers dismissed with Not now or × (§3.6). Two means no more offers.
-    pub offers_ignored: u8,
-    /// Contextual offers shown, answered or not (§3.6). The welcome tour, left unfinished, is
-    /// offered once more only (§3.8): once this is 1, it isn't offered again. Not written
-    /// while 0, so a record that never had an offer reads back as it was written.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub offers_shown: u8,
-}
-
-fn is_zero(n: &u8) -> bool {
-    *n == 0
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(tag = "state", rename_all = "kebab-case")]
-#[allow(
-    clippy::enum_variant_names,
-    reason = "the names are the stored states (\"in-progress\"), as the spec writes them"
-)]
-pub enum Progress {
-    #[default]
-    NotStarted,
-    /// Resume at this step key; an unknown key (the step was removed) resumes at step 1.
-    InProgress {
-        step: String,
-    },
-    Done,
-    Skipped,
-}
-
-/// `deserialize_with` for `Settings::tours`: the outer net, for a `tours` that isn't an object
-/// at all (a string, a number). It gives the default for this field only; the rest of the
-/// settings file loads as usual. The precedent is `theme::lenient_color_theme`: a failed
-/// `Settings` parse would set the whole `settings.json` aside as unreadable.
-pub fn lenient_state<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ToursState, D::Error> {
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(only_object(&v)
-        .and_then(|()| ToursState::deserialize(&v).ok())
-        .unwrap_or_default())
-}
-
-/// `deserialize_with` for a field: its value, or its default when it can't be read (through
-/// `serde_json::Value`, so the error stays inside this field).
-fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned + Default,
-{
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(v).unwrap_or_default())
-}
-
-/// `offers` as [`lenient`] reads it, but a bad value falls back on the field's own default
-/// (on), not on `bool`'s (off): a value this build can't read must not turn offers off.
-fn lenient_offers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(v.as_bool().unwrap_or(ToursState::default().offers))
-}
-
-/// The `start_rev` an install gets the first time it loads with tours (§8.2): 0 for a new
-/// install, so every tour is new to them; the current revision for an install that existed
-/// before, so nothing old is offered as new.
-pub fn start_rev_for(first_run: bool) -> u32 {
-    if first_run { 0 } else { CATALOGUE_REV }
-}
-
-#[allow(
-    dead_code,
-    reason = "the hub (T5) and the offers (T6) read the records; T2 writes them"
-)]
-impl ToursState {
-    /// The record of `tour`, if one was read and understood.
-    pub fn record(&self, tour: TourId) -> Option<&TourRecord> {
-        match self.records.get(tour.key()) {
-            Some(Slot::Known(r)) => Some(r),
-            Some(Slot::Raw(_)) | None => None,
-        }
+impl TourMeta for Tour {
+    fn id(&self) -> TourId {
+        self.id
     }
 
-    /// `tour`'s progress. A record this build can't read counts as not started.
-    pub fn progress(&self, tour: TourId) -> Progress {
-        self.record(tour)
-            .map(|r| r.progress.clone())
-            .unwrap_or_default()
+    fn rev(&self) -> u32 {
+        self.rev
     }
 
-    /// Writes `tour`'s progress, keeping its counts of offers. Replaces a record this build
-    /// couldn't read, which only the person's own start, leave, skip or finish does.
-    pub fn set_progress(&mut self, tour: &Tour, progress: Progress, now: u64) {
-        let (offers_ignored, offers_shown) = match self.records.get(tour.key()) {
-            Some(Slot::Known(r)) => (r.offers_ignored, r.offers_shown),
-            Some(Slot::Raw(v)) => {
-                let count = |field: &str| {
-                    v.get(field)
-                        .and_then(serde_json::Value::as_u64)
-                        .and_then(|n| u8::try_from(n).ok())
-                        .unwrap_or(0)
-                };
-                (count("offers_ignored"), count("offers_shown"))
+    fn step_key(&self, step: usize) -> Option<&str> {
+        self.steps.get(step).map(|s| s.key)
+    }
+
+    fn offer_trigger(&self) -> Option<OfferTrigger> {
+        self.offer_on.map(|t| {
+            if t == Trigger::FirstPopup {
+                OfferTrigger::FirstPopup
+            } else {
+                OfferTrigger::Other
             }
-            None => (0, 0),
-        };
-        self.records.insert(
-            tour.key().to_string(),
-            Slot::Known(TourRecord {
-                progress,
-                rev: tour.rev,
-                at: now,
-                offers_ignored,
-                offers_shown,
-            }),
-        );
-    }
-
-    /// A run of `tour` started (or started over): in progress at its first step.
-    pub fn started(&mut self, tour: &Tour, now: u64) {
-        let step = tour
-            .steps
-            .first()
-            .map_or_else(String::new, |s| s.key.to_string());
-        self.set_progress(tour, Progress::InProgress { step }, now);
-    }
-
-    /// Records what `input` did to a run of `tour`, given the `effect` [`Run::apply`] returned.
-    /// True when something changed, so the caller saves (`Store::touch`, on the real store).
-    pub fn record_effect(&mut self, tour: &Tour, input: Input, effect: Effect, now: u64) -> bool {
-        let progress = match effect {
-            Effect::Left { step } => Progress::InProgress {
-                step: tour
-                    .steps
-                    .get(step)
-                    .map_or_else(String::new, |s| s.key.to_string()),
-            },
-            Effect::Finished(Outcome::Done) => Progress::Done,
-            Effect::Finished(Outcome::Skipped) => Progress::Skipped,
-            Effect::None | Effect::RunSetup(_) | Effect::RunShowMe(_) => return false,
-        };
-        self.set_progress(tour, progress, now);
-        if input == Input::StopOffers {
-            self.offers = false;
-        }
-        true
-    }
-
-    /// The `start_rev` in effect: an install that hasn't had it set counts as existing.
-    fn start_rev(&self) -> u32 {
-        self.start_rev.unwrap_or(CATALOGUE_REV)
-    }
-
-    /// Is `tour` New for this person (§8.3): added after they started, and not started yet?
-    pub fn is_new(&self, tour: &Tour) -> bool {
-        tour.rev > self.start_rev() && self.progress(tour.id) == Progress::NotStarted
-    }
-
-    /// Is `tour` still to be announced (the Help dot, §5.7): newer than what was announced,
-    /// with offers on?
-    pub fn to_announce(&self, tour: &Tour) -> bool {
-        self.offers && tour.rev > self.announced_rev
-    }
-
-    /// The hub was opened: everything up to `catalogue_rev` (the app passes [`CATALOGUE_REV`])
-    /// has been announced. True when that changed something (so the caller saves).
-    pub fn mark_announced(&mut self, catalogue_rev: u32) -> bool {
-        let before = self.announced_rev;
-        self.announced_rev = self.announced_rev.max(catalogue_rev);
-        self.announced_rev != before
-    }
-
-    /// Is there something for the Help button's dot (§5.7): one of `tours` still to be
-    /// announced, or left halfway (other than `running`, the one being taken now)?
-    pub fn help_news(&self, tours: &[&Tour], running: Option<TourId>) -> bool {
-        tours.iter().any(|t| {
-            self.to_announce(t)
-                || (Some(t.id) != running
-                    && matches!(self.progress(t.id), Progress::InProgress { .. }))
         })
     }
+}
 
-    /// The hub's "Reset tour progress…" (§3.7): every tour this build knows is not started
-    /// again, its ignored offers forgotten too. A record this build couldn't read (a later
-    /// build's) is kept as written, since what it says isn't known here. Offers, `start_rev`
-    /// and `announced_rev` stay, and so does the record of a tour this build doesn't have (a
-    /// later build's, or a removed one, §8.3). True when something was reset.
-    pub fn reset_progress(&mut self) -> bool {
-        let before = self.records.len();
-        self.records
-            .retain(|key, slot| !Self::resettable(key, slot));
-        self.records.len() != before
+/// Records what `input` did to a run of `tour` in `state`, given the `effect` [`Run::apply`]
+/// returned. True when something changed, so the caller saves (`Store::touch`, on the real
+/// store).
+pub fn record_effect(
+    state: &mut ToursState,
+    tour: &Tour,
+    input: Input,
+    effect: Effect,
+    now: u64,
+) -> bool {
+    let progress = match effect {
+        Effect::Left { step } => Progress::InProgress {
+            step: tour
+                .steps
+                .get(step)
+                .map_or_else(String::new, |s| s.key.to_string()),
+        },
+        Effect::Finished(Outcome::Done) => Progress::Done,
+        Effect::Finished(Outcome::Skipped) => Progress::Skipped,
+        Effect::None | Effect::RunSetup(_) | Effect::RunShowMe(_) => return false,
+    };
+    state.set_progress(tour, progress, now);
+    if input == Input::StopOffers {
+        state.offers = false;
     }
-
-    /// Is there any progress for "Reset tour progress…" to reset?
-    pub fn has_progress(&self) -> bool {
-        self.records.iter().any(|(k, s)| Self::resettable(k, s))
-    }
-
-    /// Does "Reset tour progress…" forget this record? Only a readable one of a tour this
-    /// build knows.
-    fn resettable(key: &str, slot: &Slot) -> bool {
-        matches!(slot, Slot::Known(_)) && TourId::from_key(key).is_some()
-    }
-
-    /// Was `tour` rewritten since it was finished or skipped (the hub's "Updated")? Such a tour
-    /// is never offered again (§8.3).
-    pub fn is_updated(&self, tour: &Tour) -> bool {
-        self.record(tour.id).is_some_and(|r| {
-            matches!(r.progress, Progress::Done | Progress::Skipped) && tour.rev > r.rev
-        })
-    }
-
-    /// Is the welcome tour, left unfinished, to be offered once more (§3.8)? As an offer card at
-    /// the start of a run of the app ([`OfferRun::welcome_left`]): only on a new install (§8.3:
-    /// a rewritten welcome is never pushed to existing users), with offers on, while it is in
-    /// progress, and **once**: an offer of it that was shown, answered or not, ends it, as a
-    /// Not now or × does. It never starts by itself (Q1), and the hub always has it.
-    pub fn offer_welcome_again(&self) -> bool {
-        self.offers
-            && self.start_rev == Some(0)
-            && self.record(TourId::Welcome).is_some_and(|r| {
-                matches!(r.progress, Progress::InProgress { .. })
-                    && r.offers_ignored == 0
-                    && r.offers_shown == 0
-            })
-    }
-
-    /// May `tour`'s contextual offer be shown (§3.6, Q7, Q12, §8.3), this run's limit aside
-    /// ([`offer_now`])? Offers are on, and:
-    /// * the welcome tour: as [`ToursState::offer_welcome_again`] says;
-    /// * any other: it has a trigger; it is newer than this install's start (people who used
-    ///   ClipCraft before a tour existed are never offered it, Q12); it was never started (a
-    ///   Done or Skipped tour is never offered again, even rewritten: the hub shows it as
-    ///   Updated); it was shown fewer than [`OFFER_IGNORES`] times (Q7: a card closed without
-    ///   an answer, the screen left or the app quit, counts as a Not now); and its record
-    ///   isn't one a later build wrote, which this one can't read. The pop-up's offer also
-    ///   needs the welcome tour not done (§3.6).
-    pub fn may_offer(&self, tour: &Tour) -> bool {
-        if !self.offers {
-            return false;
-        }
-        if tour.id == TourId::Welcome {
-            return self.offer_welcome_again();
-        }
-        let Some(trigger) = tour.offer_on else {
-            return false;
-        };
-        let fresh = match self.records.get(tour.key()) {
-            None => true,
-            Some(Slot::Raw(_)) => false,
-            Some(Slot::Known(r)) => {
-                // A card shown and closed without an answer counts as a Not now: shown
-                // counts every card that wasn't started (a Not now is also one shown).
-                r.progress == Progress::NotStarted
-                    && r.offers_ignored.max(r.offers_shown) < OFFER_IGNORES
-            }
-        };
-        let start = self.start_rev();
-        fresh
-            && tour.rev > start
-            // Q12: tours that existed before this install used tours are never offered to
-            // it, only announced (New, the Help dot).
-            && (start == 0 || tour.rev > PRE_TOURS_REV)
-            && (trigger != Trigger::FirstPopup || self.progress(TourId::Welcome) != Progress::Done)
-    }
-
-    /// `tour`'s offer card was shown (§3.6). True when that changed something, so the caller
-    /// saves (on the real store).
-    pub fn offer_shown(&mut self, tour: &Tour, now: u64) -> bool {
-        self.count_offer(tour, now, |r| {
-            r.offers_shown = r.offers_shown.saturating_add(1);
-        })
-    }
-
-    /// `tour`'s offer was turned down with Not now or × (§3.6): after [`OFFER_IGNORES`] of
-    /// those it is never offered again. True when that changed something.
-    pub fn offer_ignored(&mut self, tour: &Tour, now: u64) -> bool {
-        self.count_offer(tour, now, |r| {
-            r.offers_ignored = r.offers_ignored.saturating_add(1);
-        })
-    }
-
-    /// Counts an offer in `tour`'s record (a new one, not started, if it has none). A record
-    /// this build can't read is left as written: its tour isn't offered here anyway.
-    fn count_offer(&mut self, tour: &Tour, now: u64, count: impl FnOnce(&mut TourRecord)) -> bool {
-        let slot = self
-            .records
-            .entry(tour.key().to_string())
-            .or_insert_with(|| {
-                Slot::Known(TourRecord {
-                    rev: tour.rev,
-                    ..TourRecord::default()
-                })
-            });
-        let Slot::Known(r) = slot else {
-            return false;
-        };
-        count(r);
-        r.at = now;
-        true
-    }
-
-    /// The tours part after Restore factory settings (§8.1, Q8): kept for the lighter levels,
-    /// since it is help progress and not a preference. "Everything" resets it and treats the
-    /// install as new.
-    pub fn after_reset(self, everything: bool) -> ToursState {
-        if everything {
-            ToursState {
-                start_rev: Some(start_rev_for(true)),
-                ..ToursState::default()
-            }
-        } else {
-            self
-        }
-    }
+    true
 }
 
 #[cfg(test)]
@@ -1761,7 +1308,7 @@ mod tests {
         );
         let effect = run.apply(&TOUR, Input::Leave);
         assert_eq!(effect, Effect::Left { step: 2 });
-        assert!(state.record_effect(&TOUR, Input::Leave, effect, 200));
+        assert!(record_effect(&mut state, &TOUR, Input::Leave, effect, 200));
         let rec = state.record(TourId::Pins).unwrap();
         assert_eq!(
             rec.progress,
@@ -1797,14 +1344,17 @@ mod tests {
         let mut run = at(1);
         let effect = run.apply(&TOUR, Input::SkipTour);
         assert_eq!(effect, Effect::Finished(Outcome::Skipped));
-        assert!(state.record_effect(&TOUR, Input::SkipTour, effect, 5));
+        assert!(record_effect(&mut state, &TOUR, Input::SkipTour, effect, 5));
         assert_eq!(state.progress(TourId::Pins), Progress::Skipped);
         assert!(state.offers);
         // Transitions within the tour record nothing.
         let mut run = at(1);
         for input in [Input::Next, Input::ShowMe, Input::Back] {
             let effect = run.apply(&TOUR, input);
-            assert!(!state.record_effect(&TOUR, input, effect, 6), "{input:?}");
+            assert!(
+                !record_effect(&mut state, &TOUR, input, effect, 6),
+                "{input:?}"
+            );
         }
         assert_eq!(state.record(TourId::Pins).unwrap().at, 5);
     }
@@ -1815,7 +1365,13 @@ mod tests {
         let mut run = at(3);
         let effect = run.apply(&TOUR, Input::StopOffers);
         assert_eq!(effect, Effect::Finished(Outcome::Skipped));
-        assert!(state.record_effect(&TOUR, Input::StopOffers, effect, 5));
+        assert!(record_effect(
+            &mut state,
+            &TOUR,
+            Input::StopOffers,
+            effect,
+            5
+        ));
         assert_eq!(state.progress(TourId::Pins), Progress::Skipped);
         assert!(!state.offers);
     }
@@ -1844,7 +1400,7 @@ mod tests {
                     let effect = run.apply(&TOUR, Input::Next);
                     assert_eq!(effect, Effect::Finished(Outcome::Done), "{a:?} {b:?} {c:?}");
                     let mut state = ToursState::default();
-                    assert!(state.record_effect(&TOUR, Input::Next, effect, 9));
+                    assert!(record_effect(&mut state, &TOUR, Input::Next, effect, 9));
                     assert_eq!(state.progress(TourId::Pins), Progress::Done);
                 }
             }

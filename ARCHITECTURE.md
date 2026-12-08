@@ -22,8 +22,9 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
-| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang` and the choices `settings.json` stores (`SortBy`, `SearchMode`, `ClearEvery`, …), and the date forms (`dates`: `ymd`, `hm`, the month names). What the data files contain is written from these, so a change here is a file-format change. |
-| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); and the placeholders of a snippet's text (`placeholders`, #225). |
+| `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
+| `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); the placeholders of a snippet's text (`placeholders`, #225); and what a new install starts with (`starter_folders`) and the `SnippetProblem` About reports after the move to files. |
+| `crates/clipcraft-import` | The reading side of the importers (`snippets_file`: ClipCraft's export, the snippets of a backup and Clipy's XML; `backup`: `parse_backup`; `sources`: Clipy, Maccy, text, CSV and JSON as `ImportSource`s; `clipy`: Clipy's preferences; `imported`: what an import reports), as plain functions of the file's text with limits and no panic. The one thing they do on the disk that has a rule of its own, the private folder Maccy's database is copied into, is asked through `sources::Host`. Adding the result to the store is the app's. |
 | `crates/clipcraft-search` | The search modes (exact, fuzzy, pattern, mixed), the match ranges for highlighting, `Query` and the searches in use (`Queries`). |
 | `crates/clipcraft-selection` | Picking several rows of a list and joining them (`selection`). |
 | `crates/clipcraft-i18n` | The translations: `t`, `tc`, `tf`, `tn`, `Language` and the language list, with `locales/*.yml` and the translator docs in `i18n/`. |
@@ -33,21 +34,31 @@ system: where a value needs a window (a `Color32`), the app converts it. A crate
 calls `clipcraft_i18n::t(…)` itself; the app's `i18n.rs` re-exports it, so `crate::i18n::t` keeps working. A module moves into `crates/` only when it compiles without those;
 the others stay in the app until what they use is moved too. The plain types of the data model
 are in `clipcraft-model`, and `store.rs` re-exports them (`store::Clip`, `store::Folder`, …), so
-call sites did not change. `Settings` and `Store` are still in `store.rs`: `Settings` holds the
-colour theme (`theme.rs`, egui), the tours' progress (`tours.rs`) and the update notice
-(`update.rs`), and `Store` the files, the save thread and the platform calls. Those have to be split
-along their own lines before the importers can follow.
+call sites did not change. `Settings` is in `clipcraft-model` too, with the appearance choices,
+the tours' progress and the update notice it holds (`store::Settings`, `theme::ColorTheme`,
+`tours::ToursState` and `update::Release` are re-exports); what needs the window or the system stays
+in the app and reaches them through small seams: `theme::AccentColors` turns `Accent::rgb` into egui
+colours, `tours::Tour` implements `TourMeta` (what `ToursState` asks of a tour), and
+`store::first_install_settings` asks the system for Reduce motion and hands it to
+`Settings::first_install`. `Store` (the files, the save thread, the vault and the platform calls) is
+still in `store.rs`, with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
+`importer`, `sources` and `backup` are cut the same way: reading is in `clipcraft-import` and the modules
+re-export it (`importer::parse_snippets`, `sources::SOURCES`, `backup::parse_backup`, `store::ImportText`); what needs the
+`Store`, the vault or the shortcut rule stays: `merge_folders` and `turn_on_shortcuts` (`hotkeys::check_shortcut`), the export
+and `backup_json` (the pictures of the store), `transfer` (`preview`, `apply`), writing and restoring a backup, and
+`sources::AppHost`, which answers `Host` with `private::dir`. A trait for the store would have made the fuzz targets that
+merge into one fuzz a test double instead of the real `Store`, so those two stay in the app's fuzz crate.
 `snippet_files` is cut in two: the format and its rules are `clipcraft_snippets::files`, which
 reaches the app through the `Host` trait (private folders and files, `save::write_atomic`, `read_or_set_aside`, the content hash and
 the clock); `snippet_files.rs` in the app is that trait's implementation (`AppFiles`) and the four calls the rest of the app makes.
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
-(`crates/clipcraft-color/fuzz/`: the target sits next to the code it fuzzes; the root `Cargo.toml`
-lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
+(`crates/clipcraft-color/fuzz/`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
+it fuzzes; the root `Cargo.toml` lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
 translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
 and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
 
@@ -101,20 +112,22 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 
 | Module | What it does |
 | --- | --- |
-| `store.rs` | The data model (`Store`, `Settings`; `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
+| `store.rs` | The data model (`Store`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
 | `save.rs` | Writing a save with the store unlocked: the snapshot (`SaveJob`), the files on disk behind their own lock (`Disk`), the `store-save` thread (`Saver`) and `save_now` for the final save. |
 | `sync.rs` | `LockExt::lock_or_recover`, the one way every `Mutex` is locked: it survives a thread that panicked while holding it. |
-| `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed. |
+| `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed, and the full-text index over the texts (schema 7, `clips_fts`, FTS5 trigram; rebuilt from the rows when missing or not matching; never the source of truth). |
+| `text_index.rs` | Search's side of that index: candidates for a text of 3+ characters (verified by the usual search), which texts match a search (`text_hits`, `HitsCache`). `storage.rs`: size on disk and "Free up space…" (plan = what is removed). `synthetic.rs`: a made-up history for tests and the benchmark. |
 | `secrets.rs` | `Vault`: secret values in the macOS Keychain, Windows Credential Manager or Linux Secret Service (via `keyring`), and the keyed fingerprints that recognise a secret copied again. |
 | `undo.rs` | Keeps deleted items and snippets in memory for a few seconds so "Undo" can put them back exactly. |
 | `snippet_files.rs` | Snippets on disk (#273), the app's side: `AppFiles` answers what `clipcraft_snippets::files` asks (`private::dir`, `save::write_atomic`, `read_or_set_aside`, `save::content_hash`, `now_secs`), and `load`, `save`, `migrate` and `copy_pictures` call it. Its tests start a `Store` on a data folder: loading, the move from `snippets.json` and the crash simulations. The format, the names, the plan and their tests are in `clipcraft-snippets`. |
-| `importer.rs` | Clipy settings, snippets files (ClipCraft's export, Clipy's XML), `merge_folders`, and the JSON a backup is written as (`backup_json`). |
-| `sources.rs` | Import from other tools (#217): one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. |
+| `importer.rs` | The app's side of the importers: `merge_folders`, `turn_on_shortcuts` (the shortcut rule), the export (`folders_json`, `export_json`) and the JSON a backup is written as (`backup_json`), and where Clipy's preferences are. Reading a snippets file, Clipy's preferences and the report of an import (`imported_message`) are in `clipcraft-import`, re-exported here. |
+| `sources.rs` | Import from other tools (#217), in `clipcraft-import` (`sources`) and re-exported here: one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. `AppHost` is the app's answer to `Host` (`private::dir`). |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
-| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `parse_backup`, `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). |
+| `backup.rs` | Writing a backup (never over a file, read back before it is kept), `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). `parse_backup` is in `clipcraft-import`, re-exported here. |
 | `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
+| `clip_rich.rs` | The formatting beside a copied text (#220): reading the HTML (and, on macOS, RTF) from the clipboard and writing text and formatting back (AppKit on macOS, arboard's HTML elsewhere). The form itself, its caps and its row format are `Rich` in `clipcraft-model` (`rich`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
-| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, read leniently record by record; `CATALOGUE_REV`, `PRE_TOURS_REV`, `RETIRED`). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
+| `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, `TourId`, `Progress`, read leniently record by record, are in `clipcraft-model` and re-exported here with `CATALOGUE_REV`; `Tour` implements `TourMeta` for it, and `record_effect` writes a run's outcome into it; `RETIRED` stays). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
 | `practice.rs` | Practice mode (`Sandbox`): `enter_practice` swaps a memory-only store of samples into `ShelfApp::store`, `real_store()` is what still acts on the world outside the window, `leave_practice` swaps back; `reset_item_state`, the simulated `practice_pick`, the copy mirror (`CopyMark`), the practice store's own expiry, the egui copy guard (`CopyGuard`), the banner and Sample badges, and the `guarded_calls_stay_guarded` source scan. |
 | `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`), the snapshot and put-back of a settings tour (`ToursUi::before`, `put_settings_back`), and `ToursUi::acting`. |
 | `tour_catalogue.rs` | The 24 tours themselves (`TOURS`, one per flow of docs/specs/tours.md §2): each tour's steps, anchors, waits, setup and Show me, its words per system and state (§7), and each settings tour's put-back fields (`put_back_fields`). Most of its tests live here: anchors drawn, steps completed, whole tours leaving real data alone, stable keys. |
@@ -156,6 +169,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | --- | --- |
 | `platform.rs` | Per-system calls: show and hide the window so focus returns to the previous app, which app is in front, clipboard marks (transient, confidential, remote), paste permission, launch at login, cursor and screen geometry. `#[cfg]` blocks for macOS, Windows and Linux. |
 | `x11_front.rs` | Linux only: the active window from `_NET_ACTIVE_WINDOW`. |
+| `ocr.rs`, `ocr_native.rs` | Text from pictures (#227), on this computer only: the `Engine` trait the tests fake, the limits, what may be kept, the background reader and "Copy text" (`ocr.rs`); the system's own recognisers and the battery check (`ocr_native.rs`). See "Text from pictures". |
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check. |
@@ -164,7 +178,7 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 ## The main data flow
 
 1. **Watch.** `monitor::spawn` starts the `clipboard-watch` thread. Every 500 ms it reads the
-   clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`). If the
+   clipboard with `arboard` and hashes the content (`store::hash_text` / `hash_image`, from `clipcraft-model`'s `hash`). If the
    hash differs from `Store::last_seen`, it is a new copy. Whatever is on the clipboard at
    start-up counts as already seen.
 2. **Decide.** The watcher reads the clipboard's marks (`platform::clipboard_marks`) with the
@@ -199,6 +213,8 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
 | `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
+| `ocr-index` | `ocr::spawn_indexer` (not in a `--screenshot` run) | Briefly, to pick the next picture and to keep what was read; the reading itself (on a thread of its own, `ocr`) runs with the store unlocked. Idle while "Find pictures by their text" is off. |
+| `ocr-copy` | `ocr::OnDemand::start` | Never: it hands the text back through a channel the UI polls. |
 | `update-download` | `update_install::start` | Never: it shares only `update_install::Shared` (the install phase and the Cancel flag). |
 | short-lived helpers | `paste_into_front_app`, `open_app_picker` | Never (the app picker shares its own `Arc<Mutex<Option<_>>>`). |
 
@@ -415,7 +431,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   frozen inside the step (not `Clip`), and add its database to the tests in `db.rs` (built
   with raw SQL at the version before). There are no down migrations.
 - **Saved hashes (#127).** Each item's `Clip.hash` (used to find a copy already in the history)
-  is saved with it. It uses a fixed algorithm, `store::HASH_SCHEME` 2: SipHash-1-3 with zero
+  is saved with it. It uses a fixed algorithm, `HASH_SCHEME` 2 (`clipcraft-model`, `hash`): SipHash-1-3 with zero
   keys from the `siphasher` crate, over a byte layout spelled out in `store.rs`. This is the
   algorithm 0.6.0's `DefaultHasher` used, so the values 0.6.0 saved stay the same; but
   `DefaultHasher` may change in a later Rust release, and this crate won't. In the database
@@ -763,6 +779,43 @@ also refuse it while `self.tours.acting` is on, and extend
 8. **Docs.** List the tour and its step keys under `CLIPCRAFT_OPEN_TOUR` in
    [docs/dev/testing.md](docs/dev/testing.md), and render each step in both languages for the pull
    request.
+
+## Text from pictures
+
+#227. "Copy text" in a picture's details reads the text in it, and Settings → Types → "Find
+pictures by their text" (off by default) reads new pictures in the background so the search
+finds them. All of it is on this computer: the reading is done by the system's own recogniser,
+never by a network service, and nothing is bundled.
+
+- **Engines** (`ocr_native.rs`, behind the `ocr::Engine` trait): macOS, the Vision framework
+  (`VNRecognizeTextRequest` through `objc2-vision`); Windows, `Windows.Media.Ocr` through the
+  `windows` crate with the user's profile languages; Linux, the `tesseract` program when it is
+  on the `PATH` (started with an argument list, the PNG on its standard input, the text read
+  from its standard output), otherwise the action and the setting are hidden and Settings says
+  why. The tests use a fake engine, so the pipeline runs on every system.
+- **Limits** (`ocr.rs`): a picture over 16 million pixels is not read; a reading is given up on
+  after 30 seconds (the engine thread is left to end by itself and its answer dropped; the
+  Linux program is killed); at most 20 000 characters are kept. The reader takes one picture at
+  a time and rests a second after each, and waits (a minute at a time) while the computer runs
+  on battery (`ocr_native::on_battery`: `pmset -g batt` on macOS, asked at most once a minute;
+  `GetSystemPowerStatus` on Windows; `/sys/class/power_supply` on Linux).
+- **What is kept**: the text goes in the picture's own row as `ocr_text` (`Some("")` is "looked
+  at, nothing kept"), so Clear history, removing the item and the size limit take it away with
+  the picture, and turning the setting off clears it all (`Store::clear_ocr_text`, then a
+  checkpoint of the write-ahead log). The text is not kept when it looks like a secret (the rules
+  for copied text, [`detect_sensitive`], run on the whole text, each line and each word, and
+  whatever Settings says about detecting copied secrets), when an Ignore pattern matches it, when
+  it holds a saved secret's value, or when the picture's app is on the Exclude list (such a
+  picture is never saved in the first place; one saved before the app was excluded is not read).
+  The `history.db` schema goes to version 5 for this (4 is copied files, #221) (`db::picture_text`, a stamp: the field is
+  part of the row's JSON).
+- **Search**: `ShelfApp::query_match` also matches a picture's text, line by line (so a fuzzy
+  search does not match letters spread over a whole page), and its row shows the line that matched.
+- **`unsafe`**: `ocr_native.rs` is allowed two blocks, both on Windows. `RoInitialize`
+  (`init_winrt`) sets the thread up for WinRT before `Windows.Media.Ocr` is used: it takes a
+  constant and no pointer. `GetSystemPowerStatus` (`on_battery`) fills a `SYSTEM_POWER_STATUS`
+  that lives on the stack for the call. The macOS bindings used are safe functions, and the Linux
+  engine uses `std::process`.
 
 ## The update check
 

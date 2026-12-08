@@ -3,7 +3,7 @@ name = "clipcraft-model"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "ClipCraft's data model: clips, snippets, folders and the Settings choices, with their serde; no window."
+description = "ClipCraft's data model: clips, snippets, folders and Settings, with their serde; no window."
 license.workspace = true
 authors.workspace = true
 publish = false
@@ -12,11 +12,23 @@ publish = false
 workspace = true
 
 [dependencies]
-# The text a value shows for itself (a sensitive item's label, a picture's default name).
+# What `Settings` is made of: what a colour option is (`Settings::color_options`)...
+clipcraft-color.workspace = true
+# ...the text a value shows for itself (a sensitive item's label, a picture's default name) and
+# the language setting...
 clipcraft-i18n.workspace = true
-# The date forms (`dates`).
+# ...the separator used when snippets are pasted together...
+clipcraft-selection.workspace = true
+# ...and the "Paste as" transform and the smart details that are read.
+clipcraft-text.workspace = true
+# The date forms (`dates`) and the local time zone.
 jiff.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
+# The content hashes saved in history.db (#127): SipHash-1-3, the algorithm DefaultHasher uses
+# today, but fixed (already in the tree through phf).
+siphasher = "1.0.4"
+# The readers that never fail a whole file for one field (`tours`, `theme`), and `Rich`'s form.
 serde_json.workspace = true
+# Kept formatting (`Rich`): deflated when large, written as base64.
+flate2.workspace = true
+base64.workspace = true

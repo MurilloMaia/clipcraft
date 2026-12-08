@@ -1,0 +1,48 @@
+# The fuzz target of clipcraft-model (cargo-fuzz, libFuzzer): see fuzz/README.md at the top of the
+# repository. Not part of ClipCraft's build: its own package, workspace and Cargo.lock (and it
+# needs nightly), so `cargo build --locked` and cargo-deny at the top level never see it; the
+# root Cargo.toml lists `crates/*/fuzz` under `exclude`.
+#
+# The target calls `clipcraft_model::fuzz_api::settings_file`, which that crate builds under
+# `--cfg fuzzing` (cargo fuzz sets it) and for its own tests.
+[package]
+name = "clipcraft-model-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of anything above it.
+[workspace]
+members = ["."]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+clipcraft-model = { path = ".." }
+
+[[bin]]
+name = "history_row"
+path = "fuzz_targets/history_row.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_file"
+path = "fuzz_targets/settings_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "file_paths"
+path = "fuzz_targets/file_paths.rs"
+test = false
+doc = false
+bench = false

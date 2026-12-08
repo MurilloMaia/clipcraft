@@ -7,7 +7,8 @@
 //! a crash input saved there stays fixed.
 //!
 //! A target of a parser that lives in a crate is next to that crate instead (`color`:
-//! `crates/clipcraft-color/fuzz`, with its own entry point and corpus test).
+//! `crates/clipcraft-color/fuzz`, `settings_file`: `crates/clipcraft-model/fuzz`, each with its
+//! own entry point and corpus test).
 
 #![allow(
     clippy::expect_used,
@@ -25,18 +26,19 @@ pub type Entry = fn(&[u8]);
 
 /// The fuzz targets, by name (the file names in `fuzz/fuzz_targets/`).
 pub const TARGETS: &[(&str, Entry)] = &[
-    ("import_snippets", import_snippets),
-    ("settings_file", settings_file),
+    ("merge_snippets", merge_snippets),
     ("release_json", release_json),
     ("sha256sums", sha256sums),
     ("minisig", minisig),
-    ("import_sources", import_sources),
+    ("transfer_sources", transfer_sources),
 ];
 
 /// A snippets file someone picks (Edit Snippets → Import, or the welcome): ClipCraft's JSON
-/// export, a ClipCraft backup, or Clipy's XML export. Read, merged into an empty store, then
-/// exported and read back in: that adds nothing (an export never makes copies of itself).
-pub fn import_snippets(data: &[u8]) {
+/// export, a ClipCraft backup, or Clipy's XML export. Read (the reading itself is the
+/// `import_snippets` target of `clipcraft-import`), merged into an empty store, then exported and
+/// read back in: that adds nothing (an export never makes copies of itself). This half needs the
+/// store and the shortcut rule, so its target stays here.
+pub fn merge_snippets(data: &[u8]) {
     // `read_snippets_file` reads the file as UTF-8 text; anything else is refused there.
     let Ok(text) = std::str::from_utf8(data) else {
         return;
@@ -80,10 +82,11 @@ fn snippet_count(store: &Store) -> usize {
 }
 
 /// A file someone picks in Settings → Backup & import (#217): a backup, or what any source reads
-/// (Clipy's XML, text, CSV, JSON, and Maccy's database). Whatever reads is added to a store that
+/// (Clipy's XML, text, CSV, JSON, and Maccy's database; the reading itself is the
+/// `import_sources` target of `clipcraft-import`). Whatever reads is added to a store that
 /// already has items: nothing that was there changes, and adding the same file again adds
-/// nothing.
-pub fn import_sources(data: &[u8]) {
+/// nothing. This half needs the store, so its target stays here.
+pub fn transfer_sources(data: &[u8]) {
     use crate::sources::ImportSource;
     let mut parsed = Vec::new();
     if let Ok(text) = std::str::from_utf8(data) {
@@ -110,7 +113,7 @@ pub fn import_sources(data: &[u8]) {
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("Storage.sqlite");
         if std::fs::write(&file, data).is_ok()
-            && let Ok(p) = crate::sources::Maccy.parse_file(&file)
+            && let Ok(p) = crate::sources::Maccy.parse_file(&file, &crate::sources::AppHost)
         {
             parsed.push(p);
         }
@@ -138,21 +141,6 @@ pub fn import_sources(data: &[u8]) {
         assert_eq!(second.history.add, 0, "the same file adds no history twice");
         assert_eq!(second.snippets.snippets, 0, "nor snippets");
     }
-}
-
-/// A `settings.json` from any past version (or a hand-edited one). What reads is saved the way
-/// `Store` saves it, and that reads back as the same settings.
-pub fn settings_file(data: &[u8]) {
-    let Some(settings) = Settings::from_file(data) else {
-        return;
-    };
-    let saved = serde_json::to_vec_pretty(&settings).expect("settings are written");
-    let back = Settings::from_file(&saved).expect("saved settings read back");
-    assert_eq!(
-        serde_json::to_value(&back).expect("settings are written"),
-        serde_json::to_value(&settings).expect("settings are written"),
-        "saved settings read back the same"
-    );
 }
 
 /// Every installer kind and processor a running copy can be.
