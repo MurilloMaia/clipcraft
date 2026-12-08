@@ -253,6 +253,9 @@ pub struct Settings {
     pub auto_paste: bool,
     pub save_text: bool,
     pub save_images: bool,
+    /// Read the text in new pictures in the background, on this computer, and find pictures by
+    /// it (#227). Off by default. Added after 0.11: older settings files get false.
+    pub ocr_index: bool,
     /// Remove unpinned items older than this many days (0: off).
     pub max_age_days: u32,
     /// The number shown beside "Remove items older than" while that is off, offered again when
@@ -488,6 +491,7 @@ impl Default for Settings {
             auto_paste: true,
             save_text: true,
             save_images: true,
+            ocr_index: false,
             max_age_days: 0,
             max_age_days_last: 30,
             detect_sensitive: true,
@@ -1812,6 +1816,7 @@ impl Store {
                     source: None,
                     lang: None,
                     pin_order: 0,
+                    ocr_text: None,
                 },
             );
             self.trim();
@@ -1978,6 +1983,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         self.trim();
@@ -2133,6 +2139,7 @@ impl Store {
                 source: self.copy_source.clone(),
                 lang: None,
                 pin_order: 0,
+                ocr_text: None,
             },
         );
         self.trim();

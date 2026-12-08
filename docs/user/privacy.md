@@ -77,12 +77,22 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 - After **Save to Secrets**, **Make temporary** and on quit, the database's write-ahead log is folded in and emptied, so old copies of the text don't stay in it. After **Clear history** the database file is also rebuilt (`VACUUM`), so nothing that was cleared is left in it. This runs on the save thread.
 - **Out of reach**: copies made outside ClipCraft's files — Time Machine or other backups taken earlier, file-system snapshots, and blocks an SSD keeps after a file is rewritten — can't be erased by the app.
 
+## 5. Text read from pictures
+
+- **On this computer only.** "Copy text" and "Find pictures by their text" use the recogniser your system already has (Vision on macOS, Windows' own text recognition on Windows, the `tesseract` program on Linux when you have installed it). The picture is never sent to a network service, and ClipCraft bundles no recognition models.
+- **Off unless you ask.** "Copy text" reads one picture when you press it. "Find pictures by their text" (Settings → Types) is off by default; when it is on, new pictures are read one at a time in the background, never while the computer runs on battery, with a size and a time limit.
+- **The text is kept in the picture's own row.** It goes with the picture when you remove it, when the history is trimmed or when you use Clear history, and turning the setting off forgets all of it.
+- **The same rules as copied text.** Text that looks like a card number, a password, a key or a token, text that an Ignore pattern matches and text that holds a saved secret's value is not kept (checked on the whole text, each line and each word, even if "detect sensitive text" is off). A screenshot of a password manager is therefore searchable by its name but not by what it shows.
+- **Excluded apps.** A picture copied from an app on the Exclude list is not saved, so it is never read; one saved before you excluded the app is not read either.
+- "Copy text" puts the text on the clipboard without adding it to the history, and hides it from clipboard watchers (as passwords are) when it looks like a secret.
+
 ## Where it lives in the code
 
 | Part | File | What it does |
 |---|---|---|
 | Detection | `apps/clipcraft/src/store.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
 | Confidential marks | `apps/clipcraft/src/platform.rs`, `apps/clipcraft/src/linux_clip.rs` | `clipboard_marks`, `marks_from_types` (reading); `set_concealed_text` (ClipCraft's own copies) |
+| Text from pictures | `apps/clipcraft/src/ocr.rs`, `apps/clipcraft/src/ocr_native.rs` | `looks_secret`, `Store::ocr_record` (what may be kept), the system recognisers |
 | Temporary items | `apps/clipcraft/src/store.rs` | `add_text_marked` sets the removal time; `expire` removes it |
 | Clipboard wiping | `apps/clipcraft/src/monitor.rs`, `apps/clipcraft/src/app.rs` | Clears the clipboard after an item expires; `wipe_clipboard_on_quit` |
 | Deleted data on disk | `apps/clipcraft/src/db.rs`, `apps/clipcraft/src/save.rs` | `secure_delete`, `HistoryDb::scrub`, `Store::request_scrub` |

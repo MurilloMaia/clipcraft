@@ -877,7 +877,15 @@ impl ShelfApp {
                 0.0
             }
             + smart.as_ref().map_or(0.0, crate::smart_ui::height);
+        // A picture also has the "Copy text" row, and a line for the text found in it (#227).
+        let reserve = reserve
+            + if c.is_image() {
+                (tok::CONTROL_H + GAP) + Step::Body.line_height() + 12.0
+            } else {
+                0.0
+            };
         let max_h = (ui.available_height() - reserve).max(96.0);
+        let mut copy_text = false;
         match &c.data {
             ClipData::Text(text) => {
                 let marks = st.show_marks && c.sensitive.is_none();
@@ -904,8 +912,28 @@ impl ShelfApp {
                         ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
                     });
                 }
+                // The text in the picture, read on this computer (#227). Not offered where this
+                // computer has no recogniser (Linux without tesseract), nor for a hidden item.
+                if c.sensitive.is_none() && crate::ocr::system().is_some() {
+                    let busy = self.history.ocr.busy(c.id);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Text), "Copy text")
+                            .hint("⇧⌘", "C")
+                            .on_hover_text(t(
+                                "Read the text in this picture and copy it. It is read on this computer; the picture goes nowhere.",
+                            ))
+                            .clicked()
+                        {
+                            copy_text = true;
+                        }
+                    });
+                }
             }
             ClipData::Secret { .. } => {} // secret_preview
+        }
+
+        if copy_text {
+            self.copy_picture_text(ctx, c.id);
         }
 
         // Temporary text: keep it, or put it in the vault (spec §6.1). Not for an item that is
@@ -1009,6 +1037,15 @@ impl ShelfApp {
                     &crate::i18n::tf("{} × {} pixels", &[width, height]),
                 ),
                 ClipData::Secret { .. } => {}
+            }
+            if let Some(text) = c.picture_text() {
+                // What the search matches (#227): the first line, the rest is one click away.
+                let first = text.lines().next().unwrap_or("");
+                let mut shown: String = first.chars().take(60).collect();
+                if first.chars().count() > 60 || text.lines().nth(1).is_some() {
+                    shown.push('…');
+                }
+                meta_text(ui, t("Text in it"), &shown);
             }
             if let Some(app) = &c.source {
                 meta_text(ui, t("From"), &app.name);

@@ -49,6 +49,8 @@ mod keys;
 mod linux_clip;
 mod marks;
 mod monitor;
+mod ocr;
+mod ocr_native;
 mod onboarding;
 mod pins;
 mod platform;

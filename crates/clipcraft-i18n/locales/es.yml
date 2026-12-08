@@ -1743,3 +1743,18 @@
 "No language matches": "Ningún idioma coincide"
 "{} language": "{} idioma"
 "{} languages": "{} idiomas"
+
+# Text from pictures (#227)
+"Copy text": "Copiar texto"
+"Read the text in this picture and copy it. It is read on this computer; the picture goes nowhere.": "Lee el texto de esta imagen y lo copia. Se lee en este equipo; la imagen no va a ninguna parte."
+"Text in it": "Texto en ella"
+"Reading the text in the picture…": "Leyendo el texto de la imagen…"
+"No text found in this picture": "No se encontró texto en esta imagen"
+"This computer has no way to read text from pictures.": "Este equipo no puede leer texto de imágenes."
+"The picture is too large to read.": "La imagen es demasiado grande para leerla."
+"Reading the picture took too long.": "La lectura de la imagen tardó demasiado."
+"Couldn't read the text in this picture.": "No se pudo leer el texto de esta imagen."
+"Text in pictures": "Texto en imágenes"
+"Find pictures by their text": "Encontrar imágenes por su texto"
+"New pictures are read one at a time in the background, on this computer only, and not while it runs on battery. Nothing is sent anywhere. Text that looks like a secret is not kept. Turning this off forgets the text.": "Las imágenes nuevas se leen de una en una, en segundo plano, solo en este equipo y no mientras funciona con batería. No se envía nada a ninguna parte. El texto que parece un secreto no se guarda. Al desactivarlo, el texto se olvida."
+"This computer has no way to read text from pictures. On Linux, install tesseract.": "Este equipo no puede leer texto de imágenes. En Linux, instala tesseract."

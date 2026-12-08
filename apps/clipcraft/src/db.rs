@@ -43,7 +43,12 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
+pub const MIGRATIONS: &[Migration] = &[
+    (1, create_tables),
+    (2, rehash_rows),
+    (3, pin_places),
+    (4, picture_text),
+];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -70,6 +75,17 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
 /// doesn't know pins refuses a database that has them (see [`OpenError::Newer`]) instead of
 /// opening it and writing the rows back without the titles and the order.
 fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 4 (#227): a picture can carry the text read from it on this computer (the item's `ocr_text`).
+/// Like step 3 it is a field of the item's JSON that an older row simply doesn't have (it loads
+/// as "not read yet"), so no row is touched. The step stamps the file: a build that doesn't know
+/// the field refuses a database that may have it (see [`OpenError::Newer`]) instead of opening
+/// it and writing the rows back without the text, which would also start reading every picture
+/// again. If another change takes number 4 first, renumber this one; nothing else depends on
+/// the number.
+fn picture_text(_tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
@@ -869,6 +885,7 @@ mod tests {
             source: None,
             lang: None,
             pin_order: 0,
+            ocr_text: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -900,7 +917,7 @@ mod tests {
         }
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let (mut clips, next_id) = db.load().unwrap();
         assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
@@ -924,6 +941,48 @@ mod tests {
         );
         // A build that doesn't know pins would refuse this file, not rewrite it.
         assert_eq!(user_version(&path), SCHEMA_VERSION);
+    }
+
+    /// A database a 0.11 build wrote (schema 3: no picture text) opens at schema 4 with every
+    /// row as it was; nothing is rewritten by the upgrade or by the first save; and the text read
+    /// from a picture is saved and read again, and goes with the picture (#227).
+    #[test]
+    fn a_0_11_database_gets_picture_text_and_keeps_it() {
+        let path = older_db("schema-v3-picture-text", 3, Some("2"));
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert!(SCHEMA_VERSION >= 4);
+        let (mut clips, next_id) = db.load().unwrap();
+        assert!(clips.iter().all(|c| c.ocr_text.is_none()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 0, "nothing is rewritten");
+        assert_eq!(rows(&path), before, "every row is as it was");
+        // The text read from the picture, saved and read again.
+        let pic = clips.iter_mut().find(|c| c.is_image()).unwrap();
+        pic.ocr_text = Some("Invoice 42".into());
+        let pic_id = pic.id;
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.picture_text(), Some("Invoice 42"));
+        assert_eq!(back.iter().filter(|c| c.ocr_text.is_some()).count(), 1);
+        // "Looked at, nothing kept" is kept too, so the picture is not read again.
+        let mut again = back;
+        again.iter_mut().find(|c| c.id == pic_id).unwrap().ocr_text = Some(String::new());
+        assert_eq!(db.sync(&again, next_id).unwrap(), 1);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        let pic = back.iter().find(|c| c.id == pic_id).unwrap();
+        assert_eq!(pic.ocr_text.as_deref(), Some(""));
+        assert_eq!(pic.picture_text(), None);
+        // Removing the picture removes its row, and the text with it.
+        let rest: Vec<_> = back.into_iter().filter(|c| c.id != pic_id).collect();
+        assert_eq!(db.sync(&rest, next_id).unwrap(), 1);
+        drop(db);
+        assert!(rows(&path).iter().all(|r| !r.2.contains("ocr_text")));
     }
 
     /// Opening an up-to-date database again changes nothing, byte for byte.

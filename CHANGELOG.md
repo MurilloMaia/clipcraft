@@ -15,6 +15,20 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Text from pictures.** A picture's details have **Copy text** (⇧⌘C): ClipCraft reads the
+  text in the picture with the system's own recogniser, on this computer only (Vision on macOS,
+  Windows' text recognition on Windows, the `tesseract` program on Linux when it is installed;
+  otherwise the action is hidden), and puts it on the clipboard without adding it to the history
+  (#227). A new setting, Types → **Find pictures by their text** (off by default), also reads
+  new pictures in the background, one at a time, never on battery and with a size and time
+  limit; the search then finds a picture by its text and its row shows the line that matched.
+  The text stays in the picture's own row, goes with it (Clear history, removing it) and is
+  forgotten when the setting is turned off; text that looks like a secret, matches an Ignore
+  pattern or holds a saved secret is never kept, and a picture from an excluded app is never
+  read. `history.db` moves to schema 4 for this; the file keeps opening in this build only
+  (older builds refuse it).
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

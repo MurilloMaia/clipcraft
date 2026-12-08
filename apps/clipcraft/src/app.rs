@@ -389,6 +389,12 @@ impl ShelfApp {
             app.clipboard.system = arboard::Clipboard::new().ok();
             // Saves are written on their own thread, with the store unlocked (#126).
             crate::save::Saver::spawn(store.clone(), Some(ctx.clone()));
+            // Pictures are read for the search only when Settings asks for it (#227).
+            if let Some(engine) = crate::ocr::system()
+                && let Err(e) = crate::ocr::spawn_indexer(store.clone(), engine, ctx.clone())
+            {
+                eprintln!("the picture reader could not start: {e}");
+            }
             if let Err(e) = crate::monitor::spawn(store, ctx.clone()) {
                 app.clipboard_watcher_failed(&ctx, &e);
             }

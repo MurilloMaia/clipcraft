@@ -41,6 +41,8 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// "Copy text" on a picture, while it is being read (#227).
+    pub(crate) ocr: crate::ocr::OnDemand,
 }
 
 impl Default for HistoryState {
@@ -59,6 +61,7 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            ocr: crate::ocr::OnDemand::default(),
         }
     }
 }
@@ -413,6 +416,9 @@ impl ShelfApp {
             (ClipData::Image { .. }, _) => {
                 c.display_name().is_some_and(|n| m(&n))
                     || "image picture screenshot".contains(ql.as_str())
+                    // The text read from the picture, line by line (#227).
+                    || c.picture_text()
+                        .is_some_and(|t| crate::ocr::matching_line(t, &q).is_some())
             }
             // Secrets are found by their name, never by their value.
             (ClipData::Secret { secret_id }, _) => {
@@ -528,6 +534,8 @@ impl ShelfApp {
         let k_queue = crate::queue::take_queue_key(ctx);
         let k_link = crate::keys::take_link_key(ctx);
         let k_color = crate::keys::take_color_key(ctx);
+        // ⇧⌘C on a picture: copy the text in it (#227).
+        let k_text = crate::ocr::take_text_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
@@ -607,6 +615,9 @@ impl ShelfApp {
             }
             if let Some(fmt) = k_color {
                 self.use_color(ctx, id, fmt, false);
+            }
+            if k_text {
+                self.copy_picture_text(ctx, id);
             }
         }
         // ⌘Enter on several: copy them joined.
@@ -756,6 +767,7 @@ impl ShelfApp {
     }
 
     fn history_tab_inner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.poll_picture_text(ctx);
         // A dialog over History keeps its keys: Enter on the welcome sheet is its primary
         // ("Show me around" or "Start using ClipCraft"), never the selected item behind it.
         // What the picks look like to a screen reader: "3 selected" when they change. Told before
@@ -1237,7 +1249,9 @@ impl ShelfApp {
 
         let revealed = self.history.reveal.contains_key(&c.id);
         let shown = crate::views::row_text(c, st, revealed, &self.secrets.names);
-        let after = format!("{}{}", shown.tail, shown.after);
+        // A picture found by the text in it shows the line that matched (#227).
+        let found = self.picture_match_line(c);
+        let after = format!("{}{}{}", shown.tail, found, shown.after);
         let spoken = crate::views::spoken_title(c, st, revealed, &self.secrets.names);
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
@@ -3021,5 +3035,57 @@ mod tests {
             chip_shown(Filter::Pinned, 0, Filter::Pinned),
             "the chosen one stays, so it can be left"
         );
+    }
+
+    /// A picture is found by the text read from it (#227), line by line, and its row shows the
+    /// line that matched; a hidden picture and a picture nobody read are not found this way.
+    #[test]
+    fn a_picture_is_found_by_the_text_read_from_it() {
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        let pic = {
+            let mut s = app.store.lock_or_recover();
+            let c = s
+                .clips
+                .iter_mut()
+                .find(|c| c.is_image())
+                .expect("the sample data has a picture");
+            c.ocr_text = Some("Quarterly report\nInvoice 42 is due".into());
+            c.id
+        };
+        let clip = |app: &ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .find(|c| c.id == pic)
+                .cloned()
+                .expect("the picture")
+        };
+        assert!(app.query_match(&clip(&app), "invoice"));
+        assert!(
+            app.query_match(&clip(&app), "inv due"),
+            "fuzzy, inside one line"
+        );
+        assert!(!app.query_match(&clip(&app), "zebra"));
+        app.history.search = "invoice".into();
+        assert_eq!(app.picture_match_line(&clip(&app)), " · Invoice 42 is due");
+        // Typing the picture's own name shows no line: the name is what matched.
+        app.history.search = "picture".into();
+        assert_eq!(app.picture_match_line(&clip(&app)), "");
+        // A picture nobody read, or whose text was refused, is not found by it.
+        app.store
+            .lock_or_recover()
+            .clips
+            .iter_mut()
+            .find(|c| c.id == pic)
+            .expect("the picture")
+            .ocr_text = Some(String::new());
+        assert!(!app.query_match(&clip(&app), "invoice"));
+        // A hidden picture is never found by its text.
+        let mut hidden = clip(&app);
+        hidden.ocr_text = Some("Invoice 42".into());
+        hidden.sensitive = Some(store::Sensitive::Manual);
+        assert!(!app.query_match(&hidden, "invoice"));
     }
 }
