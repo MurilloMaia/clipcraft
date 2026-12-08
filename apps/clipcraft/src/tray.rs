@@ -573,57 +573,72 @@ fn build_menu(store: &mut Store, newer: Option<&str>) -> Menu {
 fn glyph(style: TrayIconStyle, n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
     let s = n as f32 / 44.0;
-    let r = |v: f32| (v * s) as usize;
-    let mut fill = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        for y in r(y0)..r(y1).min(n) {
-            for x in r(x0)..r(x1).min(n) {
-                m[y * n + x] = true;
-            }
-        }
-    };
     match style {
         TrayIconStyle::Clipboard => {
-            fill(8.0, 6.0, 36.0, 10.0);
-            fill(8.0, 38.0, 36.0, 42.0);
-            fill(8.0, 6.0, 11.0, 42.0);
-            fill(33.0, 6.0, 36.0, 42.0);
-            fill(15.0, 2.0, 29.0, 10.0);
-            // Match the app mark's selected history row in the monochrome menu-bar version.
-            for (x, y) in [
-                (15.0, 17.0),
-                (16.0, 18.0),
-                (17.0, 19.0),
-                (18.0, 20.0),
-                (19.0, 19.0),
-                (20.0, 18.0),
-                (21.0, 17.0),
-                (22.0, 16.0),
-                (23.0, 15.0),
-                (24.0, 14.0),
-            ] {
-                fill(x, y, x + 2.0, y + 2.0);
-            }
-            fill(26.0, 16.0, 31.0, 19.0);
-            for l in [24.0, 31.0] {
-                fill(15.0, l, 29.0, l + 3.0);
-            }
+            // The filled board and prominent clip separate the clipboard silhouette from its
+            // short text rows; the old thin outline could read as a stack of papers.
+            rounded_rect(&mut m, n, s, (7.0, 8.0, 37.0, 42.0), 3.0, true);
+            rounded_rect(&mut m, n, s, (10.0, 11.0, 34.0, 39.0), 1.5, false);
+            rounded_rect(&mut m, n, s, (15.0, 2.0, 29.0, 13.0), 3.0, true);
+            rounded_rect(&mut m, n, s, (18.0, 5.0, 26.0, 9.0), 1.5, false);
+            rounded_rect(&mut m, n, s, (15.0, 18.0, 30.0, 20.0), 1.0, true);
+            rounded_rect(&mut m, n, s, (15.0, 24.0, 29.0, 26.0), 1.0, true);
+            rounded_rect(&mut m, n, s, (15.0, 30.0, 26.0, 32.0), 1.0, true);
         }
         TrayIconStyle::Stack => {
-            for (i, y) in [6.0f32, 17.0, 28.0].iter().enumerate() {
-                let inset = i as f32 * 0.0;
-                fill(6.0 + inset, *y, 38.0 - inset, y + 8.0);
+            for y in [6.0f32, 17.0, 28.0] {
+                rect(&mut m, n, s, (6.0, y, 38.0, y + 8.0), true);
             }
         }
         TrayIconStyle::Bookmark => {
-            fill(11.0, 4.0, 33.0, 30.0);
+            rect(&mut m, n, s, (11.0, 4.0, 33.0, 30.0), true);
             for k in 0..12 {
                 let k = k as f32;
-                fill(11.0, 30.0 + k, 22.0 - k, 31.0 + k);
-                fill(22.0 + k, 30.0 + k, 33.0, 31.0 + k);
+                rect(&mut m, n, s, (11.0, 30.0 + k, 22.0 - k, 31.0 + k), true);
+                rect(&mut m, n, s, (22.0 + k, 30.0 + k, 33.0, 31.0 + k), true);
             }
         }
     }
     m
+}
+
+fn rect(mask: &mut [bool], n: usize, scale: f32, bounds: (f32, f32, f32, f32), on: bool) {
+    let (x0, y0, x1, y1) = bounds;
+    let start_x = (x0 * scale) as usize;
+    let start_y = (y0 * scale) as usize;
+    let end_x = ((x1 * scale) as usize).min(n);
+    let end_y = ((y1 * scale) as usize).min(n);
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            mask[y * n + x] = on;
+        }
+    }
+}
+
+fn rounded_rect(
+    mask: &mut [bool],
+    n: usize,
+    scale: f32,
+    bounds: (f32, f32, f32, f32),
+    radius: f32,
+    on: bool,
+) {
+    let (x0, y0, x1, y1) = bounds;
+    let start_x = (x0 * scale).floor().max(0.0) as usize;
+    let start_y = (y0 * scale).floor().max(0.0) as usize;
+    let end_x = (x1 * scale).ceil().min(n as f32) as usize;
+    let end_y = (y1 * scale).ceil().min(n as f32) as usize;
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            let px = (x as f32 + 0.5) / scale;
+            let py = (y as f32 + 0.5) / scale;
+            let cx = px.clamp(x0 + radius, x1 - radius);
+            let cy = py.clamp(y0 + radius, y1 - radius);
+            if (px - cx).hypot(py - cy) <= radius {
+                mask[y * n + x] = on;
+            }
+        }
+    }
 }
 
 /// Menu-bar icon drawn in black with transparency; macOS tints it for light/dark menu bars.

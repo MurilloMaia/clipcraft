@@ -15,6 +15,10 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **Clearer macOS menu-bar icon.** The clipboard mark uses a stronger silhouette and short lines
+  so it reads as one clipboard at menu-bar size.
+
 ## [0.12.1] - 2026-12-08
 
 ### Fixed
