@@ -16,6 +16,7 @@ use crate::ai::{
     check_answers, claim_is_valid,
 };
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
+use crate::write::{Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -110,9 +111,19 @@ pub enum Command {
     /// The last few items that may be shared (`history:read`, #317): the resource
     /// `clipcraft://history/recent`.
     HistoryRecent,
+    /// Save a new snippet, marked as made by the calling AI tool (#316).
+    SnippetCreate(SnippetCreate),
+    /// Change a snippet. One the calling tool did not make waits for the person's yes in the app.
+    SnippetUpdate(SnippetUpdate),
+    /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
+    /// `history:read` as well ([`Command::also_needs`]).
+    SnippetFromHistory(SnippetFromHistory),
     /// Approve every waiting pairing request with these scopes, always (test runs only: the
     /// app refuses it, and so does the authorizer outside `--headless`).
     TestApprove { scopes: Vec<Scope> },
+    /// Answer every waiting "may this tool change your snippet?" question, yes or no (test runs
+    /// only, like `TestApprove`).
+    TestConfirm { allow: bool },
 }
 
 /// What a command needs the caller to be allowed to do (docs/dev/mcp.md, "Scopes"). The names
@@ -123,7 +134,7 @@ pub enum Scope {
     Control,
     /// Find, read and fill snippets.
     SnippetsRead,
-    /// Save and change snippets (no command yet).
+    /// Save and change snippets.
     SnippetsWrite,
     /// Search and read the history (no command yet).
     HistoryRead,
@@ -217,6 +228,12 @@ struct RenderParams {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ConfirmParams {
+    allow: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ScopesParams {
     scopes: Vec<String>,
 }
@@ -266,7 +283,11 @@ impl Command {
             Command::HistorySearch(_) => "history_search",
             Command::HistoryGet { .. } => "history_get",
             Command::HistoryRecent => "history_recent",
+            Command::SnippetCreate(_) => "snippet_create",
+            Command::SnippetUpdate(_) => "snippet_update",
+            Command::SnippetFromHistory(_) => "snippet_from_history",
             Command::TestApprove { .. } => "test_approve",
+            Command::TestConfirm { .. } => "test_confirm",
         }
     }
 
@@ -281,10 +302,14 @@ impl Command {
             Command::HistorySearch(_) | Command::HistoryGet { .. } | Command::HistoryRecent => {
                 Some(Scope::HistoryRead)
             }
+            Command::SnippetCreate(_)
+            | Command::SnippetUpdate(_)
+            | Command::SnippetFromHistory(_) => Some(Scope::SnippetsWrite),
             Command::AiPair { .. }
             | Command::AiPairStatus { .. }
             | Command::AiGrants
-            | Command::TestApprove { .. } => None,
+            | Command::TestApprove { .. }
+            | Command::TestConfirm { .. } => None,
             Command::Pause
             | Command::Resume
             | Command::SkipNext
@@ -292,6 +317,15 @@ impl Command {
             | Command::Show
             | Command::Clear { .. }
             | Command::Shutdown => Some(Scope::Control),
+        }
+    }
+
+    /// A second scope the command needs besides [`Command::scope`]: both must be granted.
+    /// `snippet_from_history` reads the history, so it needs `history:read` too.
+    pub fn also_needs(&self) -> Option<Scope> {
+        match self {
+            Command::SnippetFromHistory(_) => Some(Scope::HistoryRead),
+            _ => None,
         }
     }
 
@@ -311,7 +345,11 @@ impl Command {
             Command::SnippetRender { id, answers } => json!({ "id": id, "answers": answers }),
             Command::HistorySearch(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::HistoryGet { id, max_chars } => json!({ "id": id, "max_chars": max_chars }),
+            Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::TestApprove { scopes } => json!({ "scopes": scope_names(scopes) }),
+            Command::TestConfirm { allow } => json!({ "allow": allow }),
             _ => json!({}),
         }
     }
@@ -414,6 +452,28 @@ impl Command {
                 })
             }
             "history_recent" => none(Command::HistoryRecent),
+            "snippet_create" => {
+                let p: SnippetCreate = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetCreate(p))
+            }
+            "snippet_update" => {
+                let p: SnippetUpdate = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetUpdate(p))
+            }
+            "snippet_from_history" => {
+                let p: SnippetFromHistory = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetFromHistory(p))
+            }
+            "test_confirm" => {
+                let p: ConfirmParams = parse(method, text)?;
+                Ok(Command::TestConfirm { allow: p.allow })
+            }
             "test_approve" => {
                 let p: ScopesParams = parse(method, text)?;
                 Ok(Command::TestApprove {
@@ -531,6 +591,8 @@ pub enum Reply {
     HistoryPage(HistoryPage),
     /// `history_get`.
     HistoryItem(HistoryBody),
+    /// `snippet_create`, `snippet_update` and `snippet_from_history`: which snippet, and where.
+    Saved(Saved),
     /// `test_approve`: how many requests were approved.
     Approved { count: u64 },
 }
@@ -860,9 +922,37 @@ mod tests {
                 max_chars: 4_000,
             },
             Command::HistoryRecent,
+            Command::SnippetCreate(SnippetCreate {
+                title: "Deploy \u{1F511}".into(),
+                content: "kubectl rollout \"status\"\n".into(),
+                folder: Some("DevOps/K8s".into()),
+                description: Some("d".into()),
+                lang: Some("sh".into()),
+            }),
+            Command::SnippetCreate(SnippetCreate {
+                title: "T".into(),
+                content: "c".into(),
+                folder: None,
+                description: None,
+                lang: None,
+            }),
+            Command::SnippetUpdate(SnippetUpdate {
+                id: 9,
+                title: None,
+                content: Some("new".into()),
+                description: Some(String::new()),
+                lang: Some("plain".into()),
+                folder: Some("A".into()),
+            }),
+            Command::SnippetFromHistory(SnippetFromHistory {
+                clip_id: 12,
+                folder: None,
+                title: Some("From history".into()),
+            }),
             Command::TestApprove {
                 scopes: vec![Scope::Control, Scope::HistoryRead],
             },
+            Command::TestConfirm { allow: false },
         ]
     }
 
@@ -975,6 +1065,12 @@ mod tests {
                 text: "kubectl a".into(),
                 truncated: true,
                 has_hidden_characters: false,
+            }),
+            Reply::Saved(Saved {
+                id: 7,
+                folder_id: 2,
+                folder_path: "DevOps › K8s".into(),
+                created_folders: 1,
             }),
             Reply::Approved { count: 1 },
         ];
@@ -1147,13 +1243,20 @@ mod tests {
                 Command::HistorySearch(_) | Command::HistoryGet { .. } | Command::HistoryRecent => {
                     Some(Scope::HistoryRead)
                 }
+                Command::SnippetCreate(_)
+                | Command::SnippetUpdate(_)
+                | Command::SnippetFromHistory(_) => Some(Scope::SnippetsWrite),
                 Command::AiPair { .. }
                 | Command::AiPairStatus { .. }
                 | Command::AiGrants
-                | Command::TestApprove { .. } => None,
+                | Command::TestApprove { .. }
+                | Command::TestConfirm { .. } => None,
                 _ => Some(Scope::Control),
             };
             assert_eq!(c.scope(), want, "{}", c.method());
+            // Only a snippet made from the history needs a second scope.
+            let also = matches!(c, Command::SnippetFromHistory(_)).then_some(Scope::HistoryRead);
+            assert_eq!(c.also_needs(), also, "{}", c.method());
         }
         assert_eq!(Scope::Control.name(), "control");
         assert_eq!(Scope::ClipboardWrite.name(), "clipboard:write");
@@ -1201,6 +1304,24 @@ mod tests {
             bad
         );
         assert_eq!(params_error("test_approve", r#"{"scopes":["x"]}"#), bad);
+        // Writes: the fields are required where they are, limited, and nothing else is taken.
+        assert_eq!(params_error("snippet_create", r#"{"title":"t"}"#), bad);
+        assert_eq!(
+            params_error("snippet_create", r#"{"title":"","content":"c"}"#),
+            bad
+        );
+        assert_eq!(
+            params_error("snippet_create", r#"{"title":"t","content":"c","id":1}"#),
+            bad
+        );
+        assert_eq!(params_error("snippet_update", r#"{"id":1}"#), bad);
+        assert_eq!(params_error("snippet_update", r#"{"title":"t"}"#), bad);
+        assert_eq!(
+            params_error("snippet_update", r#"{"id":1,"hotkey":"Ctrl+A"}"#),
+            bad
+        );
+        assert_eq!(params_error("snippet_from_history", r#"{"id":1}"#), bad);
+        assert_eq!(params_error("test_confirm", "{}"), bad);
         // And what is right reads: `limit` and `answers` may be left out.
         let ok = |method: &str, params: &str| {
             decode_request(

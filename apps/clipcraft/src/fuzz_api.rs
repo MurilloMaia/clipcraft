@@ -53,6 +53,13 @@ pub fn merge_snippets(data: &[u8]) {
     first.turned_on = importer::turn_on_shortcuts(&mut store, &first.offered);
     let _ = importer::imported_message(&first, None);
     for f in &store.folders {
+        // A file never makes a snippet the own of a tool paired here (#316).
+        for sn in &f.snippets {
+            assert!(
+                sn.origin.as_ref().is_none_or(|o| o.client_id.is_empty()),
+                "an imported snippet carries the id of a paired tool"
+            );
+        }
         for hk in std::iter::once(&f.hotkey).chain(f.snippets.iter().map(|s| &s.hotkey)) {
             assert!(
                 hk.is_empty() || crate::hotkeys::check_shortcut(hk).is_ok(),

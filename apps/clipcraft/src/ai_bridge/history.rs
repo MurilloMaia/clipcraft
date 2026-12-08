@@ -181,6 +181,15 @@ fn shared_text<'a>(s: &Store, ignore: &[regex::Regex], c: &'a Clip) -> Option<&'
     Some(text)
 }
 
+/// The text and language of history item `id`, if an AI tool may be given it: exactly what
+/// `history_get` would hand over ([`shared_text`]), by the same ids. `snippet_from_history`
+/// (#316) saves only this, so it can never save what the history tools withhold.
+pub(crate) fn shareable(s: &Store, id: u64) -> Option<(&str, Option<clipcraft_model::Lang>)> {
+    let c = s.clips.iter().find(|c| c.id == id)?;
+    let ignore = compile_rules(&s.settings.ignore_patterns);
+    shared_text(s, &ignore, c).map(|t| (t, c.lang))
+}
+
 fn copied_at(secs: u64) -> String {
     jiff::Timestamp::from_second(i64::try_from(secs).unwrap_or(0))
         .unwrap_or_default()

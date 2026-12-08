@@ -10,7 +10,7 @@ use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::keys::ListKeys;
 use crate::shortcuts::RecKey;
-use crate::store::{Folder, Snippet};
+use crate::store::{Folder, Snippet, shown_date};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
@@ -2037,16 +2037,20 @@ impl ShelfApp {
                 Icon::Snippet
             };
             w::kind_tile(ui.painter(), tile, icon, TileKind::Neutral);
-            let badge_w = ui
-                .painter()
-                .layout_no_wrap(
-                    folder.name.clone(),
-                    th::font_at(ctx, Step::Caption, Weight::Medium),
-                    Color32::PLACEHOLDER,
-                )
-                .size()
-                .x
-                + 16.0;
+            // "Made by AI" (a snippet an AI tool made) goes beside the folder's badge, in words.
+            let ai_text = sn.made_by_ai().then(|| t("Made by AI"));
+            let caption = |text: &str| {
+                ui.painter()
+                    .layout_no_wrap(
+                        text.to_string(),
+                        th::font_at(ctx, Step::Caption, Weight::Medium),
+                        Color32::PLACEHOLDER,
+                    )
+                    .size()
+                    .x
+                    + 16.0
+            };
+            let badge_w = caption(&folder.name) + ai_text.map_or(0.0, |a| caption(a) + 8.0);
             let title = if sn.title.trim().is_empty() {
                 t("Untitled")
             } else {
@@ -2065,8 +2069,23 @@ impl ShelfApp {
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 w::badge(ui, &folder.name, w::BadgeKind::Neutral);
+                if let Some(text) = ai_text {
+                    w::badge(ui, text, w::BadgeKind::Accent);
+                }
             });
         });
+        if let Some(o) = sn.origin.as_ref().filter(|o| o.is_ai()) {
+            let who = if o.client.trim().is_empty() {
+                t("an AI tool").to_string()
+            } else {
+                o.client.clone()
+            };
+            let mut text = tf("Made by {} (an AI tool), {}.", &[&who, &shown_date(o.at)]);
+            if o.edited {
+                text = format!("{text} {}", t("You have edited it since."));
+            }
+            help_line(ui, &text);
+        }
         ui.add_space(8.0);
         // Paste · Copy only · flexible space · Delete.
         ui.horizontal(|ui| {
@@ -2115,7 +2134,10 @@ impl ShelfApp {
                 let r = ui.add(th::field(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)));
                 name_field(&r, t("Title"));
                 if r.changed() {
-                    self.edit_snippet(sn.id, |x| x.title = title.clone());
+                    self.edit_snippet(sn.id, |x| {
+                        x.title = title.clone();
+                        x.mark_edited();
+                    });
                 }
                 ui.add_space(4.0);
                 // Its own shortcut: pastes this snippet straight away, from any app.
@@ -2145,7 +2167,10 @@ impl ShelfApp {
                 );
                 name_field(&r, t("Description"));
                 if r.changed() {
-                    self.edit_snippet(sn.id, |x| x.description = description.clone());
+                    self.edit_snippet(sn.id, |x| {
+                        x.description = description.clone();
+                        x.mark_edited();
+                    });
                 }
                 help_line(ui, t("In the quick pop-up it opens beside the list after you rest on the snippet for a moment."));
                 ui.add_space(4.0);
@@ -2263,7 +2288,10 @@ impl ShelfApp {
                         let r = ui.add(edit);
                         name_field(&r, t("Text"));
                         if r.changed() {
-                            self.edit_snippet(sn.id, |x| x.content = content.clone());
+                            self.edit_snippet(sn.id, |x| {
+                                x.content = content.clone();
+                                x.mark_edited();
+                            });
                         }
                         // Placeholders: each chip puts its placeholder where the cursor was (at
                         // the end if the text was never clicked), #48.
@@ -2283,7 +2311,10 @@ impl ShelfApp {
                                     let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
                                     let at = state.cursor.char_range().map(|r| r.primary.index.0).unwrap_or(usize::MAX);
                                     let end = insert_placeholder(&mut content, at, ph);
-                                    self.edit_snippet(sn.id, |x| x.content = content.clone());
+                                    self.edit_snippet(sn.id, |x| {
+                                x.content = content.clone();
+                                x.mark_edited();
+                            });
                                     self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
                                     // `{ask:Name}`: "Name" is selected, ready to be typed over.
                                     let range = if ph.starts_with("{ask:") {
@@ -2448,9 +2479,21 @@ impl ShelfApp {
         let tag = sn.lang.map(super::code::Lang::tag);
         // Practice mode's sample snippets say so (docs/specs/tours.md §5.6).
         let sample = self.is_sample(sn.id);
-        let tag = if sample { Some(t("Sample")) } else { tag };
+        // A snippet an AI tool made says so in words (not by colour): "AI", before its language.
+        let made_by_ai = sn.made_by_ai();
+        let ai_tag = made_by_ai.then(|| match tag {
+            Some(lang) => format!("{} · {lang}", t("AI")),
+            None => t("AI").to_string(),
+        });
+        let tag = if sample {
+            Some(t("Sample"))
+        } else {
+            ai_tag.as_deref().or(tag)
+        };
         let spoken = if sample {
             tf("{}, sample", &[&title])
+        } else if made_by_ai {
+            tf("{}, made by AI", &[&title])
         } else {
             title.clone()
         };

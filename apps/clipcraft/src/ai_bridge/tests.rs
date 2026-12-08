@@ -800,7 +800,12 @@ fn a_token_is_random_long_and_only_its_hash_is_comparable() {
 /// source (the way `practice.rs` pins its guarded calls), minus the tests.
 #[test]
 fn the_mcp_commands_never_touch_secrets_or_the_history() {
-    let src = include_str!("../ai_bridge.rs");
+    for src in [include_str!("../ai_bridge.rs"), include_str!("writes.rs")] {
+        pins_the_sources(src);
+    }
+}
+
+fn pins_the_sources(src: &str) {
     for needle in [
         "vault",
         "read_secret",

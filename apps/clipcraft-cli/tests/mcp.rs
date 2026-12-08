@@ -271,6 +271,25 @@ impl Sandbox {
     }
 }
 
+impl Sandbox {
+    /// Answer the question "may this tool change your snippet?" that shows up, for `secs`, as
+    /// the person would in ClipCraft's window (a headless run has none; `test_confirm` stands in
+    /// for it). How many questions were answered.
+    fn answer_when_asked(&self, allow: bool) -> u64 {
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until {
+            let Reply::Approved { count } = self.bridge(Command::TestConfirm { allow }) else {
+                panic!("not an answer")
+            };
+            if count > 0 {
+                return count;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        0
+    }
+}
+
 impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
@@ -811,6 +830,147 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     ] {
         assert!(!log.contains(content), "{content} is in the log: {log}");
     }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
+const WRITING: [Scope; 4] = [
+    Scope::Control,
+    Scope::SnippetsRead,
+    Scope::SnippetsWrite,
+    Scope::HistoryRead,
+];
+
+#[test]
+fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answers_for_the_rest() {
+    let sandbox = Sandbox::new("mcp-writes");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+
+    // Paired with the write grants: the three write tools are listed.
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
+    let r = mcp.read(id);
+    let names: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for tool in ["snippet_create", "snippet_update", "snippet_from_history"] {
+        assert!(names.contains(&tool), "{tool} in {names:?}");
+    }
+
+    // A new snippet in a folder that is not there: no question, the folders are made.
+    let r = mcp.call_tool(
+        "snippet_create",
+        json!({"title": "Rollout status", "content": "kubectl rollout status deploy/api",
+               "folder": "DevOps/K8s", "lang": "sh", "description": "Check a rollout"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let made = &r["result"]["structuredContent"];
+    assert_eq!(made["created_folders"], 2, "{r}");
+    assert_eq!(made["folder_path"], "DevOps › K8s");
+    let new_id = made["id"].as_u64().expect("an id");
+    // The answer holds ids and a path, not the text.
+    assert!(!r.to_string().contains("kubectl"), "{r}");
+    let r = mcp.call_tool("snippets_list", json!({"folder": "DevOps/K8s"}));
+    let list = &r["result"]["structuredContent"];
+    assert_eq!(list["total"], 1, "{r}");
+    assert_eq!(list["snippets"][0]["id"], new_id);
+
+    // Changing its own snippet needs no answer.
+    let r = mcp.call_tool(
+        "snippet_update",
+        json!({"id": new_id, "content": "kubectl rollout status deploy/web"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = mcp.call_tool("snippet_get", json!({"id": new_id}));
+    assert_eq!(
+        r["result"]["structuredContent"]["snippet"]["content"],
+        "kubectl rollout status deploy/web"
+    );
+
+    // A snippet the person wrote waits for the person. They say no: nothing changes.
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippet_update", "arguments": {"id": 11, "content": "Hijacked"}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(false), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("said no"),
+        "{r}"
+    );
+    let r = mcp.call_tool("snippet_get", json!({"id": 11}));
+    assert_eq!(
+        r["result"]["structuredContent"]["snippet"]["content"],
+        "Thank you!"
+    );
+    // They say yes: it changes.
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippet_update", "arguments": {"id": 11, "content": "Thanks a lot!"}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(true), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = mcp.call_tool("snippet_get", json!({"id": 11}));
+    assert_eq!(
+        r["result"]["structuredContent"]["snippet"]["content"],
+        "Thanks a lot!"
+    );
+
+    // From the history: nothing is there to share (and a missing item reads the same).
+    let r = mcp.call_tool("snippet_from_history", json!({"clip_id": 424_242}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no such history item"),
+        "{r}"
+    );
+    // Hidden characters and wrong folders are refused with the reason.
+    let r = mcp.call_tool(
+        "snippet_create",
+        json!({"title": "x", "content": "a\u{200b}b"}),
+    );
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let r = mcp.call_tool(
+        "snippet_create",
+        json!({"title": "x", "content": "y", "folder": "A/B/C"}),
+    );
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // The log has a row per call, with ids; the refused one says so; no text is in it.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    for tool in ["snippet_create", "snippet_update", "snippet_from_history"] {
+        assert!(
+            log.contains(&format!("\"tool\":\"{tool}\"")),
+            "{tool}: {log}"
+        );
+    }
+    assert!(log.contains("\"refused\":true"), "{log}");
+    for content in [
+        "kubectl",
+        "Rollout status",
+        "Hijacked",
+        "Thanks a lot",
+        "DevOps",
+    ] {
+        assert!(!log.contains(content), "{content} is in the log: {log}");
+    }
+
+    // Nothing but the protocol was on standard output.
+    assert!(!mcp.seen.is_empty());
     let out = mcp.finish();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }

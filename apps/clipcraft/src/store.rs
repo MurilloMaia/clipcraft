@@ -233,6 +233,9 @@ pub struct Store {
     pub copy_feedback: crate::feedback::Last,
     /// Clients asking to pair with AI tools, waiting for an answer in Settings (#314); not saved.
     pub ai_pairing: clipcraft_model::ai_tools::PairingQueue,
+    /// Changes of snippets an AI tool asked for and the person has not answered yet (#316); not
+    /// saved.
+    pub ai_confirm: crate::ai_bridge::ConfirmQueue,
     /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
     pub ai_activity: crate::ai_activity::ActivityLog,
     /// The history database and what is known of the files on disk, behind their own lock so
@@ -317,6 +320,7 @@ impl Store {
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
             ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
+            ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
             ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),
             text_index: None,
@@ -999,7 +1003,7 @@ impl Store {
     pub(crate) fn shows_text(&self, text: &str) -> bool {
         self.clips
             .iter()
-            .any(|c| c.sensitive.is_none() && c.expires_at.is_none() && c.text() == Some(text))
+            .any(|c| clip_is_shown(c) && c.text() == Some(text))
     }
 
     /// Which saved secret this text is, if any (without upgrading a 0.6.0 fingerprint).
@@ -1296,6 +1300,8 @@ impl Store {
             return Ok(false);
         }
         sn.content = new;
+        // The person formatted it: a snippet an AI tool made says it was changed since.
+        sn.mark_edited();
         self.touch();
         Ok(true)
     }
@@ -2381,6 +2387,12 @@ pub fn shown_date(secs: u64) -> String {
 }
 
 // ---------------------------------------------------------------- sensitive detection
+
+/// Does the history show this item as an item of its own: not hidden (sensitive) and not
+/// temporary? The rule behind [`Store::shows_text`] (and the first test of `ai_bridge::history`).
+fn clip_is_shown(c: &Clip) -> bool {
+    c.sensitive.is_none() && c.expires_at.is_none()
+}
 
 pub fn detect_sensitive(text: &str) -> Option<Sensitive> {
     let t = text.trim();

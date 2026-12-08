@@ -4,6 +4,60 @@
 use crate::Lang;
 use serde::{Deserialize, Serialize};
 
+/// The `kind` of an [`Origin`] that an AI tool made through the MCP server (#316).
+pub const ORIGIN_AI: &str = "ai";
+
+/// Who made a snippet, when it was not the person (#316). Written only for a snippet an AI tool
+/// made; a snippet the person made has none, so a file from before this field reads and is
+/// written back byte for byte. Every field but `kind` reads as empty when missing, and a value
+/// that is not an object reads as no origin at all (see `lenient_origin`): a file with a field a
+/// newer build adds is never refused for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    /// `"ai"` today. Another word is kept as it is and treated as not made by an AI tool.
+    #[serde(default)]
+    pub kind: String,
+    /// The name the person gave the tool when they paired it (what Settings → AI tools shows).
+    #[serde(default)]
+    pub client: String,
+    /// ClipCraft's id of that paired tool (`c1`, never reused), so the tool's own snippets can be
+    /// told from another tool's that has the same name. Empty when not known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client_id: String,
+    /// When it was made (seconds since 1970).
+    #[serde(default)]
+    pub at: u64,
+    /// The person changed the snippet's text since. The origin stays (it is still where it came
+    /// from); this says the words are no longer only the tool's.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub edited: bool,
+}
+
+impl Origin {
+    /// A snippet that the paired tool `client_id`, called `client`, made at `at`.
+    pub fn ai(client: &str, client_id: &str, at: u64) -> Self {
+        Self {
+            kind: ORIGIN_AI.to_string(),
+            client: client.to_string(),
+            client_id: client_id.to_string(),
+            at,
+            edited: false,
+        }
+    }
+
+    /// Was it made by an AI tool?
+    pub fn is_ai(&self) -> bool {
+        self.kind == ORIGIN_AI
+    }
+}
+
+/// An `origin` read leniently: anything that is not an object with the fields above is no origin,
+/// so a snippet is never lost for a field it carries.
+fn lenient_origin<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Origin>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Snippet {
     pub id: u64,
@@ -26,6 +80,29 @@ pub struct Snippet {
     /// the selection rests on the snippet for a moment.
     #[serde(default)]
     pub description: String,
+    /// Who made it, when it was an AI tool (#316). Left out of the file for a snippet the person
+    /// made.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_origin"
+    )]
+    pub origin: Option<Origin>,
+}
+
+impl Snippet {
+    /// Was it made by an AI tool?
+    pub fn made_by_ai(&self) -> bool {
+        self.origin.as_ref().is_some_and(Origin::is_ai)
+    }
+
+    /// The person changed its text: a snippet an AI tool made says so from now on. Nothing for
+    /// any other snippet.
+    pub fn mark_edited(&mut self) {
+        if let Some(o) = self.origin.as_mut() {
+            o.edited = true;
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -105,5 +182,61 @@ mod tests {
             (back.id, back.title, back.content),
             (4, "Min".into(), "c".into())
         );
+    }
+
+    /// A snippet file from before `origin` reads, and is written back with no `origin`; one an AI
+    /// tool made keeps its origin through a round trip; an origin a newer build wrote differently
+    /// never loses the snippet.
+    #[test]
+    fn origin_is_written_only_for_a_snippet_an_ai_tool_made() {
+        let old = r#"{"id":4,"title":"Min","content":"c","image":null,"hotkey":"","created":5,"uses":3,"lang":null,"description":""}"#;
+        let s: Snippet = serde_json::from_str(old).unwrap();
+        assert!(s.origin.is_none() && !s.made_by_ai());
+        assert_eq!(serde_json::to_string(&s).unwrap(), old);
+
+        let ai = Snippet {
+            origin: Some(Origin::ai("Claude Desktop", "c2", 1_700_000_000)),
+            ..s
+        };
+        let written = serde_json::to_string(&ai).unwrap();
+        assert!(
+            written.ends_with(
+                r#""origin":{"kind":"ai","client":"Claude Desktop","client_id":"c2","at":1700000000}}"#
+            ),
+            "{written}"
+        );
+        let back: Snippet = serde_json::from_str(&written).unwrap();
+        assert_eq!(back.origin, ai.origin);
+        assert!(back.made_by_ai());
+
+        // The person's edit is remembered, and only on a snippet that has an origin.
+        let mut back = back;
+        back.mark_edited();
+        assert!(
+            serde_json::to_string(&back)
+                .unwrap()
+                .contains(r#""edited":true"#)
+        );
+        let mut plain: Snippet = serde_json::from_str(old).unwrap();
+        plain.mark_edited();
+        assert!(plain.origin.is_none());
+    }
+
+    #[test]
+    fn an_origin_this_build_cannot_read_never_loses_the_snippet() {
+        for bad in ["5", r#""ai""#, "[1]", r#"{"kind":7}"#, "null"] {
+            let json = format!(r#"{{"id":4,"title":"T","content":"c","origin":{bad}}}"#);
+            let s: Snippet = serde_json::from_str(&json).unwrap();
+            assert_eq!((s.id, s.title.as_str()), (4, "T"), "{bad}");
+            assert!(s.origin.is_none(), "{bad}");
+        }
+        // A kind this build does not know is kept, and is not an AI tool; extra fields are fine.
+        let s: Snippet = serde_json::from_str(
+            r#"{"id":4,"title":"T","content":"c","origin":{"kind":"import","client":"x","at":3,"new":true}}"#,
+        )
+        .unwrap();
+        let o = s.origin.as_ref().unwrap();
+        assert_eq!((o.kind.as_str(), o.at), ("import", 3));
+        assert!(!s.made_by_ai());
     }
 }

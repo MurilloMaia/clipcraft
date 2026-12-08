@@ -667,3 +667,90 @@ fn migrate_stops_with_the_error_for_what_went_wrong() {
     assert!(err.to_string().ends_with(": disk full (test)"), "{err}");
     assert!(!dir.join(STAGING).exists());
 }
+
+// ---- the `origin` of a snippet an AI tool made (#316)
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/files/testdata")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// What a new start makes of the one file `Replies.json` with `text` in a fresh folder: the
+/// folders, and whether saving them again writes anything (any write fails here).
+fn open_file(name: &str, text: &str) -> (Vec<Folder>, bool, PathBuf) {
+    let dir = test_dir(name);
+    let root = dir.join(DIR);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("Replies.json"), text).unwrap();
+    let loaded = load(&dir).unwrap().unwrap();
+    assert!(loaded.aside.is_empty(), "set aside: {:?}", loaded.aside);
+    let mut next = 100;
+    let a = assemble(loaded.entries, &mut next);
+    assert!(!a.reassigned);
+    let mut st = State { known: a.known };
+    FAIL_AFTER.set(Some(0));
+    let failed = save(&root, &a.folders, &mut st);
+    FAIL_AFTER.set(None);
+    (a.folders, failed.is_empty(), root.join("Replies.json"))
+}
+
+/// A file written before `origin` existed is read, saved again with nothing to write, and what a
+/// save writes for it is the same bytes: no `origin` appears on the person's own snippets.
+#[test]
+fn a_file_from_before_origin_loads_and_is_written_back_byte_for_byte() {
+    let text = fixture("folder-before-origin.json");
+    let (folders, untouched, _) = open_file("sf-before-origin", &text);
+    assert!(untouched, "saving what was loaded wrote something");
+    assert!(folders[0].snippets.iter().all(|s| s.origin.is_none()));
+    // Written from scratch (a new folder with these snippets) it is the same file.
+    let dir = test_dir("sf-before-origin-fresh");
+    let root = dir.join(DIR);
+    let mut st = State::default();
+    assert!(save(&root, &folders, &mut st).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(root.join("Replies.json")).unwrap(),
+        text
+    );
+    assert!(!text.contains("origin"));
+}
+
+/// An AI tool's snippet keeps its origin through a save and a load, the person's snippet beside
+/// it has none, and the file is stable from then on.
+#[test]
+fn an_origin_survives_a_save_and_a_load() {
+    let text = fixture("folder-with-origin.json");
+    let (folders, untouched, _) = open_file("sf-with-origin", &text);
+    assert!(untouched, "saving what was loaded wrote something");
+    let o = folders[0].snippets[0].origin.clone().unwrap();
+    assert!(o.is_ai() && o.edited);
+    assert_eq!(
+        (o.client.as_str(), o.client_id.as_str(), o.at),
+        ("Claude Desktop", "c2", 1_765_000_000)
+    );
+    assert!(folders[0].snippets[1].origin.is_none());
+    let dir = test_dir("sf-with-origin-fresh");
+    let root = dir.join(DIR);
+    let mut st = State::default();
+    assert!(save(&root, &folders, &mut st).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(root.join("Replies.json")).unwrap(),
+        text
+    );
+    // Only the tool's snippet has the field.
+    assert_eq!(text.matches("origin").count(), 1);
+}
+
+/// An `origin` this build cannot read never sets the file aside or loses a snippet: the snippet
+/// is the person's, as far as this build can tell.
+#[test]
+fn an_unreadable_origin_never_costs_a_snippet_or_a_file() {
+    let (folders, _, path) = open_file("sf-bad-origin", &fixture("folder-unreadable-origin.json"));
+    assert_eq!(folders[0].snippets.len(), 2);
+    assert_eq!(folders[0].snippets[0].title, "Thanks");
+    assert!(folders[0].snippets[0].origin.is_none());
+    assert!(path.exists());
+}

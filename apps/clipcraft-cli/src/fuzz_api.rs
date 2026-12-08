@@ -50,6 +50,10 @@ pub fn tool_args(data: &[u8]) {
                 Command::HistoryGet { max_chars, .. } => {
                     assert!(clipcraft_bridge::history::check_max_chars(*max_chars).is_ok());
                 }
+                // The writes of #316: within the limits, and an update says what to change.
+                Command::SnippetCreate(p) => assert!(p.check().is_ok()),
+                Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
+                Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
                 _ => {}
             }
         }
@@ -79,5 +83,10 @@ mod tests {
         super::tool_args(&[0xff; 64]);
         super::tool_args(b"status\n[]");
         super::tool_args(format!("snippet_get\n{{\"id\":{}}}", u128::MAX).as_bytes());
+        super::tool_args(format!("snippet_update\n{{\"id\":{}}}", u128::MAX).as_bytes());
+        let huge = "\u{1F511}".repeat(60_000);
+        super::tool_args(
+            format!("snippet_create\n{{\"title\":\"t\",\"content\":\"{huge}\"}}").as_bytes(),
+        );
     }
 }

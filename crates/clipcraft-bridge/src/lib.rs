@@ -43,6 +43,7 @@ pub mod frame;
 pub mod history;
 pub mod protocol;
 pub mod serve;
+pub mod write;
 
 // The `decode` fuzz target's entry point (crates/clipcraft-bridge/fuzz): built for `cargo fuzz`
 // and for the tests only.

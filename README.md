@@ -133,7 +133,9 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited
   time** (1 hour, 1 day or 1 week), and removing the tool in Settings ends its access at once.
   Today a tool can read and fill in your snippets, see ClipCraft's status and pause or resume
-  saving. Only if you give it **Read history** can it also search and read the text of your
+  saving; with "Save snippets" it can also save new snippets, which ClipCraft marks as made by AI,
+  and change its own, while changing any other snippet waits for your yes in the app. Only if you
+  give it **Read history** can it also search and read the text of your
   history, and then what it reads is sent to that tool's provider; even then it is never given
   a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
   a picture, a copy of files, or a copy from the apps in Exclude apps, and it is not told that
@@ -355,8 +357,7 @@ history", and what it could not fill is reported), `capture_control` (pause, res
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
 only the tools its access allows. Text that comes from a snippet or the history is marked as
 data the model should not obey; that lowers the chance a model follows what it says, and does
-not prevent it. Saving snippets and the clipboard are not offered through MCP yet, and secrets
-never will be.
+not prevent it. Putting text on the clipboard is not offered through MCP yet, and secrets never will be.
 
 **What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
 time; it starts on Never, and when a limited time ends the answer is Never again).
@@ -380,6 +381,27 @@ not be shared is answered like one that is not there, and the counts and the pag
 Detection is a heuristic: it does not catch a password made of words, a recovery phrase, an
 address or a private message. Give "Read history" only to tools you trust, and for a limited
 time.
+
+**Saving snippets** needs the grant "Save snippets" (it starts on Never; change it in Settings →
+AI tools). Then a tool has `snippet_create` (a title, the text, and optionally a folder, a
+description and a language), `snippet_update` and, with "Read history" as well,
+`snippet_from_history` (the text of one history item that `history_get` would give the tool, by
+the same rule as below, so never anything "Read history" withholds):
+
+- A snippet a tool makes is **marked as made by AI**: an "AI" badge in the Snippets list and "Made
+  by AI" in the editor, with the tool's name and the date. If you edit it, it keeps the mark and
+  says you edited it. The mark is saved in the snippet's file (`origin`); snippets you made have
+  none.
+- It goes to the folder the tool names, which is made if it is not there (two levels at most, and
+  never in a folder you switched off).
+- Saving a new snippet asks nothing. **Changing** a snippet the tool did not make, or one you have
+  edited since, asks you first in ClipCraft's window: it shows what changes, **Deny** is selected, Esc
+  denies, and no answer in 30 seconds is a no.
+- **Undo** (⌘Z, or the toast) takes back what a tool saved or changed, for a few seconds (unless
+  an Undo of your own is still offered: a tool never takes that away). While you take a practice
+  tour, nothing is saved for a tool.
+- A tool may save at most 30 snippets in 10 minutes. Text with hidden or control characters, and
+  the value of a saved secret, are refused. Every call is in the activity log (ids, never text).
 
 ### Paste one by one
 

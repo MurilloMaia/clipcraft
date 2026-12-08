@@ -62,6 +62,8 @@ pub enum Deleted {
     MovedPins(crate::pins::MovedPins),
     /// A text item's text changed by "Edit text…" (#228): Undo brings the old text back.
     Edited(crate::pins::EditedClip),
+    /// A snippet an AI tool made or changed (#316): Undo takes it back.
+    Ai(crate::ai_bridge::AiChange),
 }
 
 impl Deleted {
@@ -79,6 +81,10 @@ impl Deleted {
                     .to_string()
             }
             Deleted::Edited(_) => crate::i18n::t("Text changed").to_string(),
+            Deleted::Ai(change) if change.is_new() => {
+                crate::i18n::t("Snippet added by an AI tool").to_string()
+            }
+            Deleted::Ai(_) => crate::i18n::t("Snippet changed by an AI tool").to_string(),
             _ => crate::i18n::t("Deleted").to_string(),
         }
     }

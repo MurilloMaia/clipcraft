@@ -99,6 +99,11 @@ pub(crate) struct Dialogs {
     pub(crate) data: Option<crate::data_ui::DataDialog>,
     /// The "Paste as" chooser (#224) is open for these items.
     pub(crate) transform: Option<crate::transform_ui::Target>,
+    /// "May this tool change your snippet?" (#316) is open: the id of the question it shows.
+    pub(crate) ai_confirm: Option<u64>,
+    /// When it showed that question (egui's clock): "Allow change" works only after
+    /// `ai_confirm_ui::ARM_SECS`.
+    pub(crate) ai_confirm_since: f64,
 }
 
 impl ShelfApp {

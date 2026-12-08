@@ -1,0 +1,28 @@
+[
+  {
+    "id": 1,
+    "name": "Support",
+    "enabled": true,
+    "snippets": [
+      {
+        "id": 2,
+        "title": "From a tool",
+        "content": "Hello {ask:Name}",
+        "created": 1767225600,
+        "origin": {"kind": "ai", "client": "Claude Desktop", "client_id": "c1", "at": 1767225600, "edited": true}
+      },
+      {
+        "id": 3,
+        "title": "Odd origin",
+        "content": "x",
+        "origin": 5
+      },
+      {
+        "id": 4,
+        "title": "Future origin",
+        "content": "y",
+        "origin": {"kind": "import", "client": 7, "extra": [1]}
+      }
+    ]
+  }
+]
