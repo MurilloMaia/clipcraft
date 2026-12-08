@@ -148,6 +148,9 @@ build-provenance attestation for every file.
   after a review by a native speaker (#260).
 - **Clearer macOS menu-bar icon.** The clipboard mark uses a stronger silhouette and short lines
   so it reads as one clipboard at menu-bar size.
+- **Choose the menu-bar or tray mark visually.** Settings shows seven SVG Repo marks and the
+  existing bookmark with their names, and the tray uses the chosen mark on all three systems.
+  New choices keep the setting readable to older releases.
 
 ## [0.12.1] - 2026-12-08
 

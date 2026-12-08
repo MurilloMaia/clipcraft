@@ -3262,14 +3262,18 @@ static ORDER_FIELDS: [SettingField; 3] = [
 ];
 
 static MENU_FIELDS: [SettingField; 14] = [
-    field!(|| t("Style"), [tray_icon_style], |s| {
-        use crate::store::TrayIconStyle;
-        t(match s.tray_icon_style {
-            TrayIconStyle::Clipboard => "Clipboard",
-            TrayIconStyle::Stack => "Stack",
-            TrayIconStyle::Bookmark => "Bookmark",
-        })
-        .to_string()
+    field!(|| t("Style"), [tray_icon_style, tray_icon_mark], |s| {
+        let name = match s.effective_tray_icon_mark() {
+            crate::store::TrayIconMark::ClipboardLines => "Lined clipboard",
+            crate::store::TrayIconMark::ClipboardPlain => "Detailed clipboard",
+            crate::store::TrayIconMark::ClipboardCheck => "Checked clipboard",
+            crate::store::TrayIconMark::Stack => "Page stack",
+            crate::store::TrayIconMark::Bookmark => "Bookmark",
+            crate::store::TrayIconMark::PaperClip => "Paper clip",
+            crate::store::TrayIconMark::Scissors => "Scissors",
+            crate::store::TrayIconMark::TabsFilled => "Filled page stack",
+        };
+        t(name).to_string()
     }),
     field!(|| t("Items shown at the top level"), [tray_inline], |s| {
         s.tray_inline.to_string()

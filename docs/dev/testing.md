@@ -187,6 +187,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet|delete-secret` opens that in-place
   question.
 - `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
+- `CLIPCRAFT_OPEN_TRAY_ICON_STYLE=1` opens the menu-bar icon style drop-down in Settings → Menu bar.
 - `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
   snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
   its picture size. `CLIPCRAFT_POPUP_PREVIEW=off` opens it without the preview panel
