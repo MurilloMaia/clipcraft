@@ -50,8 +50,10 @@ build-provenance attestation for every file.
   told about: saved secrets, hidden and temporary items, text that looks like a password, a key
   or a card number (checked again on every read, a long text a window at a time and each word on
   its own), pictures and the text read from them, copies of files, and copies from the apps in
-  Exclude apps (an app you add later is withheld too). Counts and pages leave them out, "Pause
-  saving" does not stop reads, a pattern search is size- and time-limited, and every call is in
+  Exclude apps (an app you add later is withheld too), text matching an "Ignore text matching"
+  pattern (one added later too), a pinned item whose title looks like a key or a card number,
+  and texts over 256 KiB. Counts and pages leave them out, "Pause saving" does not stop reads, a
+  pattern search is size- and time-limited and lets the window in every 10 ms, and every call is in
   the activity log with its ids and search text and never the text. What a tool reads goes to its
   provider: README and `docs/user/privacy.md` say so, and that tokens keep tools apart but not
   other programs of your account.

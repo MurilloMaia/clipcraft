@@ -824,3 +824,99 @@ fn the_history_module_reads_only_text_and_never_the_vault_or_pictures() {
         .collect();
     assert_eq!(direct.len(), 2, "{direct:?}");
 }
+
+// ---- found in the security review
+
+fn pinned(id: u64, text: &str, title: &str) -> Clip {
+    let mut c = text_clip(id, text);
+    c.pinned = true;
+    c.name = Some(title.into());
+    c
+}
+
+#[test]
+fn a_pin_title_that_is_a_key_or_a_card_withholds_the_item() {
+    let rig = Rig::new(&history_read());
+    rig.clips(vec![
+        pinned(
+            1,
+            "deploy notes",
+            "ghp_16C7e42F292c6912E7710c838347Ae178B4a",
+        ),
+        pinned(2, "my card", "4111 1111 1111 1111"),
+        pinned(3, "release steps", "Release"),
+    ]);
+    let p = rig.page(search(None));
+    assert_eq!((ids(&p), p.total), (vec![3], 1));
+    for id in [1, 2] {
+        assert_eq!(rig.get(id, 100).unwrap_err().code, ErrorCode::NotFound);
+    }
+    // Nor can a search through the title find or count it.
+    assert_eq!(rig.page(search(Some("ghp_"))).total, 0);
+    assert_eq!(rig.page(search(Some("4111"))).total, 0);
+}
+
+#[test]
+fn an_ignore_pattern_added_after_the_copy_withholds_it() {
+    let rig = Rig::new(&history_read());
+    rig.clips(vec![
+        text_clip(1, "ACME-1234 internal ticket"),
+        text_clip(2, "plain words"),
+    ]);
+    assert_eq!(rig.page(search(None)).total, 2);
+    rig.store.lock_or_recover().settings.ignore_patterns = vec![r"\bACME-\d+".into()];
+    let p = rig.page(search(None));
+    assert_eq!((ids(&p), p.total), (vec![2], 1));
+    assert_eq!(rig.get(1, 100).unwrap_err().code, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_text_too_long_to_check_with_the_store_locked_is_not_shared() {
+    let rig = Rig::new(&history_read());
+    let long = "word ".repeat(MAX_SHARED_BYTES / 5 + 1);
+    rig.clips(vec![text_clip(1, &long), text_clip(2, "word")]);
+    let p = rig.page(search(Some("word")));
+    assert_eq!((ids(&p), p.total), (vec![2], 1));
+    assert_eq!(rig.get(1, 100).unwrap_err().code, ErrorCode::NotFound);
+}
+
+/// Many connections searching at once must not keep the window from the store: a search lets
+/// the lock go between slices, and only one history call runs at a time.
+#[test]
+fn searches_at_once_leave_the_store_to_the_window() {
+    use std::sync::atomic::Ordering;
+    let rig = Rig::new(&history_read());
+    let text = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(20);
+    rig.clips((1..=20_000).map(|i| text_clip(i, &text)).collect());
+    let stop = Arc::new(AtomicBool::new(false));
+    let searchers: Vec<_> = (0..4)
+        .map(|_| {
+            let store = Arc::clone(&rig.store);
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let q = HistorySearch {
+                    mode: Some(HistoryMode::Fuzzy),
+                    ..search(Some("zzzz"))
+                };
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = super::search(&store, &q);
+                }
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(50));
+    let mut worst = Duration::ZERO;
+    for _ in 0..20 {
+        let t = Instant::now();
+        drop(rig.store.lock_or_recover());
+        worst = worst.max(t.elapsed());
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    stop.store(true, Ordering::Relaxed);
+    for s in searchers {
+        let _ = s.join();
+    }
+    // A whole search's budget is far more than one slice: waiting that long means the lock was
+    // held across slices or handed from one search to the next.
+    assert!(worst < SEARCH_BUDGET, "the window waited {worst:?}");
+}
