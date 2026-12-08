@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-color"
-version = "0.10.0"
+version = "0.11.0"
 
 [[package]]
 name = "clipcraft-fuzz"
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-i18n"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-model"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "clipcraft-i18n",
  "jiff",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-search"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "clipcraft-model",
  "regex",
@@ -837,14 +837,14 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-selection"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "clipcraft-snippets"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "clipcraft-i18n",
  "clipcraft-model",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-text"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "jiff",
  "serde",

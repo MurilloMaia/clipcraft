@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
 ### Added
 - **Smart details for common text.** A text that is only a date and time, a number, an email
   address or a file path says so in the detail panel and gets one line per part, each with a

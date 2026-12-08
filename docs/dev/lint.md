@@ -65,5 +65,4 @@ rule's `note`; keep that list as short as the AGENTS.md exceptions.
   `AST_GREP_VERSION` and `AST_GREP_SHA256` in the workflow together.
 - The token is read-only, checkout keeps no credentials, and nothing from the event reaches a
   script except through `env`.
-- It is not a required check yet. Making "ast-grep rules" required is a ruleset change on
-  `main` for the repository owner, after `args-os` and `string-error` are errors.
+- "ast-grep rules" is a required check on `main` (since 2026-12-07).
