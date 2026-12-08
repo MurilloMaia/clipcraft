@@ -1623,6 +1623,69 @@ impl Store {
         true
     }
 
+    /// Keep `text` as a temporary item (hidden, gone after the temporary time) whatever
+    /// "Confidential copies" says: the copy of a secret from a script (`clipcraft-cli copy
+    /// --temporary`, #233). Left out, like any other copy, while saving is paused, when "Text"
+    /// is off, or when "Don't save text like this" matches. A text that is already a temporary
+    /// item gets its time and its place at the top again; one that is already an ordinary item
+    /// is left as it is (it is not made hidden behind the person's back). True when the text is
+    /// now a temporary item.
+    pub fn add_temporary_text(&mut self, text: String) -> bool {
+        if self.paused
+            || text.trim().is_empty()
+            || !self.settings.save_text
+            || self.ignored_by_pattern(&text)
+        {
+            return false;
+        }
+        // A saved secret shows up by its name with a padlock, as it does when it is copied.
+        if let Some(sid) = self.recognize_secret(&text) {
+            self.add_secret_ref(sid);
+            return true;
+        }
+        let hash = hash_text(&text);
+        let now = now_secs();
+        let expires_at = Some(now + self.settings.sensitive_ttl_secs as u64);
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            if self.clips[pos].sensitive.is_none() || self.clips[pos].expires_at.is_none() {
+                return false;
+            }
+            let mut c = self.clips.remove(pos);
+            c.created = now;
+            c.expires_at = expires_at;
+            self.clips.insert(0, c);
+            self.touch();
+            return true;
+        }
+        let id = self.new_id();
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Text(text),
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: Some(Sensitive::Manual),
+                expires_at,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: None,
+                lang: None,
+                pin_order: 0,
+                rich: None,
+                ocr_text: None,
+                ocr_failed: None,
+            },
+        );
+        self.trim();
+        self.touch();
+        true
+    }
+
     /// Add files copied in a file manager (#221), as their paths: nothing is read from the
     /// files, and nothing is checked about them. Left out when "Files" is off in Settings, when
     /// the copy is not a clean list of paths (`files::clean`: too many, or one that isn't a
@@ -4970,6 +5033,63 @@ pub(crate) mod tests {
         assert!(s.clips[0].expires_at.is_some());
         s.settings.confidential = ConfidentialAction::Ignore;
         assert!(!s.add_text_marked("other words".into(), true));
+    }
+
+    /// #233: a script's `copy --temporary` is kept hidden and temporary whatever "Confidential
+    /// copies" says, and left out when saving is paused or the text is excluded.
+    #[test]
+    fn a_temporary_text_is_hidden_and_expires_whatever_confidential_copies_says() {
+        for action in [
+            ConfidentialAction::Temporary,
+            ConfidentialAction::Ignore,
+            ConfidentialAction::Record,
+        ] {
+            let mut s = Store::empty(None);
+            s.settings.confidential = action;
+            s.settings.sensitive_ttl_secs = 60;
+            assert!(
+                s.add_temporary_text("hunter2 for the build".into()),
+                "{action:?}"
+            );
+            let c = &s.clips[0];
+            assert!(c.sensitive.is_some(), "{action:?}: hidden");
+            assert!(
+                c.expires_at.is_some_and(|t| t > now_secs()),
+                "{action:?}: temporary"
+            );
+            assert!(!c.pinned);
+        }
+        let mut s = Store::empty(None);
+        s.paused = true;
+        assert!(!s.add_temporary_text("not while paused".into()));
+        s.paused = false;
+        s.settings.save_text = false;
+        assert!(!s.add_temporary_text("text is off".into()));
+        s.settings.save_text = true;
+        s.settings.ignore_patterns = vec!["^private ".into()];
+        assert!(!s.add_temporary_text("private thing".into()));
+        assert!(!s.add_temporary_text("   ".into()));
+        assert!(s.clips.is_empty());
+    }
+
+    #[test]
+    fn a_temporary_text_that_is_already_there_is_refreshed_or_left_alone() {
+        let mut s = Store::empty(None);
+        s.add_text("plain words".into());
+        // An ordinary item stays ordinary: it is not hidden behind the person's back.
+        assert!(!s.add_temporary_text("plain words".into()));
+        assert!(s.clips[0].sensitive.is_none() && s.clips.len() == 1);
+        assert!(s.add_temporary_text("a token".into()));
+        s.add_text("newer words".into());
+        s.clips
+            .iter_mut()
+            .find(|c| c.text() == Some("a token"))
+            .unwrap()
+            .expires_at = Some(1);
+        assert!(s.add_temporary_text("a token".into()));
+        assert_eq!(s.clips.len(), 3);
+        assert_eq!(s.clips[0].text(), Some("a token"));
+        assert!(s.clips[0].expires_at.is_some_and(|t| t > now_secs()));
     }
 
     #[test]

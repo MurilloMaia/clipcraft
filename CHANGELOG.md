@@ -15,6 +15,17 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft
+  over a channel only you can open (a socket in the data folder on macOS and Linux, a named
+  pipe for your account on Windows) and does one thing: `pause`, `resume`, `skip-next`,
+  `status` (saving or paused, and counts), `show`, `clear --keep-pinned`, or `copy --temporary`
+  (the text from standard input goes on the clipboard and is kept as a temporary item, for
+  copying a secret from a script). No command prints your history or a secret. With ClipCraft
+  closed it exits with status 2. It is built from source for now (`cargo build --release -p
+  clipcraft-cli`), not yet in the downloads. The channel is always on while ClipCraft runs
+  and serves only your own account.
+
 ## [0.12.1] - 2026-12-08
 
 ### Fixed

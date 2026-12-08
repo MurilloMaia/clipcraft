@@ -1,0 +1,113 @@
+//! `clipcraft-cli` (#233): a small command line for scripts. It does nothing by itself: it
+//! sends one command to the **running** ClipCraft over the user-only channel in its data folder
+//! (a Unix domain socket, or a Windows named pipe) and prints the answer. No command prints the
+//! history or a secret.
+//!
+//! * [`args`]: the command line.
+//! * [`connect`]: opening the channel.
+//! * [`run`]: sending a task and writing the answer.
+//! * [`guard`]: a debug build refuses to reach the person's real ClipCraft.
+//!
+//! The exit status is 0 when it is done, 1 when ClipCraft refused or something failed, 2 when
+//! ClipCraft is not running, 64 for a command line it does not understand.
+
+pub mod args;
+pub mod connect;
+pub mod guard;
+pub mod run;
+
+use std::ffi::OsString;
+use std::io::{IsTerminal, Write};
+
+/// Done.
+pub const OK: u8 = 0;
+/// ClipCraft refused, or something went wrong.
+pub const FAILED: u8 = 1;
+/// ClipCraft is not running.
+pub const NOT_RUNNING: u8 = 2;
+/// The command line was not understood.
+pub const USAGE: u8 = 64;
+
+fn say(text: &str) {
+    // A closed pipe (`| head -1`) is not a failure of the command.
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
+
+fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr(), "clipcraft-cli: {text}");
+}
+
+/// The whole program for `args` (program name first); the exit status.
+pub fn run_process(args: &[OsString]) -> u8 {
+    let task = match args::parse(args) {
+        Ok(args::Parsed::Help) => {
+            say(args::USAGE);
+            return OK;
+        }
+        Ok(args::Parsed::Version) => {
+            say(&format!("clipcraft-cli {}", env!("CARGO_PKG_VERSION")));
+            return OK;
+        }
+        Ok(args::Parsed::Run(task)) => task,
+        Err(e) => {
+            complain(&e.to_string());
+            let _ = writeln!(std::io::stderr(), "{}", args::USAGE);
+            return USAGE;
+        }
+    };
+    let real = dirs::data_dir().map(|d| d.join("ClipCraft"));
+    let env = std::env::var_os("CLIPCRAFT_DATA_DIR");
+    if let Err(e) = guard::data_guard(
+        cfg!(debug_assertions),
+        env.as_deref(),
+        std::env::var_os("CLIPCRAFT_ALLOW_REAL_DATA").as_deref(),
+        real.as_deref(),
+    ) {
+        complain(&e.to_string());
+        return FAILED;
+    }
+    let Some(dir) = clipcraft_bridge::endpoint::data_dir(env, real) else {
+        complain("could not find ClipCraft's data folder");
+        return FAILED;
+    };
+    // Connect before reading standard input: with ClipCraft closed, `copy` ends at once and the
+    // text it was given is never read.
+    let stream = match connect::connect(&dir) {
+        Ok(s) => s,
+        Err(connect::ConnectError::NotRunning) => {
+            complain("ClipCraft is not running. Open it, then run this again.");
+            return NOT_RUNNING;
+        }
+        Err(e) => {
+            complain(&e.to_string());
+            return FAILED;
+        }
+    };
+    let text = if task == args::Task::CopyTemporary {
+        if std::io::stdin().is_terminal() {
+            complain(
+                "`copy` reads the text from standard input: pipe it in, for example: printf %s \"$SECRET\" | clipcraft-cli copy --temporary",
+            );
+            return USAGE;
+        }
+        match run::read_text(std::io::stdin().lock()) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                complain(&e.to_string());
+                return FAILED;
+            }
+        }
+    } else {
+        None
+    };
+    match run::run(stream, task, text) {
+        Ok(line) => {
+            say(&line);
+            OK
+        }
+        Err(e) => {
+            complain(&e.to_string());
+            FAILED
+        }
+    }
+}

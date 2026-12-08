@@ -108,6 +108,7 @@
 "History cleared (pinned items kept)": "Histórico limpo (fixados mantidos)"
 "Couldn't reach the clipboard": "Não foi possível acessar a área de transferência"
 "Couldn't start watching the clipboard. New copies won't be saved until you restart ClipCraft.": "Não foi possível começar a monitorar a área de transferência. Novas cópias não serão salvas até você reiniciar o ClipCraft."
+"Couldn't open the channel for clipcraft-cli. Scripts can't reach ClipCraft until you restart it.": "Não foi possível abrir o canal do clipcraft-cli. Scripts não alcançam o ClipCraft até você reiniciá-lo."
 "Copied. To paste for you, allow “{}” under Accessibility": "Copiado. Para colar por você, permita “{}” em Acessibilidade"
 "Allowed to paste into other apps": "Pode colar em outros apps"
 "Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.": "Ainda sem permissão para colar: ative “ClipCraft” em Privacidade e Segurança → Acessibilidade."

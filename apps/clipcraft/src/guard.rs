@@ -21,6 +21,10 @@ pub enum GuardError {
     NoDataDir,
     /// `CLIPCRAFT_DATA_DIR` is the real data folder (or inside it).
     RealDataDir(PathBuf),
+    /// `--headless` without `CLIPCRAFT_DATA_DIR` (in any build).
+    HeadlessWithoutFolder,
+    /// `--headless` with the real data folder (in any build).
+    HeadlessOnRealFolder(PathBuf),
 }
 
 impl std::fmt::Display for GuardError {
@@ -37,6 +41,22 @@ impl std::fmt::Display for GuardError {
                  folder ({}).",
                 p.display()
             )?,
+            Self::HeadlessWithoutFolder => {
+                return write!(
+                    f,
+                    "ClipCraft: --headless is for tests and needs CLIPCRAFT_DATA_DIR on a throw-away \
+                     folder (any build; CLIPCRAFT_ALLOW_REAL_DATA does not apply):\n  \
+                     CLIPCRAFT_DATA_DIR=$(mktemp -d) clipcraft --headless"
+                );
+            }
+            Self::HeadlessOnRealFolder(p) => {
+                return write!(
+                    f,
+                    "ClipCraft: --headless is for tests and CLIPCRAFT_DATA_DIR is your real data \
+                     folder ({}). Use a throw-away folder.",
+                    p.display()
+                );
+            }
         }
         write!(
             f,
@@ -58,6 +78,19 @@ pub fn data_guard(
     allow_real: Option<&OsStr>,
     default_dir: Option<&Path>,
 ) -> Result<(), GuardError> {
+    // A headless run is a test run, whatever the build: it needs its own folder, and the owner's
+    // CLIPCRAFT_ALLOW_REAL_DATA does not open the real one for it.
+    if args.iter().skip(1).any(|a| a == OsStr::new("--headless")) {
+        return match data_dir.filter(|d| !d.is_empty()) {
+            None => Err(GuardError::HeadlessWithoutFolder),
+            Some(dir) => match default_dir {
+                Some(real) if resolve(Path::new(dir)).starts_with(resolve(real)) => {
+                    Err(GuardError::HeadlessOnRealFolder(PathBuf::from(dir)))
+                }
+                _ => Ok(()),
+            },
+        };
+    }
     if !debug || allow_real == Some(OsStr::new("1")) {
         return Ok(());
     }
@@ -299,6 +332,43 @@ mod tests {
         a.push(OsString::from("--screenshot"));
         assert_eq!(data_guard(true, &a, None, None, Some(&real)), Ok(()));
         let _ = std::fs::remove_dir_all(&real);
+    }
+
+    #[test]
+    fn headless_needs_its_own_folder_in_every_build() {
+        let real = temp("real-j");
+        let other = temp("other-j");
+        let a = ["clipcraft", "--headless"];
+        for debug in [true, false] {
+            // No folder, or the real one: refused even in a release build, and even with the
+            // owner's switch.
+            for allow in [None, Some("1")] {
+                assert_eq!(
+                    guard(debug, &a, None, allow, &real),
+                    Err(GuardError::HeadlessWithoutFolder)
+                );
+                let r = guard(debug, &a, Some(&real), allow, &real);
+                assert!(
+                    matches!(r, Err(GuardError::HeadlessOnRealFolder(_))),
+                    "{r:?}"
+                );
+                let inside = real.join("not-there-yet");
+                let r = guard(debug, &a, Some(&inside), allow, &real);
+                assert!(
+                    matches!(r, Err(GuardError::HeadlessOnRealFolder(_))),
+                    "{r:?}"
+                );
+            }
+            assert_eq!(guard(debug, &a, Some(&other), None, &real), Ok(()));
+        }
+        // --screenshot with it makes no difference.
+        let both = ["clipcraft", "--headless", "--screenshot", "a.png"];
+        assert_eq!(
+            guard(false, &both, None, None, &real),
+            Err(GuardError::HeadlessWithoutFolder)
+        );
+        let _ = std::fs::remove_dir_all(&real);
+        let _ = std::fs::remove_dir_all(&other);
     }
 
     #[test]

@@ -55,7 +55,7 @@ Installing, the shortcuts, the data folder, backup and import are in the
 
 | Document | What it is |
 | --- | --- |
-| [dev/testing.md](dev/testing.md) | `--screenshot` and every `CLIPCRAFT_*` hook: render any screen, dialog or state to a PNG without touching real data (a test checks this list is complete) |
+| [dev/testing.md](dev/testing.md) | `--screenshot` and every `CLIPCRAFT_*` hook: render any screen, dialog or state to a PNG without touching real data (a test checks this list is complete); `--headless` and the control channel of `clipcraft-cli` |
 | [dev/lint.md](dev/lint.md) | ClipCraft's own ast-grep source rules (`args-os`, `string-error`, `no-script-host`, `no-shell-c`): run them locally, add a rule |
 | [dev/mcp.md](dev/mcp.md) | The planned MCP server (`clipcraft-cli mcp`): the owner's decisions and the survey behind them (not built yet) |
 | [specs/slate.md](specs/slate.md) | The "Slate" interface: tokens, components, layout and accessibility rules (built in 0.6) |

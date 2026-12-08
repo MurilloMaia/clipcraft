@@ -1,0 +1,2 @@
+{"v":1,"id":1,"client":{"name":"t"},"method":"pause"}
+{"v":1,"id":2,"client":{"name":"t"},"method":"status"}

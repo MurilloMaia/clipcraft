@@ -19,6 +19,7 @@ authors = ["Murillo Maia"]
 
 [workspace.dependencies]
 # The members of this workspace.
+clipcraft-bridge = { path = "crates/clipcraft-bridge" }
 clipcraft-color = { path = "crates/clipcraft-color" }
 clipcraft-i18n = { path = "crates/clipcraft-i18n" }
 clipcraft-import = { path = "crates/clipcraft-import" }

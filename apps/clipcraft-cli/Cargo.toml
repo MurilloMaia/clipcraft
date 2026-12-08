@@ -1,0 +1,31 @@
+[package]
+name = "clipcraft-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Command line for scripts: pause, resume, skip, show, clear and copy a temporary item in the running ClipCraft."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Besides the binary there is a small library, so the tests of this crate (and the MCP phases
+# that follow) use the same code the binary runs.
+[lib]
+name = "clipcraft_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "clipcraft-cli"
+path = "src/main.rs"
+
+# No egui, no eframe, no keyring, no async runtime: this process only talks to the running app
+# (docs/dev/mcp.md, decisions 2 to 4).
+[dependencies]
+clipcraft-bridge.workspace = true
+# The data folder, as the app finds it.
+dirs = "7.0.0"
+serde_json.workspace = true
+thiserror.workspace = true

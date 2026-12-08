@@ -184,6 +184,220 @@ fn wide_nul(text: &str) -> Option<Vec<u16>> {
     (!text.contains('\0')).then(|| text.encode_utf16().chain(Some(0)).collect())
 }
 
+/// Windows: the named pipe of the control channel (#233, `control.rs`). Only the person who runs
+/// ClipCraft may open it (its security descriptor allows that one user's SID and nobody else),
+/// remote clients are refused, and the first instance is made with `FILE_FLAG_FIRST_PIPE_INSTANCE`
+/// so a program that already made a pipe of that name is noticed instead of being served.
+#[cfg(target_os = "windows")]
+#[allow(
+    unsafe_code,
+    reason = "Win32 named pipe and security calls (windows-sys)"
+)]
+pub(crate) mod pipe {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use windows_sys::Win32::Foundation::{
+        ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+    };
+
+    /// The text form of the SID of the user this process runs as (`S-1-5-21-...`).
+    fn current_user_sid() -> io::Result<String> {
+        use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut raw: HANDLE = std::ptr::null_mut();
+        // SAFETY: GetCurrentProcess is a pseudo-handle that needs no closing; OpenProcessToken
+        // writes the new token handle to `raw`, which is a valid place for it.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut raw) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a token handle just opened and owned by nobody else; the wrapper closes it.
+        let token = unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) };
+        let token = token.as_raw_handle() as HANDLE;
+        let mut len = 0u32;
+        // SAFETY: a null buffer of length 0 only asks for the size, which is written to `len`.
+        unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &raw mut len) };
+        if len == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // 8-byte units: the buffer holds a TOKEN_USER, which has a pointer and so needs that alignment.
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        // SAFETY: `buf` is at least `len` bytes, as the first call said, and aligned for TOKEN_USER.
+        let got = unsafe {
+            GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &raw mut len)
+        };
+        if got == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: GetTokenInformation filled `buf` with a TOKEN_USER (and the SID it points to,
+        // inside `buf`); `buf` outlives this read.
+        let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let mut wide: *mut u16 = std::ptr::null_mut();
+        // SAFETY: `sid` is a valid SID in `buf`; the call allocates a NUL-terminated string at `wide`.
+        if unsafe { ConvertSidToStringSidW(sid, &raw mut wide) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `wide` is the NUL-terminated string the call made; it is read up to the NUL,
+        // copied, and then freed with LocalFree as the API requires.
+        let text = unsafe {
+            let mut n = 0;
+            while *wide.add(n) != 0 {
+                n += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide, n));
+            LocalFree(wide.cast());
+            text
+        };
+        Ok(text)
+    }
+
+    /// One more instance of the pipe, for the current user only.
+    fn create_instance(name: &[u16], sddl: &[u16], first: bool) -> io::Result<OwnedHandle> {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+        };
+        use windows_sys::Win32::System::Pipes::{
+            CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+            PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+        };
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `sddl` is a NUL-terminated UTF-16 string that outlives the call; the call
+        // allocates the descriptor at `descriptor`, freed below.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &raw mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        if made == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let mut open_mode = PIPE_ACCESS_DUPLEX;
+        if first {
+            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
+        // SAFETY: `name` is a NUL-terminated UTF-16 string and `attributes` points at the valid
+        // descriptor, both alive for the call, which copies what it needs.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                open_mode,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                64 * 1024,
+                64 * 1024,
+                0,
+                &raw const attributes,
+            )
+        };
+        let error = io::Error::last_os_error();
+        // SAFETY: `descriptor` came from the conversion above and is no longer used.
+        unsafe { LocalFree(descriptor) };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(error);
+        }
+        // SAFETY: `handle` is a pipe handle just made and owned by nobody else.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) })
+    }
+
+    /// Wait for a client on `instance`.
+    fn connect(instance: &OwnedHandle) -> io::Result<()> {
+        use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
+        // SAFETY: `instance` is a pipe handle in the listening state; no OVERLAPPED is used, so the
+        // call waits.
+        let ok =
+            unsafe { ConnectNamedPipe(instance.as_raw_handle() as HANDLE, std::ptr::null_mut()) };
+        if ok != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // The client got there between the pipe's making and this call: connected all the same.
+        if error.raw_os_error() == i32::try_from(ERROR_PIPE_CONNECTED).ok() {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    /// A connected client. Dropping it disconnects it and makes the instance free.
+    pub(crate) struct PipeConn(File);
+
+    impl Read for PipeConn {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+
+    impl Write for PipeConn {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+
+    impl Drop for PipeConn {
+        fn drop(&mut self) {
+            use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
+            // What was written must be read before the client is cut off.
+            let _ = self.0.sync_all();
+            // SAFETY: the handle is the pipe instance this value owns, still open.
+            unsafe { DisconnectNamedPipe(self.0.as_raw_handle() as HANDLE) };
+        }
+    }
+
+    /// The listening side of the pipe.
+    pub(crate) struct PipeServer {
+        name: Vec<u16>,
+        sddl: Vec<u16>,
+        /// An instance already made and waiting for the next client, so the name never goes
+        /// without one while a client is being served.
+        next: Option<OwnedHandle>,
+    }
+
+    impl PipeServer {
+        /// Make the pipe `name` (the first instance: an error when one of that name exists).
+        pub(crate) fn new(name: &str) -> io::Result<Self> {
+            let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+            let sddl = wide(&format!("D:P(A;;GA;;;{})", current_user_sid()?));
+            let name = wide(name);
+            let first = create_instance(&name, &sddl, true)?;
+            Ok(Self {
+                name,
+                sddl,
+                next: Some(first),
+            })
+        }
+
+        /// Wait for the next client.
+        pub(crate) fn accept(&mut self) -> io::Result<PipeConn> {
+            let instance = match self.next.take() {
+                Some(i) => i,
+                None => create_instance(&self.name, &self.sddl, false)?,
+            };
+            connect(&instance)?;
+            // A failure here is tried again by the next accept.
+            self.next = create_instance(&self.name, &self.sddl, false).ok();
+            Ok(PipeConn(File::from(instance)))
+        }
+    }
+}
+
 /// Windows: open a link, folder or file with its default handler through `ShellExecuteW`, the
 /// call behind Explorer's own "open". The caller has already restricted what may be opened.
 /// False when it fails (a return value of 32 or less is an error code).

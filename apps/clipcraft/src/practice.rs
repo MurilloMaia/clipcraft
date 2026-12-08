@@ -2150,6 +2150,9 @@ mod tests {
         // Each press, resolved by `handle_global_hotkeys`.
         ("hotkeys.rs", "on_global_hotkey", 0),
         ("window.rs", "handle_tray", 0),
+        // A script's `copy` (#233): practice mode is left first (`leave_practice_keeping_place`),
+        // so the clipboard it writes is the real one, on purpose.
+        ("control.rs", "run_control", 1),
         // Download and install an update (#75): each starts what `update_install` writes.
         ("app.rs", "download_update", 0),
         ("app.rs", "restart_to_update", 0),
@@ -2176,6 +2179,18 @@ mod tests {
             "open_import",
             1,
             "reads the file the person picked; Maccy's reader (`clipcraft-import`) copies it to a folder of its own to read it there and removes that folder again; reached only from `pick_import`, which is guarded",
+        ),
+        (
+            "control.rs",
+            "listen",
+            3,
+            "makes (or finds out about) the control channel's socket or `control.pipe` in the data folder when the app starts, before any window or practice mode exists",
+        ),
+        (
+            "control.rs",
+            "cleanup",
+            1,
+            "removes that socket or `control.pipe` when the app quits",
         ),
         (
             "startup.rs",

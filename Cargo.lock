@@ -778,6 +778,7 @@ dependencies = [
  "auto-launch",
  "base64",
  "block2 0.6.2",
+ "clipcraft-bridge",
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-import",
@@ -821,6 +822,25 @@ dependencies = [
  "winit",
  "wl-clipboard-rs",
  "x11rb 0.14.0",
+]
+
+[[package]]
+name = "clipcraft-bridge"
+version = "0.12.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "clipcraft-cli"
+version = "0.12.1"
+dependencies = [
+ "clipcraft-bridge",
+ "dirs 7.0.0",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

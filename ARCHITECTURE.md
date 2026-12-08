@@ -20,6 +20,8 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | Member | What it is |
 | --- | --- |
 | `apps/clipcraft` | The binary `clipcraft` and everything that needs egui, eframe, the platform or the tray: every module in the map below, `examples/` and the installer settings (`[package.metadata.packager]`). |
+| `apps/clipcraft-cli` | The binary `clipcraft-cli` (#233): `pause`, `resume`, `skip-next`, `status`, `show`, `clear --keep-pinned` and `copy --temporary` for scripts, sent to the running app over its control channel. A library (`args`, `connect`, `run`, `guard`) and a thin `main`. No egui, eframe, keyring or async runtime. The MCP server will be another subcommand (docs/dev/mcp.md). |
+| `crates/clipcraft-bridge` | The protocol between the app and `clipcraft-cli`: the messages (`protocol`: versioned JSON, `v`, `id`, `client`, `method`, `params`), the newline framing with its size limit (`frame`), where the socket or pipe is named (`endpoint`), the one authorization point every request passes (`auth`: `Authorizer`, `Caller`, `Scope`, `LocalUser`), the server side of a connection (`serve`: `Executor`, `serve_connection`) and the caller's side (`client`). No socket, no file: the app and the CLI bring the stream. A later phase plugs per-client grants into `Authorizer`. |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
 | `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
@@ -57,7 +59,7 @@ the clock); `snippet_files.rs` in the app is that trait's implementation (`AppFi
 
 Outside the workspace, each with its own `[workspace]` and `Cargo.lock`: `fuzz/` (its library is
 `apps/clipcraft/src/main.rs`, plus path dependencies on the crates), the fuzz crate of a crate
-(`crates/clipcraft-color/fuzz/`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
+(`crates/clipcraft-bridge/fuzz/`, `-color/fuzz`, `-text/fuzz`, `-model/fuzz` and `-import/fuzz`: a target sits next to the code
 it fuzzes; the root `Cargo.toml` lists `crates/*/fuzz` under `exclude`) and `apps/clipcraft/keyring-compat/`. Shared files stay at the repository root: `assets/`, `packaging/`, `scripts/`, `docs/`. The
 translation files are in `crates/clipcraft-i18n/` (`locales/`, and `i18n/` for the template, glossary
 and credits); the app's tests reach them as `../../crates/clipcraft-i18n/…`.
@@ -104,6 +106,8 @@ them. `color`, `link`, `selection` and `transform` are not in this map: they are
 | `app.rs` | `ShelfApp`, the `eframe::App`: the store and one state struct per screen (see "State and screens"), `ShelfApp::new`, the frame loop (`logic` and `ui`), and the glue several screens share: using an item (`pick`), deleting with "Undo", clearing the history, the keys that work on every screen, saving on quit. |
 | `screenshot.rs` | `--screenshot` runs: the sample store, the `CLIPCRAFT_*` hooks that pick the screen, state, selection and dialog (read through `hooks.rs`), the demo toasts, and taking the picture (`CheckRun`). |
 | `window.rs` | The window and the tray (`WindowState`): the smallest window size, hiding the window, "keep running" when it is closed, the title bar following the theme, the tray icon and its menu. |
+| `control.rs` | The control channel of `clipcraft-cli` (#233), the app's half: the user-only socket (Unix) or named pipe (Windows, `platform::pipe`), the `control` server thread and a short-lived thread per connection, the `Executor` that does the store commands on the connection's thread and hands `show`, `clear` and `copy` to the UI thread (`Link`, `ShelfApp::handle_control`, answered once a frame), and `authorizer`, the one place the grants of the MCP phases will plug in. Never started in a `--screenshot` run. |
+| `headless.rs` | `--headless` (tests only): serves the same channel with no window, watcher or system vault, over a store loaded from `CLIPCRAFT_DATA_DIR`, until a `shutdown` request or a timeout. |
 | `hotkeys.rs` | Global shortcuts (`HotkeysState`): registering them from Settings, dropping them while a box records one, and acting on a press. |
 | `shell.rs` | The app shell: sidebar (or the icon rail below 860 points), status bar, shortcut strip (`ShellState`). |
 | `views.rs` | The undo toast, the Clear and set-aside dialogs (`Dialogs`), the picture cache (`Media`), the demo data used by `--screenshot` and tests, small drawing helpers. |
@@ -212,6 +216,7 @@ record it as a new copy. Then it hides the window if set to (`platform::hide`) a
 | UI (main) | eframe | Every frame, and for every user action. |
 | `clipboard-watch` | `monitor::spawn` | Every 500 ms. |
 | `store-save` | `save::Saver::spawn` | After writing a save, to record how it went. |
+| `control`, `control-conn` | `control::spawn_server` (not in a `--screenshot` run) | `control` only accepts. Each `control-conn` thread locks the store briefly for `pause`, `resume`, `skip_next` and `status`, never across I/O; `show`, `clear` and `copy` go to the UI thread over an `mpsc` channel (`control::Link`), which answers in `logic`, and the connection waits at most 5 s. At most 8 connections at once. |
 | `update-schedule`, `update-check` | `update::spawn_scheduler`, `update::check_now` | Before and after each check. |
 | `ocr-index` | `ocr::spawn_indexer` (not in a `--screenshot` run) | Briefly, to pick the next picture and to keep what was read; the reading itself (on a thread of its own, `ocr`) runs with the store unlocked. Idle while "Find pictures by their text" is off. |
 | `ocr-copy` | `ocr::OnDemand::start` | Never: it hands the text back through a channel the UI polls. |
