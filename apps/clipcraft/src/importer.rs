@@ -292,22 +292,30 @@ pub fn backup_json(store: &Store) -> String {
         .into_iter()
         .filter(|c| c.sensitive.is_none())
         .filter_map(|c| {
-            c.text().map(|t| {
-                // A pin's title and place are kept: the order of the pinned items is the order they
-                // are shown in, and `pin_title` is what the person called it (#228).
-                let mut item = serde_json::json!({
+            // Text, or copied files by their paths (#221): "files" in place of "text". A build
+            // before 0.12 counts such an entry as unusable and skips it.
+            let mut item = if let Some(t) = c.text() {
+                serde_json::json!({
                     "text": t,
                     "copied": crate::store::local_time(c.created),
                     "pinned": c.pinned,
-                });
-                if let Some(title) = c.pin_title() {
-                    item["title"] = serde_json::Value::String(title.to_string());
-                }
-                if c.pinned && c.pin_order > 0 {
-                    item["pin_order"] = serde_json::json!(c.pin_order);
-                }
-                item
-            })
+                })
+            } else {
+                serde_json::json!({
+                    "files": c.files()?,
+                    "copied": crate::store::local_time(c.created),
+                    "pinned": c.pinned,
+                })
+            };
+            // A pin's title and place are kept: the order of the pinned items is the order they
+            // are shown in, and `pin_title` is what the person called it (#228).
+            if let Some(title) = c.pin_title() {
+                item["title"] = serde_json::Value::String(title.to_string());
+            }
+            if c.pinned && c.pin_order > 0 {
+                item["pin_order"] = serde_json::json!(c.pin_order);
+            }
+            Some(item)
         })
         .collect();
     let secrets: Vec<&str> = store.secrets.iter().map(|s| s.name.as_str()).collect();

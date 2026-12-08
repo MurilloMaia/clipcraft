@@ -24,7 +24,9 @@ use clipcraft_model::dates::{MONTHS, shown_date_at};
 pub(crate) use clipcraft_model::dates::{day_month_year, local_datetime, shown_date_seen_at};
 pub use clipcraft_model::dates::{local_time, local_zone, shown_day};
 // The content hashes saved in `history.db` (#127).
-pub use clipcraft_model::hash::{HASH_SCHEME, hash_image, hash_text, rehash_clips, secret_hash};
+pub use clipcraft_model::hash::{
+    HASH_SCHEME, hash_files, hash_image, hash_text, rehash_clips, secret_hash,
+};
 // What is not as it should be after the move of the snippets to files (#273), and the snippets a
 // new install starts with.
 pub use clipcraft_snippets::{SnippetProblem, starter_folders};
@@ -1332,7 +1334,9 @@ impl Store {
                 self.touch();
                 Some(id)
             }
-            ClipData::Secret { .. } => None,
+            // Files are where they are, not content to keep: a snippet of them would be a list
+            // of paths that go stale.
+            ClipData::Secret { .. } | ClipData::Files { .. } => None,
         }
     }
 
@@ -1562,6 +1566,66 @@ impl Store {
         true
     }
 
+    /// Add files copied in a file manager (#221), as their paths: nothing is read from the
+    /// files, and nothing is checked about them. Left out when "Files" is off in Settings, when
+    /// the copy is not a clean list of paths (`files::clean`: too many, or one that isn't a
+    /// path), or when "Don't save text like this" matches one of the paths. A list already in
+    /// the history follows the same rules as a text copied twice. Returns true if the history
+    /// changed.
+    pub fn add_files(&mut self, paths: Vec<String>) -> bool {
+        if !self.settings.save_files {
+            return false;
+        }
+        let Some(paths) = clipcraft_model::files::clean(paths) else {
+            return false;
+        };
+        if paths.iter().any(|p| self.ignored_by_pattern(p)) {
+            return false;
+        }
+        let hash = hash_files(&paths);
+        let now = now_secs();
+        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+            if !self.settings.save_duplicates {
+                return false; // already in the history; leave it where it is
+            }
+            if self.settings.replace_duplicate {
+                let mut c = self.clips.remove(pos);
+                c.created = now;
+                c.copies = c.copies.max(1) + 1;
+                if self.copy_source.is_some() {
+                    c.source = self.copy_source.clone();
+                }
+                self.clips.insert(0, c);
+                self.touch();
+                return true;
+            }
+        }
+        let id = self.new_id();
+        self.clips.insert(
+            0,
+            Clip {
+                id,
+                data: ClipData::Files { paths },
+                hash,
+                created: now,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: None,
+                expires_at: None,
+                name: None,
+                first_copied: now,
+                copies: 1,
+                source: self.copy_source.clone(),
+                lang: None,
+                pin_order: 0,
+            },
+        );
+        self.trim();
+        self.touch();
+        true
+    }
+
     /// How much of the history an import may use: the places left under "Keep up to N items"
     /// (pinned items don't count), and the items it has already brought in or seen. Made by
     /// [`Self::import_room`], handed to every [`Self::import_text`] of one import.
@@ -1600,28 +1664,49 @@ impl Store {
         add: bool,
     ) -> ImportVerdict {
         let text = item.text.as_str();
-        if text.trim().is_empty() {
-            return ImportVerdict::Empty;
-        }
-        if !self.settings.save_text {
-            return ImportVerdict::SavingOff;
-        }
-        if self.ignored_by_pattern(text) {
-            return ImportVerdict::Ignored;
-        }
-        // Not saved as plain text: it would show a secret's value in the history.
-        if self.find_secret(text).is_some() {
-            return ImportVerdict::SavedSecret;
-        }
-        let sensitive = if self.settings.detect_sensitive {
-            detect_sensitive(text)
+        // Copied files take the rules that fit them: "Files" in Settings, and the ignore
+        // patterns on each path. Their paths are checked as `add_files` will keep them.
+        let files = match &item.files {
+            Some(paths) => match clipcraft_model::files::clean(paths.clone()) {
+                Some(clean) => Some(clean),
+                None => return ImportVerdict::Empty,
+            },
+            None => None,
+        };
+        if let Some(paths) = &files {
+            if !self.settings.save_files {
+                return ImportVerdict::SavingOff;
+            }
+            if paths.iter().any(|p| self.ignored_by_pattern(p)) {
+                return ImportVerdict::Ignored;
+            }
         } else {
-            None
+            if text.trim().is_empty() {
+                return ImportVerdict::Empty;
+            }
+            if !self.settings.save_text {
+                return ImportVerdict::SavingOff;
+            }
+            if self.ignored_by_pattern(text) {
+                return ImportVerdict::Ignored;
+            }
+            // Not saved as plain text: it would show a secret's value in the history.
+            if self.find_secret(text).is_some() {
+                return ImportVerdict::SavedSecret;
+            }
+        }
+        let sensitive = match files {
+            Some(_) => None,
+            None if self.settings.detect_sensitive => detect_sensitive(text),
+            None => None,
         };
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return ImportVerdict::LooksSecret;
         }
-        let hash = hash_text(text);
+        let hash = match &files {
+            Some(paths) => hash_files(paths),
+            None => hash_text(text),
+        };
         if room.seen.contains(&hash) {
             return ImportVerdict::Already;
         }
@@ -1646,7 +1731,10 @@ impl Store {
             // was checked above, and a pin (added unpinned, pinned just below) would otherwise
             // push an older item out.
             let limit = std::mem::replace(&mut self.settings.max_history, usize::MAX);
-            let added = self.add_text_marked(item.text.clone(), false);
+            let added = match files {
+                Some(paths) => self.add_files(paths),
+                None => self.add_text_marked(item.text.clone(), false),
+            };
             self.settings.max_history = limit;
             if added && !self.clips.is_empty() {
                 let mut c = self.clips.remove(0);

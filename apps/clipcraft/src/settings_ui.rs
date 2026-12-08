@@ -416,7 +416,9 @@ fn setting_events(old: &store::Settings, new: &store::Settings) -> Vec<crate::to
     if old.language != new.language {
         out.push(TourEvent::LanguageChosen);
     }
-    if (old.save_text, old.save_images) != (new.save_text, new.save_images) {
+    if (old.save_text, old.save_images, old.save_files)
+        != (new.save_text, new.save_images, new.save_files)
+    {
         out.push(TourEvent::SettingChanged(SettingKey::SaveText));
     }
     if old.code_auto_detect != new.code_auto_detect {
@@ -1535,7 +1537,14 @@ fn types(ui: &mut egui::Ui, st: &mut store::Settings) {
             "Text (also links, rich text and HTML, kept as plain text)",
             None,
         );
-        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None)
+        checkbox(ui, &mut st.save_images, "Pictures and screenshots", None);
+        // Only the paths: a copied file's contents are never read or saved (#221).
+        checkbox(
+            ui,
+            &mut st.save_files,
+            "Copied files (their paths, never their contents)",
+            None,
+        )
     });
 
     group(ui, "Confidential copies");

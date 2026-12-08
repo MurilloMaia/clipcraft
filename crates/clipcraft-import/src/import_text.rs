@@ -13,4 +13,6 @@ pub struct ImportText {
     pub title: Option<String>,
     /// A pinned item's place among the pins in the file (1 is the first; 0: none).
     pub pin_order: u32,
+    /// Copied files (#221): the paths, in place of a text (a backup lists them as `files`).
+    pub files: Option<Vec<String>>,
 }

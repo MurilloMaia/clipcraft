@@ -43,7 +43,12 @@ pub type Migration = (u32, fn(&Transaction) -> rusqlite::Result<()>);
 /// Every schema step, in order. To change the schema, add one at the end with the next number
 /// (never edit or reorder one that has shipped); see "Changing the database schema" in
 /// CONTRIBUTING.md.
-pub const MIGRATIONS: &[Migration] = &[(1, create_tables), (2, rehash_rows), (3, pin_places)];
+pub const MIGRATIONS: &[Migration] = &[
+    (1, create_tables),
+    (2, rehash_rows),
+    (3, pin_places),
+    (4, files_kind),
+];
 
 /// The schema version this build writes and understands (the last migration's).
 #[cfg(test)]
@@ -70,6 +75,14 @@ fn create_tables(tx: &Transaction) -> rusqlite::Result<()> {
 /// doesn't know pins refuses a database that has them (see [`OpenError::Newer`]) instead of
 /// opening it and writing the rows back without the titles and the order.
 fn pin_places(_tx: &Transaction) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+/// 4 (#221): a new kind of item, `{"Files":{"paths":[...]}}` (copied files, by their paths). No
+/// row is touched: an older row is not one of them, and a database that never gets one reads as
+/// before. The step stamps the file, so a build that doesn't know the kind refuses a database
+/// that may have it (see [`OpenError::Newer`]) instead of failing on the rows or dropping them.
+fn files_kind(_tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
@@ -848,7 +861,7 @@ mod tests {
     }
 
     /// A database a 0.9 build wrote (schema 2: pinned items, no titles, no places) opens at
-    /// schema 3 with every row as it was; nothing is rewritten by the upgrade or by the first
+    /// the current schema with every row as it was; nothing is rewritten by the upgrade or by the first
     /// save; and a title and an order given later are kept across a restart (#228).
     #[test]
     fn a_0_9_database_gets_pin_places_and_keeps_them() {
@@ -900,7 +913,7 @@ mod tests {
         }
         let before = rows(&path);
         let mut db = HistoryDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let (mut clips, next_id) = db.load().unwrap();
         assert_eq!(clips.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert!(clips.iter().all(|c| c.pin_order == 0 && c.name.is_none()));
@@ -924,6 +937,88 @@ mod tests {
         );
         // A build that doesn't know pins would refuse this file, not rewrite it.
         assert_eq!(user_version(&path), SCHEMA_VERSION);
+    }
+
+    /// A database a 0.11 build wrote (schema 3, text only) opens at the current schema with
+    /// every row as it was; copied files (#221) are then saved, read back with their paths in
+    /// order, and a build that knows only schema 3 refuses the file instead of failing on the
+    /// rows or dropping the files.
+    #[test]
+    fn a_0_11_database_gets_the_files_kind_and_older_builds_refuse_it() {
+        use crate::store::{Clip, ClipData};
+        let path = fresh_db("schema-v3-files");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode = wal;
+                 CREATE TABLE clips (id INTEGER PRIMARY KEY, rank INTEGER NOT NULL, data TEXT NOT NULL, text TEXT);
+                 CREATE INDEX clips_rank ON clips(rank);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO meta (key, value) VALUES ('next_id', '5');
+                 INSERT INTO meta (key, value) VALUES ('hash_scheme', '2');",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 3).unwrap();
+            let text = "plain";
+            let json = format!(
+                r#"{{"id":1,"data":{{"Text":"{text}"}},"hash":{},"created":100}}"#,
+                crate::store::hash_text(text)
+            );
+            conn.execute(
+                "INSERT INTO clips (id, rank, data, text) VALUES (1, 10, ?1, ?2)",
+                params![json, text],
+            )
+            .unwrap();
+        }
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(rows(&path), before, "the upgrade touches no row");
+
+        let (mut clips, next_id) = db.load().unwrap();
+        let paths = vec![
+            "/Users/a/My File.txt".to_string(),
+            "C:\\x\\y.txt".to_string(),
+        ];
+        clips.insert(
+            0,
+            Clip {
+                id: 2,
+                data: ClipData::Files {
+                    paths: paths.clone(),
+                },
+                hash: crate::store::hash_files(&paths),
+                created: 200,
+                last_used: 0,
+                uses: 0,
+                pinned: false,
+                sensitive: None,
+                expires_at: None,
+                name: None,
+                first_copied: 200,
+                copies: 1,
+                source: None,
+                lang: None,
+                pin_order: 0,
+            },
+        );
+        // The new item, and the hand-written text row in today's form (its JSON has no defaults).
+        assert_eq!(db.sync(&clips, next_id.max(3)).unwrap(), 2);
+        drop(db);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, _) = db.load().unwrap();
+        assert_eq!(back.iter().map(|c| c.id).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(back[0].files(), Some(paths.as_slice()));
+        assert_eq!(back[0].hash, crate::store::hash_files(&paths));
+        assert_eq!(back[1].text(), Some("plain"));
+        drop(db);
+
+        // A build whose last step is 3 knows nothing of the kind: it refuses.
+        match HistoryDb::open_with(&path, &MIGRATIONS[..3]) {
+            Err(OpenError::Newer { found, known }) => assert_eq!((found, known), (4, 3)),
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("opened"),
+        }
     }
 
     /// Opening an up-to-date database again changes nothing, byte for byte.

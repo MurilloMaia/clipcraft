@@ -21,6 +21,9 @@ pub struct Settings {
     pub auto_paste: bool,
     pub save_text: bool,
     pub save_images: bool,
+    /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
+    /// files read as on.
+    pub save_files: bool,
     /// Remove unpinned items older than this many days (0: off).
     pub max_age_days: u32,
     /// The number shown beside "Remove items older than" while that is off, offered again when
@@ -257,6 +260,7 @@ impl Default for Settings {
             auto_paste: true,
             save_text: true,
             save_images: true,
+            save_files: true,
             max_age_days: 0,
             max_age_days_last: 30,
             detect_sensitive: true,
