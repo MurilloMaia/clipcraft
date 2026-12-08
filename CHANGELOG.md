@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-08
+
 ### Changed
 - **One "Import from another app…" button, and Clipy's settings moved (#342).** Settings →
   Backup & import no longer lists a source and a "Choose file…" button for each. You pick a file,

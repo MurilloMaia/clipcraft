@@ -1,12 +1,12 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.12.1 (2026-12-08); 0.13.0 is being prepared on the branch `release/0.13.0`. **Last updated:** 2026-12-08.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.0 (2026-12-08). **Last updated:** 2026-12-08.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0, P1 and P2 items on the board are done (5, 4 and 7).
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; one P2 is open (#345).
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -14,24 +14,11 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### 0.13.0: being released
+### P2
 
-Built and merged on `release/0.13.0`; the issues close with the release. The notes are under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
-
-| Issue | What |
-|---|---|
-| [#233](https://github.com/MurilloMaia/clipcraft/issues/233) | `clipcraft-cli`, a small command line for scripts (control only; nothing that prints history) |
-| [#332](https://github.com/MurilloMaia/clipcraft/issues/332) | `clipcraft-cli` in every download, next to the app |
-| [#314](https://github.com/MurilloMaia/clipcraft/issues/314) | Settings → AI tools: pairing, grants (always, never, a limited time), the activity log |
-| [#315](https://github.com/MurilloMaia/clipcraft/issues/315) | `clipcraft-cli mcp`: an MCP server for AI tools; snippets and status |
-| [#317](https://github.com/MurilloMaia/clipcraft/issues/317) | AI tools: search and read the history under its own grant, with what is never shared |
-| [#316](https://github.com/MurilloMaia/clipcraft/issues/316) | AI tools: save and change snippets, marked as made by AI, with confirmation and Undo |
-| [#318](https://github.com/MurilloMaia/clipcraft/issues/318) | AI tools: load the clipboard and the paste queue, pin, ask to open a Secret; never a key press |
-| [#319](https://github.com/MurilloMaia/clipcraft/issues/319) | AI tools: export and import snippets inside two folders, a tidy-up plan, delete history items with your yes and Undo |
-| [#340](https://github.com/MurilloMaia/clipcraft/issues/340) | The website in the app's five languages |
-| [#341](https://github.com/MurilloMaia/clipcraft/issues/341) | The macOS app icon at small sizes |
-| [#342](https://github.com/MurilloMaia/clipcraft/issues/342) | One "Import from another app…" button that detects the format; Clipy's settings moved to Backup & import |
-| [#260](https://github.com/MurilloMaia/clipcraft/issues/260) | Spanish review: first corrections (the review stays open) |
+| Issue | What | Effort |
+|---|---|---|
+| [#345](https://github.com/MurilloMaia/clipcraft/issues/345) | Settings: regroup the sections under four headings, remove Advanced (built on `wip/settings-ux`) | M |
 
 ### P3: backlog
 
@@ -57,6 +44,7 @@ Built and merged on `release/0.13.0`; the issues close with the release. The not
 | [#336](https://github.com/MurilloMaia/clipcraft/issues/336) | Split the Settings UI into section modules | M |
 | [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules | M |
 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade | L |
+| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: build and test take about three times longer since 0.13.0; find out why | |
 | [#343](https://github.com/MurilloMaia/clipcraft/issues/343) | Flaky test: the Maccy database test races the fuzz-corpora test over the temporary folder | |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
@@ -78,6 +66,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.13.0 | 2026-12-08 | `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
 | 0.12.1 | 2026-12-08 | A smaller history file, text from pictures retried after an engine error, formatting kept only with its own text |
 | 0.12.0 | 2026-12-08 | Text from pictures (copy it, and find pictures by their text), copied files as an item kind, keep formatting, large histories (a full-text index, size on disk, clean-up by kind), a splash screen |
 | 0.11.0 | 2026-12-07 | Smart details for common text, a searchable language drop-down, no panics in shipped code |
