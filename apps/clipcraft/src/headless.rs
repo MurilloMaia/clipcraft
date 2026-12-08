@@ -76,6 +76,10 @@ impl Executor for HeadlessExecutor {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
+            | Command::HistoryDelete(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => Err(ops::unsupported("not for this run")),
         }

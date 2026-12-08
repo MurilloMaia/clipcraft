@@ -25,10 +25,13 @@
 //! is only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
 //! reaches a preview is cleaned of control, direction and invisible characters.
 
+mod files;
 mod writes;
+pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
 pub(crate) use writes::{
-    AiChange, ChangeLine, ConfirmQueue, Draft, Who, apply as apply_write, ask_person,
-    prepare as prepare_write, run_without_window as run_write, test_confirm, who_of,
+    AiChange, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
+    ask_person, prepare as prepare_write, refuse as refuse_write, run_without_window as run_write,
+    test_confirm, who_of,
 };
 
 use crate::store::{Store, local_datetime, now_secs};
@@ -107,6 +110,8 @@ pub(crate) fn model_scope(s: WireScope) -> Scope {
         WireScope::SnippetsWrite => Scope::SnippetsWrite,
         WireScope::HistoryRead => Scope::HistoryRead,
         WireScope::ClipboardWrite => Scope::ClipboardWrite,
+        WireScope::HistoryWrite => Scope::HistoryWrite,
+        WireScope::Files => Scope::Files,
     }
 }
 
@@ -195,6 +200,10 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetCreate(_) => "snippet_create",
         Command::SnippetUpdate(_) => "snippet_update",
         Command::SnippetFromHistory(_) => "snippet_from_history",
+        Command::SnippetsExport(_) => "snippets_export",
+        Command::SnippetsImport(_) => "snippets_import",
+        Command::CleanupPlan(_) => "cleanup_plan",
+        Command::HistoryDelete(_) => "history_delete",
         Command::AiGrants => "tools_list",
         _ => return None,
     })
@@ -335,6 +344,15 @@ impl<E: Executor> Executor for Logged<E> {
                 }
                 // A write: the snippet it made or changed (never its text).
                 Ok(Reply::Saved(saved)) => (1, vec![saved.id]),
+                // The file and tidy-up tools (#319): counts only, never an id of what a request
+                // named (a deletion may name ones that were withheld), a path or a text.
+                Ok(Reply::Exported(e)) => (e.snippets, Vec::new()),
+                Ok(Reply::ImportPlan(r)) => (if r.applied { r.add } else { 0 }, Vec::new()),
+                Ok(Reply::Cleanup(r)) => (
+                    u32::try_from(r.groups.len()).unwrap_or(u32::MAX),
+                    Vec::new(),
+                ),
+                Ok(Reply::Deleted(d)) => (d.deleted, Vec::new()),
                 // A write that was refused: the id it named, so the log says which snippet.
                 Err(e) if e.code == ErrorCode::Denied => (0, id.into_iter().collect()),
                 _ => (0, Vec::new()),
@@ -387,6 +405,12 @@ pub(crate) fn may_read_clipboard(store: &Mutex<Store>, caller: &Caller<'_>) -> b
         .ai_tools
         .decide(&creds.client_id, Scope::HistoryRead, at)
         .is_allowed()
+}
+
+/// The paired tool that is asking, or the refusal for a caller that is gone.
+fn paired(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Who, ErrorBody> {
+    who_of(store, caller)
+        .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, Refusal::NotPaired.message()))
 }
 
 fn not_found(what: &str) -> ErrorBody {
@@ -534,6 +558,12 @@ pub(crate) fn handle(
         Command::HistorySearch(p) => history::search(store, p),
         Command::HistoryGet { id, max_chars } => history::get(store, *id, *max_chars),
         Command::HistoryRecent => history::recent(store),
+        Command::SnippetsExport(p) => files::export(store, p),
+        Command::CleanupPlan(p) => files::cleanup(store, p),
+        // A plan changes nothing and asks no one; adding (below) goes through the window.
+        Command::SnippetsImport(p) if p.dry_run => paired(store, caller).and_then(|who| {
+            files::prepare_import(store, &who, p).map(|(r, _)| Reply::ImportPlan(r))
+        }),
         Command::TestApprove { scopes } if headless => test_approve(store, scopes),
         // A run with no window asks no one: a test answers (`test_confirm`) or the question
         // times out.
@@ -542,6 +572,19 @@ pub(crate) fn handle(
         {
             run_write(store, caller, command)
         }
+        // A run with no window asks through the same queue, but cannot offer Undo: adding
+        // snippets still can be done and taken back by hand; a deletion cannot, so it is not.
+        Command::SnippetsImport(p) if headless => {
+            paired(store, caller).and_then(|who| files::run_import_without_window(store, &who, p))
+        }
+        Command::SnippetsImport(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "this is done in ClipCraft's window",
+        )),
+        Command::HistoryDelete(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "a deletion needs ClipCraft's window, where Undo is offered",
+        )),
         Command::TestConfirm { allow } if headless => Ok(test_confirm(store, *allow)),
         Command::TestApprove { .. } | Command::TestConfirm { .. } => Err(ErrorBody::new(
             ErrorCode::Unsupported,
@@ -803,6 +846,8 @@ pub(crate) fn render(
 
 pub(crate) mod history;
 
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -39,6 +39,7 @@ pub mod ai;
 pub mod auth;
 pub mod client;
 pub mod endpoint;
+pub mod files;
 pub mod frame;
 pub mod history;
 pub mod protocol;

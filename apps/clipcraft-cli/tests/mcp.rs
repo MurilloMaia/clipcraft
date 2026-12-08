@@ -427,7 +427,8 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
             "snippets_list",
             "snippet_get",
             "snippet_render",
-            "capture_control"
+            "capture_control",
+            "cleanup_plan"
         ]
     );
 
@@ -724,7 +725,8 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
             "snippet_render",
             "history_search",
             "history_get",
-            "capture_control"
+            "capture_control",
+            "cleanup_plan"
         ]
     );
 
@@ -971,6 +973,144 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
 
     // Nothing but the protocol was on standard output.
     assert!(!mcp.seen.is_empty());
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
+const FILING: [Scope; 5] = [
+    Scope::SnippetsRead,
+    Scope::SnippetsWrite,
+    Scope::Files,
+    Scope::HistoryRead,
+    Scope::HistoryWrite,
+];
+
+#[test]
+fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_app() {
+    let sandbox = Sandbox::new("mcp-files");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&FILING), 1);
+    let r = mcp.read(id);
+    let names: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for tool in [
+        "snippets_export",
+        "snippets_import",
+        "cleanup_plan",
+        "history_delete",
+    ] {
+        assert!(names.contains(&tool), "{tool} in {names:?}");
+    }
+
+    // Export: a new file in the write root, ClipCraft's own format.
+    let r = mcp.call_tool("snippets_export", json!({"path": "support.json"}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(r["result"]["structuredContent"]["snippets"], 2, "{r}");
+    let exported = sandbox.root.join("roots/write/support.json");
+    let text_of_file = std::fs::read_to_string(&exported).expect("the export");
+    assert!(text_of_file.contains("Refund approved") && text_of_file.contains("Thanks"));
+    // Never over a file; never outside; never in the data folder.
+    let data_file = sandbox.data().join("x.json").display().to_string();
+    let outside = sandbox.root.join("home/x.json").display().to_string();
+    for path in [
+        "support.json",
+        "../x.json",
+        data_file.as_str(),
+        outside.as_str(),
+    ] {
+        let r = mcp.call_tool("snippets_export", json!({ "path": path }));
+        assert_eq!(r["result"]["isError"], true, "{path}: {r}");
+    }
+    assert!(!sandbox.data().join("x.json").exists());
+    assert!(!sandbox.root.join("home/x.json").exists());
+
+    // Import: the file goes in the read root, with one snippet more. A plan first.
+    let mut folders: Value = serde_json::from_str(&text_of_file).expect("json");
+    folders[0]["snippets"]
+        .as_array_mut()
+        .expect("snippets")
+        .push(
+            json!({"id": 9_001, "title": "From a file", "content": "added from a file", "uses": 0}),
+        );
+    std::fs::write(
+        sandbox.root.join("roots/read/more.json"),
+        folders.to_string(),
+    )
+    .expect("write the file to import");
+    let r = mcp.call_tool("snippets_import", json!({"path": "more.json"}));
+    let plan = &r["result"]["structuredContent"];
+    assert_eq!(
+        (
+            plan["applied"].clone(),
+            plan["add"].clone(),
+            plan["already_there"].clone()
+        ),
+        (json!(false), json!(1), json!(2)),
+        "{r}"
+    );
+    let r = mcp.call_tool("snippets_list", json!({"query": "added from a file"}));
+    assert_eq!(
+        r["result"]["structuredContent"]["total"], 0,
+        "a plan adds nothing"
+    );
+    // Adding asks the person: no first, then yes.
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippets_import", "arguments": {"path": "more.json", "dry_run": false}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(false), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippets_import", "arguments": {"path": "more.json", "dry_run": false}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(true), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["structuredContent"]["applied"], true, "{r}");
+    let r = mcp.call_tool("snippets_list", json!({"query": "added from a file"}));
+    assert_eq!(r["result"]["structuredContent"]["total"], 1);
+    // The paths outside the read root, and the data folder, are refused.
+    let settings = sandbox.data().join("settings.json").display().to_string();
+    let write_file = exported.display().to_string();
+    for path in [
+        "../write/support.json",
+        settings.as_str(),
+        write_file.as_str(),
+    ] {
+        let r = mcp.call_tool("snippets_import", json!({ "path": path }));
+        assert_eq!(r["result"]["isError"], true, "{path}: {r}");
+    }
+
+    // A deletion needs the window's Undo, which a headless run has not: nothing is deleted.
+    let r = mcp.call_tool("history_delete", json!({"ids": [1]}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // The log: counts, no path, no text.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    for tool in ["snippets_export", "snippets_import"] {
+        assert!(
+            log.contains(&format!("\"tool\":\"{tool}\"")),
+            "{tool}: {log}"
+        );
+    }
+    for never in [
+        "support.json",
+        "more.json",
+        "Refund approved",
+        "From a file",
+    ] {
+        assert!(!log.contains(never), "{never} is in the log: {log}");
+    }
     let out = mcp.finish();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }

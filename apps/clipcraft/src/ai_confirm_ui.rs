@@ -1,5 +1,8 @@
 //! "May this tool change your snippet?" (#316): the question an AI tool's `snippet_update` puts
-//! to the person when the snippet is not one the tool made (docs/dev/mcp.md decision 8).
+//! to the person when the snippet is not one the tool made (docs/dev/mcp.md decision 8). The same
+//! dialog asks about the other two things a tool cannot do on its own (#319): adding the snippets
+//! of a file (`AskKind::Import`) and deleting history items (`AskKind::Delete`); each has its own
+//! words and button, and the same rules.
 //!
 //! A dialog over the whole window, drawn from `ShelfApp::update` while a question waits
 //! (`Store::ai_confirm`, `ai_bridge/writes.rs`). It is made to be answered from the keyboard and
@@ -18,7 +21,7 @@
 //!
 //! Allowing is undoable for a few seconds like any change a tool makes (the toast's Undo).
 
-use crate::ai_bridge::Draft;
+use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf};
 use crate::snippets_ui::{field_label, help_line};
@@ -67,9 +70,61 @@ fn change(ui: &mut egui::Ui, line: &crate::ai_bridge::ChangeLine) {
     ui.add_space(4.0);
 }
 
+/// One thing the question states: a count, a file's name or an item to delete.
+fn fact(ui: &mut egui::Ui, f: &crate::ai_bridge::Fact) {
+    field_label(ui, t(f.what));
+    ui.spacing_mut().item_spacing.y = 4.0;
+    text_box(ui, &f.text);
+    ui.add_space(4.0);
+}
+
 /// How the question reads, for the dialog and for a screen reader.
 pub(crate) fn heading(draft: &Draft) -> String {
-    tf("{} wants to change a snippet", &[&draft.client])
+    match draft.kind {
+        AskKind::Change => tf("{} wants to change a snippet", &[&draft.client]),
+        AskKind::Import => tf("{} wants to add snippets from a file", &[&draft.client]),
+        AskKind::Delete => tf("{} wants to delete history items", &[&draft.client]),
+    }
+}
+
+/// What the dialog says under its title.
+fn lead(draft: &Draft) -> String {
+    match draft.kind {
+        AskKind::Change => {
+            let place = if draft.folder.is_empty() {
+                draft.title.clone()
+            } else {
+                format!("{} › {}", draft.folder, draft.title)
+            };
+            tf(
+                "“{}” was not made by this tool, or you have edited it since. Allow the change below?",
+                &[&place],
+            )
+        }
+        AskKind::Import => t(
+            "These snippets would be added to yours, marked as made by AI. Nothing you have is replaced or removed. Allow it?",
+        )
+        .to_string(),
+        AskKind::Delete => t("These items would be deleted from your history. Allow it?").to_string(),
+    }
+}
+
+/// The note about time and Undo at the foot of the dialog.
+fn foot(kind: AskKind, secs: u64) -> String {
+    match kind {
+        AskKind::Change => tf(
+            "No answer in {} s counts as Deny. After you allow it, Undo brings the old text back for a few seconds.",
+            &[&secs],
+        ),
+        AskKind::Import => tf(
+            "No answer in {} s counts as Deny. After you allow it, Undo takes the new snippets out again for a few seconds.",
+            &[&secs],
+        ),
+        AskKind::Delete => tf(
+            "No answer in {} s counts as Deny. After you allow it, Undo brings the items back for a few seconds.",
+            &[&secs],
+        ),
+    }
 }
 
 impl ShelfApp {
@@ -110,18 +165,7 @@ impl ShelfApp {
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
             ui.spacing_mut().item_spacing.y = 8.0;
             th::dialog_title(ui, &heading(&draft));
-            let place = if draft.folder.is_empty() {
-                draft.title.clone()
-            } else {
-                format!("{} › {}", draft.folder, draft.title)
-            };
-            crate::settings_ui::dialog_body(
-                ui,
-                &tf(
-                    "“{}” was not made by this tool, or you have edited it since. Allow the change below?",
-                    &[&place],
-                ),
-            );
+            crate::settings_ui::dialog_body(ui, &lead(&draft));
             egui::ScrollArea::vertical()
                 .max_height(300.0)
                 .auto_shrink([false, true])
@@ -129,22 +173,24 @@ impl ShelfApp {
                     for line in &draft.lines {
                         change(ui, line);
                     }
+                    for f in &draft.facts {
+                        fact(ui, f);
+                    }
                 });
             if waiting > 1 {
                 help_line(ui, &tf("{} more questions are waiting.", &[&(waiting - 1)]));
             }
-            help_line(
-                ui,
-                &tf(
-                    "No answer in {} s counts as Deny. After you allow it, Undo brings the old text back for a few seconds.",
-                    &[&left.as_secs().saturating_add(1)],
-                ),
-            );
+            help_line(ui, &foot(draft.kind, left.as_secs().saturating_add(1)));
             // The buttons keep their ids whatever is above them (a line that says more questions
             // wait comes and goes), so the focus stays on Deny.
             let b = ui
                 .push_id("ai-confirm-buttons", |ui| {
-                    w::dialog_buttons(ui, "Deny", "Allow change", Kind::Primary, None)
+                    let (allow, kind) = match draft.kind {
+                        AskKind::Change => ("Allow change", Kind::Primary),
+                        AskKind::Import => ("Allow import", Kind::Primary),
+                        AskKind::Delete => ("Delete items", Kind::DangerFill),
+                    };
+                    w::dialog_buttons(ui, "Deny", allow, kind, None)
                 })
                 .inner;
             let deny = b.cancel.hint("", "esc");
@@ -197,6 +243,7 @@ mod tests {
                 after: "new words".into(),
                 block: true,
             }],
+            ..Draft::default()
         }
     }
 

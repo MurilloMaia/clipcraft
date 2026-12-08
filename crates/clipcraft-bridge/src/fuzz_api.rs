@@ -42,6 +42,10 @@ pub fn decode(data: &[u8]) {
             Command::SnippetCreate(p) => assert!(p.check().is_ok()),
             Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
             Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
+            Command::SnippetsExport(p) => assert!(p.check().is_ok()),
+            Command::SnippetsImport(p) => assert!(p.check().is_ok()),
+            Command::CleanupPlan(p) => assert!(p.check().is_ok()),
+            Command::HistoryDelete(p) => assert!(p.check().is_ok()),
             Command::AiPair { claim, .. } | Command::AiPairStatus { claim, .. } => {
                 assert!(crate::ai::claim_is_valid(claim));
             }

@@ -24,8 +24,7 @@ pub use pairing::{
     PairingRequest, PairingStatus, TOKEN_TTL_SECS,
 };
 
-/// What a client can be allowed to do. The names are the scopes of docs/dev/mcp.md; `history:write`
-/// and `files` of that survey are not offered yet.
+/// What a client can be allowed to do. The names are the scopes of docs/dev/mcp.md.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Scope {
     /// Status, pause and resume.
@@ -43,16 +42,25 @@ pub enum Scope {
     /// Put text on the clipboard or in the paste queue.
     #[serde(rename = "clipboard:write")]
     ClipboardWrite,
+    /// Delete history items (each one asks the person, and Undo brings it back).
+    #[serde(rename = "history:write")]
+    HistoryWrite,
+    /// Export snippets to a file and import them from one, only inside the folders the AI
+    /// tool was started with (#319).
+    #[serde(rename = "files")]
+    Files,
 }
 
 impl Scope {
     /// Every scope, in the order Settings shows them.
-    pub const ALL: [Scope; 5] = [
+    pub const ALL: [Scope; 7] = [
         Scope::Control,
         Scope::SnippetsRead,
         Scope::SnippetsWrite,
         Scope::HistoryRead,
         Scope::ClipboardWrite,
+        Scope::HistoryWrite,
+        Scope::Files,
     ];
 
     /// The scope's name in files and in the protocol (`snippets:read`).
@@ -63,6 +71,8 @@ impl Scope {
             Scope::SnippetsWrite => "snippets:write",
             Scope::HistoryRead => "history:read",
             Scope::ClipboardWrite => "clipboard:write",
+            Scope::HistoryWrite => "history:write",
+            Scope::Files => "files",
         }
     }
 

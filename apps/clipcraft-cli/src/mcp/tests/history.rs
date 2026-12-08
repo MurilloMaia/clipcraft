@@ -31,7 +31,8 @@ fn history_tools_are_listed_only_with_the_grant_and_have_strict_schemas() {
             "snippet_render",
             "history_search",
             "history_get",
-            "capture_control"
+            "capture_control",
+            "cleanup_plan"
         ]
     );
     let search = tools

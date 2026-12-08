@@ -298,6 +298,13 @@ pub(crate) mod ops {
     }
 }
 
+fn not_paired() -> ErrorBody {
+    ErrorBody::new(
+        ErrorCode::NotPaired,
+        "This tool is not paired with ClipCraft.",
+    )
+}
+
 /// A command the UI thread has to run, and where to send what it says.
 pub(crate) struct UiRequest {
     command: Command,
@@ -386,8 +393,37 @@ impl Executor for AppExecutor {
                 })?;
                 return self.through_the_ui_as(command, Some(who), asked);
             }
+            // Adding the snippets of a file (#319): a plan is answered here; adding asks the
+            // person (what they see is what the file would add), then the window does it.
+            Command::SnippetsImport(ref p) if !p.dry_run => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (_, draft) = ai_bridge::prepare_import(&self.store, &who, p)?;
+                let asked = match draft {
+                    Some(draft) => {
+                        let ctx = self.ctx.clone();
+                        ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                        true
+                    }
+                    None => false,
+                };
+                return self.through_the_ui_as(command, Some(who), asked);
+            }
+            // Deleting history items (#319): only the ones the tool could read, shown to the
+            // person, who allows exactly those; the window deletes them and offers Undo.
+            Command::HistoryDelete(ref p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (draft, ids) = ai_bridge::prepare_delete(&self.store, &who, p)?;
+                let ctx = self.ctx.clone();
+                ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                let approved =
+                    Command::HistoryDelete(clipcraft_bridge::files::DeleteParams { ids });
+                return self.through_the_ui_as(approved, Some(who), true);
+            }
             Command::AiPairStatus { .. }
             | Command::AiGrants
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
             | Command::SnippetsList(_)
             | Command::SnippetGet { .. }
             | Command::SnippetRender { .. }
@@ -572,24 +608,76 @@ impl crate::app::ShelfApp {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
                 let (reply, change) =
                     ai_bridge::apply_write(self.real_store(), &who, &command, asked)?;
-                // Undo for a few seconds, as for a deletion. Not in a practice tour (its Undo
-                // belongs to the sample data; writes wait there anyway), and never in place of
-                // an Undo the person can still use for something they did: a tool must not take
-                // that away. Their snippet list still shows what the tool did.
-                let persons_undo = self.undo_open(ctx)
-                    && !matches!(
-                        self.toasts.undo.as_ref().map(|u| &u.deleted),
-                        Some(crate::undo::Deleted::Ai(_))
-                    );
-                if let (Some(change), false, false) = (change, self.practising(), persons_undo) {
-                    let deleted = crate::undo::Deleted::Ai(change);
-                    crate::widgets::announce(ctx, deleted.label());
-                    self.offer_undo(ctx, deleted);
-                }
+                // Undo for a few seconds, as for a deletion. Their snippet list still shows what
+                // the tool did when none is offered.
+                self.offer_ai_undo(ctx, change);
                 Ok(reply)
             }
+            Command::SnippetsImport(p) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                let (reply, change) = ai_bridge::apply_import(self.real_store(), &who, &p, asked)?;
+                self.offer_ai_undo(ctx, change);
+                Ok(reply)
+            }
+            Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
             command => self.run_window_control(ctx, command),
         }
+    }
+
+    /// Offer Undo for what an AI tool added: not in a practice tour (its Undo belongs to the
+    /// sample data; writes wait there anyway), and never in place of an Undo the person can still
+    /// use for something they did: a tool must not take that away.
+    fn offer_ai_undo(&mut self, ctx: &egui::Context, change: Option<ai_bridge::AiChange>) {
+        let persons_undo = self.undo_open(ctx)
+            && !matches!(
+                self.toasts.undo.as_ref().map(|u| &u.deleted),
+                Some(crate::undo::Deleted::Ai(_))
+            );
+        if let (Some(change), false, false) = (change, self.practising(), persons_undo) {
+            let deleted = crate::undo::Deleted::Ai(change);
+            crate::widgets::announce(ctx, deleted.label());
+            self.offer_undo(ctx, deleted);
+        }
+    }
+
+    /// `history_delete`, after the person allowed it: delete the items and offer Undo. A deletion
+    /// that cannot be undone is not made: while the person's own Undo is still open (it would be
+    /// taken away) or a practice tour runs, the tool is told to try again.
+    fn delete_for_ai(
+        &mut self,
+        ctx: &egui::Context,
+        p: &clipcraft_bridge::files::DeleteParams,
+        asked: bool,
+    ) -> Result<Reply, ErrorBody> {
+        if !asked {
+            return Err(ai_bridge::refuse_write(
+                "Deleting history items needs the person's yes in ClipCraft, and it was not asked.",
+            ));
+        }
+        if self.practising() || self.undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot delete right now without a way to undo it. Nothing was deleted: try again in a few seconds.",
+            ));
+        }
+        let mut taken = ai_bridge::apply_delete(self.real_store(), p, asked)?;
+        for id in &p.ids {
+            self.history.reveal.remove(id);
+        }
+        self.history.picks.clear();
+        self.history.announced.clear();
+        let n = taken.len();
+        let deleted = match taken.pop() {
+            Some(one) if n == 1 => crate::undo::Deleted::Clip(one),
+            Some(last) => {
+                taken.push(last);
+                crate::undo::Deleted::Clips(taken)
+            }
+            None => return Err(ops::failed("nothing was deleted")),
+        };
+        crate::widgets::announce(ctx, deleted.label());
+        self.offer_undo(ctx, deleted);
+        Ok(ai_bridge::deleted_reply(n))
     }
 
     fn run_window_control(
@@ -661,6 +749,10 @@ impl crate::app::ShelfApp {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
+            | Command::HistoryDelete(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => Err(ops::unsupported("not a window command")),
         }
@@ -967,6 +1059,153 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, ErrorCode::Failed);
+    }
+
+    /// A request from a tool that the person has allowed (`asked`), as the executor hands it to
+    /// the window after the question.
+    fn ask_allowed(
+        app: &mut crate::app::ShelfApp,
+        ctx: &egui::Context,
+        tx: &Sender<UiRequest>,
+        command: Command,
+    ) -> Result<Reply, ErrorBody> {
+        let (reply, answer) = channel();
+        tx.send(UiRequest {
+            command,
+            reply,
+            expires: Instant::now() + Duration::from_secs(5),
+            allow_clipboard: false,
+            who: Some(who()),
+            asked: true,
+        })
+        .unwrap();
+        app.handle_control(ctx);
+        answer
+            .try_recv()
+            .expect("the UI answered in the same frame")
+    }
+
+    fn delete_command(ids: &[u64]) -> Command {
+        Command::HistoryDelete(clipcraft_bridge::files::DeleteParams { ids: ids.to_vec() })
+    }
+
+    /// #319: a deletion a tool asks for is made by the window after the person said yes, and
+    /// Undo brings the item back; without the yes, nothing is deleted whatever else is true.
+    #[test]
+    fn a_history_deletion_by_a_tool_is_made_by_the_window_and_undo_brings_it_back() {
+        let (mut app, tx, ctx) = app_with_link();
+        let id = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("an item a tool may delete".into());
+            s.clips[0].id
+        };
+        let has = |app: &crate::app::ShelfApp| {
+            app.store.lock_or_recover().clips.iter().any(|c| c.id == id)
+        };
+        // Not asked: refused, nothing deleted, no Undo offered.
+        let e = ask_as(&mut app, &ctx, &tx, delete_command(&[id]), Some(who())).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert!(has(&app) && !app.undo_open(&ctx));
+        // Allowed: deleted, and the toast's Undo is offered.
+        let r = ask_allowed(&mut app, &ctx, &tx, delete_command(&[id]));
+        assert!(
+            matches!(r, Ok(Reply::Deleted(d)) if d.deleted == 1),
+            "{r:?}"
+        );
+        assert!(!has(&app));
+        assert!(
+            app.undo_open(&ctx),
+            "Undo is offered for what a tool deleted"
+        );
+        app.undo_delete(&ctx);
+        assert!(has(&app), "it is back");
+        // Something that may not be shared is not deleted even when asked and allowed.
+        let hidden = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("hidden by hand".into());
+            s.clips[0].sensitive = Some(crate::store::Sensitive::Manual);
+            s.clips[0].id
+        };
+        let e = ask_allowed(&mut app, &ctx, &tx, delete_command(&[hidden])).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == hidden)
+        );
+    }
+
+    /// #319: a deletion that could not be undone is not made: while the person's own Undo is
+    /// open the tool is told to try again, and nothing is deleted.
+    #[test]
+    fn a_tools_deletion_waits_while_the_persons_own_undo_is_open() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (clip, snippet) = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("another item".into());
+            let clip = s.clips[0].id;
+            (
+                clip,
+                s.add_text_snippet(None, "Mine", "the person wrote this"),
+            )
+        };
+        app.delete_snippet(&ctx, snippet);
+        assert!(app.undo_open(&ctx));
+        let e = ask_allowed(&mut app, &ctx, &tx, delete_command(&[clip])).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == clip)
+        );
+        // The person's own Undo is still theirs.
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(snippet).is_some());
+    }
+
+    /// #319: the snippets a tool imports are added by the window, marked, and Undo takes them
+    /// out again with the folder that was made for them.
+    #[test]
+    fn imported_snippets_offer_undo_and_undo_takes_them_and_their_folder_out() {
+        let (mut app, tx, ctx) = app_with_link();
+        let text = serde_json::json!([{"id": 1, "name": "Imported for the test", "enabled": true,
+            "snippets": [{"id": 2, "title": "One", "content": "one", "uses": 0}]}])
+        .to_string();
+        let command = Command::SnippetsImport(clipcraft_bridge::files::ImportParams {
+            name: "a.json".into(),
+            text,
+            dry_run: false,
+        });
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::ImportPlan(p)) if p.applied && p.add == 1),
+            "{r:?}"
+        );
+        let here = |app: &crate::app::ShelfApp| {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .any(|f| f.name == "Imported for the test")
+        };
+        assert!(here(&app));
+        assert!(app.undo_open(&ctx));
+        assert!(
+            app.toasts
+                .undo
+                .as_ref()
+                .unwrap()
+                .deleted
+                .label()
+                .contains("imported"),
+            "it says what it undoes"
+        );
+        app.undo_delete(&ctx);
+        assert!(!here(&app), "the folder made for it went too");
     }
 
     /// Review of #316: a tool's write never takes away the Undo of something the person did

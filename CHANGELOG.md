@@ -70,6 +70,19 @@ build-provenance attestation for every file.
   the activity log with its ids and search text and never the text. What a tool reads goes to its
   provider: README and `docs/user/privacy.md` say so, and that tokens keep tools apart but not
   other programs of your account.
+- **AI tools can export and import snippets, suggest a tidy-up and delete history items, each
+  with your yes and Undo (#319).** Two new grants, both starting on Never: "Use files in its
+  folders" and "Delete history items". `snippets_export` writes your text snippets (never the
+  history, secrets, shortcuts or pictures; a snippet that is a saved secret or looks like a
+  password or key is left out and counted) as a new `.json` file, and `snippets_import` adds the
+  snippets of a ClipCraft export, a backup (its snippets only) or Clipy's XML. Both work only
+  inside the two folders the AI tool was started with (`--automation-read-root` and
+  `--automation-write-root`): no `..`, no link that leaves them, nothing in ClipCraft's data
+  folder, only `.json` for a new file, and never over a file that is there. An import is a plan
+  first; adding asks you in ClipCraft, makes a safety backup, marks the snippets as made by AI
+  and can be undone for a few seconds. `cleanup_plan` only suggests (copies of a snippet, empty
+  folders, snippets never used) and changes nothing. `history_delete` deletes only items the
+  tool could read, shows them to you, deletes only what you allow, and Undo brings them back.
 - **AI tools can save and change snippets, marked as made by AI (#316).** With the new grant
   "Save snippets" (it starts on Never), a tool has three more MCP tools: `snippet_create`,
   `snippet_update` and, with "Read history" as well, `snippet_from_history` (only an item

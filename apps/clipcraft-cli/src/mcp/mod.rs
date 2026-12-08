@@ -2,6 +2,7 @@
 //!
 //! * [`server`]: the MCP handler (`rmcp`), the pairing, and the words of a refusal.
 //! * [`history`]: the history tools and the recent-items resource (#317).
+//! * [`files`]: the file and tidy-up tools (#319): the only code that touches a path a tool named.
 //! * [`tools`]: the tools, their schemas and what a call becomes on the bridge.
 //! * [`link`]: the way to the app (the control channel), behind a trait for the tests.
 //! * [`clients`]: `mcp-clients.json`, the tokens of the paired tools.
@@ -12,6 +13,7 @@
 //! rights are whatever the app says each request is allowed (docs/dev/mcp.md).
 
 pub mod clients;
+pub mod files;
 pub mod history;
 pub mod link;
 pub mod roots;

@@ -88,16 +88,16 @@ fn a_grant_that_cannot_be_read_grants_nothing() {
     assert_eq!(g, Grant::Until(12));
     // A scope of a later version is kept and allows nothing known.
     let c: Client = serde_json::from_str(
-        r#"{"id":"c1","name":"X","paired_at":1,"grants":{"files":"always","history:read":"always","control":"huh"}}"#,
+        r#"{"id":"c1","name":"X","paired_at":1,"grants":{"later:scope":"always","history:read":"always","control":"huh"}}"#,
     )
     .unwrap();
     assert_eq!(c.grant(Scope::HistoryRead), Grant::Always);
     assert_eq!(c.grant(Scope::Control), Grant::Never);
-    assert_eq!(c.grants.get("files"), Some(&Grant::Always));
+    assert_eq!(c.grants.get("later:scope"), Some(&Grant::Always));
     assert!(
         serde_json::to_string(&c)
             .unwrap()
-            .contains("\"files\":\"always\"")
+            .contains("\"later:scope\":\"always\"")
     );
 }
 
@@ -110,7 +110,10 @@ fn scope_names_round_trip() {
             format!("\"{}\"", s.id())
         );
     }
-    assert_eq!(Scope::from_id("files"), None);
+    assert_eq!(Scope::from_id("later:scope"), None);
+    // The two scopes of #319 have the names the survey gave them.
+    assert_eq!(Scope::from_id("files"), Some(Scope::Files));
+    assert_eq!(Scope::from_id("history:write"), Some(Scope::HistoryWrite));
 }
 
 #[test]

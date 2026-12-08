@@ -5,7 +5,7 @@
 //! allowed for the person who owns the socket, since only that person's programs can reach it.
 //! The app's own authorizer (`apps/clipcraft/src/ai_bridge.rs`, #315) wraps it: a request that
 //! carries [`Credentials`] is checked against the paired client's grants (scopes `control`,
-//! `snippets:read`, `snippets:write`, `history:read`, `clipboard:write`, always / never / for a
+//! `snippets:read`, `snippets:write`, `history:read`, `history:write`, `files`, `clipboard:write`, always / never / for a
 //! limited time), and one that does not is the local user's.
 
 use crate::ai::Credentials;
@@ -83,6 +83,10 @@ impl Authorizer for LocalUser {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::CleanupPlan(_)
+            | Command::HistoryDelete(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => {
                 Decision::Deny("this is for a paired AI tool".to_string())
@@ -142,6 +146,8 @@ mod tests {
             },
             Command::TestApprove { scopes: vec![] },
             Command::TestConfirm { allow: true },
+            Command::SnippetsExport(crate::files::ExportParams { folder: None }),
+            Command::HistoryDelete(crate::files::DeleteParams { ids: vec![1] }),
             Command::SnippetCreate(crate::write::SnippetCreate {
                 title: "t".into(),
                 content: "c".into(),
