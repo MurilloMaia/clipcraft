@@ -268,6 +268,18 @@ pub(crate) fn check_store() -> Store {
             c.lang = Some(crate::code::Lang::Json);
         }
     }
+    // Copied files (#221): one file and a copy of three, newest first (nothing is read from
+    // them). `CLIPCRAFT_SELECT=files` selects the first.
+    if crate::hooks::is_set("CLIPCRAFT_FILES") {
+        s.add_files(vec![
+            "/Users/ana/Documents/Reports/Q3 summary.pdf".to_string(),
+        ]);
+        s.add_files(vec![
+            "/Users/ana/Pictures/Trip/IMG_0412.jpg".to_string(),
+            "/Users/ana/Pictures/Trip/IMG_0413.jpg".to_string(),
+            "/Users/ana/Pictures/Trip/notes.txt".to_string(),
+        ]);
+    }
     // Pins you can name and order (#228): five more pins, three of them with a title, put in the
     // order Build, Order, Thanks, Home address, SELECT.
     if crate::hooks::is_set("CLIPCRAFT_PINS") {
@@ -466,6 +478,7 @@ impl ShelfApp {
                         }
                     })
             }
+            "files" => c.files().is_some(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
             "marks" => {
                 c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())
