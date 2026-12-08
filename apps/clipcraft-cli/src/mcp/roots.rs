@@ -350,6 +350,10 @@ impl Roots {
     /// folder that is there, with a name that is allowed, and no file (or link) of that name.
     pub fn plan_new_file(&self, path: &str) -> Result<PathBuf, FileError> {
         let joined = named(&self.write, path)?;
+        // The name as the tool wrote it too: on Windows `a:b.json` is `b.json` on drive A, and
+        // the file name of the joined path would hide the `:`.
+        let written = path.trim().rsplit(['/', '\\']).next().unwrap_or_default();
+        writable_name(std::ffi::OsStr::new(written))?;
         let name = joined.file_name().ok_or(FileError::BadPath)?.to_owned();
         writable_name(&name)?;
         let parent = self.plan_parent(path)?;
