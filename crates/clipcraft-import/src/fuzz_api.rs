@@ -93,7 +93,11 @@ pub fn import_sources(data: &[u8]) {
 fn check(p: &Parsed) {
     for h in &p.history {
         assert!(h.text.len() <= MAX_TEXT_BYTES, "a text over the limit");
-        assert!(!h.text.trim().is_empty(), "a blank text");
+        // Copied files (#221) have no text; anything else must have one.
+        assert!(
+            h.files.is_some() || !h.text.trim().is_empty(),
+            "a blank text"
+        );
     }
     for f in &p.folders.folders {
         for s in &f.snippets {

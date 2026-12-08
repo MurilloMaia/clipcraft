@@ -38,6 +38,9 @@ cd "$(dirname "$0")/.."
 
 APP_NAME="ClipCraft"
 BIN="clipcraft"
+# The command line (apps/clipcraft-cli) ships inside the app, next to the main binary
+# (Contents/MacOS/clipcraft-cli; apps/clipcraft/Cargo.toml lists it in `binaries`).
+CLI="clipcraft-cli"
 ENTITLEMENTS="packaging/macos/entitlements.plist"
 VERSION="$(scripts/version.sh)"
 OUT="${OUT_DIR:-dist}"
@@ -50,6 +53,10 @@ log() { printf '\n==> %s\n' "$*"; }
 # that satisfies it. Change them together, never one alone.
 RELEASE_CERT_SHA1="41301FBBAB6D139C1CEDF91CE7F0417AE85ECE30"
 RELEASE_REQUIREMENT='identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"'
+# The command line is signed with the same certificate under its own identifier (codesign would
+# otherwise take the file name), so its requirement differs from the app's only by that.
+CLI_IDENTIFIER="io.github.murillomaia.clipcraft.cli"
+CLI_REQUIREMENT='identifier "io.github.murillomaia.clipcraft.cli" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"'
 
 # Temporary keychains made below, deleted however the script ends.
 KEYCHAIN=""
@@ -129,6 +136,8 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
   mkdir -p "$BIN_DIR"
   lipo -create -output "$BIN_DIR/$BIN" \
     "target/aarch64-apple-darwin/release/$BIN" "target/x86_64-apple-darwin/release/$BIN"
+  lipo -create -output "$BIN_DIR/$CLI" \
+    "target/aarch64-apple-darwin/release/$CLI" "target/x86_64-apple-darwin/release/$CLI"
 else
   ARCH="$(uname -m | sed 's/arm64/aarch64/')"
   log "Building $APP_NAME $VERSION for $ARCH"
@@ -137,6 +146,7 @@ else
   BIN_DIR="target/release"
 fi
 lipo -info "$BIN_DIR/$BIN"
+lipo -info "$BIN_DIR/$CLI"
 
 # ---- .app ------------------------------------------------------------------------------
 log "Making $APP_NAME.app"
@@ -149,6 +159,7 @@ APP="$OUT/$APP_NAME.app"
 test -d "$APP"
 # The packaged binary must be the one just built (and universal when asked for).
 cmp -s "$BIN_DIR/$BIN" "$APP/Contents/MacOS/$BIN" || { echo "packaged binary is not $BIN_DIR/$BIN" >&2; exit 1; }
+cmp -s "$BIN_DIR/$CLI" "$APP/Contents/MacOS/$CLI" || { echo "packaged $CLI is not $BIN_DIR/$CLI (is it listed in binaries in apps/clipcraft/Cargo.toml?)" >&2; exit 1; }
 
 # ---- signing ---------------------------------------------------------------------------
 if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
@@ -213,6 +224,9 @@ if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
   TRUSTED=1
   log "Signing mode: Developer ID \"$APPLE_SIGNING_IDENTITY\" (hardened runtime)"
   /usr/bin/xattr -cr "$APP"
+  # Inner code first: the command line, then the main binary, then the bundle that seals them.
+  codesign --force --timestamp --options runtime -i "$CLI_IDENTIFIER" \
+    --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/$CLI"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$APPLE_SIGNING_IDENTITY" "$APP/Contents/MacOS/$BIN"
   codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" \
@@ -223,19 +237,26 @@ elif [[ $PROJECT == 1 ]]; then
   security unlock-keychain -p "$(cat "$KC_PASS_FILE")" "$RELEASE_KEYCHAIN"
   # By SHA-1 from the temporary keychain only, with the designated requirement written out so
   # it never depends on what codesign would derive.
+  # Inner code first: the command line (its own identifier), the main binary, then the bundle.
+  codesign --force --timestamp=none --options runtime -i "$CLI_IDENTIFIER" \
+    --keychain "$RELEASE_KEYCHAIN" --sign "$RELEASE_CERT_SHA1" \
+    -r "=designated => $CLI_REQUIREMENT" "$APP/Contents/MacOS/$CLI"
   for target in "$APP/Contents/MacOS/$BIN" "$APP"; do
     codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
       --keychain "$RELEASE_KEYCHAIN" --sign "$RELEASE_CERT_SHA1" \
       -r "=designated => $RELEASE_REQUIREMENT" "$target"
   done
-  for target in "$APP/Contents/MacOS/$BIN" "$APP"; do
+  for target in "$APP/Contents/MacOS/$CLI" "$APP/Contents/MacOS/$BIN" "$APP"; do
+    want="$RELEASE_REQUIREMENT"
+    if [[ "$target" == */"$CLI" ]]; then want="$CLI_REQUIREMENT"; fi
     dr="$(codesign -d -r- "$target" 2>/dev/null)"
-    if [[ "$dr" != "designated => $RELEASE_REQUIREMENT" ]]; then
+    if [[ "$dr" != "designated => $want" ]]; then
       printf 'Unexpected designated requirement on %s:\n  %s\nexpected:\n  designated => %s\n' \
-        "$target" "$dr" "$RELEASE_REQUIREMENT" >&2
+        "$target" "$dr" "$want" >&2
       exit 1
     fi
   done
+  codesign --verify --strict --verbose=2 -R "=$CLI_REQUIREMENT" "$APP/Contents/MacOS/$CLI"
   codesign --verify --strict --verbose=2 -R "=$RELEASE_REQUIREMENT" "$APP"
   echo "Designated requirement: $RELEASE_REQUIREMENT"
 elif has_identity "$LOCAL_IDENTITY"; then
@@ -250,6 +271,8 @@ elif has_identity "$LOCAL_IDENTITY"; then
     "\"tccutil reset Accessibility io.github.murillomaia.clipcraft\" and grant it again from the app" \
     "(see docs/release/macos-signing.md, Troubleshooting)."
   /usr/bin/xattr -cr "$APP"
+  codesign --force --timestamp=none --options runtime -i "$CLI_IDENTIFIER" \
+    --sign "$LOCAL_IDENTITY" "$APP/Contents/MacOS/$CLI"
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
     --sign "$LOCAL_IDENTITY" "$APP/Contents/MacOS/$BIN"
   codesign --force --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" \
@@ -259,11 +282,14 @@ else
   # Hardened runtime here too (CI builds from main use this branch): without it another
   # program of the same user could load its own code into ClipCraft (DYLD_INSERT_LIBRARIES)
   # and use ClipCraft's Accessibility and keychain permissions.
+  codesign --force --options runtime -i "$CLI_IDENTIFIER" --sign - "$APP/Contents/MacOS/$CLI"
   codesign --force --options runtime --entitlements "$ENTITLEMENTS" \
     --sign - "$APP/Contents/MacOS/$BIN"
   codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign - "$APP"
 fi
-codesign --verify --strict --verbose=2 "$APP"
+# --deep also checks the command line inside; the app's own seal covers it too.
+codesign --verify --strict --deep --verbose=2 "$APP"
+codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/$CLI"
 
 # ---- notarization ----------------------------------------------------------------------
 notary_args=()

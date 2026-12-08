@@ -16,6 +16,11 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **`clipcraft-cli` is in every download (#332).** It sits next to the app: inside the .app on
+  macOS (`Contents/MacOS/clipcraft-cli`, universal, signed before the app with the same
+  certificate), in the install folder on Windows, in `/usr/bin` in the .deb and inside the
+  AppImage. It is not put on your `PATH`; the README says where it is and how to link it. No new
+  release asset: the checksums, signature and attestations cover it through the installers.
 - **Settings → AI tools (#314).** Off by default. It holds the pairing requests that wait
   for your answer (you pick the access, or deny), the paired tools with a grant for each thing
   they can do (status and pause, read or save snippets, read history, put text on the clipboard:
@@ -54,6 +59,8 @@ build-provenance attestation for every file.
 - **AI tools: "left" times and the pairing date are translated.** "1 d 2 h", "1 h 5 min" and
   "40 min" use the language's own units, and the German, French, Spanish and Portuguese pages no
   longer say "Pareada em Hoje 17:37".
+- **A backup with a blank history text no longer brings in a blank item.** Every other import
+  source already skipped one; a backup now counts it as unusable, the same way.
 - **Restoring a backup and restoring factory settings no longer share a word in Spanish and
   French.** One English text served both actions, so Spanish showed *Restablecer* above
   *Restaurar* and French *Rétablir* above *Restaurer*. The factory-settings button now reads
