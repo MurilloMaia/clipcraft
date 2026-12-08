@@ -68,6 +68,10 @@ build-provenance attestation for every file.
   and serves only your own account.
 
 ### Fixed
+- **The macOS app icon no longer turns to coloured noise at small sizes.** Its 16 and 32 px
+  images were stored as PNGs in ICNS types that current macOS reads only as ARGB, so Finder's
+  list view and Force Quit showed garbage. The icon file is now laid out as Apple's `iconutil`
+  writes it.
 - **A slow or silent program can no longer hold the control channel for ever.** A request now has
   one deadline of its own (30 seconds in all, not 30 seconds again with every byte), on Windows
   too, where a connection had no time-out at all. A very large request is read without being
