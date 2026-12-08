@@ -974,3 +974,97 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     let out = mcp.finish();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
+
+const CLIPBOARDING: [Scope; 3] = [Scope::Control, Scope::ClipboardWrite, Scope::HistoryRead];
+
+/// #318 with two processes: the clipboard tools come with their grant, name a history item only
+/// if `history_get` would give it (the same answer for a hidden, a temporary and a missing one),
+/// and the log holds ids and counts, never the text. A headless app has no clipboard and no
+/// window, so what is checked is the part that is the store's; the window's part is tested in
+/// `apps/clipcraft/src/ai_clipboard.rs`.
+#[test]
+fn an_ai_tool_loads_pins_and_opens_through_a_real_app_without_pasting_or_leaking() {
+    let sandbox = Sandbox::new("mcp-clipboard");
+    sandbox.seed_history();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&CLIPBOARDING), 1);
+    let r = mcp.read(id);
+    let names: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for tool in ["clipboard_copy", "queue_load", "history_pin", "secret_open"] {
+        assert!(names.contains(&tool), "{tool} in {names:?}");
+    }
+
+    // A shareable item may be pinned and queued; the reply is ids and counts.
+    let r = mcp.call_tool("history_pin", json!({"id": 2, "pinned": true}));
+    assert_eq!(
+        r["result"]["structuredContent"],
+        json!({"id": 2, "pinned": true}),
+        "{r}"
+    );
+    let r = mcp.call_tool("queue_load", json!({"ids": [1, 2]}));
+    assert_eq!(r["result"]["structuredContent"]["items"], 2, "{r}");
+    let r = mcp.call_tool(
+        "clipboard_copy",
+        json!({"text": "from the tool", "keep": "none"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert!(
+        r["result"]["structuredContent"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("Nothing was pasted")
+    );
+
+    // Hidden, temporary, a picture and a missing item all read alike, in every tool.
+    let mut answers = Vec::new();
+    for id in [3u64, 4, 8, 424_242] {
+        for (tool, args) in [
+            ("history_pin", json!({"id": id, "pinned": true})),
+            ("clipboard_copy", json!({"clip_id": id})),
+            ("queue_load", json!({"ids": [1, id]})),
+        ] {
+            let r = mcp.call_tool(tool, args);
+            assert_eq!(r["result"]["isError"], true, "{tool} {id}: {r}");
+            answers.push(
+                r["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+    }
+    answers.dedup();
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert!(answers[0].contains("no such history item"), "{answers:?}");
+
+    // A secret that is not there is the model's to fix; nothing was opened.
+    let r = mcp.call_tool("secret_open", json!({"name": "No such secret"}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+
+    // The log: a row per call, ids and counts; no text, no title, not a hidden item's words.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    for tool in ["history_pin", "queue_load", "clipboard_copy", "secret_open"] {
+        assert!(
+            log.contains(&format!("\"tool\":\"{tool}\"")),
+            "{tool}: {log}"
+        );
+    }
+    for content in [
+        "from the tool",
+        "hunter2",
+        "needle",
+        "kubectl",
+        "No such secret",
+    ] {
+        assert!(!log.contains(content), "{content} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}

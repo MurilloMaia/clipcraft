@@ -1,0 +1,2 @@
+clipboard_copy
+{"text":"a","clip_id":4}
