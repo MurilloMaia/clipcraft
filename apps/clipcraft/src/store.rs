@@ -992,6 +992,16 @@ impl Store {
             .find_map(|(i, x)| x.matches(&key, &mac, text).map(|m| (i, m)))
     }
 
+    /// Does the history show this text as an item of its own: a text item that is neither hidden
+    /// (sensitive) nor temporary? An MCP render (#315) hands the clipboard over only then, so a
+    /// copy the history never kept (from an app in Exclude apps, marked confidential or
+    /// short-lived by its app, made while saving was paused) is never handed over either.
+    pub(crate) fn shows_text(&self, text: &str) -> bool {
+        self.clips
+            .iter()
+            .any(|c| c.sensitive.is_none() && c.expires_at.is_none() && c.text() == Some(text))
+    }
+
     /// Which saved secret this text is, if any (without upgrading a 0.6.0 fingerprint).
     #[cfg(test)]
     pub fn secret_for_text(&self, text: &str) -> Option<u64> {

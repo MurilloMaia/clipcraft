@@ -38,7 +38,8 @@ build-provenance attestation for every file.
   page opens, you choose what it may do. ClipCraft makes a token for it and keeps only a hash;
   Remove in Settings ends the tool's access at once, and every call, refused ones too, is in the
   activity log. Snippet text is marked as data. `{clipboard}` in a snippet is filled only if you
-  also gave the tool "Read history". Never offered: secrets, hidden and temporary items, the
+  also gave the tool "Read history", and only with text your history shows (never a copy from an
+  excluded app or one a password manager marked). Never offered: secrets, hidden and temporary items, the
   history. The README shows how to add it to a tool; the program comes with the downloads. The page
   says what works today.
 - **A small command line for scripts: `clipcraft-cli` (#233).** It talks to the running ClipCraft

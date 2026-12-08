@@ -467,14 +467,16 @@ pub(crate) mod pipe {
     impl Drop for PipeConn {
         fn drop(&mut self) {
             use windows_sys::Win32::System::Pipes::DisconnectNamedPipe;
+            // What was written must be read before the client is cut off; on a pipe this waits
+            // until the client has read it, so it gets the same deadline as any other call (a
+            // client that never reads its answer must not hold the connection for ever).
+            let _ = self.timed(|f| f.sync_all());
             // The watchdog stops (and is waited for) before the handle can be closed.
             locked(&self.watch.state).closed = true;
             self.watch.wake.notify_all();
             if let Some(t) = self.thread.take() {
                 let _ = t.join();
             }
-            // What was written must be read before the client is cut off.
-            let _ = self.file.sync_all();
             // SAFETY: the handle is the pipe instance this value owns, still open.
             unsafe { DisconnectNamedPipe(self.file.as_raw_handle() as HANDLE) };
         }

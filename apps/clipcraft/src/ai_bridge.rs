@@ -696,8 +696,10 @@ pub(crate) fn get(s: &Store, id: u64) -> Result<Reply, ErrorBody> {
 }
 
 /// `snippet_render`: the snippet filled in with `answers`. `{clipboard}` is filled only when
-/// `clip` says the client may read it and there is text that is fit to hand over (not hidden,
-/// not a saved secret, not one a detector knows, not long); otherwise it stays as written and is
+/// `clip` says the client may read it and there is text that is fit to hand over (an item the
+/// history shows, so not from an excluded app, not marked confidential or short-lived, not hidden
+/// or temporary; not a saved secret, not one a detector knows, not long); otherwise it stays as
+/// written and is
 /// listed in `unfilled`, as is every `{ask:Label}` with no answer.
 pub(crate) fn render(
     store: &Mutex<Store>,
@@ -711,7 +713,8 @@ pub(crate) fn render(
         Clip::On(Some(text))
             if text.chars().count() <= MAX_CLIPBOARD_CHARS
                 && crate::store::detect_sensitive(text).is_none()
-                && s.find_secret(text).is_none() =>
+                && s.find_secret(text).is_none()
+                && s.shows_text(text) =>
         {
             Some(text)
         }

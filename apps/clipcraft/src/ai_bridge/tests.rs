@@ -527,6 +527,13 @@ fn render_fills_what_it_can_and_reports_the_rest_without_the_clipboard() {
 #[test]
 fn the_clipboard_is_filled_only_with_a_grant_and_only_with_text_fit_to_share() {
     let store = store_with(&all_read());
+    {
+        let mut s = store.lock_or_recover();
+        assert!(s.add_text("copied text".to_string()));
+        // Kept, but as a temporary item (its app marked it confidential).
+        s.settings.confidential = crate::store::ConfidentialAction::Temporary;
+        assert!(s.add_text_marked("kept hidden".to_string(), true));
+    }
     let render = |clip: Clip<'_>| {
         let Ok(Reply::Rendered(r)) = render(
             &store,
@@ -550,6 +557,13 @@ fn the_clipboard_is_filled_only_with_a_grant_and_only_with_text_fit_to_share() {
     assert!(r.unfilled.is_empty());
     // Nothing on the clipboard to read: as written, reported.
     assert_eq!(render(Clip::On(None)).unfilled, ["clipboard"]);
+    // A copy the history never kept (an excluded app, a password manager's confidential or
+    // short-lived copy, saving paused) is not handed over, nor one it keeps hidden or temporary.
+    for unshown in ["never saved", "kept hidden"] {
+        let r = render(Clip::On(Some(unshown)));
+        assert_eq!(r.unfilled, ["clipboard"], "{unshown}");
+        assert!(!r.text.contains(unshown), "{unshown}");
+    }
     // Something a detector knows is a secret key or a card is not handed over.
     let card = "4111 1111 1111 1111";
     assert!(crate::store::detect_sensitive(card).is_some());
