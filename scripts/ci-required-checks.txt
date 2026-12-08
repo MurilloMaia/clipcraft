@@ -1,0 +1,6 @@
+Formatting (rustfmt)
+Licences, advisories and sources (cargo-deny)
+Minimum supported Rust (1.95)
+Build and test (windows-latest)
+Build and test (ubuntu-26.04)
+ast-grep rules

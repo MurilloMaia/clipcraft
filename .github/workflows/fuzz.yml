@@ -1,17 +1,23 @@
-# Builds and runs every cargo-fuzz target (see fuzz/README.md): those in fuzz/, which build the
-# whole app, and those next to a crate (crates/<name>/fuzz), for a short, fixed time each: on
-# pull requests and pushes to main that change any code (apps/, crates/, fuzz/, the manifests;
-# not docs), and every week from main. The fuzz crate compiles the whole app under cfg(fuzzing),
-# so a change anywhere in it can break the build, and a pull request must not find out only in
-# the weekly run (#203). A crash or a build error fails the run, and the input that caused a
-# crash is kept as a workflow artifact (14 days). The runs are cheap (about 105 seconds, in
-# parallel, after a build of about 3 minutes with a warm cache), so pull requests run them all
-# instead of picking the parsers a change reaches.
+# Builds and runs the cargo-fuzz targets (see fuzz/README.md): those in fuzz/, which build the
+# whole app, and those next to a crate (crates/<name>/fuzz, apps/<name>/fuzz), for a short,
+# fixed time each. A crash or a build error fails the run, and the input that caused a crash is
+# kept as a workflow artifact (14 days).
 #
-# The `build` job compiles every target once and hands the programs to the `fuzz` jobs, one
-# per target, which only run them. Each target's job used to compile the whole app with the
-# sanitizer from nothing (about nine minutes, seven times over, with a build cache that never
-# hit, because an undated nightly is a new compiler every day).
+# - A pull request that changes code (apps/, crates/, fuzz/, the manifests; not docs) builds and
+#   runs the fuzz crates its changes reach (#347): a fuzz crate is chosen when a changed file
+#   is in it, in the package it fuzzes or in a path dependency of that package
+#   (scripts/ci-fuzz-targets.sh reads the dependencies from the manifests). The fuzz crate in
+#   fuzz/ compiles the whole app under cfg(fuzzing), so any change to the app or to a crate it
+#   uses still builds it, and a pull request does not find a broken build only in the weekly
+#   run (#203). A change to the root Cargo.toml or Cargo.lock, to this workflow or anything
+#   the script cannot place chooses every target.
+# - Every week, from main, and by hand: every target.
+# - Not on a push to main: the tree was fuzzed in its pull request.
+#
+# The `plan` job chooses, the `build` job compiles the chosen crates once and hands the programs
+# to the `fuzz` jobs, one per target, which only run them. Each target's job used to compile
+# the whole app with the sanitizer from nothing (about nine minutes, seven times over, with a
+# build cache that never hit, because an undated nightly is a new compiler every day).
 name: Fuzz
 
 on:
@@ -28,25 +34,17 @@ on:
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/fuzz.yml
-  # The same changes on main (keep the two lists the same), so the build cache below is
-  # written there (only runs on main save it) and stays warm for the pull requests that read it.
-  # Changes outside these paths (docs/, site/, top-level Markdown) start no run; nothing
-  # requires this workflow, so a skipped run blocks no merge.
-  push:
-    branches: [main]
-    paths:
-      - apps/**
-      - crates/**
-      - fuzz/**
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/fuzz.yml
+      - scripts/ci-fuzz-targets.sh
+  # No run on a push to main (#347): what lands there was fuzzed in its pull request. Changes
+  # outside these paths (docs/, site/, top-level Markdown) start no run either; nothing
+  # requires this workflow, so a skipped run blocks no merge. The weekly run is the one that
+  # writes the build cache the pull requests read (only runs on main save it).
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on main and the weekly run finish.
+# A new push to a pull request cancels its older run; the weekly run and manual runs finish.
 concurrency:
   group: fuzz-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -66,15 +64,78 @@ env:
   FUZZ_OUT: target/x86_64-unknown-linux-gnu/release
 
 jobs:
+  plan:
+    name: Choose the fuzz targets
+    # A draft pull request runs nothing (see `on:` above); the jobs below need this one and
+    # skip with it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      any: ${{ steps.pick.outputs.any }}
+      dirs: ${{ steps.pick.outputs.dirs }}
+      matrix: ${{ steps.pick.outputs.matrix }}
+    env:
+      # Every fuzz target and the fuzz crate (`dir`) it is in. A new target is one more line
+      # here; a new fuzz crate is also one more line in the cache's `workspaces` below.
+      # `fuzz_api::tests::every_fuzz_target_runs_in_the_workflow` fails when one is missing.
+      FUZZ_TARGETS: |
+        { target: merge_snippets, dir: fuzz }
+        { target: release_json, dir: fuzz }
+        { target: sha256sums, dir: fuzz }
+        { target: minisig, dir: fuzz }
+        { target: color, dir: crates/clipcraft-color/fuzz }
+        { target: import_snippets, dir: crates/clipcraft-import/fuzz }
+        { target: import_sources, dir: crates/clipcraft-import/fuzz }
+        { target: settings_file, dir: crates/clipcraft-model/fuzz }
+        { target: history_row, dir: crates/clipcraft-model/fuzz }
+        { target: file_paths, dir: crates/clipcraft-model/fuzz }
+        { target: transfer_sources, dir: fuzz }
+        { target: smart, dir: crates/clipcraft-text/fuzz }
+        { target: decode, dir: crates/clipcraft-bridge/fuzz }
+        { target: tool_args, dir: apps/clipcraft-cli/fuzz }
+        { target: history_search, dir: fuzz }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      # For `cargo metadata` only (which packages a fuzz crate is built from).
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Which targets does this change reach?
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        # Every target unless this is a pull request whose changed files could be listed; the
+        # script itself answers "every target" for anything it cannot place.
+        run: |
+          if [ "$EVENT" = pull_request ] &&
+            files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
+            plan="$(printf '%s\n' "$files" | scripts/ci-fuzz-targets.sh)" || plan=""
+          else
+            plan=""
+          fi
+          if ! printf '%s\n' "$plan" | grep -q '^any=\(true\|false\)$'; then
+            plan="$(scripts/ci-fuzz-targets.sh --all < /dev/null)"
+          fi
+          printf '%s\n' "$plan"
+          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build the fuzz targets
-    # A draft pull request runs nothing (see `on:` above); `fuzz` needs this job and skips with it.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: plan
+    # Nothing chosen (a change no fuzz crate is built from): nothing to build, and `fuzz`,
+    # which needs this job, is skipped with it.
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
-      # Every folder that holds a cargo-fuzz crate (the `dir` values of the matrix below).
-      FUZZ_CRATES: fuzz apps/clipcraft-cli/fuzz crates/clipcraft-bridge/fuzz crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-model/fuzz crates/clipcraft-text/fuzz
+      # The folders of the chosen cargo-fuzz crates (from the `plan` job; on a weekly or manual
+      # run, all of them).
+      FUZZ_CRATES: ${{ needs.plan.outputs.dirs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,7 +163,7 @@ jobs:
       - name: Install cargo-fuzz
         # Comes back with the cache (~/.cargo/bin); then this only checks the version.
         run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
-      - name: Build every target
+      - name: Build the chosen targets
         # `--locked`: each fuzz crate's own Cargo.lock, as committed (cargo fuzz has no such
         # flag; once everything is fetched against the lock, its build changes nothing).
         # `cargo fuzz build` without a name builds every target of the crate, and they share
@@ -136,28 +197,13 @@ jobs:
 
   fuzz:
     name: Fuzz (${{ matrix.target }})
-    needs: build
+    needs: [plan, build]
     strategy:
       fail-fast: false
-      matrix:
-        # `dir` is the fuzz crate the target is in. A new crate's target is one more line here
-        # (and its folder in FUZZ_CRATES and in the cache's `workspaces` above).
-        include:
-          - { target: merge_snippets, dir: fuzz }
-          - { target: release_json, dir: fuzz }
-          - { target: sha256sums, dir: fuzz }
-          - { target: minisig, dir: fuzz }
-          - { target: color, dir: crates/clipcraft-color/fuzz }
-          - { target: import_snippets, dir: crates/clipcraft-import/fuzz }
-          - { target: import_sources, dir: crates/clipcraft-import/fuzz }
-          - { target: settings_file, dir: crates/clipcraft-model/fuzz }
-          - { target: history_row, dir: crates/clipcraft-model/fuzz }
-          - { target: file_paths, dir: crates/clipcraft-model/fuzz }
-          - { target: transfer_sources, dir: fuzz }
-          - { target: smart, dir: crates/clipcraft-text/fuzz }
-          - { target: decode, dir: crates/clipcraft-bridge/fuzz }
-          - { target: tool_args, dir: apps/clipcraft-cli/fuzz }
-          - { target: history_search, dir: fuzz }
+      # One job per chosen target: `{ "include": [{ "target": .., "dir": .. }, ..] }`, made by
+      # the `plan` job from its FUZZ_TARGETS list. (The fallback is never run: with no plan the
+      # `build` job is skipped and this job with it; it only keeps the expression valid.)
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix || '{"include":[{"target":"none","dir":"fuzz"}]}') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:

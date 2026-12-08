@@ -51,6 +51,9 @@ installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on 
   installers from `main` as workflow artifacts. `.github/workflows/macos.yml` ("macOS (best
   effort)") does the same for macOS on `main`, weekly and by hand: hosted macOS runners are
   often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`.
+  A push to `main` that changes code always builds the installers, also when its tests are
+  not run again because the tree passed in its pull request
+  ([what CI runs, and when](../dev/testing.md#what-ci-runs-and-when)).
 - The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and
   the crates inherit; `scripts/version.sh` prints it). The release steps are at the top of
   [CHANGELOG.md](../../CHANGELOG.md). Pushing the tag `v<version>` starts

@@ -76,16 +76,20 @@ R_AARCH64_CALL26"): install `lld` and add `RUSTFLAGS=-Clink-arg=-fuse-ld=lld` in
 [fuzz.yml](../.github/workflows/fuzz.yml), in this order:
 
 - **Pull requests that change code** (anything under `apps/`, `crates/` or `fuzz/`, `Cargo.toml`,
-  `Cargo.lock`, or the workflow): the job "Build the fuzz targets" compiles every target of every
-  fuzz crate, then one "Fuzz (<target>)" job per target runs it for 90 seconds on the committed
-  seeds. The whole app is compiled under `cfg(fuzzing)`, so a change anywhere in it can break the
-  build; a red build job is that. All of it runs, not only the targets near the change: with a
-  warm cache the build takes about 3 minutes and the runs about 105 seconds, side by side, so a
-  pull request pays about 5 minutes and nothing has to guess which parser a change reaches.
-  A new push cancels the older run. Documentation-only pull requests start no run.
-- **Pushes to `main`** with the same changes: the same jobs, and the only runs that save the
+  `Cargo.lock`, or the workflow): the job "Choose the fuzz targets" picks the fuzz crates the
+  change reaches, "Build the fuzz targets" compiles those, then one "Fuzz (<target>)" job per
+  target runs it for 90 seconds on the committed seeds. A fuzz crate is picked when a changed
+  file is in it, in the package it fuzzes, or in a crate that package depends on by path, at any
+  depth; `scripts/ci-fuzz-targets.sh` reads that from the manifests with `cargo metadata`, so
+  there is no list to keep. The crate here compiles the whole app under `cfg(fuzzing)`, so a
+  change to the app or to any crate it uses picks it, and a red build job means the change
+  broke that build. A change to the root `Cargo.toml` or `Cargo.lock`, to the workflow or the
+  script, or to a file under `apps/` or `crates/` that belongs to no package a fuzz crate uses,
+  picks every target. A new push cancels the older run. Documentation-only pull requests start
+  no run.
+- **Every Wednesday** (and by hand): every target, on `main`. This is the run that saves the
   build cache the pull requests read.
-- **Every Wednesday** (and by hand): the same jobs on `main`.
+- **Not on a push to `main`** (#347): the pull request already fuzzed that tree.
 
 ## A crash
 
@@ -113,7 +117,7 @@ entries. `fuzz_api::tests::the_fuzz_crate_matches_the_app` checks both manifests
 
 A crate's fuzz crate is simpler: it depends on that crate and `libfuzzer-sys` only, and the crate
 builds its `fuzz_api` module under `cfg(any(fuzzing, test))`. A new one is a `fuzz/` folder in the
-crate (copy `crates/clipcraft-color/fuzz`), one line in the matrix of
+crate (copy `crates/clipcraft-color/fuzz`), one line in the `FUZZ_TARGETS` list of
 [fuzz.yml](../.github/workflows/fuzz.yml) (`{ target: <name>, dir: crates/<crate>/fuzz }`;
 `fuzz_api::tests::every_fuzz_target_runs_in_the_workflow` fails without it) and its `Cargo.lock`,
 which a release refreshes with the others.

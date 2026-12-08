@@ -462,6 +462,79 @@ works for a draft's branch where a workflow allows it. On a draft the skipped te
 under its unexpanded name, `Build and test (${{ matrix.os }})`; the per-system checks that
 `main` requires appear once the pull request is ready.
 
+### What CI runs, and when
+
+The rule (#347): each tree is tested once, in its pull request. What runs after the merge
+reuses that result instead of building and testing the same files again.
+
+| When | What runs |
+|---|---|
+| Pull request that changes code | `CI` (formatting, cargo-deny, minimum Rust, build, clippy and tests on Linux and Windows, the CI scripts' tests), `ast-grep`, CodeQL (Rust and the workflows). The fuzz crates the change reaches, the keyring check and the macOS job run only when their files changed (below). |
+| Docs-only pull request | The same required checks, which report success without building; CodeQL analyses only the workflows. No fuzzing, keyring check or macOS job. |
+| Draft pull request | Nothing ([Draft pull requests](#draft-pull-requests)). |
+| Push to `main`, tree already tested | The installers (Windows and Linux from `ci.yml`, the `.dmg` from `macos.yml`), CodeQL for the workflows, `ast-grep`, Scorecard, and a build for the cache when the cache has no entry for the new manifests. No formatting check, cargo-deny, clippy, tests, fuzzing, CodeQL for Rust, keyring check or macOS tests. |
+| Push to `main`, anything else | Everything `CI`, CodeQL and `macos.yml` ran before, and the installers. |
+| Docs-only push to `main` | The required jobs report success without building; CodeQL analyses only the workflows. |
+| Weekly | Every fuzz target (Wednesday), CodeQL for Rust and the workflows (Thursday), the keyring check (Tuesday), macOS build, tests and `.dmg` (Monday), Scorecard, the advisories check. |
+| By hand (`workflow_dispatch`) | The whole workflow, nothing skipped. |
+| Tag `v<version>` | `release.yml` only: it builds, signs and publishes the installers from nothing. |
+
+**"Already tested"** is decided by `scripts/ci-tree-tested.sh` in the first job of `ci.yml`,
+`codeql.yml` and `macos.yml`, with the run's read-only token. It answers yes only when all of
+this holds:
+
+1. exactly one merged pull request into `main` has the pushed commit as its squash commit;
+2. the commit has one parent and that parent is an ancestor of the pull request's head, so
+   the pull request was up to date and what its checks built (GitHub tests the merge of the
+   head with `main`) was the head's own tree;
+3. the commit's tree is the head's tree (the same tree SHA);
+4. on the head, the newest run of every required check (`scripts/ci-required-checks.txt`, the
+   list in the `main` ruleset) ended in success. CodeQL also asks for "Analyze (rust)";
+5. on the head, the newest run of the marker "Tested tree is the head's (main)" passed. `ci.yml`
+   reports it (job `head-tree`, not a required check) only on a pull request into `main`
+   whose run tested the head's own tree, and skips it otherwise. Without it, a run made while
+   the pull request was behind `main`, or had another base (a pull request opened against
+   another branch and then retargeted to `main`, which starts no new run), would count for a
+   tree it did not build.
+
+Anything else runs everything, as before: a pull request that was behind `main` when it was
+merged, a commit pushed straight to `main`, a check that did not pass, a request to GitHub
+that failed. So the saving depends on merging pull requests that are up to date with `main`
+(merge `main` into the branch first, or turn on "Require branches to be up to date before
+merging" in the ruleset). The job log says which answer it got and why.
+
+What a tested push still does, and why:
+
+- **The installers**, on every push to `main` that changes code. Nothing else builds them
+  before a release tag, and they have caught packaging bugs the tests cannot see.
+- **A build for the cache.** Only runs on `main` write the build cache that pull requests
+  read. The "Build and test" and "Minimum supported Rust" jobs restore it; when it has no
+  entry for exactly these manifests and lockfiles they build (and `cargo check`) to fill
+  it, without clippy or tests, and otherwise they do nothing. Either way they report success.
+
+Checks that run only when their files change, each with a weekly run on `main` as the net:
+
+- **Fuzzing** (`fuzz.yml`): `scripts/ci-fuzz-targets.sh` reads from the manifests which
+  packages each fuzz crate is built from, and a pull request builds and runs the fuzz crates
+  that a changed file reaches. A change to the root `Cargo.toml` or `Cargo.lock`, to the
+  workflow, or to a file it cannot place runs every target ([fuzz/README.md](../../fuzz/README.md)).
+- **Keyring compatibility** (`keyring-compat.yml`): when `apps/clipcraft/src/secrets.rs`, the
+  helper in `apps/clipcraft/keyring-compat/` or the workflow changes, or when the keyring
+  crates locked in `Cargo.lock` differ from the base branch's (`scripts/ci-keyring-changed.sh`).
+- **macOS** (`macos.yml`): on a pull request that changes `platform.rs`, `shortcuts.rs`,
+  `ocr*.rs`, `tray.rs`, `app_icon.rs`, `clip_rich.rs`, `keys.rs`, `update_install.rs`,
+  `packaging/macos/`, `scripts/package-macos.sh`, `Cargo.lock` or the workflow. A macOS build
+  break from another file shows when `main` builds the `.dmg`; a macOS test failure from
+  another file shows on `main` only when the push was not already tested, and otherwise in the
+  weekly run. Nothing there is a required check.
+- **CodeQL for Rust** on `main`: only for a push that was not analysed in its pull request.
+  The results shown for `main` in the Security tab can therefore be up to a week behind (the
+  weekly run refreshes them); a pull request still reports what it adds.
+
+The six required checks are unchanged and report on every pull request, as before. The
+scripts have tests with fixtures: `scripts/tests/ci-scripts.sh` (needs `jq`, and `cargo` for
+the fuzz part), which the "CI scripts" job runs.
+
 ## Large histories (#234)
 
 `apps/clipcraft/src/synthetic.rs` makes a repeatable history of any size. The benchmark (`CLIPCRAFT_BENCH_ITEMS` sets the number of items, default 100,000) times
