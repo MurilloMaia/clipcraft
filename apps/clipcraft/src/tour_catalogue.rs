@@ -3264,6 +3264,7 @@ static ORDER_FIELDS: [SettingField; 3] = [
 static MENU_FIELDS: [SettingField; 14] = [
     field!(|| t("Style"), [tray_icon_style, tray_icon_mark], |s| {
         let name = match s.effective_tray_icon_mark() {
+            crate::store::TrayIconMark::AppIcon => "ClipCraft icon",
             crate::store::TrayIconMark::ClipboardLines => "Lined clipboard",
             crate::store::TrayIconMark::ClipboardPlain => "Detailed clipboard",
             crate::store::TrayIconMark::ClipboardCheck => "Checked clipboard",
