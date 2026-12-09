@@ -260,6 +260,15 @@ pub struct Settings {
         skip_serializing_if = "is_default_notice"
     )]
     pub temporary_notice: TemporaryNotice,
+    /// Settings → Shortcuts (#366, added in 0.15): the person's changes to the in-app shortcuts,
+    /// per system. Left out of the file until the first change, so a file from a person who
+    /// never remaps is what 0.14 writes; an older build ignores the key and loads the rest.
+    /// Read leniently: a value that is not an object reads as no changes.
+    #[serde(
+        deserialize_with = "crate::keymap_file::lenient",
+        skip_serializing_if = "crate::keymap_file::KeymapFile::is_empty"
+    )]
+    pub keymap: crate::keymap_file::KeymapFile,
 }
 
 fn is_default_notice(n: &TemporaryNotice) -> bool {
@@ -525,6 +534,7 @@ impl Default for Settings {
             ai_tools: crate::ai_tools::AiTools::default(),
             auto_backup: crate::auto_backup::AutoBackup::default(),
             temporary_notice: TemporaryNotice::default(),
+            keymap: crate::keymap_file::KeymapFile::default(),
         }
     }
 }

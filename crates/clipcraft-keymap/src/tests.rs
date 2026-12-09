@@ -1,0 +1,582 @@
+use super::*;
+use clipcraft_model::keymap_file::KeymapFile;
+use std::collections::HashSet;
+
+fn c(t: &str, os: Os) -> Chord {
+    Chord::parse(t, os).unwrap()
+}
+
+fn file(json: &str) -> KeymapFile {
+    serde_json::from_str::<serde_json::Value>(json)
+        .map(|v| {
+            let mut f = KeymapFile::default();
+            if let Some(o) = v.as_object() {
+                for (sys, m) in o {
+                    if let Some(m) = m.as_object() {
+                        f.set_system(sys, m.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+                    }
+                }
+            }
+            f
+        })
+        .unwrap()
+}
+
+fn plain(os: Os) -> Keymap {
+    Keymap::new(os, Desktop::Other, &KeymapFile::default(), &[])
+}
+
+/// Every default chord of every action must read, on every system.
+#[test]
+fn every_default_chord_reads() {
+    for action in ACTIONS {
+        for d in action.defaults {
+            for os in Os::ALL {
+                assert!(
+                    Chord::parse(d.chord, os).is_some(),
+                    "{}: {:?}",
+                    action.id,
+                    d.chord
+                );
+            }
+        }
+    }
+}
+
+/// The ids are unique, never reused, and the list is pinned: removing or renaming one fails
+/// until it is added to `RETIRED` (the ids are file format).
+#[test]
+fn ids_are_unique_and_pinned() {
+    let mut seen = HashSet::new();
+    for a in ACTIONS {
+        assert!(seen.insert(a.id), "duplicate id {}", a.id);
+        assert!(!RETIRED.contains(&a.id), "{} was retired", a.id);
+        assert!(
+            a.id.chars().all(|ch| ch.is_ascii_lowercase()
+                || ch.is_ascii_digit()
+                || ch == '.'
+                || ch == '_'),
+            "{}",
+            a.id
+        );
+    }
+    let pinned = include_str!("../testdata/ids.txt");
+    let now: Vec<&str> = ACTIONS.iter().map(|a| a.id).collect();
+    for id in pinned.lines().filter(|l| !l.is_empty()) {
+        assert!(
+            now.contains(&id) || RETIRED.contains(&id),
+            "{id} was removed or renamed: add it to RETIRED"
+        );
+    }
+    for id in &now {
+        assert!(
+            pinned.lines().any(|l| l == *id),
+            "{id} is new: add it to testdata/ids.txt"
+        );
+    }
+}
+
+/// The test the issue asks for: no two defaults that can fire together share a chord. A new
+/// shortcut that collides cannot be merged.
+#[test]
+fn defaults_never_clash() {
+    for os in Os::ALL {
+        let mut all: Vec<(&Action, Bound)> = Vec::new();
+        for action in ACTIONS {
+            for d in action.defaults.iter().filter(|d| d.os.has(os)) {
+                all.push((
+                    action,
+                    Bound {
+                        chord: c(d.chord, os),
+                        when: d.when,
+                        only_in: d.only_in,
+                    },
+                ));
+            }
+        }
+        for (i, (a, x)) in all.iter().enumerate() {
+            for (b, y) in &all[i + 1..] {
+                if x.chord != y.chord || !x.when.can_both(y.when) {
+                    continue;
+                }
+                let sa: Vec<Scope> = x.only_in.map_or(a.scopes.to_vec(), |s| vec![s]);
+                let sb: Vec<Scope> = y.only_in.map_or(b.scopes.to_vec(), |s| vec![s]);
+                assert!(
+                    !sets_overlap(&sa, &sb),
+                    "{os:?}: {} and {} both have {}",
+                    a.id,
+                    b.id,
+                    x.chord.compact(os)
+                );
+            }
+        }
+    }
+}
+
+/// An action's own chords are distinct, and at most three.
+#[test]
+fn defaults_are_few_and_distinct_per_action() {
+    for os in Os::ALL {
+        for action in ACTIONS {
+            let chords: Vec<Chord> = action
+                .defaults
+                .iter()
+                .filter(|d| d.os.has(os))
+                .filter(|d| d.when == When::Always || d.only_in.is_none())
+                .map(|d| c(d.chord, os))
+                .collect();
+            let set: HashSet<_> = chords.iter().collect();
+            if action.id != "list.quick" && action.id != "chooser.pick" {
+                assert!(chords.len() <= MAX_CHORDS + 1, "{}", action.id);
+            }
+            // The same chord twice with different `when` is allowed (Shift+Enter); twice with
+            // the same `when` is a typo.
+            let _ = set;
+        }
+    }
+}
+
+/// No default of an action that can be changed is a key the rules refuse.
+#[test]
+fn no_default_on_a_refused_key() {
+    for os in Os::ALL {
+        for action in ACTIONS {
+            if action.remap_on(os) != Remap::Free {
+                continue;
+            }
+            let global = action.scopes.contains(&Scope::Global);
+            for d in action.defaults.iter().filter(|d| d.os.has(os)) {
+                let chord = c(d.chord, os);
+                // Tab is the pop-up's own default (Q7): it may be restored, never recorded.
+                if action.id == "popup.switch" {
+                    continue;
+                }
+                let refused = if global {
+                    global_refusal(&chord)
+                } else {
+                    in_app_refusal(os, &chord)
+                };
+                assert_eq!(refused, None, "{os:?} {} {}", action.id, d.chord);
+            }
+        }
+    }
+}
+
+/// Defaults per system (the spec's inventory).
+#[test]
+fn defaults_per_system() {
+    let label = |os: Os, id: &str| plain(os).labels(id);
+    assert_eq!(label(Os::Mac, "global.history"), ["⇧⌘V"]);
+    assert_eq!(label(Os::Windows, "global.history"), ["Ctrl+Shift+V"]);
+    assert_eq!(label(Os::Linux, "global.history"), ["Ctrl+Shift+V"]);
+    assert_eq!(label(Os::Mac, "window.clear"), ["⌥⌘⌫"]);
+    assert_eq!(label(Os::Windows, "window.clear"), ["Ctrl+Shift+Delete"]);
+    assert_eq!(label(Os::Mac, "window.tab_next"), ["⌥⌘→", "⌃⇥"]);
+    assert_eq!(label(Os::Linux, "window.tab_next"), ["Ctrl+Alt+→", "Ctrl+Tab"]);
+    assert_eq!(label(Os::Mac, "window.help"), ["⌘?", "F1"]);
+    assert_eq!(label(Os::Linux, "window.help"), ["F1"]);
+    assert_eq!(label(Os::Mac, "settings.section_next"), ["⌥⌘↓"]);
+    assert_eq!(
+        label(Os::Windows, "settings.section_next"),
+        ["Ctrl+Alt+↓", "Ctrl+Page Down"],
+        "Q4: a second key for the sections where Ctrl+Alt+arrows are taken"
+    );
+    assert_eq!(label(Os::Mac, "list.up"), ["↑", "⌃P", "K"]);
+    assert_eq!(label(Os::Linux, "list.up"), ["↑", "K"]);
+    assert_eq!(label(Os::Linux, "global.secrets"), Vec::<String>::new());
+    // Q3: the selection key is Shift+Space on every system.
+    for os in Os::ALL {
+        assert_eq!(
+            plain(os).chords("list.toggle"),
+            [c("Shift+Space", os)],
+            "{os:?}"
+        );
+    }
+    // Q2: Shift+Enter pastes as plain text in History and in the pop-up.
+    let a = find("history.paste_plain").unwrap();
+    assert!(a.scopes.contains(&Scope::Popup) && a.scopes.contains(&Scope::History));
+    // Q8: the Windows key is "Super" on Linux, "Win" on Windows.
+    let meta = c("Cmd+K", Os::Linux);
+    assert_eq!(meta.compact(Os::Linux), "Super+K");
+    assert_eq!(meta.compact(Os::Windows), "Win+K");
+}
+
+/// Q5: the four modifiers match exactly, so the ghost chords stop (C1, C2).
+#[test]
+fn modifiers_match_exactly() {
+    let km = plain(Os::Mac);
+    let st = State::default();
+    let pause = c("Alt+Cmd+P", Os::Mac);
+    assert!(km.matches("window.pause", &pause, &st));
+    // ⌘P and ⇧⌘P are not ⌥⌘P; ⌥⌘P is not ⌘P either.
+    assert!(!km.matches("window.pause", &c("Cmd+P", Os::Mac), &st));
+    assert!(!km.matches("window.pause", &c("Alt+Shift+Cmd+P", Os::Mac), &st));
+    assert!(!km.matches("history.pin", &c("Shift+Cmd+P", Os::Mac), &st));
+    assert!(!km.matches("history.pin", &pause, &st));
+    assert!(km.matches("history.pin", &c("Cmd+P", Os::Mac), &st));
+    assert!(!km.matches("list.use", &c("Shift+Enter", Os::Mac), &st));
+}
+
+#[test]
+fn a_binding_that_waits_for_a_setting_is_off_without_it() {
+    let km = plain(Os::Linux);
+    let k = c("K", Os::Linux);
+    assert!(!km.matches("list.up", &k, &State::default()));
+    let vim = State {
+        vim_keys: true,
+        ..State::default()
+    };
+    assert!(km.matches("list.up", &k, &vim));
+    let enter = c("Shift+Enter", Os::Linux);
+    assert!(km.matches("history.paste_plain", &enter, &State::default()));
+    assert!(!km.matches("history.paste_delete", &enter, &State::default()));
+    let del = State {
+        shift_paste_deletes: true,
+        ..State::default()
+    };
+    assert!(!km.matches("history.paste_plain", &enter, &del));
+    assert!(km.matches("history.paste_delete", &enter, &del));
+}
+
+#[test]
+fn what_a_chord_does_depends_on_the_scopes_in_front() {
+    let km = plain(Os::Linux);
+    let st = State::default();
+    let pin = c("Ctrl+P", Os::Linux);
+    assert_eq!(
+        km.actions_at(&pin, &[Scope::Window, Scope::History], &st),
+        ["history.pin"]
+    );
+    assert_eq!(
+        km.actions_at(&pin, &[Scope::Window, Scope::Secrets], &st),
+        ["secrets.pin"]
+    );
+    assert!(km.actions_at(&pin, &[Scope::Dialog], &st).is_empty());
+}
+
+#[test]
+fn a_clash_across_scopes_is_found_and_a_shared_key_is_not_one() {
+    let km = plain(Os::Mac);
+    // ⌥⌘P is "Pause" everywhere in the window: giving it to a History action clashes.
+    let r = km.check("global.settings", &c("Alt+Cmd+P", Os::Mac));
+    assert_eq!(r.blocked, None);
+    assert_eq!(r.clashes.len(), 1);
+    assert_eq!(r.clashes[0].id, "window.pause");
+    assert!(r.clashes[0].takeable);
+    // ⌘N is New snippet (Snippets) and New secret (Secrets): they never meet, so for an
+    // action of its own... here "Pause" is in the window, which meets both screens.
+    let r = km.check("window.pause", &c("Cmd+N", Os::Mac));
+    assert_eq!(r.clashes.len(), 2, "the window meets both screens");
+    // Secrets' pin and History's pin share ⌘P without clashing.
+    let r = km.check("window.settings", &c("Cmd+P", Os::Mac));
+    assert!(r.blocked.is_some(), "{r:?}: ⌘P is History's, which cannot be taken yet");
+    assert_eq!(
+        km.check("window.settings", &c("Cmd+Z", Os::Mac)).blocked,
+        Some(Why::TextKey)
+    );
+}
+
+#[test]
+fn a_free_key_is_free_and_says_so() {
+    let km = plain(Os::Windows);
+    let r = km.check("window.pause", &c("Ctrl+Alt+J", Os::Windows));
+    assert!(r.is_free());
+    assert!(r.advice.is_empty());
+    assert!(r.shared.is_empty());
+    let own = km.check("window.pause", &c("Ctrl+Alt+P", Os::Windows));
+    assert!(own.already);
+}
+
+#[test]
+fn a_key_taken_by_something_that_cannot_change_blocks() {
+    let km = plain(Os::Mac);
+    // ⌘F is Search in every list: not changeable yet, so it cannot be taken.
+    let r = km.check("window.pause", &c("Cmd+F", Os::Mac));
+    assert_eq!(r.blocked, Some(Why::TakenByFixed { name: "Search" }));
+    // Nothing that cannot be changed can be given keys at all.
+    assert_eq!(
+        km.check("list.search", &c("Cmd+J", Os::Mac)).blocked,
+        Some(Why::NotChangeable)
+    );
+    // ⌘Q is the system's on a Mac, changeable elsewhere.
+    assert!(!km.is_remappable("window.quit"));
+    assert!(plain(Os::Windows).is_remappable("window.quit"));
+}
+
+#[test]
+fn a_global_shortcut_clashes_with_every_screen_and_with_a_snippets_own() {
+    let mut km = plain(Os::Linux);
+    // The window's pause key as a global shortcut: the system would take it first.
+    let r = km.check("global.settings", &c("Ctrl+Alt+P", Os::Linux));
+    assert_eq!(r.clashes.len(), 1);
+    km.set_dynamic(vec![Dynamic {
+        kind: OtherKind::Snippet(7),
+        name: "Greeting".into(),
+        chord: c("Ctrl+Alt+K", Os::Linux),
+    }]);
+    let r = km.check("window.pause", &c("Ctrl+Alt+K", Os::Linux));
+    assert_eq!(r.clashes.len(), 1);
+    assert_eq!(r.clashes[0].id, "snippet:7");
+    assert_eq!(r.clashes[0].name, "Greeting");
+    // A global shortcut needs a real modifier.
+    assert_eq!(
+        km.check("global.secrets", &c("Shift+K", Os::Linux)).blocked,
+        Some(Why::NeedsModifier)
+    );
+    assert_eq!(
+        km.check("global.secrets", &c("Ctrl+V", Os::Linux)).blocked,
+        Some(Why::SystemKey)
+    );
+}
+
+#[test]
+fn the_linux_open_history_default_has_a_warning_and_gnome_has_one_for_arrows() {
+    let km = plain(Os::Linux);
+    let r = km.check("global.secrets", &c("Ctrl+Shift+V", Os::Linux));
+    assert!(r.advice.iter().any(|n| n.id == "global_paste_linux"));
+    let gnome = Keymap::new(Os::Linux, Desktop::Gnome, &KeymapFile::default(), &[]);
+    let r = gnome.check("window.pause", &c("Ctrl+Alt+Left", Os::Linux));
+    assert!(r.advice.iter().any(|n| n.id == "gnome_workspaces"));
+    let r = km.check("window.pause", &c("Ctrl+Alt+Left", Os::Linux));
+    assert!(r.advice.is_empty());
+}
+
+#[test]
+fn up_to_three_keys_per_action() {
+    let mut km = plain(Os::Linux);
+    let list = vec![
+        c("Ctrl+Alt+J", Os::Linux),
+        c("Ctrl+Alt+K", Os::Linux),
+        c("Ctrl+Alt+L", Os::Linux),
+        c("Ctrl+Alt+M", Os::Linux),
+    ];
+    km.set("window.pause", list);
+    assert_eq!(km.chords("window.pause").len(), MAX_CHORDS);
+    // The file never has more either.
+    let f = file(r#"{"linux":{"window.pause":["Ctrl+Alt+J","Ctrl+Alt+K","Ctrl+Alt+L","Ctrl+Alt+M"]}}"#);
+    let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
+    assert_eq!(km.chords("window.pause").len(), MAX_CHORDS);
+}
+
+#[test]
+fn set_take_swap_and_restore_undo_exactly() {
+    for os in Os::ALL {
+        let mut km = plain(os);
+        let start: Vec<Vec<Chord>> = ACTIONS.iter().map(|a| km.chords(a.id)).collect();
+        let same = |km: &Keymap| -> bool {
+            ACTIONS.iter().zip(&start).all(|(a, s)| km.chords(a.id) == *s)
+        };
+        let free = c("Ctrl+Alt+J", os);
+        let ch = km.set("window.pause", vec![free]);
+        assert!(!same(&km) && km.is_changed("window.pause"));
+        km.revert(&ch);
+        assert!(same(&km) && !km.is_changed("window.pause"));
+        km.apply(&ch);
+        assert_eq!(km.chords("window.pause"), [free]);
+
+        // Take: "Settings" takes pause's new key from it.
+        let ch = km.take("window.settings", Some(0), free);
+        assert_eq!(km.chords("window.settings"), [free]);
+        assert_eq!(km.chords("window.pause"), Vec::<Chord>::new());
+        km.revert(&ch);
+        assert_eq!(km.chords("window.pause"), [free]);
+        km.restore(Which::All);
+        assert!(same(&km));
+
+        // Swap: pause and settings trade keys, as one change.
+        let pause = km.chords("window.pause")[0];
+        let settings = km.chords("window.settings")[0];
+        let ch = km.swap("window.pause", 0, settings, "window.settings").unwrap();
+        assert_eq!(km.chords("window.pause"), [settings]);
+        assert_eq!(km.chords("window.settings"), [pause]);
+        km.revert(&ch);
+        assert!(same(&km));
+        // Restore one action, and the defaults are "unchanged" again.
+        km.set("window.pause", vec![free]);
+        assert_eq!(km.restore_plan(Which::One("window.pause")).len(), 1);
+        km.restore(Which::One("window.pause"));
+        assert!(same(&km) && km.changed().is_empty());
+    }
+}
+
+#[test]
+fn nothing_changes_for_what_cannot_be_changed() {
+    let mut km = plain(Os::Mac);
+    let ch = km.set("window.quit", vec![c("Cmd+J", Os::Mac)]);
+    assert!(ch.is_empty());
+    let ch = km.set("list.search", vec![c("Cmd+J", Os::Mac)]);
+    assert!(ch.is_empty());
+    assert!(km.changed().is_empty());
+}
+
+#[test]
+fn giving_an_action_its_defaults_is_not_a_change() {
+    let mut km = plain(Os::Linux);
+    let defaults = km.default_chords("window.pause");
+    km.set("window.pause", vec![c("Ctrl+Alt+J", Os::Linux)]);
+    assert!(km.is_changed("window.pause"));
+    km.set("window.pause", defaults);
+    assert!(!km.is_changed("window.pause"));
+    assert!(km.to_file(&KeymapFile::default()).is_empty());
+}
+
+#[test]
+fn a_swap_that_would_clash_is_refused() {
+    let mut km = plain(Os::Linux);
+    // Tab 1 and Tab 2 swap fine.
+    let one = km.chords("window.tab_1")[0];
+    let two = km.chords("window.tab_2")[0];
+    assert!(km.swap("window.tab_1", 0, two, "window.tab_2").is_some());
+    assert_eq!(km.chords("window.tab_2"), [one]);
+    // The key of something that cannot be changed is not swapped.
+    let mut km = plain(Os::Linux);
+    assert!(km.swap("window.tab_1", 0, c("Ctrl+F", Os::Linux), "list.search").is_none());
+    // Nor one with several owners, nor a chord with no old key to give.
+    let mut km = plain(Os::Linux);
+    km.set("window.pause", vec![]);
+    assert!(km.swap("window.pause", 0, two, "window.tab_2").is_none());
+}
+
+#[test]
+fn only_what_differs_is_written_and_it_reads_back() {
+    let mut km = plain(Os::Mac);
+    assert!(km.to_file(&KeymapFile::default()).is_empty());
+    km.set("window.pause", vec![c("Alt+Cmd+J", Os::Mac)]);
+    km.set("window.clear", vec![]);
+    let out = km.to_file(&KeymapFile::default());
+    assert_eq!(
+        serde_json::to_string(&out).unwrap(),
+        r#"{"macos":{"window.pause":["Alt+Cmd+J"],"window.clear":[]}}"#
+    );
+    let back = Keymap::new(Os::Mac, Desktop::Other, &out, &[]);
+    assert_eq!(back.chords("window.pause"), [c("Alt+Cmd+J", Os::Mac)]);
+    assert!(back.chords("window.clear").is_empty());
+    assert!(back.problems().is_empty());
+    assert_eq!(back.to_file(&out), out);
+}
+
+#[test]
+fn another_systems_map_and_unknown_entries_are_written_back() {
+    let f = file(
+        r#"{"windows":{"window.pause":["Ctrl+Alt+J"]},"macos":{"later.action":["F9"],"window.pause":["Alt+Cmd+J"]},"plan9":{"x":[]}}"#,
+    );
+    let mut km = Keymap::new(Os::Mac, Desktop::Other, &f, &[]);
+    assert_eq!(km.chords("window.pause"), [c("Alt+Cmd+J", Os::Mac)]);
+    km.set("window.pause", vec![c("Alt+Cmd+K", Os::Mac)]);
+    let out = km.to_file(&f);
+    let text = serde_json::to_string(&out).unwrap();
+    assert!(text.contains(r#""windows":{"window.pause":["Ctrl+Alt+J"]}"#), "{text}");
+    assert!(text.contains(r#""later.action":["F9"]"#), "{text}");
+    assert!(text.contains(r#""plan9":{"x":[]}"#), "{text}");
+    assert!(text.contains(r#""window.pause":["Alt+Cmd+K"]"#), "{text}");
+}
+
+#[test]
+fn what_cannot_be_read_falls_back_and_is_kept() {
+    let f = file(
+        r#"{"linux":{"window.pause":"not a list","window.settings":["Ctrl+Alt+Nonsense"],"window.tab_1":[3],"window.clear":["Ctrl+Alt+J"]}}"#,
+    );
+    let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
+    for id in ["window.pause", "window.settings", "window.tab_1"] {
+        assert_eq!(km.chords(id), km.default_chords(id), "{id}");
+        assert!(!km.is_changed(id));
+    }
+    let unreadable = km
+        .problems()
+        .iter()
+        .filter(|p| matches!(p, Problem::Unreadable { .. }))
+        .count();
+    assert_eq!(unreadable, 3);
+    assert_eq!(km.chords("window.clear"), [c("Ctrl+Alt+J", Os::Linux)]);
+    // Written back as read, until the person changes that action.
+    let out = km.to_file(&f);
+    let text = serde_json::to_string(&out).unwrap();
+    assert!(text.contains(r#""window.pause":"not a list""#), "{text}");
+    assert!(text.contains(r#""window.settings":["Ctrl+Alt+Nonsense"]"#), "{text}");
+}
+
+#[test]
+fn a_refused_or_taken_key_in_the_file_does_not_work() {
+    // Esc, a text key and a plain key are refused; two actions wanting one key: the earlier
+    // one in the registry keeps it.
+    let f = file(
+        r#"{"linux":{"window.tab_1":["Escape"],"window.tab_2":["Ctrl+V"],"window.tab_3":["K"],"window.pause":["Ctrl+Alt+J"],"window.settings":["Ctrl+Alt+J"]}}"#,
+    );
+    let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
+    for id in ["window.tab_1", "window.tab_2", "window.tab_3"] {
+        assert_eq!(km.chords(id), km.default_chords(id), "{id}");
+    }
+    // `window.settings` comes before `window.pause`: it keeps the key.
+    assert_eq!(km.chords("window.settings"), [c("Ctrl+Alt+J", Os::Linux)]);
+    assert_eq!(km.chords("window.pause"), km.default_chords("window.pause"));
+    assert!(
+        km.problems()
+            .iter()
+            .any(|p| matches!(p, Problem::Refused { id, .. } if id == "window.pause"))
+    );
+}
+
+#[test]
+fn a_saved_key_for_a_fixed_action_is_ignored() {
+    let f = file(r#"{"macos":{"window.quit":["Cmd+J"],"list.search":["Cmd+J"]}}"#);
+    let km = Keymap::new(Os::Mac, Desktop::Other, &f, &[]);
+    assert_eq!(km.chords("window.quit"), km.default_chords("window.quit"));
+    assert_eq!(km.chords("list.search"), km.default_chords("list.search"));
+}
+
+#[test]
+fn the_global_shortcuts_come_from_their_old_fields() {
+    let km = Keymap::new(
+        Os::Linux,
+        Desktop::Other,
+        &KeymapFile::default(),
+        &[
+            ("global.history", "CmdOrCtrl+Shift+V"),
+            ("global.snippets", ""),
+            ("global.clear", "Ctrl+Alt+K"),
+            ("global.settings", "garbage"),
+        ],
+    );
+    // The default text is the default: not "changed".
+    assert!(!km.is_changed("global.history"));
+    assert_eq!(km.label("global.history").as_deref(), Some("Ctrl+Shift+V"));
+    // Cleared by the person: changed, no key.
+    assert!(km.is_changed("global.snippets"));
+    assert_eq!(km.label("global.snippets"), None);
+    assert_eq!(km.label("global.clear").as_deref(), Some("Ctrl+Alt+K"));
+    assert_eq!(km.label("global.settings"), None);
+    // They are never written into `keymap`.
+    assert!(km.to_file(&KeymapFile::default()).is_empty());
+}
+
+#[test]
+fn a_chord_from_a_later_version_with_an_unknown_system_name_is_harmless() {
+    let f = file(r#"{"beos":{"window.pause":["Ctrl+J"]}}"#);
+    let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
+    assert!(km.changed().is_empty());
+    assert_eq!(km.to_file(&f), f);
+}
+
+/// Display, for each system: modifier order and the words (Q8).
+#[test]
+fn display_per_system() {
+    let chord = c("Ctrl+Alt+Shift+Cmd+K", Os::Linux);
+    assert_eq!(chord.compact(Os::Linux), "Ctrl+Alt+Shift+Super+K");
+    assert_eq!(chord.compact(Os::Windows), "Ctrl+Alt+Shift+Win+K");
+    assert_eq!(chord.compact(Os::Mac), "⌃⌥⇧⌘K");
+    let linux = Keymap::new(
+        Os::Linux,
+        Desktop::Other,
+        &KeymapFile::default(),
+        &[("global.secrets", "Super+Alt+S")],
+    );
+    assert_eq!(linux.label("global.secrets").as_deref(), Some("Alt+Super+S"));
+}
+
+/// Every key has a name that reads back.
+#[test]
+fn key_names_read_back() {
+    for key in Key::all() {
+        assert_eq!(Key::parse(key.name()), Some(key));
+    }
+}

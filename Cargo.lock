@@ -880,6 +880,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipcraft-keymap"
+version = "0.14.0"
+dependencies = [
+ "clipcraft-model",
+ "serde_json",
+]
+
+[[package]]
 name = "clipcraft-model"
 version = "0.14.0"
 dependencies = [
