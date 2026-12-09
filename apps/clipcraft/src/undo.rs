@@ -16,6 +16,9 @@ pub struct DeletedClip {
     /// Where it was in the history.
     index: usize,
     picture: Option<Picture>,
+    /// The store's next id when it was deleted: an item with this id or a later one was made
+    /// after the deletion.
+    after: u64,
 }
 
 /// A snippet that was just deleted.
@@ -157,6 +160,7 @@ impl Store {
             clip,
             index,
             picture,
+            after: self.next_id,
         })
     }
 
@@ -167,6 +171,7 @@ impl Store {
             clip,
             index,
             picture,
+            after,
         } = d;
         if self.clips.iter().any(|c| c.id == clip.id) {
             return false;
@@ -177,12 +182,15 @@ impl Store {
             return false;
         }
         // Copied again in the meantime: when the history keeps one copy of each thing, the
-        // restored item takes the new copy's place. `remove` also deletes a picture's file.
+        // restored item takes the place of the copy made since it was deleted. Only such a copy:
+        // an item that was there before (the person's own twin, a pinned or named one) always
+        // stays, so Undo never removes more than it brings back. `remove` also deletes a
+        // picture's file.
         if !self.keeps_duplicates(&clip) {
             let again: Vec<u64> = self
                 .clips
                 .iter()
-                .filter(|c| c.hash == clip.hash)
+                .filter(|c| c.hash == clip.hash && c.id >= after && !c.pinned && c.name.is_none())
                 .map(|c| c.id)
                 .collect();
             for id in again {
@@ -423,6 +431,37 @@ mod tests {
         assert_eq!(s.clips.len(), 3);
     }
 
+    /// Re-check of the 0.14.0 fixes: Undo of a deleted item never removes another item with the
+    /// same text that was there before the deletion (the person's pinned and named twin of an AI
+    /// tool's copy), with the default settings.
+    #[test]
+    fn undo_never_removes_an_older_twin() {
+        let mut s = Store::empty(None);
+        assert!(s.add_text("gate code 4521".into()));
+        let mine = s.clips[0].id;
+        s.clips[0].pinned = true;
+        s.clips[0].name = Some("Gate".into());
+        // A twin (as an AI tool's copy makes one), then the person deletes the twin.
+        let twin = s.add_text_among("gate code 4521".into(), false, None, &|_| false);
+        assert!(twin);
+        let twin = s.clips[0].id;
+        assert_ne!(twin, mine);
+        let d = s.take_clip(twin).unwrap();
+        assert!(s.restore_clip(d));
+        assert!(
+            s.clips.iter().any(|c| c.id == mine),
+            "the person's item was removed"
+        );
+        assert!(s.clips.iter().any(|c| c.id == twin));
+        // A copy made after the deletion is still replaced, as before.
+        let d = s.take_clip(twin).unwrap();
+        s.add_text_among("gate code 4521".into(), false, None, &|_| false);
+        let since = s.clips[0].id;
+        assert!(s.restore_clip(d));
+        assert!(!s.clips.iter().any(|c| c.id == since));
+        assert!(s.clips.iter().any(|c| c.id == mine));
+    }
+
     #[test]
     fn restoring_twice_does_nothing() {
         let mut s = three();
@@ -432,6 +471,7 @@ mod tests {
             clip: d.clip.clone(),
             index: d.index,
             picture: None,
+            after: d.after,
         };
         assert!(s.restore_clip(d));
         assert!(!s.restore_clip(again));

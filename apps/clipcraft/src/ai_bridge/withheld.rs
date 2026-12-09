@@ -45,10 +45,6 @@ pub(crate) struct Gate {
     /// paste leaves them (placeholders filled in with no answers): a clipboard or a history item
     /// that is one of them is the kept text itself, pasted by the person.
     kept: std::collections::HashSet<String>,
-    /// Those of `kept` that a tool also gave ClipCraft itself in this run: the clipboard holding
-    /// one may be the tool's own copy, so `{clipboard}` is not withheld for it (D7). A history
-    /// item is judged by where it came from instead ([`Gate::item_blocked`]).
-    own: std::collections::HashSet<String>,
 }
 
 impl Gate {
@@ -74,24 +70,14 @@ impl Gate {
                 }
             }
         }
-        // A text a tool gave itself (on the clipboard, in a queue) is the tool's own: the
-        // clipboard holding it is never withheld for being a kept snippet's text, or the answer
-        // would tell the tool that a kept snippet holds its guess (no oracle, D7). The person's
-        // own history item with that text stays withheld: see `item_blocked`.
-        let own = kept
-            .iter()
-            .filter(|t| s.tool_texts.contains(t))
-            .cloned()
-            .collect();
         Self {
             rules: RuleSet::new(&s.settings),
             kept,
-            own,
         }
     }
 
     /// Is `text` kept from a tool by a "Don't save" rule or any other rule?
-    fn rule_blocked(&self, text: &str) -> bool {
+    pub(crate) fn rule_blocked(&self, text: &str) -> bool {
         self.rules.dont_save(text) || self.rules.matches(text)
     }
 
@@ -115,13 +101,6 @@ impl Gate {
     /// the person's own item with that text stays withheld whatever a tool copies (D7).
     pub(crate) fn item_blocked(&self, text: &str, tools: bool) -> bool {
         self.rule_blocked(text) || (!tools && self.is_kept(text))
-    }
-
-    /// Is the clipboard's text (for `{clipboard}`) kept from a tool? As for a history item,
-    /// except that a kept snippet's text a tool gave ClipCraft itself in this run is not: the
-    /// clipboard may hold the tool's own copy of its guess.
-    pub(crate) fn clipboard_blocked(&self, text: &str) -> bool {
-        self.rule_blocked(text) || (self.is_kept(text) && !self.own.contains(text.trim()))
     }
 
     /// The names of the rules that match `text`, in English.

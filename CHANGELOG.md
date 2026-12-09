@@ -90,11 +90,11 @@ build-provenance attestation for every file.
   and *Deny* on each row, and *Allow all* or *Deny all* (Deny all has the focus; Esc denies;
   nothing can be allowed in the first second). Allowing them all is one Undo. Up to 30 questions
   can wait together. Ticking *Also allow this tool's changes for 10 minutes*
-  lets that tool's next snippet changes and imports through without a question until then (the
+  lets that tool's next snippet changes through without a question until then (the
   ones already on screen still wait for your answer); it shows
   in Settings → AI tools with its end time and *Revoke*, ends when ClipCraft quits or you
-  remove the tool, never covers deleting history items, and every change is still logged and
-  can be undone.
+  remove the tool, never covers an import of a file or a deletion, and every change is still
+  logged and can be undone.
 
 ### Changed
 - **An AI tool's copy is an item of its own.** When a tool puts a text on the clipboard and keeps it
@@ -130,6 +130,9 @@ build-provenance attestation for every file.
   setting it depends on changes). Linux reads as before. (#346)
 
 ### Fixed
+- **Undo of a deleted history item never removes another item.** Undoing the deletion of an item
+  removed every other item with the same text (when the history keeps one copy of each), even one
+  that was there before, pinned or named; now it replaces only a copy made after the deletion.
 - **A folder kept away from AI tools stays kept when it is merged.** Restoring a backup or importing
   your own snippets file merges a folder into one of the same name you already have; when the file's
   folder was kept away from AI tools and yours was not, yours is now kept away too (its snippets

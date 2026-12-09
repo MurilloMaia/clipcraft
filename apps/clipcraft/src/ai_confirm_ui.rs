@@ -392,7 +392,7 @@ impl ShelfApp {
                     ui,
                     &mut trust,
                     "Also allow this tool's changes for 10 minutes",
-                    Some("Snippet changes and imports, never deletions. Every change is still logged and can be undone. It ends when ClipCraft quits or you remove the tool, and you can end it in Settings."),
+                    Some("Snippet changes only, never imports or deletions. Every change is still logged and can be undone. It ends when ClipCraft quits or you remove the tool, and you can end it in Settings."),
                 );
             }
             let secs = left.as_secs().saturating_add(1);

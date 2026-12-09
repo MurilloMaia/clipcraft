@@ -1075,3 +1075,43 @@ fn a_second_copy_lands_on_the_tools_own_item_under_sort_by_last_used() {
     same_copy(&a, &b, GUESS, KeepCopy::Temporary);
     assert_eq!(same_search(&a, &b, "gate code"), 1);
 }
+
+/// `{clipboard}` after a tool's own copy (re-check of the 0.14.0 fixes): the text is the tool's,
+/// so a render fills it in both worlds, whatever the copy kept and however the history is set
+/// (duplicates kept or not, moved to the top or not, sorted by last use). Before, world A (the
+/// person's item and a kept snippet with that text) filled it and world B did not.
+#[test]
+fn clipboard_holding_the_tools_own_text_renders_the_same_in_both_worlds() {
+    use clipcraft_bridge::clipboard::KeepCopy;
+    const GUESS: &str = "gate code 4521 then ring twice";
+    for keep in [KeepCopy::None, KeepCopy::Temporary, KeepCopy::History] {
+        for setting in 0..4u8 {
+            let (a, b, _) = guess_worlds(GUESS);
+            for rig in [&a, &b] {
+                let mut s = rig.store.lock_or_recover();
+                s.folders.push(folder(
+                    950,
+                    "Shared",
+                    None,
+                    vec![snippet(951, "Clip", "Clip: {clipboard}")],
+                ));
+                match setting {
+                    1 => s.settings.save_duplicates = false,
+                    2 => s.settings.replace_duplicate = false,
+                    3 => s.settings.sort_by = clipcraft_model::SortBy::LastUsed,
+                    _ => {}
+                }
+            }
+            same_copy(&a, &b, GUESS, keep);
+            let render = |rig: &Rig| {
+                format!(
+                    "{:?}",
+                    super::render(&rig.store, 951, &Default::default(), Clip::On(Some(GUESS)))
+                )
+            };
+            let (ra, rb) = (render(&a), render(&b));
+            assert_eq!(ra, rb, "{keep:?}, setting {setting}");
+            assert!(ra.contains("Clip: gate code"), "{ra}");
+        }
+    }
+}

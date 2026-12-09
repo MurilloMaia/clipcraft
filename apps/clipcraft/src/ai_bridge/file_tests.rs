@@ -1159,13 +1159,13 @@ fn a_file_that_cannot_be_read_is_refused_without_quoting_it() {
 }
 
 /// Re-check of the 0.14.0 fixes: `snippets_import` is held to the same strike count as the
-/// snippet writes. A file holding a saved secret's value is always put to the person ("allow
-/// this tool's changes for a while" never answers for it, so trust cannot automate guessing);
+/// snippet writes. Every import is put to the person, trust or no trust, so a file holding a
+/// saved secret's value asks exactly as a harmless one does;
 /// each import refused for it after their yes is one strike; at `SECRET_GUESSES` the tool's
 /// imports (and snippet writes) stop for the run, with one generic sentence, and the window is
 /// told once.
 #[test]
-fn imports_holding_a_secrets_value_always_ask_and_count_toward_the_stop() {
+fn every_import_asks_under_trust_and_secret_values_count_toward_the_stop() {
     let rig = Rig::new(&import_grants());
     let now = crate::store::now_secs();
     {
@@ -1186,35 +1186,29 @@ fn imports_holding_a_secrets_value_always_ask_and_count_toward_the_stop() {
         text: file(content),
         dry_run: false,
     };
-    // Trusted: a harmless file goes through with no question; one with the secret's value asks.
-    let (_, draft) = super::files::prepare_import(&rig.store, &who(), &params("plain")).unwrap();
-    let draft = draft.expect("adds");
-    assert!(!draft.always_ask);
-    assert!(
-        writes::ask_window(&rig.store, draft, || {})
-            .unwrap()
-            .trusted
-    );
-    let (_, draft) = super::files::prepare_import(&rig.store, &who(), &params("4521")).unwrap();
-    let draft = draft.expect("adds");
-    assert!(draft.always_ask);
-    let st = Arc::clone(&rig.store);
-    let asked =
-        std::thread::spawn(move || writes::ask_window(&st, draft, || {}).map(|a| a.trusted));
-    let mut waiting = 0;
-    for _ in 0..400 {
-        waiting = rig.store.lock_or_recover().ai_confirm.waiting_for_tests();
-        if waiting > 0 {
-            break;
+    // Trusted: a harmless file and one with the secret's value are both put to the person, the
+    // same way, so whether the person is asked says nothing about the file (re-check of the
+    // 0.14.0 fixes: imports are never covered by trust).
+    for content in ["plain", "4521"] {
+        let (_, draft) =
+            super::files::prepare_import(&rig.store, &who(), &params(content)).unwrap();
+        let draft = draft.expect("adds");
+        assert!(!draft.kind.trustable());
+        let st = Arc::clone(&rig.store);
+        let asked =
+            std::thread::spawn(move || writes::ask_window(&st, draft, || {}).map(|a| a.trusted));
+        let mut waiting = 0;
+        for _ in 0..400 {
+            waiting = rig.store.lock_or_recover().ai_confirm.waiting_for_tests();
+            if waiting > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(waiting, 1, "trust answered for the file {content:?}");
+        rig.store.lock_or_recover().ai_confirm.answer_all(false);
+        assert!(asked.join().unwrap().is_err());
     }
-    assert_eq!(
-        waiting, 1,
-        "trust answered for a file with a secret's value"
-    );
-    rig.store.lock_or_recover().ai_confirm.answer_all(false);
-    assert!(asked.join().unwrap().is_err());
     rig.store.lock_or_recover().ai_confirm.wait = std::time::Duration::from_millis(300);
     // Three imports refused after the person's yes: then no more, whatever the file holds.
     for n in 0..writes::SECRET_GUESSES {
