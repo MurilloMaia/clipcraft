@@ -67,10 +67,8 @@ pub(crate) struct SettingsState {
     pub(crate) exclude_sel: Option<usize>,
     /// The app being typed into the Exclude list.
     pub(crate) exclude_new: String,
-    /// The two lists of text rules (#360): Privacy & secrets → Sensitive text, and Exclusions →
-    /// Don't save text like this. One component draws both (`rules_list`).
-    pub(crate) rules_sensitive: rules_list::State,
-    pub(crate) rules_ignore: rules_list::State,
+    /// The one list of text rules (#360, #367): Privacy & secrets → Text rules (`rules_list`).
+    pub(crate) rules: rules_list::State,
     /// The "Choose apps" window for the Exclude list, when open.
     pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
     /// About page: (when measured, bytes on disk).
@@ -90,8 +88,7 @@ impl Default for SettingsState {
             login_error: None,
             exclude_sel: None,
             exclude_new: String::new(),
-            rules_sensitive: Default::default(),
-            rules_ignore: Default::default(),
+            rules: Default::default(),
             app_picker: None,
             about_disk: None,
             ai_drafts: std::collections::HashMap::new(),

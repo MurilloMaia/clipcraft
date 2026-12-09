@@ -86,7 +86,7 @@ static PRIVACY_STEPS: [Step; 5] = [
     },
     Step {
         key: "text-never-saved",
-        anchor: &[Anchor::SettingsRow(SettingKey::IgnoreText)],
+        anchor: &[Anchor::SettingsRow(SettingKey::TextRules)],
         place: Side::Below,
         copy: |c| {
             offer_resume(
@@ -97,7 +97,7 @@ static PRIVACY_STEPS: [Step; 5] = [
                 ),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Exclude),
+        setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
         ..Step::BLANK
     },
     Step {

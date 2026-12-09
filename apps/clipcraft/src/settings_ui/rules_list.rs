@@ -61,8 +61,10 @@ pub(super) struct CatalogEntry {
     pub added: bool,
 }
 
-/// What the person typed into the form for a rule of their own.
-#[derive(Clone, Default)]
+/// What the person typed into the form for a rule of their own. A new rule starts as
+/// "Sensitive", the second of the three actions (the first, "Don't save", is never the quiet
+/// default).
+#[derive(Clone)]
 pub(super) struct Draft {
     pub name: String,
     pub description: String,
@@ -71,6 +73,18 @@ pub(super) struct Draft {
     /// The index of the chosen action in [`Shape::actions`].
     pub action: usize,
     pub plain: bool,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            description: String::new(),
+            pattern: String::new(),
+            action: 1,
+            plain: false,
+        }
+    }
 }
 
 /// How a list differs from the other in what the component draws.
@@ -206,7 +220,7 @@ impl Problems {
 /// The pattern a draft stands for: what was typed, or the words made into a pattern.
 pub(super) fn pattern_of(d: &Draft, plain: bool) -> String {
     if plain {
-        super::exclude::word_pattern(d.pattern.trim())
+        crate::rules::word_pattern(d.pattern.trim())
     } else {
         d.pattern.trim().to_string()
     }
@@ -468,11 +482,7 @@ fn dialog(ctx: &egui::Context, state: &mut State, list: &mut dyn RuleList, shape
     let Some(mut dlg) = state.dialog.take() else {
         return;
     };
-    let id = if shape.salt == "ignore-rules" {
-        egui::Id::unique("ignore-rules-dialog")
-    } else {
-        egui::Id::unique("sensitive-rules-dialog")
-    };
+    let id = egui::Id::unique("text-rules-dialog");
     let mut close = false;
     let mut next: Option<Dialog> = None;
     let resp = th::dialog(ctx, id).show(ctx, |ui| {

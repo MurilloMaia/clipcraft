@@ -3,7 +3,6 @@
 
 use super::appearance::*;
 use super::controls::*;
-use super::exclude::*;
 use super::menu::*;
 use super::pasting::formatting;
 use super::popup::*;
@@ -52,15 +51,57 @@ fn old_settings_file_loads_with_every_choice_kept() {
     assert_eq!(st.open_mode, store::OpenMode::Window);
     assert_eq!(st.hotkey_history, "CmdOrCtrl+Alt+V");
     assert!(st.code_auto_detect && st.code_format_on_convert && st.code_indent == 2);
-    let kinds: Vec<IgnoreKind> = st.ignore_patterns.iter().map(|p| ignore_kind(p)).collect();
+}
+
+/// #367: the patterns of the old "Don't save text like this" list (here from a 0.2 file) become
+/// "Don't save" rules when the file is read, each preset as its catalogue rule, and block exactly
+/// what they blocked.
+#[test]
+fn the_old_ignore_patterns_become_dont_save_rules() {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, RuleKind};
+    let st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).expect("reads");
+    let rules: Vec<_> = st
+        .sensitive_rules
+        .0
+        .iter()
+        .map(|e| match e {
+            RuleEntry::Rule(r) => (r.kind, r.id.clone(), r.action, r.pattern.clone()),
+            RuleEntry::Unread(_) => panic!("every migrated rule is readable"),
+        })
+        .collect();
     assert_eq!(
-        kinds,
+        rules,
         vec![
-            IgnoreKind::Preset("six"),
-            IgnoreKind::Word("password".into()),
-            IgnoreKind::Pattern,
-            IgnoreKind::Preset("long"),
+            (
+                RuleKind::Catalog,
+                "six_digits".into(),
+                Some(RuleAction::DontSave),
+                String::new()
+            ),
+            (
+                RuleKind::Custom,
+                "u-1".into(),
+                Some(RuleAction::DontSave),
+                "(?i)password".into()
+            ),
+            (
+                RuleKind::Custom,
+                "u-2".into(),
+                Some(RuleAction::DontSave),
+                r"\bACME-\d+".into()
+            ),
+            (
+                RuleKind::Catalog,
+                "long_numbers".into(),
+                Some(RuleAction::DontSave),
+                String::new()
+            ),
         ]
+    );
+    // The old key stays, trimmed, for an older build.
+    assert_eq!(
+        st.ignore_patterns,
+        [r"^\d{6}$", "(?i)password", r"\bACME-\d+", r"^\d{10,}$"]
     );
 }
 
