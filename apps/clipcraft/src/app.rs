@@ -43,6 +43,9 @@ pub(crate) struct ClipboardState {
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
+    /// What another app left on the clipboard, for `{clipboard}` (tests only).
+    #[cfg(test)]
+    pub(crate) holds: Option<String>,
     /// The formatting written with it, if any (tests only).
     #[cfg(test)]
     pub(crate) last_rich: Option<clipcraft_model::Rich>,
@@ -1590,11 +1593,7 @@ impl ShelfApp {
             How::CopyOnly => false,
             How::Paste => true,
         };
-        let current = self
-            .clipboard
-            .system
-            .as_mut()
-            .and_then(|c| c.get_text().ok());
+        let current = self.clipboard_text_now();
         let now = store::local_datetime(store::now_secs());
         let (parts, skipped, sep, cursor_on, used) = {
             let mut s = self.store.lock_or_recover();
@@ -1689,7 +1688,13 @@ impl ShelfApp {
             {
                 let mut s = self.store.lock_or_recover();
                 for (id, t) in used.iter().zip(&texts).rev() {
-                    s.record_snippet_paste(*id, t.clone());
+                    // Not one whose `{clipboard}` took in a text ClipCraft does not keep itself.
+                    let may = s.snippet(*id).is_some_and(|(_, sn)| {
+                        s.paste_may_be_kept(&sn.content, current.as_deref())
+                    });
+                    if may {
+                        s.record_snippet_paste(*id, t.clone());
+                    }
                 }
             }
             self.after_use(ctx, paste, back);
@@ -1759,6 +1764,18 @@ impl ShelfApp {
         self.use_snippet_filled(ctx, id, content, paste, answers, keep, None);
     }
 
+    /// The text on the system clipboard now, for `{clipboard}`.
+    fn clipboard_text_now(&mut self) -> Option<String> {
+        #[cfg(test)]
+        if let Some(text) = &self.clipboard.holds {
+            return Some(text.clone());
+        }
+        self.clipboard
+            .system
+            .as_mut()
+            .and_then(|c| c.get_text().ok())
+    }
+
     /// `use_snippet`, once `{selection}` is known (`None`: not read, or empty).
     #[allow(
         clippy::too_many_arguments,
@@ -1774,11 +1791,7 @@ impl ShelfApp {
         keep: bool,
         selection: Option<&str>,
     ) {
-        let current = self
-            .clipboard
-            .system
-            .as_mut()
-            .and_then(|c| c.get_text().ok());
+        let current = self.clipboard_text_now();
         let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
         let env = crate::placeholders::Env {
             clipboard: current.as_deref(),
@@ -1798,9 +1811,11 @@ impl ShelfApp {
             // watcher never saves ClipCraft's own copy, #374): the history keeps the paste as
             // an item that points to the snippet (#373).
             if keep {
-                self.store
-                    .lock_or_recover()
-                    .record_snippet_paste(id, out.text);
+                let mut s = self.store.lock_or_recover();
+                // Not when its `{clipboard}` took in a text ClipCraft does not keep itself.
+                if s.paste_may_be_kept(content, current.as_deref()) {
+                    s.record_snippet_paste(id, out.text);
+                }
             }
             self.after_use(ctx, paste, back);
         } else {

@@ -1715,6 +1715,32 @@ impl Store {
         true
     }
 
+    /// May the paste of a snippet with this `content` be kept in the history (#373), given the
+    /// text its `{clipboard}` took in? A snippet without `{clipboard}`: always. With it, only
+    /// when that text is nothing, or is itself an ordinary item of the history (not hidden, not
+    /// temporary). Anything else is a text ClipCraft did not keep in plain sight: a copy an
+    /// app marked confidential, one from an excluded app, one a "Don't save" rule stopped, a
+    /// sensitive one, a saved secret's value, or one made while saving was paused or "Text"
+    /// was off. Wrapped in the snippet's text it would be saved for good as an ordinary item,
+    /// where neither the detector (which judges a text that is nothing else) nor the
+    /// exclusions see it. A copy the watcher has not looked at yet is not kept either: not
+    /// keeping is the safe side.
+    pub(crate) fn paste_may_be_kept(&self, content: &str, clipboard: Option<&str>) -> bool {
+        if !clipcraft_snippets::placeholders::uses_clipboard(content) {
+            return true;
+        }
+        let Some(text) = clipboard.filter(|t| !t.trim().is_empty()) else {
+            return true;
+        };
+        let hash = hash_text(text);
+        self.clips.iter().any(|c| {
+            c.hash == hash
+                && c.sensitive.is_none()
+                && c.expires_at.is_none()
+                && c.text() == Some(text)
+        })
+    }
+
     /// Keep a pasted picture snippet in the history, as a copy of the picture would be kept
     /// (#373): only when pictures are saved, and a picture already there (the same pixels) is
     /// moved to the top and linked to the snippet. True when the history changed.
