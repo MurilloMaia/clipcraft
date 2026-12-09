@@ -246,9 +246,29 @@ their text away from AI tools.
   cannot carry the rule id as a `String`. Add `Sensitive::Rule(u16)`, an index into the rule list
   of this run, or keep the rule id in a side table. Sensitive items are never written to disk, so
   the history database does not change.
+- **`dont_save` and `ignore_patterns` (#367).** The action `dont_save` is the third value; its
+  rules run first (§13). The old list is migrated when `settings.json` is read: every entry of
+  `ignore_patterns` becomes a `dont_save` rule (the two presets as the catalogue rules
+  `six_digits` and `long_numbers`; any other pattern as a custom rule with no name, shown by its
+  word or pattern; an empty entry did nothing and is dropped). A pattern a `dont_save` rule has
+  already (on or off) is not added again, so reading the same file twice changes nothing.
+  **`ignore_patterns` is still written**, derived from the enabled `dont_save` rules (presets and
+  custom patterns; a catalogue rule such as CPF set to Don't save has no pattern an older build
+  can use and is left out), so an older ClipCraft reading the new file keeps not saving what it
+  did not save before. **Which wins on reading:** both are read and joined, never one over the
+  other: a pattern an older build added to the key meanwhile comes back as a rule, and a rule the
+  person switched off is not brought back by the key (the key leaves it out). The one thing this
+  cannot do is remove: a pattern an older build deleted from the key, while the file still held
+  its rule, returns as a rule on the next read, which errs towards protecting. Unknown actions
+  from a newer version stay unread and are written back unchanged. A Don't save pattern that does
+  not compile, or matches the empty text, is kept and works as it did (a compile error stops it
+  working, as before; matching the empty text still blocks, as the old list did, so an old
+  pattern is never silently dropped).
 - **Downgrade (D9).** Version 0.13.x reads a newer `settings.json` without complaint, but writes
   it back **without** `sensitive_rules`, and the snippet files without `share_with_ai`. The
   protection then disappears without a word. The CHANGELOG line and the release notes say so.
+  From #367 on, 0.13.x still does not save what the Don't save rules say (the old key, above);
+  what it loses on a downgrade is the Sensitive and AI only rules and the catalogue.
 - **Tests** run against a fixture of a 0.13.1 `settings.json` (the `OLD_SETTINGS` test in
   `settings_ui.rs` is one already) and a 0.13.1 snippet file.
 
@@ -286,12 +306,12 @@ Settled by the owner on 2026-12-08, as recommended after the review:
 - **D3. History over MCP: withhold, not redact.** A history item that matches is withheld whole.
   A snippet shows a fixed marker in place of its whole text (§8). Never partial redaction.
  
-- **D4 (amended by the owner, 2026-12-08). One component, two lists, in 0.14.0; one list in 0.15.0.**
+- **D4 (amended by the owner, 2026-12-08; done in 0.14.0 by #367). One component in Part B, one list when #367 landed.** The owner moved #367 into 0.14.0, so the intermediate state below (two lists on one component) was never released: 0.14.0 has ONE list, "Text rules" in Privacy & secrets, with three actions in the order they apply (Don't save, Sensitive, AI only), and Exclusions keeps only Apps and "Skip one copy". How it was built is in §13. Text of the amendment as it stood:
   Part B builds the rule list and its editor as a generic component, and a shared matcher; Settings →
   Exclusions → "Don't save text like this" uses both, with its fixed action "Don't save" and its
   presets as catalogue rows. The data stays separate in 0.14.0 (`ignore_patterns` and
   `sensitive_rules`), so there is no migration. In 0.15.0 (#367) "Don't save" becomes a third rule
-  action and the lists merge, with `ignore_patterns` migrated compatibly. Original wording of the
+  action and the lists merge, with `ignore_patterns` migrated compatibly (done, see §9 and §13). Original wording of the
   0.14.0 part: "Don't save text like this" stays separate in 0.14.0. It runs before the rules, so a
   copy that its "Long numbers (10 digits or more)" preset catches is not saved, and no rule sees
   it. Settings says so next to that preset. Merging the two lists comes later.
@@ -353,8 +373,8 @@ The code wins where it differs from the text above. What differs, or was decided
   that compiled before still does), one 4096-byte window for a copy (`Scope::Copy`). "Don't save"
   still asks about the whole trimmed text (`Scope::Anywhere`), as it always did, so no existing
   pattern changes meaning.
-- **Rule action.** `RuleAction` has `Sensitive` and `AiOnly`; #367 adds `DontSave`. An older build
-  reads such a rule as an entry it cannot read and writes it back unchanged.
+- **Rule action.** `RuleAction` has `DontSave`, `Sensitive` and `AiOnly` (#367). A build from
+  before #367 reads a `dont_save` rule as an entry it cannot read and writes it back unchanged.
 - **Built-in switches.** A built-in rule's switch only affects a copy: an AI tool's read runs the
   three built-in checks whatever the list says, as `flagged` always did.
 - **A rule whose pattern stops compiling** is kept as stored, shown with the reason and not in
@@ -379,3 +399,33 @@ The code wins where it differs from the text above. What differs, or was decided
   text" is a closed disclosure that names the first rule (built-in checks first); a rule-made
   sensitive item shows the generic label "Sensitive text" (the rule's place in the list, not its
   name, is what `Sensitive::Rule` holds).
+
+## 14. As built (#367: one list, three actions)
+
+- **One list.** Settings → Privacy & secrets → **Text rules** (a group after "Sensitive text",
+  which keeps the master switch, what happens to a sensitive copy and the mask). The list is
+  `settings_ui/sensitive_rules.rs` over `Settings.sensitive_rules`; Exclusions
+  (`settings_ui/exclude.rs`) has Apps and "Skip one copy" and one line saying where the text rules
+  went. `IgnoreList` and its second `rules_list` state are gone; the tour step "Text you never
+  want saved" now points at the Text rules group (`SettingKey::TextRules`).
+- **The three actions, and their order.** A row's ⋯ menu offers Don't save, Sensitive and AI
+  only (the form too; a new rule starts as Sensitive). The rows are shown in the order the rules
+  apply (Don't save rules, then the built-in checks and Sensitive rules, then AI only, then what
+  this build cannot read; each group in the file's order), and the group's note says the order.
+  `rules::RuleSet` keeps the Don't save rules in a matcher of their own, asked first, about the
+  whole trimmed text (`RuleSet::dont_save`; `Store::ignored_by_pattern` is that). A copy it catches
+  is never saved; no other rule sees it.
+- **The master switch** stops Sensitive only, as before. It does not touch Don't save (which was
+  independent of it) or AI only; the note under the switch says so when it is off.
+- **A Don't save rule is not told to a tool.** `status` counts and names neither a Don't save
+  preset (not in `rules`) nor a Don't save pattern (not in `own_rules`); a snippet is not
+  withheld for matching one (only history items are, as the patterns always were). `Gate`
+  asks `RuleSet::dont_save` first at read time, whatever the master switch says (D7).
+- **A rule with no name.** A custom rule the migration made has an empty `name`; the list shows
+  `Contains "word"` for a word (`(?i)` and the escaped word) and the pattern otherwise, and an
+  edit pre-fills the name with that. To an AI tool it is "Your rule" if it ever got another
+  action (its pattern is never told).
+- **Tests.** `clipcraft-model` (the migration, idempotent reads, the old key derived), `rules/tests.rs`
+  (every old pattern and preset blocks the same texts as 0.13 did, through the rules and through
+  the old key alone; the order; the switch; the tool's read), `store.rs` (a real save and load),
+  `settings_ui` (three actions, row order, Exclusions without the text group).

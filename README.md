@@ -123,7 +123,7 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   only your own account can open. It can never read your history or your secrets back
   ([From a script](#from-a-script)); an AI tool can read history only with a grant you give it.
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
-  apps, add your own ignore patterns, clear the history on a schedule or when you quit.
+  apps, add your own rules for texts that are never saved, clear the history on a schedule or when you quit.
 - **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
@@ -144,8 +144,8 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   give it **Read history** can it also search and read the text of your
   history, and then what it reads is sent to that tool's provider; even then it is never given
   a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
-  a picture, a copy of files, a copy from the apps in Exclusions, or text a "Don't save text
-  like this" rule matches, and it is not told that such items exist. Three more grants, each on
+  a picture, a copy of files, a copy from the apps in Exclusions, or text a "Don't save"
+  rule matches, and it is not told that such items exist. Three more grants, each on
   Never until you change it, let a tool put text on your clipboard or load "paste one by one"
   (it never pastes or types for you), export and import snippets inside two folders you name,
   and pin history items or delete the ones you allow, with Undo. What each tool asked for is listed in the app
@@ -426,7 +426,7 @@ not be shared is answered like one that is not there, and the counts and the pag
   hide something when it is copied;
 - pictures, including the text read from them, and copies of files;
 - copies from the apps in Exclusions (they were never saved, and what an app you added later
-  copied before is withheld too), and text a "Don't save text like this" rule matches;
+  copied before is withheld too), and text a "Don't save" rule matches;
 - a pinned item whose title looks like a key or a card number, and a text over 256 KiB.
 
 "Pause saving" stops new copies; it does not stop a tool from reading what is already there.
@@ -591,7 +591,7 @@ Settings → **Backup & data** has these parts.
 | CSV file | `.csv` or `.tsv` | a header row with `title` and `content` columns (and optionally `folder`) gives snippets; without a header two columns are title and text, one column is history |
 | JSON file | any `.json` | a list of texts; a list of objects (`title` + `text`/`content` and optionally `folder`: snippets; with `copied` or `pinned`: history); ClipCraft's *Export history* file |
 
-Imported history follows the rules copied text follows: *Don't save text like this*, the value of
+Imported history follows the rules copied text follows: the *Don't save* rules, the value of
 a saved secret, text that looks like a password or key (kept hidden and temporary, or left out,
 as Settings says) and the history limit. An item already in the history is never added again, so
 reading the same file twice adds nothing. A file larger than 256 MB (a Maccy database, 1 GB) is

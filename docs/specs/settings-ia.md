@@ -51,9 +51,9 @@ Copy and paste
                      Dates, numbers and addresses
   Pasting            After choosing an item · Formatting · Several items at once · Snippets
 Privacy and access
-  Privacy & secrets  Temporary items · Passwords, cards, keys · Confidential copies ·
-                     Secrets · Screen sharing · How ClipCraft spots sensitive text
-  Exclusions         Apps · Don't save text like this · Skip one copy
+  Privacy & secrets  Temporary items · Sensitive text · Text rules (Don't save, Sensitive, AI only; #367) ·
+                     Confidential copies · Secrets · Screen sharing · How ClipCraft spots sensitive text
+  Exclusions         Apps · Skip one copy (the text group moved to Text rules, #367)
   AI tools           (unchanged)
 Data and help
   Backup & data      Back up · Automatic backups (#328) · Restore · Import from another app · Export · Storage ·
