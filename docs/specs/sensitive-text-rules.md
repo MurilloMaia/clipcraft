@@ -1,0 +1,322 @@
+# Sensitive-text rules and keeping snippets away from AI tools (#360)
+
+Status: **decided** (2026-12-08); ready to build for 0.14.0. **Revision 4**, after an independent review: the owner accepted every recommendation (§10).
+
+- Revision 2 moved the rules into **Settings → Privacy & secrets**, each an object with a name, a
+  description and a pattern.
+- Revision 3 replaced fixed lists with a **catalogue**, so the page shows only the rules in use.
+- Revision 4 puts the **folder mark first** (§3, part A), closes MCP paths that would still reveal
+  a withheld value (§8), narrows the first catalogue (§6), fixes claims about the code (§2), and
+  adds decisions D6–D10.
+
+The implementation belongs to the agent working on `release/0.14.0`. Where the code and this
+document differ once it is built, the code wins, and an "As built" note goes here.
+
+All example values in this document are made up. They belong to no one.
+
+## 1. The problem
+
+In a real test of the MCP server (2026-12-08), `snippets_list` returned two people's taxpayer
+numbers (CPF) and phone numbers, in full, in its previews. The values came from snippets the
+owner saved on purpose in a folder of personal details. Any AI tool with `snippets:read` sees
+them, and so does its provider. The same is true of `history:read` when such a number was copied.
+
+ClipCraft spots three kinds of sensitive text: card numbers, passwords and keys. That list is
+fixed in code (`store::detect_sensitive`) and shown in Settings as one checkbox. The person
+cannot see the rules, add one, or turn on a known one such as CPF. Snippet text over MCP is
+barely checked at all.
+
+## 2. What exists today
+
+| Layer | Where | What it does |
+|---|---|---|
+| Sensitive detection | `store::detect_sensitive` (`store.rs`, "sensitive detection"); Settings group "Passwords, cards, keys" (`settings_ui.rs::privacy`) | A card number (Luhn) or a password-like word **when the text is nothing else**. A secret key on its own, **and also inside a text of up to 4096 bytes**: a URL with a password, an `Authorization` header, a `.env` line, a hex secret with a key word nearby. A private-key block at any size. The copy becomes **sensitive** (`Sensitive`, a `Copy` enum in `clipcraft-model/src/clip.rs`), and `sensitive_action` applies: temporary, not recorded, or kept hidden. It is never written to disk, masked until Show, and never given to an AI tool |
+| "Don't save text like this" | `Settings.ignore_patterns` (`clipcraft-model/src/settings_file.rs`), presets in `settings_ui.rs::ignore_text` | A matching copy is never saved. It runs **before** detection (`store.rs`, the copy path). MCP re-checks it at read time |
+| MCP read-time check, history | `ai_bridge/history.rs::shared_text`, `flagged`, `has_secret_word` | Runs the detector again when a tool reads, a window at a time, and asks every word on its own. Stricter than for saving |
+| MCP, snippets | `ai_bridge.rs::offered`, `list`, `render`; `ai_bridge/files.rs::exportable` | `snippets_list`, `snippet_get` and `snippet_render` check nothing in the text. **`snippets_export` already leaves out** a snippet that is a saved secret's value or that `detect_sensitive` flags. So today `snippet_get` returns what export withholds |
+| `status.never_available` | `apps/clipcraft-cli/src/mcp/tools.rs::never_available` | A fixed list of English sentences in the CLI |
+
+## 3. The proposal
+
+Two parts, shipped in this order:
+
+**A. A folder kept away from AI tools** (§5). A folder can be marked "Don't share with AI
+tools". It then does not exist for MCP: not its snippets and not its name. This alone would have
+prevented the incident, and it covers what no pattern can find: names, birth dates, parents'
+names, addresses. It ships first and does not wait for part B.
+
+**B. Sensitive-text rules** (§4, §6, §7). In **Privacy & secrets**, the group "Passwords, cards,
+keys" becomes **"Sensitive text"**: the list of rules in use. It starts with today's three
+built-in checks. **"Add a rule…"** opens a short **catalogue** of ready-made rules maintained by
+ClipCraft, and a form for the person's own rule (name, description, pattern). Depending on the
+rule's action (D1), a copy that matches either becomes sensitive like a password, or stays in the
+history normally but is never given to an AI tool. Over MCP, every enabled rule is also checked
+against snippet text (§8).
+
+## 4. The rule object
+
+```jsonc
+{
+  "id": "cpf",                  // stable: a built-in or catalogue id, or "u-<n>" for the person's own
+  "kind": "catalog",            // "builtin" | "catalog" | "custom"
+  "enabled": true,
+  "action": "ai_only",          // "sensitive" | "ai_only" (D1)
+  "name": "CPF",                // custom: as typed; built-in and catalogue: shown from the id, translated
+  "description": "Brazilian taxpayer number, checked by its two check digits.",
+  "pattern": "…",               // catalogue (read-only) and custom; none for built-in
+  "check": "cpf"                // catalogue only: code run on each match (checksum, boundaries)
+}
+```
+
+| Kind | What finds it | Name and description | The person can… |
+|---|---|---|---|
+| **builtin**: card, password, secret key | Code: today's checks, unchanged | From the id, translated; the description is today's "Details" text | Switch it off. Not edit it or remove it |
+| **catalog** | A regex, plus `check`: code run on each regex match, for checksums and for **boundaries** (§6) | From the id, translated | Add it, switch it, remove it, read its pattern. Not edit it: it improves with the app |
+| **custom** | A regex the person writes | As typed | Everything |
+
+For built-in and catalogue rules, `settings.json` stores the `id`, `kind`, `enabled` and `action`
+only, so their names, patterns and checks can improve. A custom rule is stored whole.
+
+**Custom patterns:**
+
+- They use the `regex` crate with its size limit, which has no backtracking. **No lookaround**,
+  so a custom rule cannot express "no digit right before". The form says that `\b` is the
+  boundary it has, and that `\b` does not work before `+` or `(`.
+- They are refused, with the reason under the field, when they do not compile, match the empty
+  text, or have an empty or already used name.
+- **A warning appears when a rule matches too much.** The form tries the rule on a fixed set of
+  ordinary sample texts that ships with the app (prose, code, a URL, an email). If it matches
+  more than half of them, it says so before saving. `\d+` or `.` with the action "sensitive"
+  would otherwise make every copy temporary. This needs no pass over the history (D10).
+
+**Matching runs once per copy, and once per text an MCP read looks at:**
+
+- Every enabled pattern is compiled once, as `ignore_rx` does today, into a `RegexSet`. A
+  catalogue `check` runs only on the regex's matches.
+- When something is copied, the rules see at most the first 4096 bytes, the same limit as the
+  detector.
+- On an MCP read, the existing windowed pass (`flagged`) checks the rules as well. They count
+  against the search's 150 ms budget. A search that runs out answers `incomplete`, as it does
+  today.
+
+## 5. Part A: a folder kept away from AI tools
+
+- **Where.** The folder's menu in Snippets ("Don't share with AI tools"). Settings → AI tools
+  lists the folders kept away, and each can be undone there.
+- **Inheritance.** Sub-folders are kept away too.
+- **What MCP sees: nothing.**
+  - `snippets_list`, `snippet_get`, `snippet_render`, `snippets_export` and `cleanup_plan` do not
+    show the folder or its snippets.
+  - A folder name or id that points to it gets "not found", with the same wording as a folder
+    that does not exist. That covers `folder_ids` lookups, `folder_path` in any reply, and
+    empty-folder clean-up.
+  - `snippet_create`, `snippet_update` (move), `snippet_from_history` and `snippets_import` aimed
+    at it are refused as "not found", so a tool cannot probe the folder names.
+- **Data.** `Folder.share_with_ai: false`, left out when true (`skip_serializing_if`), so an
+  unchanged snippet file is written back byte for byte. That is the same approach as
+  `Snippet.origin` (#316). It survives the person's own export, import and backups. The MCP
+  export (`snippets_export`) leaves such folders out entirely, so the flag never matters there.
+- **The person's own use does not change.** The folder expands, pastes and syncs as before.
+
+## 6. Part B: the catalogue (first release)
+
+The first catalogue is short. An entry is added later only when it rarely matches ordinary text
+(D10).
+
+| Group | Entry | Forms | `check` | Default action |
+|---|---|---|---|---|
+| Documents: Brazil | **CPF** | `123.456.789-09`, 11 digits | Both mod-11 digits; the 11 equal-digit numbers are refused | AI only |
+| | **CNPJ** | `12.345.678/0001-95`, 14 digits, and the alphanumeric CNPJ the Receita Federal introduces in July 2026 | Mod-11, each character valued as `ASCII − 48` | AI only |
+| Banking | **IBAN** | `DE89 3704 0044 0532 0130 00`, with or without spaces | Country and length, mod 97 = 1 | AI only |
+| | **Card number inside a text** | 13–19 digits in a longer text (the built-in check takes only a text that is nothing else) | Luhn | Sensitive |
+| Contact | **Phone number** | E.164 `+5511912345678`, `+55 11 91234-5678`, `(11) 91234-5678` | Length per form. **A bare 10–11-digit number is not a phone**: it also matches timestamps and order numbers | AI only |
+
+- **Boundaries are checked in code** (`check`) on each match: no letter or digit right before or
+  after it, and for phones no digit before the `+` or the `(`. The regex crate cannot express
+  this, and `\b` fails before `+` and `(`.
+- **Each entry carries two made-up example texts**, one it matches and one it does not. A test
+  checks both, and the catalogue dialog shows them.
+- **Left out, with the reason recorded for later:**
+  - email addresses: they would withhold most signatures and snippets;
+  - the old vehicle plate `ABC-1234`: it matches issue keys and standard names;
+  - a PIX random key: it is a UUID v4, so every UUID a developer copies would match;
+  - RG, US SSN and the UK NI number: they can come later on request;
+  - CEP: it is low value.
+
+## 7. Part B: the Settings section
+
+```
+Sensitive text
+[x] Spot sensitive text automatically
+    What happens to it: (•) Make it temporary  ( ) Don't record it  ( ) Keep it, hidden
+
+    [x] Card numbers       Built in · 13–19 digits that pass the Luhn check
+    [x] Passwords          Built in · one word, 8–64 characters, 3 kinds of characters
+    [x] Secret keys        Built in · key prefixes, login tokens, private-key blocks
+    [x] CPF                Catalogue · not shared with AI tools            [⋯]
+    [x] Order IDs          Yours · temporary · ACME-\d{6}                 [⋯]
+
+    [+ Add a rule…]     ▸ Test a text
+```
+
+- **The page shows only the rules in use.** "Test a text" is a closed disclosure. Opened, it
+  names the first enabled rule that matches a pasted text, and saves the text nowhere.
+- **Each row says its action in words** ("not shared with AI tools", "temporary"), never by
+  colour alone. The row's **⋯ menu** holds Edit (custom only), the action (D1) and Remove.
+- **The master switch** turns off the actions "sensitive" and "don't record", as it does today.
+  Rules set to **"AI only" keep working** with it off. The note under the switch says so, so
+  nothing stops silently (D1).
+- **The catalogue dialog** ("Add a rule…") has the entries grouped as in §6. Each entry shows its
+  name, description and two examples, with an Add button. "Create your own rule…" sits at the
+  bottom. A rule already in use shows "Added". Adding does not close the dialog. Search filters
+  by name and description in the language the app shows.
+- **Keyboard and access:**
+  - Each row is a checkbox named after its rule.
+  - The ⋯ button is named for its rule ("Actions for CPF"), and so are Add and Remove ("Add
+    CPF", "Remove CPF").
+  - Everything is reachable by Tab, the menu by Enter and the arrow keys, and Esc closes.
+  - When the dialog or the menu closes, focus returns to the button that opened it.
+  - Contrast follows `AGENTS.md`.
+- **Strings** go in all four locales. "CPF", "CNPJ" and "IBAN" are not translated.
+- **Dropped from the first release:** the live count over the history (the sample-text warning in
+  §4 replaces it), search across all four languages, and "Copy as my own rule".
+
+## 8. What an AI tool receives
+
+**The rule for a withheld value:** a tool may learn that a snippet exists (its title, which the
+person wrote), but **nothing about the withheld text**. No reply, count, error or absence of a
+question may depend on that text (D7).
+
+| Path | A rule matches the text | Folder kept away (§5) |
+|---|---|---|
+| History: `history_search`, `history_get`, `clipboard_copy` with `clip_id`, `queue_load`, `snippet_from_history`, `history_delete`, the recent-items resource | Withheld, and answered as if it did not exist. This is the existing contract of `shared_text`, and it covers items saved before the rule was turned on | — |
+| Pinned items: the title, `history_pin` | A pinned title that matches withholds the item | — |
+| `snippets_list` | Listed by title and folder. The preview is `[not shared: CPF]`. **The `query` never searches withheld text**: a query that matches only the withheld text finds nothing | Not listed |
+| `snippet_get` | `content` is `[not shared: CPF]`, with `"withheld": ["CPF"]`. `placeholders` comes back empty | "not found" |
+| `snippet_render` | Refused | "not found" |
+| `snippet_render` with `{clipboard}` | The clipboard text is filled in only if it passes the same checks as a history item: `flagged`, ignore patterns, and every enabled rule. Today it checks only `detect_sensitive` and `shows_text` | — |
+| `snippet_update` | **Always asks the person**, even when nothing would change. Today a value equal to the current text changes nothing and asks no one, which confirms a guess | "not found" |
+| `snippets_import` (`dry_run` too) | `already_there` does not count a match against withheld text | Refused as "not found" |
+| `cleanup_plan` | Duplicate groups never use withheld text as the key | Not shown |
+| `snippets_export` | Left out, with a count, as for `exportable` today | Left out |
+| Title or description of a snippet | A match there withholds the whole snippet like a history item | — |
+| `status.never_available` | The app sends the enabled built-in and catalogue rule names, in English like the rest of the MCP replies, plus "N of your own rules" (never their patterns) | "N snippet folders" |
+
+**Built-in checks on snippets (D6).** The three built-in checks, and the word-by-word
+`has_secret_word`, apply to snippet text on every path above, as `exportable` already does for
+export.
+
+**Snippets are never made sensitive.** The person saved them on purpose. The rules only keep
+their text away from AI tools.
+
+## 9. Data and compatibility
+
+`settings.json` (`Settings` in `clipcraft-model/src/settings_file.rs`):
+
+```jsonc
+"sensitive_rules": [
+  { "id": "password", "kind": "builtin", "enabled": false },
+  { "id": "cpf",      "kind": "catalog", "enabled": true, "action": "ai_only" },
+  { "id": "u-1",      "kind": "custom",  "enabled": true, "action": "sensitive",
+    "name": "Order IDs", "description": "", "pattern": "ACME-\\d{6}" }
+]
+```
+
+- **Missing** (every older file): the built-in rules on, nothing else. Behaviour is exactly
+  today's.
+- **Built-in rules** are written only when they differ from the default.
+- **A catalogue rule is in use if, and only if, its id is in the list.**
+- **Lenient reading.** An unknown `id`, `kind` or `action` (from a newer version), or a wrong
+  type, never fails the file and never costs the other settings. Such an entry is kept, switched
+  off, shown as "Not available in this version", and written back unchanged. `SensitiveAction`
+  and similar enums deserialize strictly today, so these fields need a lenient reader like the
+  one used for the tray icon style.
+- **A custom rule whose pattern stops compiling** is kept, switched off, and marked with the
+  error. It is never dropped.
+- **The label of a rule-made sensitive item.** `Sensitive` is `Copy` and passed by value, so it
+  cannot carry the rule id as a `String`. Add `Sensitive::Rule(u16)`, an index into the rule list
+  of this run, or keep the rule id in a side table. Sensitive items are never written to disk, so
+  the history database does not change.
+- **Downgrade (D9).** Version 0.13.x reads a newer `settings.json` without complaint, but writes
+  it back **without** `sensitive_rules`, and the snippet files without `share_with_ai`. The
+  protection then disappears without a word. The CHANGELOG line and the release notes say so.
+- **Tests** run against a fixture of a 0.13.1 `settings.json` (the `OLD_SETTINGS` test in
+  `settings_ui.rs` is one already) and a 0.13.1 snippet file.
+
+Code layout, for the implementer: the catalogue table, the checks and the sample texts belong in
+a crate with no egui, such as `clipcraft-text::identifiers`, with a fuzz target. The built-in
+checks stay in `store.rs`. Moving `detect_sensitive` is a separate move PR.
+
+## 10. Decisions
+
+Settled by the owner on 2026-12-08:
+
+- **S1.** The rules live in **Privacy & secrets**.
+- **S2.** Built-in checks are on. Everything else starts off, until the person adds it.
+- **S3.** A rule is an object with a name, a description and a pattern (§4).
+- **S4.** The page shows only the rules in use. The rest comes from a catalogue, and the person's
+  own rules from a form in the same dialog (§7).
+
+Settled by the owner on 2026-12-08, as recommended after the review:
+
+- **D1. What a rule does.** Each rule chooses: **Sensitive** (temporary or hidden, like a
+  password) or **AI only** (it stays in the history normally, but no AI tool gets it).
+  - built-in rules and card-in-text: Sensitive;
+  - identity entries (CPF, CNPJ, IBAN, phone): AI only, because as "sensitive" a CPF would vanish
+    from the history after the timeout, which surprises;
+  - custom rules: Sensitive by default.
+
+  The master switch does not turn off AI-only rules, and says so (§7).
+- **D2. Where a text is matched.**
+  - **When something is copied,** a rule makes the copy sensitive only if the text is **one line
+    with at most 20 characters outside the match**. Examples: `123.456.789-09`, or
+    `CPF: 123.456.789-09`. A long email with a CPF in it does not become temporary. Custom rules
+    follow the same limit unless they are anchored (`^…$`).
+  - **When an AI tool reads,** every enabled rule matches anywhere in the text, as
+    `has_secret_word` does for keys.
+- **D3. History over MCP: withhold, not redact.** A history item that matches is withheld whole.
+  A snippet shows a fixed marker in place of its whole text (§8). Never partial redaction.
+ 
+- **D4. "Don't save text like this" stays separate in 0.14.0.** It runs before the rules, so a
+  copy that its "Long numbers (10 digits or more)" preset catches is not saved, and no rule sees
+  it. Settings says so next to that preset. Merging the two lists comes later.
+- **D5. Folder kept away from AI tools: yes, folder only, shipped first** (§5). A per-snippet
+  mark can come later if asked.
+- **D6. Built-in checks apply to snippet text over MCP** (`snippets_list`, `snippet_get`,
+  `snippet_render`), as they already do for export.
+- **D7. No oracle.** No MCP reply, count, error or skipped question depends on withheld text:
+  search, `snippet_update`, the import plan, the clean-up plan (§8). It becomes a rule in docs/dev/mcp.md, next to decision 7 (secrets).
+- **D8. Turning a rule on is not retroactive on disk.** Items already in the history stay as they
+  are for the person, and only MCP withholds them from that moment. The rule's form says: "Items
+  you copied before are kept as they are; AI tools stop getting them now."
+- **D9. Downgrade.** Stated in the CHANGELOG and the release notes (§9). There is no code to stop
+  it.
+- **D10. The first catalogue** is the five entries of §6, with the reasons for each left-out
+  entry recorded there. The live history count is replaced by the sample-text warning (§4).
+ 
+
+## 11. Tests the implementation needs
+
+- **Folder mark:** every path in the right-hand column of §8 answers "not found" or leaves the
+  folder out, including create, move and import aimed at it. A 0.13.1 snippet file round-trips
+  byte for byte.
+- **Catalogue:** each entry's two examples behave as stated. Invalid check digits are not found.
+  Boundaries hold (a CPF inside a longer digit run is not found; one after `CPF:` or in
+  parentheses is). The alphanumeric CNPJ works. A bare 11-digit number is not a phone.
+- **Rules:** refused patterns; the too-broad warning; a rule that stops compiling is kept and
+  switched off; unknown ids, kinds and actions survive a round trip.
+- **Copy path:** the D2 limit (a lone CPF becomes sensitive, an email holding one does not); the
+  action; the master switch leaves AI-only rules on.
+- **No oracle (D7):** a `snippets_list` query that matches only withheld text finds nothing;
+  `snippet_update` with the current value still asks; `already_there` and duplicate groups ignore
+  withheld text.
+- **`{clipboard}` in `snippet_render`** with an AI-only match is not filled in.
+- **Two-process:** one search through `clipcraft-cli mcp`.
+- **Fuzz:** the catalogue checks and custom patterns over arbitrary text.
+- `--screenshot` of the Settings group and the catalogue dialog, before and after, in the PR.
+
+## 12. Out of scope and related
+
+- Text read from pictures (OCR): never shared today, unchanged.
+- Exports and backups the person makes themselves.
+- Telling the person when a copy becomes temporary: #364.
