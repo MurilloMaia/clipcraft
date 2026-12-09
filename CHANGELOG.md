@@ -15,6 +15,21 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Connecting an AI tool needs no folders.** `clipcraft-cli mcp` now starts with no options. The two
+  file tools find their file in this order: the folders given by `--automation-read-root` and
+  `--automation-write-root` (unchanged), the folders the tool's own app works in (its MCP roots; never
+  your home folder, a folder that holds it, a whole drive or ClipCraft's data folder), or the system's
+  Save or Open window, where you choose the file and the tool is never told where. Settings → AI tools
+  has a new "Connect an AI tool" guide with the command for Claude Code and the `mcpServers` block, each
+  with a Copy button and this computer's path to `clipcraft-cli`, and shows how each paired tool finds
+  its files. (#358)
+
+### Fixed
+- `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
+  `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
+  tool is told to list again when you do. (#358)
+
 ### Changed
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
   picture on it or hashes it every half second: on macOS and Windows it skips the read when the

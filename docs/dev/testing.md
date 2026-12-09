@@ -133,7 +133,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
   waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
-  no request and no activity. Without the hook the page shows its default: off. Nothing is
+  no request and no activity. The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
   permission), as after choosing an item without it: the History banner, Settings → General
