@@ -5273,6 +5273,60 @@ pub(crate) mod tests {
         }
     }
 
+    /// A `settings.json` as ClipCraft 0.14.0 itself wrote it (its `Store::save`, run from the
+    /// 0.14.0 source: a history size of 124, four rules of the catalogue, and the tray mark
+    /// "ClipboardLines", which 0.15.0 no longer offers), opened by this build: nothing is set
+    /// aside, what the person chose is kept, every setting added since has its default (a pasted
+    /// snippet is kept in the history, the copy key is not pressed for `{selection}`, no key is
+    /// remapped), and the removed mark reads as the ClipCraft mark. What this build then writes
+    /// keeps the keys 0.14.0 reads, with the values it would read back.
+    #[test]
+    fn a_settings_file_written_by_0_14_0_loads_and_is_written_back_for_it() {
+        const SETTINGS_0_14_0: &str = include_str!("testdata/settings-0.14.0.json");
+        let dir = test_dir("settings-0.14.0");
+        std::fs::write(dir.join("settings.json"), SETTINGS_0_14_0).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        let aside = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().contains("unreadable"))
+                .count()
+        };
+        assert_eq!(aside(&dir), 0, "nothing was set aside");
+        assert_eq!(s.settings.max_history, 124);
+        assert_eq!(s.settings.sensitive_rules.0.len(), 4);
+        assert_eq!(s.settings.auto_backup.id, "0a1b2c3d");
+        assert!(s.settings.auto_backup.home.is_empty(), "a 0.14.0 mark");
+        assert!(s.settings.keep_pasted_snippets);
+        assert!(!s.settings.snippet_selection_copy);
+        assert!(s.settings.keymap.is_empty());
+        assert_eq!(s.settings.tray_icon_mark, Some(TrayIconMark::AppMark));
+        // This build saves; the keys 0.14.0 wrote are all still there, with its values for the
+        // ones this build did not have to change.
+        s.settings.max_history = 125;
+        s.touch();
+        s.save().unwrap();
+        assert_eq!(aside(&dir), 0);
+        let old: serde_json::Value = serde_json::from_str(SETTINGS_0_14_0).unwrap();
+        let new: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        for (key, was) in old.as_object().unwrap() {
+            let now = new.get(key).unwrap_or_else(|| panic!("{key} is gone"));
+            if !matches!(key.as_str(), "max_history" | "tray_icon_mark" | "tours") {
+                assert_eq!(now, was, "{key}");
+            }
+        }
+        assert_eq!(
+            new["tray_icon_style"], "Clipboard",
+            "what 0.14.0 falls back to"
+        );
+        assert!(
+            new.get("keymap").is_none(),
+            "left out until a key is changed"
+        );
+    }
+
     /// #366: a file with a keymap on disk is read by the store, not set aside, and what it holds
     /// is what the keys answer to.
     #[test]
