@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
 ### Added
 - **Sensitive-text rules (#360).** Settings → Privacy & secrets → *Sensitive text* is now a list of
   rules: the built-in card, password and secret-key checks (each can be switched off), a short
