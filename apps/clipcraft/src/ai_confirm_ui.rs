@@ -28,8 +28,8 @@
 //! `AskKind::joins_batch`. Allow all answers the questions the person saw (the list as drawn),
 //! and a change that joins the list starts the wait again. "Also allow this tool's snippet
 //! changes for 10 minutes" (unticked) trusts the tool for a while
-//! (`ConfirmQueue::trust`): it is shown in Settings → AI tools with its end and can be ended
-//! there.
+//! (`ConfirmQueue::trust`), for what it asks from then on: the rows already on screen stay to be
+//! answered. It is shown in Settings → AI tools with its end and can be ended there.
 
 use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
@@ -254,8 +254,8 @@ impl ShelfApp {
         let (rows, others) = {
             let mut s = self.real_store().lock_or_recover();
             s.ai_confirm.expire(Instant::now());
-            // The person trusted a tool in the last answer: what of it still waits goes through.
-            s.settle_trusted(crate::store::now_secs());
+            // A trust the person gave covers only what the tool asks after it: what of it still
+            // waits stays here for them to answer.
             let rows: Vec<Row> = s
                 .ai_confirm
                 .group()
@@ -273,7 +273,7 @@ impl ShelfApp {
             if self.dialogs.ai_confirm.take().is_some() {
                 crate::views::forget_focus(ctx, egui::Id::unique("ai-confirm"));
                 self.dialogs.ai_confirm_shape = None;
-                self.dialogs.ai_confirm_rows = 0;
+                self.dialogs.ai_confirm_seen.clear();
             }
             return;
         };
@@ -298,14 +298,18 @@ impl ShelfApp {
             self.dialogs.ai_confirm_since = now;
             self.dialogs.ai_confirm_trust = false;
             crate::widgets::announce(ctx, heading_text.clone());
-        } else if rows.len() > self.dialogs.ai_confirm_rows {
-            // A change joined the list: what Allow all would allow is not what was read a moment
-            // ago, so it works again only after the first moment.
+        } else if rows
+            .iter()
+            .any(|r| !self.dialogs.ai_confirm_seen.contains(&r.id))
+        {
+            // A change joined the list (even in place of one that left, so the count is the
+            // same): what Allow all would allow is not what was read a moment ago, so it works
+            // again only after the first moment.
             self.dialogs.ai_confirm_since = now;
             crate::widgets::announce(ctx, heading_text.clone());
         }
         self.dialogs.ai_confirm = Some(first.id);
-        self.dialogs.ai_confirm_rows = rows.len();
+        self.dialogs.ai_confirm_seen = rows.iter().map(|r| r.id).collect();
         let armed = now - self.dialogs.ai_confirm_since >= ARM_SECS;
         let left = rows
             .iter()
@@ -805,5 +809,85 @@ mod tests {
             let _ = w.join().unwrap();
         }
         let _ = late.join().unwrap();
+    }
+
+    /// #359 review: the box ticked while a list is on screen trusts the tool for what it asks
+    /// afterwards; the rows the person did not allow are still theirs to answer.
+    #[test]
+    fn allowing_one_row_with_the_trust_ticked_leaves_the_other_rows_on_screen() {
+        let (ctx, mut app, mut waiters) = asked_many(&["a", "b", "c"]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let t = t + ARM_SECS + 0.5;
+        frame(&ctx, &mut app, t, vec![], draw);
+        app.dialogs.ai_confirm_trust = true;
+        let allow_a = named(&nodes, "Allow “Support › a”");
+        frame(&ctx, &mut app, t + 0.1, vec![click(allow_a)], draw);
+        assert!(waiters.remove(0).join().unwrap().is_ok());
+        for n in 0..6 {
+            frame(&ctx, &mut app, t + 0.2 + f64::from(n) * 0.1, vec![], draw);
+        }
+        {
+            let s = app.real_store().lock_or_recover();
+            assert!(
+                s.ai_confirm
+                    .trust_left("c1", crate::store::now_secs())
+                    .is_some()
+            );
+            assert_eq!(
+                s.ai_confirm.first().map(|(_, n)| n),
+                Some(2),
+                "b and c still wait for the person"
+            );
+        }
+        assert!(app.ai_confirm_open());
+        app.real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .answer_all(false);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
+    }
+
+    /// A row that leaves and another that joins in the same moment keep the count: Allow all
+    /// must still wait again, so it never allows a row the person has not seen.
+    #[test]
+    fn a_row_swapped_for_another_starts_the_wait_again_and_allow_all_waits() {
+        let (ctx, mut app, mut waiters) = asked_many(&["a", "b", "c"]);
+        let (t, _) = open(&ctx, &mut app);
+        let t = t + ARM_SECS + 0.5;
+        let nodes = frame(&ctx, &mut app, t, vec![], draw);
+        let all = named(&nodes, "Allow all (3)");
+        let store = Arc::clone(app.real_store());
+        let first = store
+            .lock_or_recover()
+            .ai_confirm
+            .first()
+            .map(|(c, _)| c.id);
+        store
+            .lock_or_recover()
+            .ai_confirm
+            .answer(first.unwrap_or_default(), false);
+        assert!(waiters.remove(0).join().unwrap().is_err());
+        let st = Arc::clone(&store);
+        let late = std::thread::spawn(move || ask_person(&st, row_draft("late"), || {}));
+        for _ in 0..400 {
+            if store.lock_or_recover().ai_confirm.first().map(|(_, n)| n) == Some(3) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        frame(&ctx, &mut app, t + 0.1, vec![click(all)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        assert_eq!(
+            store.lock_or_recover().ai_confirm.first().map(|(_, n)| n),
+            Some(3),
+            "nothing was allowed"
+        );
+        store.lock_or_recover().ai_confirm.answer_all(false);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
+        assert!(late.join().unwrap().is_err());
     }
 }

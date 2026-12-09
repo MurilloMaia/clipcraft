@@ -777,6 +777,7 @@ fn too_many_questions_at_once_are_busy_not_a_queue_without_end() {
         waiting.push(std::thread::spawn(move || {
             let draft = Draft {
                 client: format!("Tool {n}"),
+                client_id: format!("c{n}"),
                 title: "t".into(),
                 folder: String::new(),
                 lines: Vec::new(),
@@ -1122,7 +1123,7 @@ fn ask_in_thread(
 ) -> std::thread::JoinHandle<Result<Option<u64>, ErrorBody>> {
     let before = store.lock_or_recover().ai_confirm.waiting_for_tests();
     let st = Arc::clone(store);
-    let h = std::thread::spawn(move || writes::ask_window(&st, draft, || {}));
+    let h = std::thread::spawn(move || writes::ask_window(&st, draft, || {}).map(|a| a.batch));
     for _ in 0..400 {
         if store.lock_or_recover().ai_confirm.waiting_for_tests() > before {
             break;
@@ -1269,7 +1270,7 @@ fn a_deletion_is_never_part_of_a_list() {
 fn a_whole_list_can_wait_and_runs_out_together() {
     let rig = Rig::new(&write_grants());
     rig.store.lock_or_recover().ai_confirm.wait = Duration::from_millis(400);
-    let hs: Vec<_> = (0..writes::MAX_WAITING)
+    let hs: Vec<_> = (0..writes::MAX_WAITING_PER_TOOL)
         .map(|n| {
             ask_in_thread(
                 &rig.store,
@@ -1279,12 +1280,24 @@ fn a_whole_list_can_wait_and_runs_out_together() {
         .collect();
     assert_eq!(
         rig.store.lock_or_recover().ai_confirm.group().len(),
-        writes::MAX_WAITING
+        writes::MAX_WAITING_PER_TOOL
     );
     // One more is busy; the list is not a queue without end.
     let e =
         writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "more"), || {}).unwrap_err();
     assert_eq!(e.code, ErrorCode::Busy);
+    // One tool cannot take every place: another tool is still asked (and then denied here).
+    let other = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "other"));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        writes::MAX_WAITING_PER_TOOL + 1
+    );
+    let other_id = rig.store.lock_or_recover().ai_confirm.next;
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .answer(other_id, false);
+    assert!(other.join().unwrap().is_err());
     // Nobody answers: each is a no on its own, and nothing is left waiting.
     for h in hs {
         let e = h.join().unwrap().unwrap_err();
@@ -1342,8 +1355,8 @@ fn trust_covers_changes_and_imports_but_never_a_deletion() {
     rig.store.lock_or_recover().ai_confirm.trust("c1", now);
     // Asked of a trusted tool: through, with no question and no waiting.
     for kind in [AskKind::Change, AskKind::Import] {
-        let r = writes::ask_window(&rig.store, draft_of("c1", kind, "x"), || {});
-        assert_eq!(r.unwrap(), None);
+        let r = writes::ask_window(&rig.store, draft_of("c1", kind, "x"), || {}).unwrap();
+        assert!(r.trusted && r.batch.is_some(), "{r:?}");
         assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
     }
     // Another tool is asked. A deletion is asked even of the trusted tool.
@@ -1435,27 +1448,45 @@ fn a_trusted_tool_is_still_asked_by_a_headless_run_and_while_a_tour_runs() {
     assert!(h.join().unwrap().is_err());
 }
 
+/// The owner's worry (#359 review): ticking the box while a list is on screen must not let that
+/// tool's other waiting questions through without the person answering them. Trust covers only
+/// what the tool asks after it was given.
 #[test]
-fn trusting_while_questions_wait_lets_that_tools_other_questions_through_as_one_list() {
+fn trust_given_while_questions_wait_covers_only_what_the_tool_asks_afterwards() {
     let rig = Rig::new(&write_grants());
     long_wait(&rig);
     let a = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "a"));
     let b = ask_in_thread(&rig.store, draft_of("c1", AskKind::Import, "b"));
-    let other = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "c"));
+    let c = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "c"));
+    let ids = rig.store.lock_or_recover().ai_confirm.ids_for_tests();
     {
+        // The person ticks the box and allows only the first row.
         let mut s = rig.store.lock_or_recover();
         s.ai_confirm.trust("c1", now_secs());
-        assert_eq!(s.settle_trusted(now_secs()), 2);
-        assert_eq!(
-            s.ai_confirm.waiting_for_tests(),
-            1,
-            "only the other tool's waits"
-        );
+        assert_eq!(s.ai_confirm.answer_group(&ids[0..1], true), 1);
     }
-    let (a, b) = (a.join().unwrap().unwrap(), b.join().unwrap().unwrap());
-    assert!(a.is_some() && a == b);
-    rig.store.lock_or_recover().ai_confirm.answer_all(false);
-    assert!(other.join().unwrap().is_err());
+    assert!(a.join().unwrap().is_ok());
+    // The rows they did not answer still wait, and still form the list.
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.ids_for_tests(),
+        ids[1..].to_vec(),
+        "the other rows are still the person's to answer"
+    );
+    // What the tool asks from now on goes through without a question.
+    let later =
+        writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "d"), || {}).unwrap();
+    assert!(later.trusted);
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        2
+    );
+    // The person denies the rest: denied, trust or not.
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .answer_group(&ids[1..], false);
+    assert!(b.join().unwrap().is_err() && c.join().unwrap().is_err());
 }
 
 #[test]
@@ -1481,7 +1512,7 @@ fn a_trusted_change_still_writes_a_log_row_and_offers_undo() {
         || {},
     )
     .unwrap();
-    assert_eq!(asked, None);
+    assert!(asked.trusted);
     let (_, change) = apply_write(&rig.store, &who, &cmd, true).unwrap();
     assert!(change.is_some(), "Undo is offered");
     assert_eq!(rig.snippet(100).unwrap().1.content, "changed");

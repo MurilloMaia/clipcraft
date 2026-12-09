@@ -28,7 +28,8 @@ build-provenance attestation for every file.
   and *Deny* on each row, and *Allow all* or *Deny all* (Deny all has the focus; Esc denies;
   nothing can be allowed in the first second). Allowing them all is one Undo. Up to 30 questions
   can wait together. Ticking *Also allow this tool's changes for 10 minutes*
-  lets that tool's snippet changes and imports through without a question until then; it shows
+  lets that tool's next snippet changes and imports through without a question until then (the
+  ones already on screen still wait for your answer); it shows
   in Settings → AI tools with its end time and *Revoke*, ends when ClipCraft quits or you
   remove the tool, never covers deleting history items, and every change is still logged and
   can be undone.

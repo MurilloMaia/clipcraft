@@ -321,9 +321,9 @@ pub(crate) struct UiRequest {
     /// The person allowed this write in the question (`ai_bridge::apply_write` refuses a change
     /// that needs their yes without it).
     asked: bool,
-    /// The list the person allowed this write in (#359: "Allow all"); the changes of one list
-    /// are one Undo step.
-    batch: Option<u64>,
+    /// The list the person allowed this write in (#359: "Allow all"), or the trust it went
+    /// through by; the changes of one are one Undo step. `trusted`: nobody was asked.
+    allowed: ai_bridge::Allowed,
 }
 
 /// The UI thread's end of the channel to the server: empty when there is no server (a
@@ -379,7 +379,7 @@ impl Executor for AppExecutor {
                         allow_clipboard: false,
                         who: None,
                         asked: false,
-                        batch: None,
+                        allowed: ai_bridge::Allowed::default(),
                     };
                     let _ = self.ui.send(notice);
                 }
@@ -395,41 +395,41 @@ impl Executor for AppExecutor {
             Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
-                let (asked, batch) = match ai_bridge::prepare_write(&self.store, caller, &command)?
-                {
-                    Some(draft) => {
-                        let ctx = self.ctx.clone();
-                        let batch = ai_bridge::ask_window(&self.store, draft, move || {
-                            ctx.request_repaint();
-                        })?;
-                        (true, batch)
-                    }
-                    None => (false, None),
-                };
+                let (asked, allowed) =
+                    match ai_bridge::prepare_write(&self.store, caller, &command)? {
+                        Some(draft) => {
+                            let ctx = self.ctx.clone();
+                            let allowed = ai_bridge::ask_window(&self.store, draft, move || {
+                                ctx.request_repaint();
+                            })?;
+                            (true, allowed)
+                        }
+                        None => (false, ai_bridge::Allowed::default()),
+                    };
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
                     ErrorBody::new(
                         ErrorCode::NotPaired,
                         "This tool is not paired with ClipCraft.",
                     )
                 })?;
-                return self.hand_to_the_ui(command, false, Some(who), asked, batch);
+                return self.hand_to_the_ui(command, false, Some(who), asked, allowed);
             }
             // Adding the snippets of a file (#319): a plan is answered here; adding asks the
             // person (what they see is what the file would add), then the window does it.
             Command::SnippetsImport(ref p) if !p.dry_run => {
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
                 let (_, draft) = ai_bridge::prepare_import(&self.store, &who, p)?;
-                let (asked, batch) = match draft {
+                let (asked, allowed) = match draft {
                     Some(draft) => {
                         let ctx = self.ctx.clone();
-                        let batch = ai_bridge::ask_window(&self.store, draft, move || {
+                        let allowed = ai_bridge::ask_window(&self.store, draft, move || {
                             ctx.request_repaint();
                         })?;
-                        (true, batch)
+                        (true, allowed)
                     }
-                    None => (false, None),
+                    None => (false, ai_bridge::Allowed::default()),
                 };
-                return self.hand_to_the_ui(command, false, Some(who), asked, batch);
+                return self.hand_to_the_ui(command, false, Some(who), asked, allowed);
             }
             // Deleting history items (#319): only the ones the tool could read, shown to the
             // person, who allows exactly those; the window deletes them and offers Undo.
@@ -493,7 +493,13 @@ impl Executor for AppExecutor {
 
 impl AppExecutor {
     fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
-        self.hand_to_the_ui(command, allow_clipboard, None, false, None)
+        self.hand_to_the_ui(
+            command,
+            allow_clipboard,
+            None,
+            false,
+            ai_bridge::Allowed::default(),
+        )
     }
 
     fn through_the_ui_as(
@@ -502,7 +508,7 @@ impl AppExecutor {
         who: Option<ai_bridge::Who>,
         asked: bool,
     ) -> Result<Reply, ErrorBody> {
-        self.hand_to_the_ui(command, false, who, asked, None)
+        self.hand_to_the_ui(command, false, who, asked, ai_bridge::Allowed::default())
     }
 
     fn hand_to_the_ui(
@@ -511,7 +517,7 @@ impl AppExecutor {
         allow_clipboard: bool,
         who: Option<ai_bridge::Who>,
         asked: bool,
-        batch: Option<u64>,
+        allowed: ai_bridge::Allowed,
     ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
@@ -521,7 +527,7 @@ impl AppExecutor {
             allow_clipboard,
             who,
             asked,
-            batch,
+            allowed,
         };
         self.ui
             .send(request)
@@ -600,7 +606,7 @@ impl crate::app::ShelfApp {
                     request.allow_clipboard,
                     request.who,
                     request.asked,
-                    request.batch,
+                    request.allowed,
                 )
             };
             let _ = request.reply.send(outcome);
@@ -620,7 +626,7 @@ impl crate::app::ShelfApp {
         allow_clipboard: bool,
         who: Option<ai_bridge::Who>,
         asked: bool,
-        batch: Option<u64>,
+        allowed: ai_bridge::Allowed,
     ) -> Result<Reply, ErrorBody> {
         // What an AI tool asks does not end a practice tour: it reads the real data, which the
         // tour keeps aside (`real_store`), or only brings Settings forward.
@@ -651,15 +657,17 @@ impl crate::app::ShelfApp {
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                self.check_trust(ctx, &who, allowed)?;
                 let (reply, change) =
                     ai_bridge::apply_write(self.real_store(), &who, &command, asked)?;
                 // Undo for a few seconds, as for a deletion. Their snippet list still shows what
                 // the tool did when none is offered.
-                self.offer_ai_undo(ctx, change, batch);
+                self.offer_ai_undo(ctx, change, allowed.batch);
                 Ok(reply)
             }
             Command::SnippetsImport(p) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                self.check_trust(ctx, &who, allowed)?;
                 // The question promised Undo: an import that could not offer it is not made
                 // (in a practice tour, or while the person's own Undo is open).
                 if !p.dry_run && (self.practising() || self.persons_undo_open(ctx)) {
@@ -669,7 +677,7 @@ impl crate::app::ShelfApp {
                     ));
                 }
                 let (reply, change) = ai_bridge::apply_import(self.real_store(), &who, &p, asked)?;
-                self.offer_ai_undo(ctx, change, batch);
+                self.offer_ai_undo(ctx, change, allowed.batch);
                 Ok(reply)
             }
             Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
@@ -713,6 +721,38 @@ impl crate::app::ShelfApp {
             crate::widgets::announce(ctx, deleted.label());
             self.offer_undo(ctx, deleted);
         }
+    }
+
+    /// A change that went through because the person trusts the tool for a while (#359) is made
+    /// only while that trust still holds (Revoke may have come since it was checked) and only
+    /// when it can offer Undo: the trust promises every such change can be taken back, so while
+    /// the person's own Undo is open (a tool must not take it away) the tool is told to wait, as
+    /// an import is.
+    fn check_trust(
+        &self,
+        ctx: &egui::Context,
+        who: &ai_bridge::Who,
+        allowed: ai_bridge::Allowed,
+    ) -> Result<(), ErrorBody> {
+        if !allowed.trusted {
+            return Ok(());
+        }
+        let holds = {
+            let s = self.real_store().lock_or_recover();
+            !s.ai_confirm.held && s.trusted_for(&who.id, crate::store::now_secs()).is_some()
+        };
+        if !holds {
+            return Err(ai_bridge::refuse_write(
+                "The person no longer allows this tool's changes without asking, so nothing was changed. Ask again if it still matters.",
+            ));
+        }
+        if self.practising() || self.persons_undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot make this change right now without a way to undo it. Nothing was changed: try again in a few seconds.",
+            ));
+        }
+        Ok(())
     }
 
     /// An Undo is open for something the person did (not for a tool's own earlier change).
@@ -988,7 +1028,7 @@ mod tests {
                 allow_clipboard: false,
                 who: None,
                 asked: false,
-                batch: None,
+                allowed: ai_bridge::Allowed::default(),
             })
             .unwrap();
         let request = requests.try_recv().unwrap();
@@ -1031,7 +1071,7 @@ mod tests {
             allow_clipboard,
             who: None,
             asked: false,
-            batch: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1055,7 +1095,7 @@ mod tests {
             allow_clipboard: false,
             who,
             asked: false,
-            batch: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1168,7 +1208,7 @@ mod tests {
             allow_clipboard: false,
             who: Some(who()),
             asked: true,
-            batch: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1214,7 +1254,10 @@ mod tests {
                 allow_clipboard: false,
                 who: Some(who()),
                 asked: true,
-                batch,
+                allowed: ai_bridge::Allowed {
+                    batch,
+                    trusted: false,
+                },
             })
             .unwrap();
             answer
@@ -1337,6 +1380,85 @@ mod tests {
         // The person's own Undo is still theirs.
         app.undo_delete(&ctx);
         assert!(app.store.lock_or_recover().snippet(snippet).is_some());
+    }
+
+    /// #359 review: a change that went through by trust promised Undo. While the person's own
+    /// Undo is open it is not made (busy, as an import), and after Revoke it is refused; with
+    /// the trust held it is made and offers Undo, and the trusted changes share one Undo step.
+    #[test]
+    fn a_trusted_change_is_made_only_with_undo_and_only_while_the_trust_holds() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (mine, other) = {
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[(
+                    clipcraft_model::ai_tools::Scope::SnippetsRead,
+                    clipcraft_model::ai_tools::Grant::Always,
+                )],
+                jiff::Timestamp::now(),
+            );
+            s.ai_confirm.trust("c1", crate::store::now_secs());
+            (
+                s.add_text_snippet(None, "Mine", "text"),
+                s.add_text_snippet(None, "Other", "text"),
+            )
+        };
+        let send = |app: &mut crate::app::ShelfApp, id: u64, title: &str| {
+            let (reply, answer) = channel();
+            tx.send(UiRequest {
+                command: Command::SnippetUpdate(clipcraft_bridge::write::SnippetUpdate {
+                    id,
+                    title: Some(title.into()),
+                    content: None,
+                    description: None,
+                    lang: None,
+                    folder: None,
+                }),
+                reply,
+                expires: Instant::now() + Duration::from_secs(5),
+                allow_clipboard: false,
+                who: Some(who()),
+                asked: true,
+                allowed: ai_bridge::Allowed {
+                    batch: Some(99),
+                    trusted: true,
+                },
+            })
+            .unwrap();
+            app.handle_control(&ctx);
+            answer.try_recv().expect("answered in the same frame")
+        };
+        let title = |app: &crate::app::ShelfApp, id: u64| {
+            app.store
+                .lock_or_recover()
+                .snippet(id)
+                .map(|(_, s)| s.title.clone())
+        };
+        // The person's own Undo is open: the trusted change waits, and their Undo stays.
+        let gone = app
+            .store
+            .lock_or_recover()
+            .add_text_snippet(None, "Bin", "x");
+        app.delete_snippet(&ctx, gone);
+        let e = send(&mut app, mine, "Renamed").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(gone).is_some());
+        // Now it is made, with Undo, and the next trusted change joins that Undo.
+        send(&mut app, mine, "Renamed").unwrap();
+        send(&mut app, other, "Renamed too").unwrap();
+        assert!(app.undo_open(&ctx));
+        app.undo_delete(&ctx);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
+        assert_eq!(title(&app, other).as_deref(), Some("Other"));
+        // Revoked since it was checked: refused, nothing changed.
+        app.real_store().lock_or_recover().ai_confirm.revoke("c1");
+        let e = send(&mut app, mine, "Late").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
     }
 
     /// #319: the snippets a tool imports are added by the window, marked, and Undo takes them
@@ -1696,7 +1818,7 @@ mod tests {
             allow_clipboard: false,
             who: None,
             asked: false,
-            batch: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         let before = app.store.lock_or_recover().clips.len();

@@ -43,6 +43,9 @@ pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(30);
 /// calls in parallel (each is a connection of its own, `control::MAX_CONNECTIONS`) can fill one
 /// list for the person to answer together (#359); it was 5 when every question had a dialog.
 pub(crate) const MAX_WAITING: usize = 30;
+/// How many of those one tool may fill, so another tool (and the person's own commands, which
+/// share `control::MAX_CONNECTIONS`) still gets through while one tool sends a long list.
+pub(crate) const MAX_WAITING_PER_TOOL: usize = 24;
 /// How long "allow this tool's changes for a while" lasts (#359), in seconds. The dialog's
 /// checkbox says "10 minutes"; a test keeps the two together.
 pub(crate) const TRUST_SECS: u64 = 600;
@@ -227,8 +230,10 @@ pub(crate) struct ConfirmQueue {
     open_batch: Option<(String, u64)>,
     /// The tools whose changes are allowed for a while (#359), by the tool's id: a time-limited
     /// [`Grant`] like the ones in Settings → AI tools, but only in memory, so it ends when the
-    /// app quits, and never in a `--headless` run (nothing there offers it or reads it).
-    trusted: Vec<(String, Grant)>,
+    /// app quits, and never in a `--headless` run (nothing there offers it or reads it). With it,
+    /// the batch the trusted changes share, so they are one Undo step while the toast is open.
+    /// It covers only questions put after it was given: what already waits stays on screen.
+    trusted: Vec<(String, Grant, u64)>,
 }
 
 impl Default for ConfirmQueue {
@@ -248,7 +253,12 @@ impl Default for ConfirmQueue {
 impl ConfirmQueue {
     /// Put a question in the queue: its id and where the answer comes. None when too many wait.
     fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<Verdict>)> {
-        if self.waiting.len() >= MAX_WAITING {
+        let of_tool = self
+            .waiting
+            .iter()
+            .filter(|c| c.draft.client_id == draft.client_id)
+            .count();
+        if self.waiting.len() >= MAX_WAITING || of_tool >= MAX_WAITING_PER_TOOL {
             return None;
         }
         self.next += 1;
@@ -375,13 +385,27 @@ impl ConfirmQueue {
     }
 
     /// Allow the tool's changes without asking until [`TRUST_SECS`] from `now` (seconds since
-    /// 1970); asking again starts the time over.
+    /// 1970); the person giving it again starts the time over (a tool cannot: only the dialog
+    /// calls this). It covers the questions the tool puts from now on: the ones already waiting
+    /// are still the person's to answer, so ticking the box while a list is on screen never lets
+    /// the rows they did not allow through.
     pub(crate) fn trust(&mut self, client_id: &str, now: u64) {
-        self.trusted.retain(|(id, _)| id != client_id);
+        self.trusted.retain(|(id, _, _)| id != client_id);
+        self.next_batch += 1;
         self.trusted.push((
             client_id.to_string(),
             Grant::Until(now.saturating_add(TRUST_SECS)),
+            self.next_batch,
         ));
+    }
+
+    /// The batch the tool's trusted changes share (one Undo step), while the trust lasts.
+    fn trust_batch(&self, client_id: &str, now: u64) -> Option<u64> {
+        self.trust_left(client_id, now)?;
+        self.trusted
+            .iter()
+            .find(|(id, _, _)| id == client_id)
+            .map(|(_, _, b)| *b)
     }
 
     /// Seconds left of the trust given to a tool (None: none, or it ran out). A grant that is
@@ -390,8 +414,8 @@ impl ConfirmQueue {
         let at = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?;
         self.trusted
             .iter()
-            .find(|(id, _)| id == client_id)
-            .and_then(|(_, g)| g.remaining_secs(at))
+            .find(|(id, _, _)| id == client_id)
+            .and_then(|(_, g, _)| g.remaining_secs(at))
             .filter(|left| *left <= TRUST_SECS)
     }
 
@@ -403,31 +427,13 @@ impl ConfirmQueue {
     /// End the trust given to one tool (Revoke, unpairing). True if there was one.
     pub(crate) fn revoke(&mut self, client_id: &str) -> bool {
         let before = self.trusted.len();
-        self.trusted.retain(|(id, _)| id != client_id);
+        self.trusted.retain(|(id, _, _)| id != client_id);
         self.trusted.len() != before
     }
 
     /// End every trust (AI tools switched off).
     pub(crate) fn revoke_all(&mut self) {
         self.trusted.clear();
-    }
-
-    /// Allow these questions at once, as one list: what the window does with the questions of a
-    /// tool it was told to trust.
-    fn allow_together(&mut self, ids: &[u64]) -> usize {
-        self.next_batch += 1;
-        let batch = self.next_batch;
-        let mut n = 0;
-        self.waiting.retain(|c| {
-            if ids.contains(&c.id) {
-                let _ = c.answer.send(Verdict::Yes { batch: Some(batch) });
-                n += 1;
-                false
-            } else {
-                true
-            }
-        });
-        n
     }
 
     /// Drop the questions whose time is over: their tools have answered "no" for themselves.
@@ -459,6 +465,17 @@ pub(crate) fn ask_person(
     ask(store, draft, wake).map(|_| ())
 }
 
+/// How the person's yes came, for the window that makes the change (#359).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Allowed {
+    /// The list the yes was given in, or the trust the change went through by: the changes of
+    /// one are one Undo step.
+    pub(crate) batch: Option<u64>,
+    /// Nobody was asked: the tool is trusted for a while. The window makes such a change only
+    /// while the trust still holds and it can offer Undo for it.
+    pub(crate) trusted: bool,
+}
+
 /// [`ask_person`] for the app with a window (#359): a tool the person trusts for a while, and
 /// whose question is a change or an import, is not asked (the change still logs a row and
 /// offers Undo). Otherwise the same question. On yes: the list the answer came in, if any, so
@@ -467,17 +484,28 @@ pub(crate) fn ask_window(
     store: &Mutex<Store>,
     draft: Draft,
     wake: impl Fn(),
-) -> Result<Option<u64>, ErrorBody> {
+) -> Result<Allowed, ErrorBody> {
     if draft.kind.trustable() {
-        let trusted = {
+        let batch = {
             let s = store.lock_or_recover();
-            !s.ai_confirm.held && s.trusted_for(&draft.client_id, now_secs()).is_some()
+            let now = now_secs();
+            if !s.ai_confirm.held && s.trusted_for(&draft.client_id, now).is_some() {
+                s.ai_confirm.trust_batch(&draft.client_id, now)
+            } else {
+                None
+            }
         };
-        if trusted {
-            return Ok(None);
+        if batch.is_some() {
+            return Ok(Allowed {
+                batch,
+                trusted: true,
+            });
         }
     }
-    ask(store, draft, wake)
+    ask(store, draft, wake).map(|batch| Allowed {
+        batch,
+        trusted: false,
+    })
 }
 
 fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64>, ErrorBody> {
@@ -521,37 +549,6 @@ impl Store {
             return None;
         }
         self.ai_confirm.trust_left(client_id, now)
-    }
-
-    /// Answer yes, as one list, to the waiting questions of the tools that are trusted now
-    /// (the person gave the trust while they waited). How many.
-    pub(crate) fn settle_trusted(&mut self, now: u64) -> usize {
-        if self.ai_confirm.held {
-            return 0;
-        }
-        let mut tools: Vec<String> = Vec::new();
-        let mut ids = Vec::new();
-        for c in &self.ai_confirm.waiting {
-            if c.draft.kind.trustable() && self.trusted_for(&c.draft.client_id, now).is_some() {
-                ids.push(c.id);
-                if !tools.contains(&c.draft.client_id) {
-                    tools.push(c.draft.client_id.clone());
-                }
-            }
-        }
-        // One list per tool: each tool's changes are one Undo step.
-        let mut n = 0;
-        for tool in tools {
-            let of_tool: Vec<u64> = self
-                .ai_confirm
-                .waiting
-                .iter()
-                .filter(|c| ids.contains(&c.id) && c.draft.client_id == tool)
-                .map(|c| c.id)
-                .collect();
-            n += self.ai_confirm.allow_together(&of_tool);
-        }
-        n
     }
 }
 
