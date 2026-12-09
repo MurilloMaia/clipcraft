@@ -3249,6 +3249,93 @@ mod tests {
         }
     }
 
+    /// #374: pasting a snippet with a field, through the whole window with the snippet open in
+    /// the editor, asks for the field, pastes the filled text, and leaves the snippet as it was:
+    /// it still has its field, and asks again next time.
+    #[test]
+    fn pasting_a_snippet_with_a_field_keeps_the_field() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.store
+            .lock_or_recover()
+            .snippet_mut(ids[0])
+            .unwrap()
+            .content = "Hi {ask:Name}".into();
+        let mut f = eframe::Frame::_new_kittest();
+        let mut t = 1.0;
+        let mut whole = |app: &mut ShelfApp, events: Vec<egui::Event>| {
+            let mut input = crate::theme::a11y_check::input(events);
+            t += 0.1;
+            input.time = Some(t);
+            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
+            out.textures_delta.clear();
+            out.platform_output
+                .accesskit_update
+                .take()
+                .map(|u| u.nodes)
+                .unwrap_or_default()
+        };
+        for round in 0..2 {
+            let mut nodes = Vec::new();
+            for _ in 0..3 {
+                nodes = whole(&mut app, vec![]);
+            }
+            // Into the snippet's text, as a person reading it before pasting would.
+            let text = named(&nodes, "Text");
+            whole(&mut app, vec![click(text)]);
+            whole(&mut app, vec![]);
+            // Paste it: the window's paste key for the selected snippet.
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::COMMAND)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            if !app.ask_open() {
+                // ⌘Enter is not the paste key here: use the row.
+                let nodes = whole(&mut app, vec![]);
+                let at = row_center(&nodes, "A");
+                let button = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: M::NONE,
+                };
+                whole(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(at), button(true), button(false)],
+                );
+                whole(&mut app, vec![button(true), button(false)]);
+                for _ in 0..3 {
+                    whole(&mut app, vec![]);
+                }
+            }
+            assert!(app.ask_open(), "round {round}: the field is asked for");
+            whole(&mut app, vec![egui::Event::Text("Zoë".into())]);
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::NONE)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            assert!(!app.ask_open(), "round {round}");
+            assert_eq!(
+                app.clipboard.last_text.as_deref(),
+                Some("Hi Zoë"),
+                "round {round}"
+            );
+            let content = app
+                .store
+                .lock_or_recover()
+                .snippet(ids[0])
+                .unwrap()
+                .1
+                .content
+                .clone();
+            assert_eq!(
+                content, "Hi {ask:Name}",
+                "round {round}: the snippet keeps its field"
+            );
+        }
+    }
+
     /// Shift-click picks a range, ⌘-click (Ctrl-click) adds one, and clicking it again takes it
     /// out; picking it again puts it at the end. A plain click is only that row.
     #[test]
