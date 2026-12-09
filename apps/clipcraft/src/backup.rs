@@ -138,6 +138,10 @@ pub fn read_backup(path: &Path) -> Result<Backup, ImportError> {
 const KEEP_HERE: &[&str] = &[
     "backup_folder",
     "last_backup",
+    // Whether this computer makes automatic backups, how, and when the last one was made (#328):
+    // a backup never switches them on or off (the default is not written, so the key may be
+    // missing here).
+    "auto_backup",
     "tours",
     "launch_at_login",
     "popup_last_pos",

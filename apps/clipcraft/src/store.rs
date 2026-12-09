@@ -238,6 +238,8 @@ pub struct Store {
     /// Changes of snippets an AI tool asked for and the person has not answered yet (#316); not
     /// saved.
     pub ai_confirm: crate::ai_bridge::ConfirmQueue,
+    /// The automatic backup in hand and how the last one went (#328); not saved.
+    pub auto_run: crate::auto_backup::Run,
     /// What the clipboard tools of AI tools added and pinned, for their limits (#318); not saved.
     pub ai_marks: crate::ai_bridge::ToolMarks,
     /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
@@ -325,6 +327,7 @@ impl Store {
             copy_feedback: crate::feedback::Last::default(),
             ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
             ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
+            auto_run: crate::auto_backup::Run::default(),
             ai_marks: crate::ai_bridge::ToolMarks::default(),
             ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),

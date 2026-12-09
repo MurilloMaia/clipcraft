@@ -35,6 +35,7 @@ mod app;
 mod app_icon;
 mod app_picker;
 mod ask_ui;
+mod auto_backup;
 mod backup;
 mod cli;
 mod clip_rich;
