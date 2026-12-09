@@ -1763,9 +1763,12 @@ impl ShelfApp {
                 act = Some(true);
             }
         });
+        if act == Some(true) && self.take_back_tool_folder(ui.ctx(), id) {
+            return;
+        }
         if let Some(delete) = act {
-            // The folder's own options open: its name field to rename, or the question that
-            // deleting asks in place.
+            // The folder's own options open: its name field to rename, or (when something of the
+            // person's is still in it) the question that deleting asks in place.
             self.snippets.all = false;
             self.snippets.sel_folder = Some(id);
             self.snippets.reveal_folder = true;
@@ -1773,6 +1776,22 @@ impl ShelfApp {
             set_popover_open(ui.ctx(), true);
         }
         ui.add_space(8.0);
+    }
+
+    /// Delete in the notice about a tool folder (#360): what tools put there is taken back as the
+    /// AI Undo takes it back, never anything of the person's. True when the folder is gone.
+    pub(crate) fn take_back_tool_folder(&mut self, ctx: &egui::Context, id: u64) -> bool {
+        let gone = self.store.lock_or_recover().take_back_tool_folder(id);
+        if gone {
+            if self.snippets.sel_folder == Some(id) {
+                let s = self.store.lock_or_recover();
+                self.snippets.sel_folder = s.default_folder_id();
+                self.snippets.sel_snippet = None;
+            }
+            self.toasts
+                .success(ctx, t("Removed what the AI tool added"));
+        }
+        gone
     }
 
     /// The Folder pop-over (`02-05`, `02-07`; spec §4.10, §6.2): anchored under `anchor`, 320
@@ -4004,9 +4023,6 @@ mod tests {
         nodes
     }
 
-    /// The Folder pop-over: its switch shows or hides the folder; a typed name is committed on
-    /// Enter and on a click outside, and dropped on Esc; All snippets keeps Import… / Export…
-    /// (and no Delete folder).
     /// #360: renaming a folder an AI tool made clears its mark (and so the notice about its name);
     /// saving the same name does not.
     #[test]
@@ -4025,6 +4041,9 @@ mod tests {
         assert_eq!(folder(&app).name, "A new name");
     }
 
+    /// The Folder pop-over: its switch shows or hides the folder; a typed name is committed on
+    /// Enter and on a click outside, and dropped on Esc; All snippets keeps Import… / Export…
+    /// (and no Delete folder).
     #[test]
     fn folder_popover_actions() {
         let ctx = crate::theme::a11y_check::context();

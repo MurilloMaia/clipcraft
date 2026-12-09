@@ -651,3 +651,66 @@ fn a_kept_folder_never_makes_a_path_ambiguous() {
         same_in(&a, &b, update(101, Some(spec), None));
     }
 }
+
+/// Delete in the notice about a tool folder named like a kept one takes back only what tools put
+/// there, as the AI Undo does: the folder goes when nothing of the person's is in it; a snippet
+/// the person added, or a tool's snippet they edited, stays with its folder; a folder the person
+/// made, and the kept folder itself, are never touched.
+#[test]
+fn deleting_a_tool_folder_takes_back_only_what_tools_put_there() {
+    let (a, b, _) = worlds();
+    same_in(&a, &b, create(Some("Personal")));
+    same_in(&a, &b, create(Some("Second/Inner")));
+    let kept_before = kept_state(&a);
+    let mut s = a.store.lock_or_recover();
+    let tool_folder = |s: &Store, name: &str| {
+        s.folders
+            .iter()
+            .find(|f| f.name == name && f.made_by_ai())
+            .map(|f| f.id)
+    };
+    // Only the tool's snippet in it: the folder goes, the kept "Personal" stays as it was.
+    let personal = tool_folder(&s, "Personal").unwrap();
+    assert!(s.take_back_tool_folder(personal));
+    assert!(tool_folder(&s, "Personal").is_none());
+    assert!(s.folders.iter().any(|f| f.id == 500));
+
+    // The person added a snippet of their own in the sub-folder: it stays, so do its folders,
+    // and only the tool's snippet goes.
+    let second = tool_folder(&s, "Second").unwrap();
+    let inner = tool_folder(&s, "Inner").unwrap();
+    let mine = s.new_id();
+    let at = s.folders.iter().position(|f| f.id == inner).unwrap();
+    s.folders[at]
+        .snippets
+        .push(snippet(mine, "Mine", "my own text"));
+    let edited = s.new_id();
+    let mut origin = clipcraft_model::Origin::ai("Tool 1", "c1", 5);
+    origin.edited = true;
+    s.folders[at].snippets.push(Snippet {
+        origin: Some(origin),
+        ..snippet(edited, "Edited", "the tool's, edited by the person")
+    });
+    assert!(!s.take_back_tool_folder(second));
+    assert!(s.snippet(mine).is_some() && s.snippet(edited).is_some());
+    assert!(
+        s.folders
+            .iter()
+            .flat_map(|f| f.snippets.iter())
+            .all(|sn| sn.title != "New")
+    );
+    assert!(s.folders.iter().any(|f| f.id == second));
+
+    // A folder the person made is never taken: nothing changes.
+    let n = s.folders.len();
+    assert!(!s.take_back_tool_folder(10));
+    assert_eq!(s.folders.len(), n);
+    assert!(
+        s.folders
+            .iter()
+            .find(|f| f.id == 10)
+            .is_some_and(|f| !f.snippets.is_empty())
+    );
+    drop(s);
+    assert_eq!(kept_state(&a), kept_before);
+}

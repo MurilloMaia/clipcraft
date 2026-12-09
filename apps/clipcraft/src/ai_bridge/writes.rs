@@ -669,6 +669,33 @@ impl Store {
         done
     }
 
+    /// Take back what AI tools put in folder `id` (#360, the notice about a tool folder named
+    /// like a kept one): as the AI Undo does, the snippets a tool made there and the person never
+    /// edited go, and then the folders a tool made there, if they hold nothing. Nothing of the
+    /// person's is touched: a snippet they added or edited, or a folder they made, stays (and so
+    /// does the folder around it). True when the folder is gone.
+    pub(crate) fn take_back_tool_folder(&mut self, id: u64) -> bool {
+        if !self.folders.iter().any(|f| f.id == id && f.made_by_ai()) {
+            return false;
+        }
+        let tree = crate::folder_tree::with_children(&self.folders, id);
+        let in_tree = self.folders.iter().filter(|f| tree.contains(&f.id));
+        let snippets: Vec<u64> = in_tree
+            .clone()
+            .flat_map(|f| f.snippets.iter())
+            .filter(|sn| sn.origin.as_ref().is_some_and(|o| o.is_ai() && !o.edited))
+            .map(|sn| sn.id)
+            .collect();
+        let folders: Vec<u64> = tree
+            .iter()
+            .copied()
+            .filter(|t| self.folders.iter().any(|f| f.id == *t && f.made_by_ai()))
+            .collect();
+        drop(in_tree);
+        self.undo_ai_change(AiChange::Imported { snippets, folders });
+        !self.folders.iter().any(|f| f.id == id)
+    }
+
     /// Delete these folders (the tree is kept) when they hold nothing: the ones a tool made for a
     /// change that was undone.
     fn drop_empty_folders(&mut self, ids: &[u64]) {

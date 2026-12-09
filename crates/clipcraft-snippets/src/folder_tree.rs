@@ -249,11 +249,18 @@ pub fn shared_with_ai(folders: &[Folder]) -> impl Iterator<Item = &Folder> {
 }
 
 /// The folders an AI tool created whose name is the one of a folder kept away from AI tools, at
-/// the same level (same parent, capitals and blanks at the ends aside): a tool that named a path
-/// that "was not there" made a second folder beside the kept one (#360). For the person to see
-/// and decide on; never for a tool. Ids, in list order.
+/// the same level (same parent; capitals, blanks at the ends and runs of blanks aside, so a name
+/// that only looks the same is caught too): a tool that named a path that "was not there" made a
+/// second folder beside the kept one (#360). For the person to see and decide on; never for a
+/// tool. Ids, in list order.
 pub fn tool_folders_named_like_kept(folders: &[Folder]) -> Vec<u64> {
-    let key = |f: &Folder| f.name.trim().to_lowercase();
+    let key = |f: &Folder| {
+        f.name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
     folders
         .iter()
         .filter(|f| f.made_by_ai() && !f.loose && !kept_from_ai(folders, f.id))
@@ -790,6 +797,12 @@ mod tests {
         );
         ai(&mut v, 2);
         assert_eq!(tool_folders_named_like_kept(&v), [2]);
+        // A name that differs only in its runs of blanks looks the same, so it counts too.
+        v[0].name = "My  Personal".into();
+        v[1].name = " my personal".into();
+        assert_eq!(tool_folders_named_like_kept(&v), [2]);
+        v[0].name = "Personal".into();
+        v[1].name = "personal ".into();
         // Another level, another name, or the person's own rename (no origin) do not count.
         ai(&mut v, 4);
         ai(&mut v, 3);
