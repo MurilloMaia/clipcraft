@@ -30,6 +30,8 @@ icon_set! {
     EyeOff, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, Paste, More, Pause, Play,
     External, Window, Panel, Undo, Import, Export, Link, Funnel, Contrast, Rows, Menubar, Help,
     Wifi, Wrench, Indent, Dot, Square, App,
+    // The neutral glyphs of the AI apps gallery (#370): a terminal, a code editor, a chat.
+    Terminal, Editor, Chat,
 }
 
 impl Icon {
@@ -99,6 +101,9 @@ impl Icon {
             Icon::Dot => "•",
             Icon::Square => "□",
             Icon::App => "🖥",
+            Icon::Terminal => ">_",
+            Icon::Editor => "▤",
+            Icon::Chat => "◧",
         }
     }
 }
@@ -492,6 +497,25 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
         Icon::Window => {
             rrect(2.0, 3.0, 14.0, 13.0, 1.5);
             line(&[(2.0, 6.0), (14.0, 6.0)]);
+        }
+        // The AI apps' neutral glyphs (#370), on the same 16 x 16 grid.
+        Icon::Terminal => {
+            rrect(2.0, 3.0, 14.0, 13.0, 1.5);
+            line(&[(4.5, 6.2), (7.0, 8.0), (4.5, 9.8)]);
+            line(&[(8.5, 10.0), (11.5, 10.0)]);
+        }
+        Icon::Editor => {
+            rrect(2.0, 3.0, 14.0, 13.0, 1.5);
+            line(&[(5.8, 3.0), (5.8, 13.0)]);
+            line(&[(7.8, 6.0), (12.0, 6.0)]);
+            line(&[(7.8, 8.2), (10.5, 8.2)]);
+            line(&[(7.8, 10.4), (11.5, 10.4)]);
+        }
+        Icon::Chat => {
+            rrect(2.0, 2.5, 14.0, 11.0, 2.5);
+            line(&[(5.0, 11.0), (5.0, 13.8), (8.0, 11.0)]);
+            line(&[(5.0, 5.6), (11.0, 5.6)]);
+            line(&[(5.0, 8.0), (9.0, 8.0)]);
         }
         Icon::Panel => {
             rrect(2.0, 3.0, 14.0, 13.0, 1.5);

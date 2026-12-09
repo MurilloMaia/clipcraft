@@ -142,6 +142,17 @@ pub fn open_url(url: &str) -> bool {
     launch(url)
 }
 
+/// Open an AI app's own "add this server" link (#370): only one that starts with a scheme the
+/// gallery's table has (`cursor://`, `lmstudio://`, `vscode:`), as one address with no space or
+/// control character. Never a web page. Returns false when it was refused or couldn't be
+/// opened.
+pub fn open_app_link(url: &str) -> bool {
+    let known = crate::ai_apps::link_schemes()
+        .iter()
+        .any(|s| url.starts_with(s));
+    known && url.is_ascii() && !url.chars().any(|c| c.is_control() || c == ' ') && launch(url)
+}
+
 /// A link someone copied, http or https, as one address: no spaces or control characters, and no
 /// user name or password in front of the host.
 fn is_copied_web_link(url: &str) -> bool {
