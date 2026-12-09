@@ -15,6 +15,7 @@ keychain. Everything stays on your computer.
 [![CodeQL](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MurilloMaia/clipcraft/badge)](https://scorecard.dev/viewer/?uri=github.com/MurilloMaia/clipcraft)
 [![Latest release](https://img.shields.io/github/v/release/MurilloMaia/clipcraft?include_prereleases&sort=semver)](https://github.com/MurilloMaia/clipcraft/releases)
+[![Downloads](https://img.shields.io/github/downloads/MurilloMaia/clipcraft/total)](https://github.com/MurilloMaia/clipcraft/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV 1.95](https://img.shields.io/badge/MSRV-1.95-orange.svg?logo=rust)](Cargo.toml)
 [![Platforms: macOS | Windows | Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)](#install)
