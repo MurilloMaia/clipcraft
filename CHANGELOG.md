@@ -16,6 +16,27 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Sensitive-text rules (#360).** Settings → Privacy & secrets → *Sensitive text* is now a list of
+  rules: the built-in card, password and secret-key checks (each can be switched off), a short
+  catalogue (CPF, CNPJ, IBAN, a card number inside a text, a phone number, each checked by its check
+  digits) and rules of your own (a name and a pattern, with checks and a warning when a pattern
+  matches most ordinary texts). A rule either makes a copy sensitive like a password, or is *AI only*:
+  the copy stays in your history and no AI tool gets it. *Test a text* shows which rule matches.
+  *Don't save text like this* in Exclusions uses the same list and matcher. For AI tools every enabled
+  rule also applies to snippets: a snippet whose text matches is listed by title with a marker, not
+  searched, rendered, exported or compared, and changing it always asks you; history items that match
+  are withheld as before. `status` names the catalogue rules that are on and counts yours.
+  `settings.json` gets `sensitive_rules` (older files read as before). Going back to ClipCraft 0.13.x
+  writes `settings.json` without it, so the rules, and the protection, would be gone.
+- **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
+  *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
+  an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even
+  named; the sidebar shows the folder with a crossed-out eye, and Settings → AI tools lists them
+  with *Share again*. You use them as always. Going back to ClipCraft 0.13.x loses the mark (it
+  writes the files without it), so the folders would be shared again. A folder an AI tool creates is
+  marked "AI" in the sidebar and the folder header until you rename it; if a tool creates a folder
+  with the name of one you keep away from AI tools, Snippets tells you and offers Rename or Delete.
+  `clipcraft-cli status` still counts all your snippets.
 - **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
   `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
   read in), so a client can show the times it is given. Every time stays UTC.
@@ -28,7 +49,7 @@ build-provenance attestation for every file.
 - **Connecting an AI tool needs no folders.** `clipcraft-cli mcp` now starts with no options. The two
   file tools find their file in this order: the folders given by `--automation-read-root` and
   `--automation-write-root` (unchanged), the folders the tool's own app works in (its MCP roots; never
-  your home folder, a folder that holds it, a whole drive, a hidden folder or ClipCraft's data folder), or the system's
+  your home folder, a folder that holds it, a whole drive, a hidden folder, a folder under a hidden one unless it is a git project such as a worktree, or ClipCraft's data folder), or the system's
   Save or Open window, where you choose the file and the tool is never told where. Settings → AI tools
   has a new "Connect an AI tool" guide with the command for Claude Code and the `mcpServers` block, each
   with a Copy button and this computer's path to `clipcraft-cli`, and shows how each paired tool finds
@@ -77,6 +98,9 @@ build-provenance attestation for every file.
 - `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
   `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
   tool is told to list again when you do. (#358)
+- **The tray menu shows snippet folders as a tree.** A sub-folder was listed beside its parent as
+  "Folder › Sub-folder". Now each folder is a menu named by its own name, holding its snippets
+  and then its sub-folders as menus, in the order of the Snippets sidebar. (#365)
 - **A tour's card no longer jumps between two places.** When the row a step points at sat
   where the card fitted beside it only at its shorter, docked height, the card moved beside
   the row, grew, docked again, and so on every frame. The docked height no longer decides

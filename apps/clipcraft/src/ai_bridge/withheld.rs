@@ -42,25 +42,50 @@ pub(crate) enum Verdict {
 pub(crate) struct Gate {
     rules: RuleSet,
     ignore: Matcher,
+    /// The texts of the snippets in folders kept away from AI tools, as they are saved and as a
+    /// paste leaves them (placeholders filled in with no answers): a clipboard or a history item
+    /// that is one of them is the kept text itself, pasted by the person.
+    kept: std::collections::HashSet<String>,
 }
 
 impl Gate {
     pub(crate) fn new(s: &Store) -> Self {
         let sources: Vec<Source> = s.settings.ignore_patterns.iter().map(Source::new).collect();
+        let mut kept = std::collections::HashSet::new();
+        let env = crate::placeholders::Env {
+            clipboard: None,
+            now: crate::store::local_datetime(crate::store::now_secs()),
+            answers: &[],
+        };
+        for f in s.folders.iter().filter(|f| !super::shared(s, f)) {
+            for sn in &f.snippets {
+                let saved = sn.content.trim();
+                if saved.is_empty() {
+                    continue;
+                }
+                kept.insert(saved.to_string());
+                let pasted = crate::placeholders::expand_reporting(&sn.content, &env)
+                    .expanded
+                    .text;
+                if !pasted.trim().is_empty() {
+                    kept.insert(pasted.trim().to_string());
+                }
+            }
+        }
         Self {
             rules: RuleSet::new(&s.settings),
             ignore: Matcher::new(&sources),
+            kept,
         }
     }
 
-    /// Is a history item's text kept from a tool by the patterns of Exclusions or a rule?
+    /// Is a history item's text (or the clipboard's) kept from a tool by the patterns of
+    /// Exclusions, a rule, or because it is the text of a snippet in a folder kept away from AI
+    /// tools?
     pub(crate) fn history_blocked(&self, text: &str) -> bool {
-        self.ignore.is_match(text.trim(), Scope::Anywhere) || self.rules.matches(text)
-    }
-
-    /// Does any enabled rule match this text anywhere?
-    pub(crate) fn rule_matches(&self, text: &str) -> bool {
-        self.rules.matches(text)
+        self.ignore.is_match(text.trim(), Scope::Anywhere)
+            || self.rules.matches(text)
+            || self.kept.contains(text.trim())
     }
 
     /// The names of the rules that match `text`, in English.

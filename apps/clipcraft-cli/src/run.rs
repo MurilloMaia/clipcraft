@@ -145,6 +145,7 @@ mod tests {
             items: 12,
             pinned: 2,
             snippets: 40,
+            kept_folders: 0,
             time_zone: "America/Sao_Paulo".into(),
             rules: Vec::new(),
             own_rules: 0,

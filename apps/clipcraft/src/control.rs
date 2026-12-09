@@ -261,7 +261,7 @@ pub(crate) mod ops {
 
     /// States and counts. Temporary and hidden items are not counted: not even their number is
     /// told (docs/dev/mcp.md).
-    pub(crate) fn status(store: &Mutex<Store>) -> Reply {
+    pub(crate) fn status(store: &Mutex<Store>, for_tool: bool) -> Reply {
         let s = store.lock_or_recover();
         let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
         let rules = crate::rules::RuleSet::new(&s.settings);
@@ -271,7 +271,22 @@ pub(crate) mod ops {
             skip_next: s.ignore_next,
             items: shown().count() as u64,
             pinned: shown().filter(|c| c.pinned).count() as u64,
-            snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+            // The folders kept away from AI tools are not there for a tool: not their snippets,
+            // and the count says only how many folders there are (#360).
+            // The person's own `clipcraft-cli status` counts them all; only a tool's does not.
+            snippets: s
+                .folders
+                .iter()
+                .filter(|f| {
+                    !for_tool || !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
+                })
+                .map(|f| f.snippets.len() as u64)
+                .sum(),
+            kept_folders: s
+                .folders
+                .iter()
+                .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
+                .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),
             rules: rules.catalog_names(),
             own_rules: u32::try_from(rules.custom_count()).unwrap_or(u32::MAX),
@@ -545,7 +560,7 @@ impl Executor for AppExecutor {
             Command::Pause => ops::set_paused(&self.store, true),
             Command::Resume => ops::set_paused(&self.store, false),
             Command::SkipNext => ops::skip_next(&self.store),
-            Command::Status => return Ok(ops::status(&self.store)),
+            Command::Status => return Ok(ops::status(&self.store, caller.credentials.is_some())),
             Command::Show | Command::Clear { .. } | Command::Copy { .. } => {
                 return self.through_the_ui(command, false);
             }
@@ -1121,7 +1136,7 @@ mod tests {
             st.clips.iter_mut().find(|c| c.id == id).unwrap().pinned = true;
             st.paused = true;
         }
-        let Reply::Status(status) = ops::status(&s) else {
+        let Reply::Status(status) = ops::status(&s, false) else {
             panic!("not a status")
         };
         assert_eq!((status.items, status.pinned), (2, 1));

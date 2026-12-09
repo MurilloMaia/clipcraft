@@ -401,3 +401,53 @@ fn status_names_the_catalogue_rules_and_only_counts_the_persons_own() {
 fn the_rig_is_the_one_of_the_write_tests() {
     let _ = (creds("c1", TOKEN), store_with(&[]));
 }
+
+/// The person pastes a snippet from a folder kept away from AI tools: its text is on the
+/// clipboard, and {clipboard} must not hand it to a tool, nor must the history item the copy
+/// may have become.
+#[test]
+fn the_text_of_a_kept_folders_snippet_is_never_filled_in_from_the_clipboard() {
+    let rig = rig();
+    let kept_text = "dinner at 8 with the neighbours";
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 60,
+            name: "Personal".into(),
+            enabled: true,
+            share_with_ai: false,
+            snippets: vec![sn(300, "Dinner", kept_text)],
+            ..Folder::default()
+        });
+        s.add_text(kept_text.into());
+        s.add_text("something else entirely".into());
+    }
+    let render = |text: &str| match super::render(
+        &rig.store,
+        201,
+        &Default::default(),
+        Clip::On(Some(text)),
+    ) {
+        Ok(Reply::Rendered(r)) => r,
+        other => panic!("{other:?}"),
+    };
+    let r = render(kept_text);
+    assert!(r.unfilled.iter().any(|u| u == "clipboard"), "{r:?}");
+    assert!(!r.text.contains("dinner"));
+    assert!(
+        render("something else entirely")
+            .unfilled
+            .iter()
+            .all(|u| u != "clipboard")
+    );
+    // The history item with that text is withheld too.
+    let id = {
+        let s = rig.store.lock_or_recover();
+        s.clips
+            .iter()
+            .find(|c| matches!(&c.data, ClipData::Text(t) if t == kept_text))
+            .map(|c| c.id)
+            .unwrap()
+    };
+    assert!(super::history::shareable(&rig.store.lock_or_recover(), id).is_none());
+}

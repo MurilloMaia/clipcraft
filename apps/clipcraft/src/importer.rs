@@ -194,17 +194,29 @@ fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
 /// keys in every app): each one is refused, left empty because something already uses it, or
 /// offered in `Imported::offered` for `turn_on_shortcuts` once the person says yes.
 pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -> Imported {
-    merge_folders_hiding(store, file, into, &|_| false)
+    merge_folders_as(store, file, into, false, &|_| false)
 }
 
-/// [`merge_folders`], where a snippet for which `hidden` says so is not there for the duplicate
-/// check: an incoming copy of it is added, not skipped. An AI tool's import uses this for the
-/// snippets whose text a rule keeps from tools, so that what is added never depends on that text
-/// (#360, decision D7).
-pub fn merge_folders_hiding(
+/// [`merge_folders`], for what an AI tool adds (#360): the folders the person keeps away from AI
+/// tools are not there, so a folder of the file is never merged into one (it is made new, as it
+/// would be if the folder did not exist), and a snippet is never counted as a copy of one in
+/// them. The plan and the result then say nothing about those folders. A snippet for which
+/// `hidden` says so (its text is one a rule keeps from tools) is not there for the duplicate
+/// check either: an incoming copy is added, not skipped, so that what is added never depends on
+/// that text (decision D7).
+pub fn merge_folders_for_ai(
+    store: &mut Store,
+    file: SnippetsFile,
+    hidden: &dyn Fn(&Snippet) -> bool,
+) -> Imported {
+    merge_folders_as(store, file, None, true, hidden)
+}
+
+fn merge_folders_as(
     store: &mut Store,
     file: SnippetsFile,
     into: Option<u64>,
+    for_ai: bool,
     hidden: &dyn Fn(&Snippet) -> bool,
 ) -> Imported {
     let SnippetsFile {
@@ -230,7 +242,14 @@ pub fn merge_folders_hiding(
                     .folders
                     .iter()
                     .find(|x| {
-                        !x.loose && x.parent == parent && x.name.trim().to_lowercase() == name
+                        !x.loose
+                            && x.parent == parent
+                            && x.name.trim().to_lowercase() == name
+                            && !(for_ai
+                                && clipcraft_snippets::folder_tree::kept_from_ai(
+                                    &store.folders,
+                                    x.id,
+                                ))
                     })
                     .map(|x| x.id)
             });
@@ -244,6 +263,10 @@ pub fn merge_folders_hiding(
                 let id = f.id;
                 // Collapsed state is the person's own choice here, not the file's.
                 f.collapsed = false;
+                // As for a snippet: the id of a tool means nothing here (#316, #360).
+                if let Some(o) = f.origin.as_mut() {
+                    o.client_id.clear();
+                }
                 crate::folder_tree::add_folder(&mut store.folders, f, parent);
                 out.new_folders += 1;
                 id
@@ -908,6 +931,36 @@ mod tests {
         assert_eq!((r.new_folders, r.snippets, r.skipped), (0, 0, 3));
         assert_eq!(crate::folder_tree::snippet_count(&b.folders), before);
         assert_eq!(b.folders.len(), n);
+    }
+
+    /// #360: the mark that keeps a folder away from AI tools goes along in the person's own
+    /// export and backup and comes back with the folder; a file without it brings shared
+    /// folders, and the export of a store that uses no mark has no trace of it.
+    #[test]
+    fn the_mark_of_a_folder_kept_from_ai_tools_survives_export_and_backup() {
+        let mut a = nested_store();
+        let plain = String::from_utf8(export_json(&a, &a.folders).unwrap()).unwrap();
+        assert!(!plain.contains("share_with_ai"));
+        a.folders
+            .iter_mut()
+            .find(|f| f.name == "Work")
+            .unwrap()
+            .share_with_ai = false;
+        let text = String::from_utf8(export_json(&a, &a.folders).unwrap()).unwrap();
+        assert_eq!(text.matches("share_with_ai").count(), 1);
+        for file in [text, backup_json(&a)] {
+            let mut b = Store::empty(None);
+            merge_folders(&mut b, parse_snippets(&file).unwrap(), None);
+            let work = b.folders.iter().find(|f| f.name == "Work").unwrap();
+            assert!(!work.share_with_ai);
+            assert!(crate::folder_tree::kept_from_ai(&b.folders, work.id));
+            // The sub-folder is kept through it.
+            let sub = b.folders.iter().find(|f| f.name == "Replies").unwrap();
+            assert!(crate::folder_tree::kept_from_ai(&b.folders, sub.id));
+        }
+        let mut c = Store::empty(None);
+        merge_folders(&mut c, parse_snippets(&plain).unwrap(), None);
+        assert!(c.folders.iter().all(|f| f.share_with_ai));
     }
 
     /// A backup carries the tree too, and a tree with a parent that isn't in the file still

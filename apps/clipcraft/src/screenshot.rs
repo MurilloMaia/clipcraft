@@ -526,6 +526,39 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
         sample_ai_snippets(&mut s);
     }
+    // The first folder is kept away from AI tools (#360): the sidebar's crossed-out eye, the
+    // checkbox in its options (`CLIPCRAFT_OPEN_POPOVER=folder`), Settings → AI tools.
+    if crate::hooks::is_set("CLIPCRAFT_KEPT_FROM_AI")
+        && let Some(f) = s.folders.iter_mut().find(|f| !f.loose)
+    {
+        f.share_with_ai = false;
+    }
+    // `=duplicate`: and an AI tool made a folder with the same name beside it (#360), which the
+    // person is warned about under the folder's header.
+    if crate::hooks::var("CLIPCRAFT_KEPT_FROM_AI").as_deref() == Some("duplicate")
+        && let Some((name, parent)) = s
+            .folders
+            .iter()
+            .find(|f| !f.loose && !f.share_with_ai)
+            .map(|f| (f.name.clone(), f.parent))
+    {
+        let id = s.new_id();
+        crate::folder_tree::add_folder(
+            &mut s.folders,
+            clipcraft_model::Folder {
+                id,
+                name,
+                enabled: true,
+                origin: Some(clipcraft_model::Origin::ai(
+                    "Claude Desktop",
+                    "c1",
+                    crate::store::now_secs(),
+                )),
+                ..clipcraft_model::Folder::default()
+            },
+            parent,
+        );
+    }
     if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
         sample_ai_confirm(&mut s, &what);
     }

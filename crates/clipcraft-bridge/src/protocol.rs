@@ -699,8 +699,14 @@ pub struct Status {
     pub items: u64,
     /// Of those, the pinned ones.
     pub pinned: u64,
-    /// Snippets, in all folders.
+    /// Snippets, in all folders an AI tool may know about (not the ones the person keeps away
+    /// from AI tools, #360).
     pub snippets: u64,
+    /// How many snippet folders the person keeps away from AI tools (#360). Only the number:
+    /// never a name, a count of their snippets, or which. Missing in an answer of an older
+    /// ClipCraft: none.
+    #[serde(default)]
+    pub kept_folders: u64,
     /// The person's time zone (IANA name, or an offset like "+02:00" when the system names none):
     /// the one to show the UTC times of the history in, and the one `since` and `until` dates
     /// are read in. Empty from an app that does not tell it.
@@ -1228,6 +1234,7 @@ mod tests {
                 items: 5,
                 pinned: 1,
                 snippets: 40,
+                kept_folders: 2,
                 time_zone: "America/Sao_Paulo".into(),
                 rules: vec!["CPF".into()],
                 own_rules: 2,

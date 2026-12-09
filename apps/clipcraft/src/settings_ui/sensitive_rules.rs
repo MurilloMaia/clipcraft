@@ -393,3 +393,196 @@ fn unavailable(what: &str) -> Row {
         problem: None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_ui::rules_list::{self, RuleList};
+
+    fn rules_json(st: &store::Settings) -> String {
+        serde_json::to_string(&st.sensitive_rules).unwrap()
+    }
+
+    #[test]
+    fn the_built_ins_come_first_and_switch_only_when_they_differ() {
+        let mut st = store::Settings::default();
+        let mut list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        assert_eq!(rows.len(), 3);
+        assert!(
+            rows.iter()
+                .all(|r| r.on && r.can_switch && !r.can_remove && !r.can_edit)
+        );
+        list.switch(1, false);
+        assert!(!list.st.sensitive_rules.builtin_on("password"));
+        assert!(
+            !list.rows()[1].on && list.rows().len() == 3,
+            "still one row, not two"
+        );
+        list.switch(1, true);
+        assert!(
+            list.st.sensitive_rules.is_default(),
+            "back to nothing stored"
+        );
+    }
+
+    /// An entry from a newer version stays in the file, switched off, through every change the
+    /// person makes to the other rules.
+    #[test]
+    fn what_this_build_cannot_read_stays_as_it_was() {
+        let mut st: store::Settings = serde_json::from_str(
+            r#"{"sensitive_rules":[{"id":"from_later","kind":"catalog","action":"ai_only"},{"id":"x","kind":"smart"},{"id":"cpf","kind":"catalog","action":"ai_only"}]}"#,
+        )
+        .unwrap();
+        let before = rules_json(&st);
+        let mut list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        assert_eq!(rows.len(), 6);
+        for r in &rows[3..5] {
+            assert!(!r.on && !r.can_switch && r.can_remove);
+            assert_eq!(r.kind, "Not available in this version");
+        }
+        assert_eq!(rows[5].name, "CPF");
+        list.choose(5, 0);
+        list.switch(5, false);
+        list.switch(5, true);
+        let after: serde_json::Value = serde_json::from_str(&rules_json(list.st)).unwrap();
+        let was: serde_json::Value = serde_json::from_str(&before).unwrap();
+        assert_eq!(after[0], was[0]);
+        assert_eq!(after[1], was[1]);
+        assert_eq!(after[2]["action"], "sensitive");
+        list.remove(5);
+        assert_eq!(
+            list.rows().len(),
+            5,
+            "the person removed the CPF, nothing else"
+        );
+    }
+
+    #[test]
+    fn the_catalogue_adds_a_rule_once_with_its_default_action() {
+        let mut st = store::Settings::default();
+        let mut list = SensitiveList { st: &mut st };
+        assert!(list.catalogue().iter().all(|e| !e.added));
+        list.add("cpf");
+        list.add("cpf");
+        list.add("card_in_text");
+        list.add("nothing_like_this");
+        assert_eq!(list.st.sensitive_rules.0.len(), 2);
+        let rows = list.rows();
+        assert_eq!(rows[3].action, "not shared with AI tools");
+        assert_eq!(
+            rows[4].action, "made temporary",
+            "the card in a text starts as Sensitive"
+        );
+        assert!(list.catalogue().iter().filter(|e| e.added).count() == 2);
+    }
+
+    #[test]
+    fn a_rule_of_your_own_is_added_edited_and_checked() {
+        let mut st = store::Settings::default();
+        let mut list = SensitiveList { st: &mut st };
+        let mut d = rules_list::Draft {
+            name: "Order IDs".into(),
+            pattern: r"ACME-\d{6}".into(),
+            ..Default::default()
+        };
+        assert!(!rules_list::check_draft(&list, &d, None).blocks());
+        list.save(None, &d);
+        assert_eq!(list.st.sensitive_rules.0.len(), 1);
+        // The same name (any capitals) is refused; its own name is not, when editing it.
+        let dup = rules_list::Draft {
+            name: " order ids".into(),
+            pattern: "x+".into(),
+            ..Default::default()
+        };
+        assert!(rules_list::check_draft(&list, &dup, None).name.is_some());
+        assert!(rules_list::check_draft(&list, &dup, Some(3)).name.is_none());
+        // Empty name, a pattern that does not compile, one that matches the empty text.
+        for (name, pattern) in [("", "x"), ("N", "("), ("N", r"\d*"), ("N", "")] {
+            let bad = rules_list::Draft {
+                name: name.into(),
+                pattern: pattern.into(),
+                ..Default::default()
+            };
+            assert!(
+                rules_list::check_draft(&list, &bad, None).blocks(),
+                "{name:?} {pattern:?}"
+            );
+        }
+        // A pattern that matches most ordinary texts only warns.
+        let broad = rules_list::Draft {
+            name: "All".into(),
+            pattern: r"\d+".into(),
+            ..Default::default()
+        };
+        let p = rules_list::check_draft(&list, &broad, None);
+        assert!(!p.blocks() && p.broad.is_some());
+        // Edit it: the id stays, the action changes.
+        d.pattern = r"ACME-\d{8}".into();
+        d.action = 1;
+        let edit = list.draft(3).expect("a custom rule can be edited");
+        assert_eq!(edit.name, "Order IDs");
+        list.save(Some(3), &d);
+        assert_eq!(list.st.sensitive_rules.0.len(), 1);
+        let row = &list.rows()[3];
+        assert_eq!(
+            (row.detail.as_str(), row.action.as_str()),
+            (r"ACME-\d{8}", "not shared with AI tools")
+        );
+        assert!(list.draft(0).is_none(), "a built-in cannot be edited");
+    }
+
+    #[test]
+    fn a_rule_whose_pattern_stops_compiling_is_kept_and_marked() {
+        let mut st: store::Settings = serde_json::from_str(
+            r#"{"sensitive_rules":[{"id":"u-1","kind":"custom","name":"Broken","pattern":"(","action":"sensitive"}]}"#,
+        )
+        .unwrap();
+        let list = SensitiveList { st: &mut st };
+        let row = &list.rows()[3];
+        assert!(row.problem.is_some() && row.can_remove && row.can_edit);
+        assert_eq!(list.st.sensitive_rules.0.len(), 1, "never dropped");
+        assert!(
+            !crate::rules::RuleSet::new(list.st).matches("("),
+            "and not in force"
+        );
+    }
+
+    #[test]
+    fn test_a_text_says_what_would_happen_in_words() {
+        let mut st = store::Settings::default();
+        st.sensitive_rules
+            .0
+            .push(RuleEntry::Rule(SensitiveRule::catalog(
+                "cpf",
+                RuleAction::AiOnly,
+            )));
+        let list = SensitiveList { st: &mut st };
+        assert_eq!(list.test("hello"), "No rule matches this text.");
+        assert!(
+            list.test("CPF 529.982.247-25")
+                .contains("no AI tool gets it")
+        );
+        assert!(
+            list.test("4111 1111 1111 1111")
+                .starts_with("Matches Card number:")
+        );
+    }
+
+    /// Both lists are drawn by the one component (the owner's decision of 2026-12-08), and
+    /// neither draws a list or compiles a pattern of its own.
+    #[test]
+    fn both_lists_use_the_shared_component_and_matcher() {
+        let privacy = include_str!("privacy.rs");
+        let exclude = include_str!("exclude.rs");
+        assert!(privacy.contains("rules_list::show(") && exclude.contains("rules_list::show("));
+        assert!(exclude.contains("impl super::rules_list::RuleList for IgnoreList"));
+        let store = include_str!("../store.rs");
+        assert!(store.contains("clipcraft_text::rules::Matcher"));
+        let mut state = rules_list::State::default();
+        assert!(!state.dialog_open());
+        state.open_catalogue();
+        assert!(state.dialog_open());
+    }
+}

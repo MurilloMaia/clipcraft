@@ -504,9 +504,9 @@ mod tests {
             kinds,
             vec![
                 IgnoreKind::Preset("six"),
-                IgnoreKind::Preset("long"),
                 IgnoreKind::Word("password".into()),
-                IgnoreKind::Pattern
+                IgnoreKind::Pattern,
+                IgnoreKind::Preset("long"),
             ]
         );
     }

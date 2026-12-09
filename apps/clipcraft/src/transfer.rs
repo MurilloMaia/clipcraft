@@ -104,7 +104,7 @@ impl Plan {
 fn preview_snippets(
     store: &Store,
     file: &SnippetsFile,
-    hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
+    for_ai: Option<&dyn Fn(&clipcraft_model::Snippet) -> bool>,
 ) -> Imported {
     let mut scratch = Store::empty(None);
     scratch.settings = store.settings.clone();
@@ -114,7 +114,10 @@ fn preview_snippets(
         folders: file.folders.clone(),
         pictures: Default::default(),
     };
-    importer::merge_folders_hiding(&mut scratch, copy, None, hidden)
+    match for_ai {
+        Some(hidden) => importer::merge_folders_for_ai(&mut scratch, copy, hidden),
+        None => importer::merge_folders(&mut scratch, copy, None),
+    }
 }
 
 /// How many snippets of the file look like a password or key (by the sensitive-text rules).
@@ -128,19 +131,27 @@ fn looks_secret(file: &SnippetsFile) -> usize {
 
 /// What adding `parsed` to `store` would do. Changes nothing.
 pub fn preview(store: &mut Store, parsed: &Parsed) -> Plan {
-    preview_hiding(store, parsed, &|_| false)
+    preview_as(store, parsed, None)
 }
 
-/// [`preview`], not counting a match against a snippet `hidden` says is not to be compared with
-/// (see `importer::merge_folders_hiding`).
-pub fn preview_hiding(
+/// [`preview`] for an AI tool (#360): the folders kept away from AI tools are not there, and a
+/// snippet `hidden` says so of is not compared with.
+pub fn preview_for_ai(
     store: &mut Store,
     parsed: &Parsed,
     hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
 ) -> Plan {
+    preview_as(store, parsed, Some(hidden))
+}
+
+fn preview_as(
+    store: &mut Store,
+    parsed: &Parsed,
+    for_ai: Option<&dyn Fn(&clipcraft_model::Snippet) -> bool>,
+) -> Plan {
     Plan {
         snippets_in_file: parsed.snippet_count(),
-        snippets: preview_snippets(store, &parsed.folders, hidden),
+        snippets: preview_snippets(store, &parsed.folders, for_ai),
         history: history(store, &parsed.history, false),
         snippets_look_secret: looks_secret(&parsed.folders),
         unusable: parsed.unusable,
@@ -157,16 +168,27 @@ pub struct Done {
 /// Add `parsed` to `store`. Nothing in it is replaced or removed. The shortcuts that came with
 /// snippets are left off (`Done::snippets.offered`: the caller asks).
 pub fn apply(store: &mut Store, parsed: Parsed) -> Done {
-    apply_hiding(store, parsed, &|_| false)
+    apply_as(store, parsed, None)
 }
 
-/// [`apply`], as [`preview_hiding`] counts it.
-pub fn apply_hiding(
+/// [`apply`] for an AI tool (#360): as [`preview_for_ai`] counts it.
+pub fn apply_for_ai(
     store: &mut Store,
     parsed: Parsed,
     hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
 ) -> Done {
-    let snippets = importer::merge_folders_hiding(store, parsed.folders, None, hidden);
+    apply_as(store, parsed, Some(hidden))
+}
+
+fn apply_as(
+    store: &mut Store,
+    parsed: Parsed,
+    for_ai: Option<&dyn Fn(&clipcraft_model::Snippet) -> bool>,
+) -> Done {
+    let snippets = match for_ai {
+        Some(hidden) => importer::merge_folders_for_ai(store, parsed.folders, hidden),
+        None => importer::merge_folders(store, parsed.folders, None),
+    };
     let history = history(store, &parsed.history, true);
     store.touch();
     Done { snippets, history }

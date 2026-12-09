@@ -155,6 +155,7 @@ impl RuleSet {
     }
 
     /// The name of rule number `i` of this set (a `Sensitive::Rule`).
+    #[cfg(test)]
     pub(crate) fn name(&self, i: u16) -> Option<&str> {
         self.active.get(usize::from(i)).map(|a| a.english.as_str())
     }

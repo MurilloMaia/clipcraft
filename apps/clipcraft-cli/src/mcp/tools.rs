@@ -554,7 +554,7 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
 ///
 /// The rules that are on are named (the catalogue's, in English: "CPF") and the person's own are
 /// only counted, never described: what they match is not for a tool to learn (#360).
-fn never_available(rules: &[String], own_rules: u32) -> Vec<String> {
+fn never_available(kept_folders: u64, rules: &[String], own_rules: u32) -> Vec<String> {
     let mut out: Vec<String> = [
         "secret values",
         "hidden and temporary items",
@@ -566,12 +566,23 @@ fn never_available(rules: &[String], own_rules: u32) -> Vec<String> {
     .map(|s| (*s).to_string())
     .collect();
     if !rules.is_empty() {
-        out.push(format!("text that matches a sensitive-text rule: {}", rules.join(", ")));
+        out.push(format!(
+            "text that matches a sensitive-text rule: {}",
+            rules.join(", ")
+        ));
     }
     match own_rules {
         0 => {}
         1 => out.push("text that matches 1 of the person's own rules".to_string()),
         n => out.push(format!("text that matches {n} of the person's own rules")),
+    }
+    // Only how many: never which folders, nor what is in them (#360).
+    match kept_folders {
+        0 => {}
+        1 => out.push("1 snippet folder the person keeps away from AI tools".to_string()),
+        n => out.push(format!(
+            "{n} snippet folders the person keeps away from AI tools"
+        )),
     }
     out
 }
@@ -646,6 +657,7 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 items,
                 pinned,
                 snippets,
+                kept_folders,
                 time_zone,
                 rules,
                 own_rules,
@@ -660,7 +672,7 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 snippets,
                 time_zone: Some(time_zone).filter(|z| !z.is_empty()),
                 granted_scopes: granted.map(|g| g.scopes.clone()).unwrap_or_default(),
-                never_available: never_available(&rules, own_rules),
+                never_available: never_available(kept_folders, &rules, own_rules),
             },
             false,
         ),
@@ -737,5 +749,41 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
             )
         }
         (name, reply) => clipboard::output(name, reply),
+    }
+}
+
+#[cfg(test)]
+mod kept_folder_tests {
+    use super::never_available;
+
+    /// #360: the list says only how many folders are kept away, and nothing when none is.
+    #[test]
+    fn never_available_counts_the_folders_kept_away_and_names_none() {
+        let none = never_available(0, &[], 0);
+        assert!(none.iter().all(|l| !l.contains("folder")));
+        let one = never_available(1, &[], 0);
+        let three = never_available(3, &[], 0);
+        assert_eq!(one.len(), none.len() + 1);
+        assert!(one.last().unwrap().starts_with("1 snippet folder "));
+        assert!(three.last().unwrap().starts_with("3 snippet folders "));
+    }
+
+    /// #360: the catalogue rules that are on are named, the person's own only counted, and the
+    /// folders count stays last.
+    #[test]
+    fn never_available_names_catalogue_rules_and_counts_the_persons_own() {
+        let l = never_available(1, &["CPF".to_string(), "IBAN".to_string()], 2);
+        assert!(l.iter().any(|x| x.ends_with(": CPF, IBAN")));
+        assert!(
+            l.iter()
+                .any(|x| x == "text that matches 2 of the person's own rules")
+        );
+        assert!(l.last().unwrap().starts_with("1 snippet folder "));
+        let none = never_available(0, &[], 0);
+        assert!(none.iter().all(|x| !x.contains("rule")));
+        assert!(
+            none.iter()
+                .any(|x| x == "copies from the apps in Exclusions")
+        );
     }
 }

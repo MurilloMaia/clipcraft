@@ -545,16 +545,33 @@ fn client_root(uri: &str, data: &Path, home: Option<&Path>) -> Result<PathBuf, R
     if overlap(&real, data) {
         return Err(RootRefusal::OverlapsData);
     }
-    // A hidden folder, or one inside a hidden folder (`.vscode`, `.config/app`, `.ssh`): the rule
-    // of the flags that no file is written in a hidden folder below the root must not be undone
-    // by a root that is one. A new `.json` file there can be a program's settings.
+    // A hidden folder (`.vscode`, `.config`, `.ssh`) is no root: the rule of the flags that no file
+    // is written in a hidden folder below the root must not be undone by a root that is one. A
+    // root under a hidden folder (`.config/app`, a worktree in `<repo>/.claude/worktrees/x`) is
+    // accepted only when it is a project of its own: it holds `.git`.
+    if is_hidden_name(real.file_name()) {
+        return Err(RootRefusal::Hidden);
+    }
     if real
-        .components()
-        .any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')))
+        .ancestors()
+        .skip(1)
+        .any(|a| is_hidden_name(a.file_name()))
+        && !holds_git(&real)
     {
         return Err(RootRefusal::Hidden);
     }
     Ok(real)
+}
+
+/// Does a path component start with a dot?
+fn is_hidden_name(name: Option<&std::ffi::OsStr>) -> bool {
+    name.is_some_and(|n| n.to_string_lossy().starts_with('.'))
+}
+
+/// Does the (resolved) folder hold its own `.git`, a folder or, in a worktree, a file? A link
+/// named `.git` does not count: it could lead anywhere outside the folder.
+fn holds_git(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
 }
 
 /// Is `dir` the top of a disk mounted in a folder (`/Volumes/USB`, `/mnt/disk`)? On Unix, by the
@@ -920,6 +937,60 @@ mod tests {
             let o = from_client(&[uri(&link)], &w.data, Some(&w.home));
             assert_eq!(o.refused, Some(RootRefusal::Hidden));
         }
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    /// A project under a hidden folder (a git worktree in `.claude/worktrees`) is a root when it
+    /// holds its own `.git`; a root that is itself hidden, or has no `.git` or a `.git` that is a
+    /// link, is not; and nothing below an accepted root is written in a hidden folder.
+    #[test]
+    fn a_project_under_a_hidden_folder_is_a_root_only_with_its_own_git() {
+        let w = world("client-hidden-git");
+        let tree = w.project.join(".claude").join("worktrees");
+        let wt = tree.join("x");
+        let bare = tree.join("bare");
+        let no_git = w.home.join(".config").join("app");
+        let app = w.home.join(".config").join("plain-app");
+        for d in [&wt, &bare, &no_git, &app] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // A worktree has a `.git` file; a clone has a `.git` folder.
+        std::fs::write(wt.join(".git"), b"gitdir: elsewhere\n").unwrap();
+        std::fs::create_dir_all(app.join(".git")).unwrap();
+        for d in [&wt, &app] {
+            let o = from_client(&[uri(d)], &w.data, Some(&w.home));
+            assert_eq!(o.refused, None, "{d:?}");
+            assert!(o.roots.is_some(), "{d:?}");
+        }
+        // No `.git`: refused.
+        for d in [&bare, &no_git] {
+            let o = from_client(&[uri(d)], &w.data, Some(&w.home));
+            assert_eq!(o.refused, Some(RootRefusal::Hidden), "{d:?}");
+        }
+        // A root that is hidden itself stays refused, `.git` or not.
+        let dot = tree.join(".dot");
+        std::fs::create_dir_all(dot.join(".git")).unwrap();
+        let o = from_client(&[uri(&dot)], &w.data, Some(&w.home));
+        assert_eq!(o.refused, Some(RootRefusal::Hidden));
+        // A `.git` that is a link out of the root does not count.
+        #[cfg(unix)]
+        {
+            let linked = tree.join("linked");
+            std::fs::create_dir_all(&linked).unwrap();
+            let outside = w.base.join("outside-git");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, linked.join(".git")).unwrap();
+            let o = from_client(&[uri(&linked)], &w.data, Some(&w.home));
+            assert_eq!(o.refused, Some(RootRefusal::Hidden));
+        }
+        // Below the accepted root, hidden folders are still not written in.
+        let o = from_client(&[uri(&wt)], &w.data, Some(&w.home));
+        let set = o.roots.unwrap();
+        std::fs::create_dir_all(wt.join(".vscode")).unwrap();
+        assert!(matches!(
+            set.write_new_file(".vscode/x.json", b"x"),
+            Err(FileError::HiddenFolder)
+        ));
         let _ = std::fs::remove_dir_all(&w.base);
     }
 
