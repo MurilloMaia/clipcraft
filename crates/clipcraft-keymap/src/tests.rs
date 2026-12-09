@@ -710,7 +710,7 @@ fn a_default_kept_beside_a_new_key_reads_back() {
 /// file exactly; at the end, undoing every step in reverse gives the defaults back.
 #[test]
 fn random_edits_stay_consistent_read_back_and_undo() {
-    let mut seed: u64 = 0x5eed_366;
+    let mut seed: u64 = 0x05ee_d366;
     let mut next = move |n: usize| -> usize {
         seed = seed
             .wrapping_mul(6_364_136_223_846_793_005)

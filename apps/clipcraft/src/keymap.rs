@@ -93,11 +93,13 @@ pub(crate) fn canonical(mut c: Chord) -> Chord {
     let named = |n: &str| Key::parse(n);
     if Some(c.key) == named("Question") {
         c.mods.shift = false;
-    } else if Some(c.key) == named("Slash") && c.mods.shift && (c.mods.ctrl || c.mods.meta) {
-        if let Some(q) = named("Question") {
-            c.key = q;
-            c.mods.shift = false;
-        }
+    } else if Some(c.key) == named("Slash")
+        && c.mods.shift
+        && (c.mods.ctrl || c.mods.meta)
+        && let Some(q) = named("Question")
+    {
+        c.key = q;
+        c.mods.shift = false;
     }
     c
 }
