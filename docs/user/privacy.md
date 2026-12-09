@@ -72,6 +72,15 @@ Settings → Privacy & secrets → Temporary items → **When something becomes 
 
 The menu-bar or tray icon shows a **small clock in its bottom-right corner** while a temporary item is waiting; its pie slice is the time left on the item that goes first. It is the same on every icon (black on the macOS menu-bar marks, which the system tints; orange on the others), is redrawn at most once a second, and disappears when no temporary item is left (kept, deleted, saved to Secrets or expired).
 
+### Reading the selection for `{selection}`
+
+A snippet with `{selection}` is filled with the text selected in the app that was in front when you opened ClipCraft's window or pop-up. Only a snippet that has `{selection}` reads it, and only when you choose it.
+
+- **How it is read:** macOS: the focused field's selected text through Accessibility (the permission pasting already uses); Windows: UI Automation; Linux: the primary selection (X11, and Wayland where the compositor offers it). No key is pressed and the clipboard is not touched.
+- **Settings → Pasting → Snippets → "For {selection}, press copy in the app when it shares no selection"** (off by default): when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back (text and formatting). It uses the clipboard for a moment, never runs while a picture or files are on the clipboard, and the watcher records neither the temporary copy nor the restored clipboard.
+- **Left empty, with a short message:** nothing selected or nothing shared, an app in Exclusions → Apps (it is not even asked), a password field, or a copy its app marked confidential.
+- **Not kept:** what is read is not saved, logged or put in the history, except as part of the pasted text, which follows the usual rules. The AI tools' `snippet_render` never reads it: `{selection}` is empty there.
+
 ## 3. Secrets
 
 - **Save to Secrets…** stores the value in your system's secure vault:

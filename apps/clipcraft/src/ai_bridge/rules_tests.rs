@@ -130,6 +130,31 @@ fn get_replaces_the_text_by_a_marker_and_names_the_rules() {
     assert_eq!(err.code, ErrorCode::NotFound);
 }
 
+/// #375: `{selection}` is the person's own selection in the app in front. A render for an AI
+/// tool never reads it: it stays empty, with the clipboard given or not, and is not reported as
+/// something the tool could still supply.
+#[test]
+fn render_never_fills_the_selection() {
+    let rig = rig();
+    rig.store.lock_or_recover().folders[0].snippets.push(sn(
+        210,
+        "Quote",
+        "Sel: <{selection}> Clip: {clipboard}{cursor}!",
+    ));
+    for clip in [Clip::On(Some("c")), Clip::On(None), Clip::Off] {
+        let Ok(Reply::Rendered(r)) = super::render(&rig.store, 210, &Default::default(), clip)
+        else {
+            panic!("not a render");
+        };
+        assert!(r.text.starts_with("Sel: <> Clip: "), "{}", r.text);
+        assert!(
+            r.unfilled.iter().all(|u| !u.contains("selection")),
+            "{:?}",
+            r.unfilled
+        );
+    }
+}
+
 #[test]
 fn render_is_refused_for_withheld_text_and_does_not_fill_a_withheld_clipboard() {
     let rig = rig();

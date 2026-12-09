@@ -192,6 +192,9 @@ pub struct Store {
     pub next_id: u64,
     /// Hash of whatever we last saw on (or put on) the system clipboard.
     pub last_seen: u64,
+    /// The copies ClipCraft itself makes to read a selection (#375), which the watcher leaves
+    /// alone; not saved.
+    pub(crate) selection_claim: crate::selection::Claim,
     pub paused: bool,
     pub dirty: bool,
     /// Decoded images, loaded on demand: id -> (width, height, rgba).
@@ -315,6 +318,7 @@ impl Store {
             settings: Settings::default(),
             next_id: 1,
             last_seen: 0,
+            selection_claim: Default::default(),
             paused: false,
             dirty: false,
             images: HashMap::new(),
@@ -2480,6 +2484,7 @@ fn too_old(c: &Clip, days: u32, now: u64) -> bool {
 fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> String {
     let env = crate::placeholders::Env {
         clipboard,
+        selection: None,
         now: local_datetime(now),
         answers: &[],
     };

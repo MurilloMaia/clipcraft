@@ -38,6 +38,8 @@ pub(crate) struct ClipboardState {
     /// picture or clear, counted past the practice-mode guards): practice mode keeps it at 0,
     /// which its tests check (docs/specs/tours.md §9.3).
     pub(crate) writes: u32,
+    /// `{selection}` being read, if it is (#375).
+    pub(crate) selection: crate::selection::Pending,
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
@@ -1491,6 +1493,61 @@ impl ShelfApp {
             How::CopyOnly => false,
             How::Paste => true,
         };
+        if answers.is_some() || !self.joined_asks(ids) {
+            let uses_selection = {
+                let s = self.store.lock_or_recover();
+                ids.iter().any(|id| {
+                    s.snippet(*id).is_some_and(|(_, sn)| {
+                        sn.image.is_none() && crate::placeholders::uses_selection(&sn.content)
+                    })
+                })
+            };
+            if uses_selection
+                && self.start_selection(
+                    ctx,
+                    crate::selection::Then::Joined {
+                        ids: ids.to_vec(),
+                        how,
+                        transform,
+                        answers: answers.map(<[_]>::to_vec),
+                    },
+                    paste,
+                )
+            {
+                return;
+            }
+        }
+        self.use_snippets_joined_filled(ctx, ids, how, transform, answers, None);
+    }
+
+    /// Whether any of these snippets has an `{ask:...}` field.
+    fn joined_asks(&self, ids: &[u64]) -> bool {
+        let s = self.store.lock_or_recover();
+        ids.iter().any(|id| {
+            s.snippet(*id).is_some_and(|(_, sn)| {
+                sn.image.is_none() && !crate::placeholders::asks(&sn.content).is_empty()
+            })
+        })
+    }
+
+    /// `use_snippets_joined_as`, once `{selection}` is known (`None`: not read, or empty).
+    pub(crate) fn use_snippets_joined_filled(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) {
+        if self.practising() {
+            return;
+        }
+        let paste = match how {
+            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::CopyOnly => false,
+            How::Paste => true,
+        };
         let current = self
             .clipboard
             .system
@@ -1529,6 +1586,7 @@ impl ShelfApp {
             }
             let env = |clipboard| crate::placeholders::Env {
                 clipboard,
+                selection,
                 now,
                 answers: answers.unwrap_or(&[]),
             };
@@ -1624,6 +1682,33 @@ impl ShelfApp {
                 return;
             }
         }
+        // `{selection}` is read from the app in front, off this thread; the snippet goes on
+        // when it is known (`selection::poll_selection`).
+        if crate::placeholders::uses_selection(content)
+            && self.start_selection(
+                ctx,
+                crate::selection::Then::One {
+                    content: content.to_string(),
+                    paste,
+                    answers: answers.map(<[_]>::to_vec),
+                },
+                paste,
+            )
+        {
+            return;
+        }
+        self.use_snippet_filled(ctx, content, paste, answers, None);
+    }
+
+    /// `use_snippet`, once `{selection}` is known (`None`: not read, or empty).
+    pub(crate) fn use_snippet_filled(
+        &mut self,
+        ctx: &egui::Context,
+        content: &str,
+        paste: bool,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) {
         let current = self
             .clipboard
             .system
@@ -1632,6 +1717,7 @@ impl ShelfApp {
         let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
         let env = crate::placeholders::Env {
             clipboard: current.as_deref(),
+            selection,
             now: store::local_datetime(store::now_secs()),
             answers: answers.unwrap_or(&[]),
         };
@@ -1797,6 +1883,7 @@ impl eframe::App for ShelfApp {
         self.handle_global_hotkeys(ctx);
         self.handle_tray(ctx);
         self.handle_control(ctx);
+        self.poll_selection(ctx);
         self.apply_capture_hiding();
         // Practice mode: the real store's flags and copies, and the samples' own expiry.
         self.practice_logic();

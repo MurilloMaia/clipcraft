@@ -179,6 +179,11 @@ pub struct Settings {
     /// After pasting a snippet that has `{cursor}`, press the left arrow to put the caret back
     /// there (#225). Added after 0.9: older settings files get true.
     pub snippet_cursor: bool,
+    /// For `{selection}` (#375): when the app in front shows no selection to the accessibility
+    /// reading (or PRIMARY on Linux), press the copy key in it, read the copy and put the
+    /// clipboard back. Off unless the person turns it on; added after 0.14: older settings
+    /// files get false.
+    pub snippet_selection_copy: bool,
     /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
     /// settings files get none.
     pub last_transform: Option<clipcraft_text::transform::Transform>,
@@ -504,6 +509,7 @@ impl Default for Settings {
             popup_desc_secs: 2,
             join_separator: clipcraft_selection::JoinSeparator::NewLine,
             snippet_cursor: true,
+            snippet_selection_copy: false,
             last_transform: None,
             show_marks: false,
             backup_folder: String::new(),

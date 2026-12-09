@@ -52,6 +52,14 @@ impl ShelfApp {
                 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
             ),
         );
+        checkbox(
+            ui,
+            &mut st.snippet_selection_copy,
+            "For {selection}, press copy in the app when it shares no selection",
+            Some(
+                "Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it.",
+            ),
+        );
     }
 }
 

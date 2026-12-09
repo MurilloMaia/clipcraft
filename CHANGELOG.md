@@ -16,6 +16,14 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **A `{selection}` placeholder for snippets (#375).** A snippet can now hold the text selected in
+  the app you were in when you chose it: wrap it in a template, quote it, turn it into a link. It
+  is read through the system's accessibility reading (Accessibility on macOS, UI Automation on
+  Windows, the primary selection on Linux), with no key pressed. A new setting, off by default
+  (Settings → Pasting → Snippets), lets ClipCraft press ⌘C / Ctrl+C in apps that share no
+  selection, and put your clipboard back after; the watcher saves neither copy. With nothing
+  selected, in an excluded app, in a password field or for a confidential copy, `{selection}` is
+  empty and a short message says why. AI tools never get it. It is in the editor's Insert chips.
 - **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
   pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
   Gemini CLI, Goose, Grok Build (formerly Cursor), LM Studio, OpenCode, VS Code or Zed, or *Another

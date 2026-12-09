@@ -1072,8 +1072,11 @@ pub(crate) fn render(
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
+    // `{selection}` is the person's own text from the app in front: an AI tool never reads it
+    // (#375), so it is empty here.
     let env = crate::placeholders::Env {
         clipboard,
+        selection: None,
         now: local_datetime(now_secs()),
         answers: &pairs,
     };
